@@ -63,6 +63,15 @@ fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing
 }
 
 #[test]
+fn a_count_has_its_thousands_separated() {
+    assert_eq!(thousands(0u64), "0");
+    assert_eq!(thousands(999u64), "999");
+    assert_eq!(thousands(1000u64), "1,000");
+    assert_eq!(thousands(2_100_000u64), "2,100,000");
+    assert_eq!(count(1000, "try", "tries"), "1,000 tries");
+}
+
+#[test]
 fn a_count_of_one_is_singular() {
     assert_eq!(count(1, "try", "tries"), "1 try");
     assert_eq!(count(0, "try", "tries"), "0 tries");

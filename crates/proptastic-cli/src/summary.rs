@@ -6,6 +6,8 @@
 use proptastic_files::events::{Failed, Passed};
 use tastic_output::{glyphs, paint};
 
+use crate::overridden::Overridden;
+
 /// What a run found, from the events it wrote: each property by the manifest's id.
 #[derive(Debug, Default)]
 pub struct Report {
@@ -19,6 +21,17 @@ pub struct Report {
     pub ran: String,
     /// What the person should know of the run beyond its properties: what the build didn't run.
     pub warnings: Vec<String>,
+    /// The settings asked for that the build, or a chain, beat.
+    pub overridden: Vec<Overridden>,
+    /// The project's directory, the host's name (`gradle`, `maven`) and the properties chosen,
+    /// for `run-started`.
+    pub project: String,
+    pub host: String,
+    pub chosen: Vec<String>,
+    /// How long the run took.
+    pub duration_ms: u64,
+    /// The run's events, each line as the library wrote it.
+    pub lines: Vec<String>,
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
@@ -55,6 +68,9 @@ pub fn render(report: &Report, style: Style) -> String {
         }
     }
     out.push_str(&facts(report, style));
+    for overridden in &report.overridden {
+        out.push_str(&format!("\n ! {}\n", overridden.said()));
+    }
     for warning in &report.warnings {
         out.push_str(&format!("\n ! {warning}\n"));
     }
@@ -64,7 +80,8 @@ pub fn render(report: &Report, style: Style) -> String {
     if let Some(count) = report.registered.filter(|count| *count > 0) {
         let noun = if count == 1 { "property" } else { "properties" };
         out.push_str(&format!(
-            "\nregistered {count} {noun}; later runs run only those\n"
+            "\nregistered {} {noun}; later runs run only those\n",
+            thousands(count as u64)
         ));
     }
     out
@@ -84,7 +101,7 @@ fn passes(report: &Report, style: Style) -> String {
         let pad = " ".repeat(width - name.chars().count());
         let mut said = vec![count(passed.tries, "try", "tries")];
         if passed.discarded > 0 {
-            said.push(format!("{} discarded", passed.discarded));
+            said.push(format!("{} discarded", thousands(passed.discarded)));
         }
         said.push(format!("seed {}", passed.seed));
         out.push_str(&format!(
@@ -144,17 +161,23 @@ fn facts(report: &Report, style: Style) -> String {
     let mut counts = Vec::new();
     if !report.passed.is_empty() {
         let glyph = paint::paint(style.color, paint::GREEN, glyphs::PASS);
-        counts.push(format!("{glyph} {} passed", report.passed.len()));
+        counts.push(format!(
+            "{glyph} {} passed",
+            thousands(report.passed.len() as u64)
+        ));
     }
     if !report.failed.is_empty() {
         let glyph = paint::paint(style.color, paint::RED, glyphs::FAIL);
-        counts.push(format!("{glyph} {} failed", report.failed.len()));
+        counts.push(format!(
+            "{glyph} {} failed",
+            thousands(report.failed.len() as u64)
+        ));
     }
     let total = report.passed.len() + report.failed.len();
     let properties = if counts.is_empty() {
         "none ran".to_string()
     } else {
-        format!("{} ({total})", counts.join(" · "))
+        format!("{} ({})", counts.join(" · "), thousands(total as u64))
     };
     let facts = [("Properties", properties), ("Ran", report.ran.clone())];
     let width = facts.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
@@ -174,14 +197,27 @@ fn missing(ids: &[String]) -> String {
     format!(
         " ! {} {noun} in the manifest didn't run: {}. If one is gone or renamed, delete the \
          manifest, properties.json, and run again to register the properties afresh.",
-        ids.len(),
+        thousands(ids.len() as u64),
         ids.join(", ")
     )
 }
 
 /// `n` and its noun, `1 try`, `100 tries`.
 fn count(n: u64, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    format!("{} {}", thousands(n), if n == 1 { one } else { many })
+}
+
+/// `n` with its thousands separated, `1,000`, as every count in output is (decision 72).
+pub fn thousands(n: impl Into<u64>) -> String {
+    let digits = n.into().to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// `text`, each line set in by four spaces.

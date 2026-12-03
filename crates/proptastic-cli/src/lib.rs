@@ -17,7 +17,9 @@ use tastic_cli::commands::Declaring;
 
 pub mod declared;
 pub mod failure;
+pub mod formats;
 pub mod line;
+pub mod overridden;
 pub mod project;
 pub mod run;
 pub mod select;
