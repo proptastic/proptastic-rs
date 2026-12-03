@@ -66,6 +66,10 @@
             },
             { "type": "null" }
           ]
+        },
+        "task": {
+          "type": ["string", "null"],
+          "description": "The host's task that ran the property, as the CLI runs it again (decision 75): a Gradle test task's name, `test` or `docsTest`; Maven's `test` under Surefire, `verify` under Failsafe; `null` where the edition can't tell. Not required: a manifest written before decision 75 has none, and is still v1; a reader takes none as the host's default task."
         }
       }
     }
