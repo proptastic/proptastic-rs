@@ -1,0 +1,20 @@
+proptastic-rs: proptastic's command line
+
+A Java team already runs its properties with its build's own test task.
+The proptastic command does the jobs left over: making the settings reach the
+tests, searching for longer, and pinning a counterexample when a person says so.
+It's being built, slice by slice, to ship with proptastic for Java 1.0.
+
+Try it:
+  just setup          turn on the commit hook
+  just run --help     build proptastic, and see what it says
+  just check          the format, every lint and the tests
+
+Where things are:
+  crates/proptastic-cli/   the proptastic command
+  contract/                the copy of proptastic's contract, and its pin
+  changes/                 the next release's changelog, one file an entry
+  scripts/                 what the recipes run
+
+Read next: README.md, ARCHITECTURE.md, CONTRIBUTING.md
+All verbs: just

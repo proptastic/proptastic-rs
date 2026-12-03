@@ -1,0 +1,26 @@
+[package]
+name = "proptastic-cli"
+description = "proptastic's command line: runs a project's properties through its own build, searches longer, and pins what it finds when a person says so"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+# Not on crates.io until Brian says so: releases go to GitHub. The name `proptastic` is the Rust
+# library's, which users add with `cargo add proptastic --dev`.
+publish = false
+
+[[bin]]
+name = "proptastic"
+path = "src/main.rs"
+
+[dependencies]
+tastic-cli.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true
