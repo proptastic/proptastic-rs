@@ -232,6 +232,33 @@ impl Gradle {
 }
 
 impl Host for Gradle {
+    fn test_runtime(
+        &self,
+        module: &Module,
+        task: Option<&str>,
+        fallback: &Path,
+    ) -> Result<crate::runtime::TestRuntime, String> {
+        let script =
+            std::env::temp_dir().join(format!("proptastic-runtime-{}.gradle", std::process::id()));
+        std::fs::write(&script, crate::runtime::RUNTIME)
+            .map_err(|error| format!("couldn't write {}: {error}", script.display()))?;
+        let target = match module.path.as_str() {
+            "" | ":" => ":proptasticRuntime".to_string(),
+            path => format!("{path}:proptasticRuntime"),
+        };
+        let script_arg = script.display().to_string();
+        let mut args = vec!["-q"];
+        if self.version.is_none_or(|version| version >= NO_CACHE) {
+            args.push("--no-configuration-cache");
+        }
+        args.extend(["-I", script_arg.as_str(), target.as_str()]);
+        let said = crate::runtime::asked(&self.program, &args, &self.root);
+        std::fs::remove_file(&script).ok();
+        let task = task.unwrap_or(TASK);
+        crate::runtime::from_lines(&said?, task, fallback)
+            .ok_or_else(|| format!("Gradle said no test task {task} in {}", module.path))
+    }
+
     fn name(&self) -> &'static str {
         "Gradle"
     }

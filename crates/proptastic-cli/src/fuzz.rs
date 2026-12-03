@@ -1,0 +1,470 @@
+//! `fuzz`: a search for a counterexample for as long as it's given, the corpus first (decision
+//! 56). It says which search it ran:
+//!
+//! - **coverage-guided** ([`guided`]) when it can start fuzz's worker on the tests' own class path
+//!   with the agent adding coverage to `--cover`'s packages (decision 70): the worker searches
+//!   each property's choices, keeping the inputs that reach new branches, and the summary counts
+//!   branches reached over branches loaded;
+//! - **host rounds** ([`rounds`]) otherwise: the build runs the properties in rounds, a fresh seed
+//!   each, and the first line says why it isn't coverage-guided.
+//!
+//! Either way it stops when `--for` runs out, at the first counterexample, or on Ctrl-C, and never
+//! says a property passed: `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example ·
+//! nothing found`. It exits 1 for a counterexample, and 3 when a pinned example or saved
+//! counterexample fails before the search, or an input hangs.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use proptastic_files::events::{self, Event};
+use proptastic_files::manifest::Seeded;
+use proptastic_hosts::Host;
+use serde_json::{Value, json};
+use tastic_output::{glyphs, paint};
+
+use crate::failure::{Code, Failure};
+use crate::line::Line;
+use crate::project::{Project, Words};
+use crate::select::{self, Known};
+use crate::summary::{Report, thousands};
+use crate::{Answer, Environment, formats, reports, run};
+
+pub mod guided;
+pub mod live;
+pub mod rounds;
+
+/// How long a search of one property lasts before the next, when `--for` doesn't say.
+pub const SLICE: Duration = Duration::from_secs(60);
+
+/// How the answer is written: `--format`'s, and whether it's in colour.
+#[derive(Debug, Clone, Copy)]
+pub struct Said<'a> {
+    pub format: &'a str,
+    pub color: bool,
+}
+
+/// What `fuzz` was asked, and where.
+pub struct Asked<'a> {
+    pub line: &'a Line,
+    pub words: &'a Words,
+    pub project: &'a Project,
+    pub environment: &'a Environment,
+    pub args: &'a [String],
+    pub said: Said<'a>,
+}
+
+/// What to search, for how long, and how.
+pub struct Plan<'a> {
+    pub chosen: Vec<&'a Known>,
+    /// `--for`; `None` searches until stopped.
+    pub budget: Option<Duration>,
+    /// `--tries`: a property's search stops after this many.
+    pub tries: Option<u64>,
+    /// `--workers`.
+    pub workers: usize,
+    /// `--cover`, or the properties' test classes' packages, as the agent takes them.
+    pub cover: String,
+    /// How the search shows it's going.
+    pub live: live::Style,
+}
+
+/// What a search did, of every property it searched.
+#[derive(Debug, Default, Clone)]
+pub struct Searched {
+    pub tries: u64,
+    /// Tries no filter or assumption rejected; a worker's only.
+    pub valid: Option<u64>,
+    pub kept: u64,
+    /// Branches reached, and loaded, in the covered packages; a worker's only.
+    pub reached: Option<u64>,
+    pub loaded: Option<u64>,
+    /// The property a counterexample was found for, by the manifest's id, and the counterexample's
+    /// id, when it was.
+    pub found: Option<(String, Option<String>)>,
+    /// A failure before the search began: the property, and what it said.
+    pub before: Option<(String, String)>,
+    /// The inputs that hung, and those running when a worker ended, as written.
+    pub hangs: Vec<PathBuf>,
+    pub crashes: Vec<PathBuf>,
+    /// What else the person should know: a test that isn't a property, one that didn't start.
+    pub notes: Vec<String>,
+    /// How long it searched.
+    pub elapsed: Duration,
+    /// The command it ran: the worker's, or the build's.
+    pub ran: String,
+    /// The build failed in a round, and no property did: its last lines.
+    pub host_failed: Option<Vec<String>>,
+}
+
+/// Searches `asked`'s properties.
+pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
+    let host = run::host(asked.project, asked.environment, true)?;
+    let known = run::known(&host.registered())?;
+    if known.is_empty() {
+        return Err(Code::Other.with(format!(
+            "fuzz searches the properties a run has registered, and none has here yet. To run \
+             every test once, and register them:\n  proptastic run{}",
+            dir_word(asked.words)
+        )));
+    }
+    let asked_reports = reports::asked(asked.line)?;
+    let plan = plan(asked, &known)?;
+    let started = proptastic_files::time::Instant::from_system(std::time::SystemTime::now())
+        .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
+    let searched = match guided::ready(&plan, host.as_ref(), asked) {
+        Ok(workers) => guided::search(&plan, workers, asked),
+        Err(why) => {
+            fixed_seed(&plan, asked)?;
+            rounds::search(&plan, host.as_ref(), asked, &why)
+        }
+    }?;
+    answered(
+        &searched,
+        &plan,
+        host.as_ref(),
+        asked,
+        (started, asked_reports),
+    )
+}
+
+/// The plan `asked`'s line makes of `known`.
+fn plan<'a>(asked: &Asked<'_>, known: &'a [Known]) -> Result<Plan<'a>, Failure> {
+    let line = asked.line;
+    let chosen = select::chosen(known, &line.values("only"), &line.values("at"), asked.args)?;
+    let budget = line.value("for").map(duration);
+    let tries = line
+        .value("tries")
+        .and_then(|tries| tries.parse::<u64>().ok());
+    let workers = match line.value("workers") {
+        None => 1,
+        Some(given) => given
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| {
+                Code::OptionValue.with(format!(
+                    "--workers takes how many workers search at once, a whole number from 1, not \
+                 {given}:\n  proptastic fuzz --workers=2{}",
+                    dir_word(asked.words)
+                ))
+            })?,
+    };
+    let cover = line
+        .value("cover")
+        .map_or_else(|| packages(&chosen), covered);
+    Ok(Plan {
+        chosen,
+        budget,
+        tries,
+        workers,
+        cover,
+        live: live::Style::asked(line.value("progress"), asked.environment),
+    })
+}
+
+/// `500ms`, `90s`, `30m`, `2h`, as the line has already checked it.
+pub fn duration(value: &str) -> Duration {
+    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
+    let (amount, unit) = value.split_at(digits);
+    let amount: u64 = amount.parse().unwrap_or(0);
+    match unit {
+        "ms" => Duration::from_millis(amount),
+        "m" => Duration::from_secs(amount * 60),
+        "h" => Duration::from_secs(amount * 3600),
+        _ => Duration::from_secs(amount),
+    }
+}
+
+/// `--cover`'s packages as the agent takes them: `com.example,org/x` is `com/example/,org/x/`.
+pub fn covered(given: &str) -> String {
+    given
+        .split(',')
+        .map(str::trim)
+        .filter(|package| !package.is_empty())
+        .map(|package| format!("{}/", package.replace('.', "/").trim_end_matches('/')))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The packages of `chosen`'s test classes, as the agent takes them: `com/example/`, a comma
+/// between; the default package's classes as no package.
+pub fn packages(chosen: &[&Known]) -> String {
+    let mut packages: Vec<String> = chosen
+        .iter()
+        .filter_map(|(_, property)| {
+            let (package, _) = property.class.rsplit_once('.')?;
+            Some(format!("{}/", package.replace('.', "/")))
+        })
+        .collect();
+    packages.sort();
+    packages.dedup();
+    packages.join(",")
+}
+
+/// A property whose chain fixes its seed would be searched on one stream, round after round.
+fn fixed_seed(plan: &Plan<'_>, asked: &Asked<'_>) -> Result<(), Failure> {
+    let Some((_, fixed)) = plan
+        .chosen
+        .iter()
+        .find(|(_, property)| property.seeded == Seeded::Chain)
+    else {
+        return Ok(());
+    };
+    let place = fixed
+        .at
+        .as_ref()
+        .map_or_else(String::new, |at| format!(", at {}:{}", at.path, at.line));
+    let others: Vec<&&Known> = plan
+        .chosen
+        .iter()
+        .filter(|(_, p)| p.seeded != Seeded::Chain)
+        .collect();
+    let then = match others.first() {
+        Some((_, other)) => format!(
+            "To search the others:\n  proptastic fuzz --only={}{}",
+            proptastic_hosts::quoted(&select::header(other)),
+            dir_word(asked.words)
+        ),
+        None => "Take .seed(…) off its chain, then fuzz it.".to_string(),
+    };
+    Err(Code::FixedSeed.with(format!(
+        "{} fixes its seed in its chain, .seed(0x{}…){place}, so fuzz would search one stream \
+         round after round. {then}",
+        select::header(fixed),
+        fixed
+            .seed
+            .trim_start_matches("0x")
+            .chars()
+            .take(4)
+            .collect::<String>()
+    )))
+}
+
+/// The directory as typed, after a command it prints: nothing for `.`.
+pub fn dir_word(words: &Words) -> String {
+    if words.dir == "." {
+        String::new()
+    } else {
+        format!(" {}", proptastic_hosts::quoted(&words.dir))
+    }
+}
+
+/// The answer to a search: a failure before it, a hang, a counterexample, or nothing found; the
+/// reports written.
+fn answered(
+    searched: &Searched,
+    plan: &Plan<'_>,
+    host: &dyn Host,
+    asked: &Asked<'_>,
+    (started, wanted): (proptastic_files::time::Instant, Vec<reports::Asked>),
+) -> Result<Answer, Failure> {
+    if let Some((property, said)) = &searched.before {
+        return Err(Code::FailedBeforeSearch.with(format!(
+            "{property} failed before its search began, on a pinned example or its saved \
+             counterexample: {said}\nFix that first, then fuzz. To see it:\n  proptastic run \
+             --only={}{}",
+            proptastic_hosts::quoted(property),
+            dir_word(asked.words)
+        )));
+    }
+    if let Some(tail) = &searched.host_failed {
+        let lines: Vec<String> = tail.iter().map(|line| format!("  {line}")).collect();
+        return Err(Code::HostFailed.with(format!(
+            "the build failed in a round, and no property did. Its last lines:\n{}\nTo see why, \
+             run it as proptastic did:\n  {}",
+            lines.join("\n"),
+            searched.ran
+        )));
+    }
+    let exit = u8::from(searched.found.is_some());
+    let mut report = report(searched, plan, host, asked, started);
+    report.asked_reports = wanted;
+    let known: Vec<Known> = plan.chosen.iter().map(|known| (*known).clone()).collect();
+    let files = report.files.clone();
+    let sources = reports::Sources {
+        line: asked.line,
+        after: &known,
+        files: &files,
+        cwd: &asked.environment.cwd,
+    };
+    let wanted = std::mem::take(&mut report.asked_reports);
+    reports::write(&wanted, &mut report, &sources, exit);
+    if let Some(hang) = searched.hangs.first() {
+        return Err(hung(hang, searched, asked));
+    }
+    let stdout = match asked.said.format {
+        "jsonl" => formats::jsonl(&report, exit),
+        "agent" => {
+            let data: String = report
+                .failed
+                .iter()
+                .map(|(_, f)| f.rendered.as_str())
+                .collect();
+            formats::agent(&report, &formats::token(&data))
+        }
+        _ => summary(searched, plan, &report, asked),
+    };
+    Ok(Answer {
+        stdout,
+        stderr: String::new(),
+        exit,
+    })
+}
+
+/// An input ran past its limit: the file the worker wrote it to, and how to run it again.
+fn hung(hang: &Path, searched: &Searched, asked: &Asked<'_>) -> Failure {
+    let file = shown(hang, &asked.environment.cwd);
+    let property = searched
+        .found
+        .as_ref()
+        .map_or_else(String::new, |(id, _)| format!(" of {id}"));
+    Code::InputHung.with(format!(
+        "an input{property} ran past its limit, so the worker stopped; it's in {file}, its \
+         choices in the corpus's form. To search again, the hang aside:\n  proptastic fuzz{}",
+        dir_word(asked.words)
+    ))
+}
+
+/// `path` as typed from `here`: relative when it's within `here`, else whole.
+pub fn shown(path: &Path, here: &Path) -> String {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let here = std::fs::canonicalize(here).unwrap_or_else(|_| here.to_path_buf());
+    path.strip_prefix(&here).map_or_else(
+        |_| path.display().to_string(),
+        |inside| inside.display().to_string(),
+    )
+}
+
+/// The run's report, from what the search did: the property it found a counterexample for, with
+/// its event, and the search itself as `fuzz`.
+fn report(
+    searched: &Searched,
+    plan: &Plan<'_>,
+    host: &dyn Host,
+    asked: &Asked<'_>,
+    started: proptastic_files::time::Instant,
+) -> Report {
+    let mut report = Report {
+        ran: searched.ran.clone(),
+        project: asked.project.dir.display().to_string(),
+        host: host.name().to_lowercase(),
+        chosen: plan.chosen.iter().map(|(_, p)| p.id.clone()).collect(),
+        duration_ms: u64::try_from(searched.elapsed.as_millis()).unwrap_or(u64::MAX),
+        started: started.written(),
+        files: host.files(),
+        warnings: searched.notes.clone(),
+        fuzz: Some(fuzz_json(searched, plan, &asked.environment.cwd)),
+        ..Report::default()
+    };
+    let found = searched.found.as_ref().and_then(|(id, _)| {
+        let (module, _) = plan.chosen.iter().find(|(_, p)| p.id == *id)?;
+        let line = std::fs::read_to_string(events::file(&module.files, id)).ok()?;
+        match events::read(&module.files, id).ok()?? {
+            Event::Failed(failed) => Some((id.clone(), *failed, line.trim().to_string())),
+            _ => None,
+        }
+    });
+    if let Some((id, failed, line)) = found {
+        report.events.insert(id.clone(), line.clone());
+        report.lines.push(line);
+        report.failed.push((id, failed));
+    }
+    report
+}
+
+/// The report's `fuzz`: what was searched, and how.
+fn fuzz_json(searched: &Searched, plan: &Plan<'_>, cwd: &Path) -> Value {
+    let guided = searched.reached.is_some();
+    let files =
+        |paths: &[PathBuf]| -> Vec<String> { paths.iter().map(|p| shown(p, cwd)).collect() };
+    json!({
+        "guided": guided,
+        "why": searched.notes.iter().find_map(|note| note.strip_prefix("host rounds, not coverage-guided: ")),
+        "cover": guided.then_some(plan.cover.as_str()),
+        "durationMs": u64::try_from(searched.elapsed.as_millis()).unwrap_or(u64::MAX),
+        "tries": searched.tries,
+        "valid": searched.valid,
+        "branchesReached": searched.reached,
+        "branchesLoaded": searched.loaded,
+        "kept": searched.kept,
+        "hangs": files(&searched.hangs),
+        "crashes": files(&searched.crashes),
+    })
+}
+
+/// The human answer: a counterexample's card and what to run next, the notes, then the line that
+/// says what was searched.
+fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<'_>) -> String {
+    let color = asked.said.color;
+    let mut out = String::new();
+    for (id, failed) in &report.failed {
+        let name = " Found ";
+        let rule = glyphs::RULE.repeat(72 - name.chars().count());
+        out.push_str(&format!("{name}{rule}\n\n"));
+        out.push_str(&format!(
+            "  {} {}  counterexample {}\n",
+            paint::paint(color, paint::RED, glyphs::FAIL),
+            paint::paint(color, paint::BOLD, &failed.stamp.property),
+            paint::paint(color, paint::CYAN, failed.id.as_deref().unwrap_or("-"))
+        ));
+        for line in failed.rendered.lines() {
+            out.push_str(&format!("    {line}\n").replace("    \n", "\n"));
+        }
+        let next = match &failed.id {
+            Some(counterexample) => format!(
+                "proptastic example {counterexample}{} · or propose: proptastic example \
+                 {counterexample} --propose --reason=\"<why>\"{}",
+                dir_word(asked.words),
+                dir_word(asked.words)
+            ),
+            None => format!("proptastic run --only={}", proptastic_hosts::quoted(id)),
+        };
+        out.push_str(&format!(
+            "\n {} {next}\n\n",
+            paint::paint(color, paint::BLUE, "Next:")
+        ));
+    }
+    for note in &searched.notes {
+        out.push_str(&format!(
+            " {} {note}\n",
+            paint::paint(color, paint::AMBER, "!")
+        ));
+    }
+    if !report.reports.is_empty() {
+        out.push_str(&format!(" Reports  {}\n", report.reports.join(" · ")));
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(&format!("{}\n", said(searched, plan)));
+    out
+}
+
+/// `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example · nothing found`.
+pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
+    let mut parts = vec![
+        format!("searched {}", live::elapsed(searched.elapsed)),
+        format!(
+            "{} {}",
+            live::count(searched.tries),
+            if searched.tries == 1 { "try" } else { "tries" }
+        ),
+    ];
+    if let (Some(reached), Some(loaded @ 1..)) = (searched.reached, searched.loaded) {
+        parts.push(format!(
+            "{} of {} branches in {}",
+            thousands(reached),
+            thousands(loaded),
+            plan.cover.trim_end_matches('/').replace("/,", ", ")
+        ));
+    }
+    parts.push(match &searched.found {
+        Some((_, Some(id))) => format!("found {id}"),
+        Some((property, None)) => format!("found a counterexample of {property}"),
+        None => "nothing found".to_string(),
+    });
+    parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests;

@@ -22,6 +22,7 @@ pub mod example;
 pub mod explain;
 pub mod failure;
 pub mod formats;
+pub mod fuzz;
 pub mod how_sure;
 pub mod line;
 pub mod overridden;
@@ -172,7 +173,18 @@ fn command(
             args,
             color,
         }),
-        _ => Err(not_built(line)),
+        "fuzz" => fuzz::fuzz(&fuzz::Asked {
+            line,
+            words: &words,
+            project: &project,
+            environment,
+            args,
+            said: fuzz::Said { format, color },
+        }),
+        _ => Err(Code::Internal.with(format!(
+            "proptastic has no work for {}, though it reads it as a command.",
+            line.command.name
+        ))),
     };
     answered.map_err(|failure| (failure, Some("java")))
 }
@@ -228,15 +240,6 @@ fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
         )));
     }
     Ok(())
-}
-
-/// A command whose own work isn't built yet, said honestly: what it will do.
-fn not_built(line: &Line) -> Failure {
-    Code::Other.with(format!(
-        "proptastic {} isn't built yet: it comes with proptastic for Java 1.0, and this \
-         proptastic only reads the command line.",
-        line.command.name
-    ))
 }
 
 /// The format `args` asks for, when it's one proptastic takes, else `PROPTASTIC_FORMAT`'s, else

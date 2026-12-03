@@ -276,3 +276,49 @@ fn a_class_run_whole_is_named_alone_beside_the_properties() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[cfg(unix)]
+#[test]
+fn the_test_runtime_is_mavens_test_class_path_and_the_jvm_given() {
+    use std::os::unix::fs::PermissionsExt;
+    let script = "#!/bin/sh\nfor arg in \"$@\"; do case $arg in -Dmdep.outputFile=*) \
+                  out=${arg#-Dmdep.outputFile=};; esac; done\nprintf '/m2/proptastic-0.1.0.jar:/m2/junit.jar' > \"$out\"\n";
+    let dir = tree(&[("pom.xml", "<project/>"), ("mvnw", script)]);
+    std::fs::set_permissions(dir.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let maven = Maven::at(&dir, None, None).unwrap();
+    let module = Module {
+        dir: dir.clone(),
+        files: dir.join(FILES),
+        path: ".".into(),
+    };
+    let tests = maven
+        .test_runtime(&module, None, Path::new("/jdk/bin/java"))
+        .unwrap();
+    assert_eq!(tests.java, PathBuf::from("/jdk/bin/java"));
+    assert_eq!(
+        tests.classpath,
+        [
+            dir.join("target/test-classes"),
+            dir.join("target/classes"),
+            PathBuf::from("/m2/proptastic-0.1.0.jar"),
+            PathBuf::from("/m2/junit.jar"),
+        ]
+    );
+    assert_eq!(tests.proptastic().as_deref(), Some("0.1.0"));
+    std::fs::write(
+        dir.join("mvnw"),
+        "#!/bin/sh\necho no dependency plugin\nexit 1\n",
+    )
+    .unwrap();
+    let failed = maven.test_runtime(&module, None, Path::new("java"));
+    assert_eq!(
+        failed,
+        Err("the build couldn't say its test class path:\nno dependency plugin".to_string())
+    );
+    std::fs::write(dir.join("mvnw"), "#!/bin/sh\nexit 0\n").unwrap();
+    assert!(
+        maven
+            .test_runtime(&module, None, Path::new("java"))
+            .is_err()
+    );
+}

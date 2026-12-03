@@ -1,0 +1,441 @@
+//! `proptastic fuzz` end to end, on what a real coverage-guided search of a Gradle build left: a
+//! header reader that divides by a version only the magic bytes `CA FE BA BE` reach
+//! (`tests/fixtures/magic`). The build's wrapper is a stand-in that says the tests' JVM and class
+//! path, and runs host rounds by writing the events a real run wrote; the JVM is a stand-in worker
+//! that speaks protocol 1 as `FAKE_WORKER` says. What `fuzz` prints is held to `docs/fuzz.md`:
+//! `PROPTASTIC_DOCS_WRITE=1` writes it again.
+#![cfg(unix)]
+#![expect(
+    clippy::unwrap_used,
+    reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
+)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// The build's wrapper: the runtime query, else a round.
+const WRAPPER: &str = r#"#!/bin/sh
+case "$*" in
+  *proptasticRuntime*)
+    printf 'proptastic-runtime\ttest\t%s\t%s\n' "$PWD/jdk/bin/java" "$PWD/build/classes:$PWD/m2/proptastic-0.1.0.jar"
+    exit 0;;
+  *-I*) exit 1;;
+esac
+printf '%s\n' "$@" > host-args.txt
+printf '%s %s %s\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_CORPUS_RECORD" "${PROPTASTIC_BUDGET%ms}" > host-env.txt
+if [ -n "$FAKE_RUN" ]; then
+  mkdir -p build/proptastic/events
+  for event in "$FAKE_RUN"/*.json; do
+    sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" \
+      > "build/proptastic/events/$(basename "$event")"
+  done
+fi
+sleep "${FAKE_SLEEP:-0}"
+exit "${FAKE_EXIT:-0}"
+"#;
+
+/// The worker: protocol 1, as `FAKE_WORKER` says it goes.
+const WORKER: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > worker-args.txt
+for arg in "$@"; do case $arg in --dir=*) dir=${arg#--dir=};; esac; done
+case "$FAKE_WORKER" in
+  notready) printf 'NOT-READY\tthe agent adds no coverage: put ;coverage after its packages\n'; exit 0;;
+  silent) exit 0;;
+esac
+printf 'READY\t0.1.0\t1\t25\tpoints,coverage\n'
+while IFS="$(printf '\t')" read -r command id test seed millis; do
+  case "$command" in
+    FUZZ)
+      printf '%s %s %s\n' "$id" "$test" "$millis" >> fuzzed.txt
+      printf 'STARTED\t%s\t9\n' "$id"
+      printf 'PROGRESS\t100\t90\t3\t7\t5\t41\n'
+      case "$FAKE_WORKER" in
+        found)
+          mkdir -p "$dir/events" "$dir/counterexamples"
+          for event in "$FAKE_FILES"/events/*.json; do
+            sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" \
+              > "$dir/events/$(basename "$event")"
+          done
+          cp "$FAKE_FILES"/counterexamples/* "$dir/counterexamples/"
+          printf 'FOUND\tc93dee444\t3702\n';;
+        hang) mkdir -p "$dir/fuzz"; echo "202/255 254/255" > "$dir/fuzz/hang-1a2b3c4d"; exit 3;;
+        crash) mkdir -p "$dir/fuzz"; echo "1/255" > "$dir/fuzz/crash-9f8e7d6c"; exit 1;;
+        before) printf 'ERROR\t%s failed before its search: / by zero\n' "$test";;
+        notprop) printf 'NOT-A-PROPERTY\t%s\n' "$test";;
+        unstarted) printf 'UNSTARTED\tno test %s\n' "$test";;
+        broken) printf 'ERROR\tthe search broke: java.lang.OutOfMemoryError\n';;
+        stop) ;;
+        *) printf 'SEARCHED\t192235\t190000\t12\t5\t41\n';;
+      esac;;
+    STOP) printf 'SEARCHED\t500\t400\t2\t6\t41\n';;
+    HALT) exit 0;;
+  esac
+done
+"#;
+
+const ANY: &str = "codec.HeaderTest#anyBytesReadAsAHeaderOrNone()";
+const SHORT: &str = "codec.HeaderTest#aShortHeaderIsNone()";
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/magic")
+}
+
+fn executable(file: &Path, text: &str) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A Gradle build of its own, called `name`, its properties registered, on a JDK of `jdk`, with
+/// the worker's jars in its own home's Maven repository.
+fn project(name: &str, jdk: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("proptastic-fuzz-{}-{name}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(dir.join("build/proptastic")).unwrap();
+    std::fs::write(
+        dir.join("settings.gradle.kts"),
+        "rootProject.name = \"magic\"\n",
+    )
+    .unwrap();
+    executable(&dir.join("gradlew"), WRAPPER);
+    executable(&dir.join("jdk/bin/java"), WORKER);
+    std::fs::write(dir.join("jdk/release"), format!("JAVA_VERSION=\"{jdk}\"\n")).unwrap();
+    std::fs::copy(
+        fixture().join("files/properties.json"),
+        dir.join("build/proptastic/properties.json"),
+    )
+    .unwrap();
+    for artifact in ["proptastic-agent", "proptastic-fuzz"] {
+        let jar = dir.join(format!(
+            "home/.m2/repository/io/proptastic/{artifact}/0.1.0/{artifact}-0.1.0.jar"
+        ));
+        std::fs::create_dir_all(jar.parent().unwrap()).unwrap();
+        std::fs::write(jar, "").unwrap();
+    }
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// `proptastic` with `args` in `dir`, its home the build's own, with `env`.
+fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command.args(args).current_dir(dir);
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
+        command.env_remove(name);
+    }
+    for name in ["NO_COLOR", "FORCE_COLOR", "CI", "TERM", "JAVA_HOME"] {
+        command.env_remove(name);
+    }
+    let files = fixture().join("files");
+    command
+        .env("HOME", dir.join("home"))
+        .env("FAKE_FILES", files)
+        .envs(env.iter().copied());
+    command.output().unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+/// `text` with how long it searched as `1.0s`, which a real run can't hold still.
+fn steady(text: &str) -> String {
+    let re = regex::Regex::new(r"searched [0-9.]+[smh][0-9ms]*").unwrap();
+    re.replace_all(text, "searched 1.0s").into_owned()
+}
+
+/// The output `docs/fuzz.md` shows under `<!-- output: name -->`; with `PROPTASTIC_DOCS_WRITE=1`,
+/// `now` is written there instead.
+fn documented(name: &str, now: &str) {
+    let now = steady(now);
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/fuzz.md");
+    let text = std::fs::read_to_string(&page).unwrap();
+    let marker = format!("<!-- output: {name} -->\n```text\n");
+    let start = text.find(&marker).unwrap_or_else(|| panic!("no {marker}")) + marker.len();
+    let end = start + text[start..].find("```\n").unwrap();
+    if text[start..end] == now {
+        return;
+    }
+    let writing = std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some_and(|value| value == "1");
+    assert!(
+        writing,
+        "docs/fuzz.md's {name} isn't what proptastic fuzz prints now (just docs-output):\n{now}"
+    );
+    std::fs::write(&page, format!("{}{now}{}", &text[..start], &text[end..])).unwrap();
+}
+
+fn lines(file: PathBuf) -> String {
+    std::fs::read_to_string(file).unwrap_or_default()
+}
+
+#[test]
+fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
+    let dir = project("found", "25.0.2");
+    let found = proptastic(
+        &dir,
+        &["fuzz", "--for=20s", "--only=anyBytesReadAsAHeaderOrNone"],
+        &[("FAKE_WORKER", "found")],
+    );
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    documented("found", &stdout(&found));
+    assert_eq!(
+        stderr(&found),
+        "fuzz: coverage-guided, counting branches in codec/: 1 worker, proptastic-fuzz 0.1.0 on \
+         JDK 25\n"
+    );
+    let args = lines(dir.join("worker-args.txt"));
+    assert!(args.starts_with("-javaagent:"), "{args}");
+    assert!(args.contains("proptastic-agent-0.1.0.jar=codec/;points,coverage\n-cp\n"));
+    assert!(args.contains("proptastic-fuzz-0.1.0.jar\nio.proptastic.fuzz.Worker\n--dir="));
+    assert_eq!(
+        lines(dir.join("fuzzed.txt")),
+        format!("{ANY} codec.HeaderTest#anyBytesReadAsAHeaderOrNone 20000\n")
+    );
+    let report: serde_json::Value =
+        serde_json::from_str(&lines(dir.join("build/proptastic/report/report.json"))).unwrap();
+    assert_eq!(report["command"], "fuzz");
+    assert_eq!(report["fuzz"]["guided"], true);
+    assert_eq!(report["fuzz"]["tries"], 3702);
+    assert_eq!(report["fuzz"]["branchesReached"], 5);
+    assert_eq!(report["properties"][0]["verdict"], "failed");
+}
+
+#[test]
+fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
+    let dir = project("nothing", "25");
+    let nothing = proptastic(
+        &dir,
+        &["fuzz", "--for=4s", "--report=none"],
+        &[("FAKE_WORKER", "searched")],
+    );
+    assert_eq!(nothing.status.code(), Some(0), "{}", stderr(&nothing));
+    documented("nothing", &stdout(&nothing));
+    assert_eq!(
+        lines(dir.join("fuzzed.txt")),
+        format!(
+            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 2000\n{ANY} \
+             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 2000\n"
+        )
+    );
+    let two = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--for=2s",
+            "--workers=2",
+            "--cover=codec,codec.io",
+            "--report=none",
+        ],
+        &[("FAKE_WORKER", "searched")],
+    );
+    assert!(
+        stdout(&two).contains("384,470 tries · 5 of 41 branches in codec, codec/io"),
+        "{}",
+        stdout(&two)
+    );
+    assert!(stderr(&two).contains("2 workers"));
+}
+
+#[test]
+fn tries_stop_a_search_early() {
+    let dir = project("tries", "25");
+    let stopped = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--for=2s",
+            "--tries=50",
+            "--only=aShortHeaderIsNone",
+            "--report=none",
+        ],
+        &[("FAKE_WORKER", "stop")],
+    );
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    assert!(
+        steady(&stdout(&stopped))
+            .ends_with("searched 1.0s · 500 tries · 6 of 41 branches in codec · nothing found\n"),
+        "{}",
+        stdout(&stopped)
+    );
+}
+
+#[test]
+fn without_a_worker_it_runs_host_rounds_and_says_why() {
+    let dir = project("rounds", "17.0.9");
+    let events = dir.join("passed");
+    std::fs::create_dir_all(&events).unwrap();
+    std::fs::copy(
+        fixture().join("files/events/codec.HeaderTest#aShortHeaderIsNone__.json"),
+        events.join("codec.HeaderTest#aShortHeaderIsNone__.json"),
+    )
+    .unwrap();
+    let rounds = proptastic(
+        &dir,
+        &["fuzz", "--for=1500ms", "--only=aShortHeaderIsNone"],
+        &[("FAKE_RUN", events.to_str().unwrap()), ("FAKE_SLEEP", "1")],
+    );
+    assert_eq!(rounds.status.code(), Some(0), "{}", stderr(&rounds));
+    documented("rounds", &stdout(&rounds));
+    assert_eq!(
+        stderr(&rounds),
+        "fuzz: host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24\n"
+    );
+    assert!(lines(dir.join("host-env.txt")).starts_with("1000000000 true "));
+    assert!(
+        lines(dir.join("host-args.txt")).contains("--tests\ncodec.HeaderTest.aShortHeaderIsNone")
+    );
+    std::fs::write(dir.join("jdk/release"), "JAVA_VERSION=\"25\"\n").unwrap();
+    let not_ready = proptastic(
+        &dir,
+        &["fuzz", "--for=1s", "--only=aShortHeaderIsNone"],
+        &[
+            ("FAKE_RUN", events.to_str().unwrap()),
+            ("FAKE_WORKER", "notready"),
+        ],
+    );
+    assert!(
+        stderr(&not_ready).contains("host rounds, not coverage-guided: the agent adds no coverage"),
+        "{}",
+        stderr(&not_ready)
+    );
+    std::fs::remove_dir_all(dir.join("home/.m2")).unwrap();
+    let no_jar = proptastic(
+        &dir,
+        &["fuzz", "--for=1s", "--only=aShortHeaderIsNone"],
+        &[("FAKE_RUN", events.to_str().unwrap())],
+    );
+    assert!(
+        stderr(&no_jar).contains("proptastic-agent 0.1.0 isn't in"),
+        "{}",
+        stderr(&no_jar)
+    );
+}
+
+#[test]
+fn a_round_that_finds_a_counterexample_ends_the_search() {
+    let dir = project("round-found", "17");
+    let found = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--for=5s",
+            "--only=anyBytesReadAsAHeaderOrNone",
+            "--report=none",
+        ],
+        &[("FAKE_RUN", fixture().join("files/events").to_str().unwrap())],
+    );
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    assert!(stdout(&found).contains("counterexample c93dee444"));
+    assert!(
+        steady(&stdout(&found)).ends_with("searched 1.0s · 3,702 tries · found c93dee444\n"),
+        "{}",
+        stdout(&found)
+    );
+    let jsonl = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--for=5s",
+            "--only=anyBytesReadAsAHeaderOrNone",
+            "--format=jsonl",
+        ],
+        &[("FAKE_RUN", fixture().join("files/events").to_str().unwrap())],
+    );
+    let last: serde_json::Value =
+        serde_json::from_str(stdout(&jsonl).lines().last().unwrap()).unwrap();
+    assert_eq!(last["reason"], "run-finished");
+    assert_eq!(last["exitCode"], 1);
+    let dir = project("round-broken", "17");
+    let broken = proptastic(
+        &dir,
+        &["fuzz", "--for=5s", "--only=aShortHeaderIsNone"],
+        &[("FAKE_EXIT", "1")],
+    );
+    assert_eq!(broken.status.code(), Some(3), "{}", stderr(&broken));
+    assert!(stderr(&broken).contains("the build failed in a round, and no property did"));
+}
+
+#[test]
+fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
+    let dir = project("ends", "25");
+    let hang = proptastic(
+        &dir,
+        &["fuzz", "--for=5s", "--only=anyBytesReadAsAHeaderOrNone"],
+        &[("FAKE_WORKER", "hang")],
+    );
+    assert_eq!(hang.status.code(), Some(3), "{}", stderr(&hang));
+    assert!(
+        stderr(&hang).contains(
+            "ran past its limit, so the worker stopped; it's in build/proptastic/fuzz/hang-1a2b3c4d"
+        ),
+        "{}",
+        stderr(&hang)
+    );
+    let before = proptastic(
+        &dir,
+        &["fuzz", "--for=5s", "--only=anyBytesReadAsAHeaderOrNone"],
+        &[("FAKE_WORKER", "before")],
+    );
+    assert_eq!(before.status.code(), Some(3));
+    assert!(
+        stderr(&before).contains("failed before its search began"),
+        "{}",
+        stderr(&before)
+    );
+    for (worker, said) in [
+        (
+            "crash",
+            "the worker ended in the middle of HeaderTest#aShortHeaderIsNone",
+        ),
+        ("notprop", "HeaderTest#aShortHeaderIsNone isn't a property"),
+        (
+            "unstarted",
+            "HeaderTest#aShortHeaderIsNone didn't start: no test",
+        ),
+        (
+            "broken",
+            "the search of HeaderTest#aShortHeaderIsNone went wrong",
+        ),
+    ] {
+        let noted = proptastic(
+            &dir,
+            &[
+                "fuzz",
+                "--for=2s",
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
+            &[("FAKE_WORKER", worker)],
+        );
+        assert_eq!(noted.status.code(), Some(0), "{worker}: {}", stderr(&noted));
+        assert!(
+            stdout(&noted).contains(said),
+            "{worker}: {}",
+            stdout(&noted)
+        );
+    }
+}
+
+#[test]
+fn a_seed_fixed_in_a_chain_or_a_bad_option_is_refused() {
+    let dir = project("refused", "17");
+    let manifest = dir.join("build/proptastic/properties.json");
+    let fixed =
+        lines(manifest.clone()).replacen("\"seeded\":\"random\"", "\"seeded\":\"chain\"", 1);
+    std::fs::write(&manifest, fixed).unwrap();
+    let seeded = proptastic(&dir, &["fuzz", "--for=1s"], &[]);
+    assert_eq!(seeded.status.code(), Some(2), "{}", stderr(&seeded));
+    assert!(
+        stderr(&seeded).contains("fixes its seed in its chain"),
+        "{}",
+        stderr(&seeded)
+    );
+    assert!(stderr(&seeded).contains("To search the others:\n  proptastic fuzz --only="));
+    let workers = proptastic(&dir, &["fuzz", "--workers=0"], &[]);
+    assert_eq!(workers.status.code(), Some(2));
+    assert!(stderr(&workers).contains("--workers takes how many workers search at once"));
+}

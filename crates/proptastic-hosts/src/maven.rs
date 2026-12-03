@@ -144,6 +144,38 @@ impl Maven {
 }
 
 impl Host for Maven {
+    fn test_runtime(
+        &self,
+        module: &Module,
+        _task: Option<&str>,
+        fallback: &Path,
+    ) -> Result<crate::runtime::TestRuntime, String> {
+        let written =
+            std::env::temp_dir().join(format!("proptastic-classpath-{}.txt", std::process::id()));
+        let output = format!("-Dmdep.outputFile={}", written.display());
+        let args = [
+            "-q",
+            "-B",
+            "test-compile",
+            "dependency:build-classpath",
+            output.as_str(),
+            "-Dmdep.includeScope=test",
+        ];
+        crate::runtime::asked(&self.program, &args, &module.dir)?;
+        let said = std::fs::read_to_string(&written)
+            .map_err(|error| format!("Maven wrote no test class path: {error}"))?;
+        std::fs::remove_file(&written).ok();
+        let mut classpath = vec![
+            module.dir.join("target/test-classes"),
+            module.dir.join("target/classes"),
+        ];
+        classpath.extend(crate::runtime::split(&said));
+        Ok(crate::runtime::TestRuntime {
+            java: fallback.to_path_buf(),
+            classpath,
+        })
+    }
+
     fn name(&self) -> &'static str {
         "Maven"
     }

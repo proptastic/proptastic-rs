@@ -13,7 +13,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
-| `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | `fuzz` |
+| `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; nothing reaches up.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
@@ -67,6 +67,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
   those that still decode and drops the rest, keeps a minimal cover from mutastic's record
   (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries.
+- `fuzz.rs` searches for as long as it's given. `fuzz/guided.rs` asks the host for the test
+  task's JVM and class path (`proptastic-hosts`' `runtime`: a Gradle init script, or Maven's
+  dependency plugin), finds `proptastic-fuzz` and `proptastic-agent` at the project's proptastic
+  version in the local Maven repository, and starts the worker with the agent on `--cover`'s
+  packages; it speaks protocol 1 to `--workers` of them, each on its own properties, a thread each.
+  Anything that keeps a worker from starting, a JDK below 24 or `NOT-READY`, is said, and
+  `fuzz/rounds.rs` runs the build in rounds instead. `fuzz/live.rs` draws the live line or the
+  heartbeat.
 
 ## The hosts
 

@@ -3,7 +3,7 @@
 Written from the `proptastic` command's own declarations, as its `--help` is.
 
 - [`proptastic run`](#run): Run the properties with the build's own test runner, with the settings asked for, and summarise them
-- [`proptastic fuzz`](#fuzz): Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided
+- [`proptastic fuzz`](#fuzz): Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which
 - [`proptastic explain`](#explain): Everything known of one property, or of one of its outcomes, from the last run; with none, every property known
 - [`proptastic example`](#example): Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting
 - [`proptastic corpus`](#corpus): Show the inputs kept for each property; --merge or --prune them
@@ -29,16 +29,16 @@ proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 
 `proptastic fuzz [DIR] [OPTIONS]`
 
-Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided. It runs the build in rounds, a fresh seed each, and stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
+Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which. Coverage-guided, its worker runs on the tests' own class path with the agent counting the branches --cover's packages reach, and says how many of those loaded were reached; without a worker it can start, it runs the build in rounds, a fresh seed each, and says why on its first line. It stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
 
 ```sh
 proptastic fuzz --for=30m
 proptastic fuzz --for=2h --only=sortKeepsSize
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
-**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
+**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
 
 ## explain
 
@@ -152,6 +152,22 @@ proptastic run --tries=10000
 
 ```sh
 proptastic fuzz --for=30m
+```
+
+### `--cover`
+
+`--cover=PACKAGES`, for [`fuzz`](#fuzz). The packages coverage-guided fuzz counts branches in, comma-separated; the properties' test classes' packages when not given.
+
+```sh
+proptastic fuzz --for=30m --cover=com/example/codec
+```
+
+### `--workers`
+
+`--workers=N`, for [`fuzz`](#fuzz). How many workers search at once, each on its own properties; 1 when not given.
+
+```sh
+proptastic fuzz --for=1h --workers=4
 ```
 
 ### `--replay`
@@ -283,6 +299,6 @@ proptastic fuzz --for=30m --progress=counter
 - **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
 - **1**: A property has a counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
-- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began.
+- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began, or an input hung.
 - **4**: proptastic itself went wrong.
 - **130**: fuzz was stopped with Ctrl-C; the corpus is kept.
