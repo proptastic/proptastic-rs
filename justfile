@@ -77,10 +77,10 @@ audit:
     @cargo deny --version > /dev/null 2>&1 || { echo "audit: cargo-deny isn't installed: brew install cargo-deny, or cargo install --locked cargo-deny" >&2; exit 2; }
     cargo deny check
 
-# Writes the command reference again from the declarations: docs/commands.json and its page
+# Writes the docs' outputs again: the command reference from the declarations, and run's captures
 [group('contract')]
 docs-output:
-    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run
 
 # Checks the CLI against proptastic's contract at its pin
 [group('contract')]

@@ -1,0 +1,211 @@
+use super::*;
+use proptastic_files::manifest::{At, Profile, Seeded};
+use std::path::PathBuf;
+
+fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
+    Property {
+        id: format!("{class}#{method}()"),
+        class: class.into(),
+        method: method.into(),
+        signature: format!("{method}()"),
+        key: format!("{class}#{method}()"),
+        domains: String::new(),
+        seed: "0x1".into(),
+        seeded: Seeded::Random,
+        tries: 100,
+        budget: None,
+        profile: Profile::Local,
+        at: at.map(|(path, line)| At {
+            path: path.into(),
+            line,
+        }),
+    }
+}
+
+fn module(path: &str) -> Module {
+    Module {
+        dir: PathBuf::from("/work"),
+        files: PathBuf::from("/work/build/proptastic"),
+        path: path.into(),
+    }
+}
+
+fn known() -> Vec<Known> {
+    let sort = "com/example/SortTest.java";
+    vec![
+        (
+            module(":"),
+            property("com.example.SortTest", "sortKeepsSize", Some((sort, 31))),
+        ),
+        (
+            module(":"),
+            property("com.example.SortTest", "sortIsOrdered", Some((sort, 44))),
+        ),
+        (
+            module(":core"),
+            property("com.example.BankTest", "sortKeepsSize", None),
+        ),
+        (
+            module(":core"),
+            property(
+                "com.example.Outer$Inner",
+                "balances",
+                Some(("com/example/Outer.java", 9)),
+            ),
+        ),
+    ]
+}
+
+fn args(line: &str) -> Vec<String> {
+    line.split(' ').map(str::to_string).collect()
+}
+
+fn ids(chosen: &[&Known]) -> Vec<String> {
+    chosen.iter().map(|(_, p)| p.id.clone()).collect()
+}
+
+#[test]
+fn nothing_named_is_every_property() {
+    let known = known();
+    assert_eq!(chosen(&known, &[], &[], &[]).unwrap().len(), 4);
+}
+
+#[test]
+fn a_property_is_named_by_its_id_its_header_or_its_method_when_one_has_it() {
+    let known = known();
+    let by = |name: &str| ids(&chosen(&known, &[name], &[], &args("run")).unwrap());
+    assert_eq!(
+        by("com.example.SortTest#sortIsOrdered()"),
+        ["com.example.SortTest#sortIsOrdered()"]
+    );
+    assert_eq!(
+        by("SortTest#sortKeepsSize"),
+        ["com.example.SortTest#sortKeepsSize()"]
+    );
+    assert_eq!(by("Inner#balances"), ["com.example.Outer$Inner#balances()"]);
+    assert_eq!(
+        by("sortIsOrdered"),
+        ["com.example.SortTest#sortIsOrdered()"]
+    );
+    let twice = chosen(
+        &known,
+        &["sortIsOrdered", "SortTest#sortIsOrdered"],
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(twice.len(), 1);
+}
+
+#[test]
+fn a_name_two_properties_have_asks_for_an_id() {
+    let known = known();
+    let line = args("run --only=sortKeepsSize");
+    let error = chosen(&known, &["sortKeepsSize"], &[], &line).unwrap_err();
+    assert_eq!(error.code, Code::UnknownProperty);
+    assert_eq!(
+        error.message,
+        "sortKeepsSize is the name of 2 properties: com.example.SortTest#sortKeepsSize() and \
+         com.example.BankTest#sortKeepsSize(). Name one by its id:\n  proptastic run \
+         --only='com.example.SortTest#sortKeepsSize()'"
+    );
+    let unwritten = chosen(&known, &["sortKeepsSize"], &[], &[]).unwrap_err();
+    assert!(unwritten.message.ends_with("Name one by its id."));
+}
+
+#[test]
+fn a_name_no_property_has_offers_the_close_one_or_lists_them() {
+    let known = known();
+    let line = args("run . --only sortIsOrderd");
+    let error = chosen(&known, &["sortIsOrderd"], &[], &line).unwrap_err();
+    assert_eq!(
+        error.message,
+        "there's no property sortIsOrderd. There's one called sortIsOrdered.\n  proptastic run . \
+         --only sortIsOrdered"
+    );
+    let far = chosen(&known, &["frobnicate"], &[], &line).unwrap_err();
+    assert_eq!(
+        far.message,
+        "there's no property frobnicate. The properties proptastic knows here: \
+         com.example.SortTest#sortKeepsSize(), com.example.SortTest#sortIsOrdered(), \
+         com.example.BankTest#sortKeepsSize() and com.example.Outer$Inner#balances()."
+    );
+}
+
+#[test]
+fn a_line_is_the_forall_on_it_by_a_path_ending_in_the_manifests() {
+    let known = known();
+    let at = |line: &str| ids(&chosen(&known, &[], &[line], &[]).unwrap());
+    assert_eq!(
+        at("src/test/java/com/example/SortTest.java:44"),
+        ["com.example.SortTest#sortIsOrdered()"]
+    );
+    assert_eq!(
+        at("com/example/SortTest.java:31"),
+        ["com.example.SortTest#sortKeepsSize()"]
+    );
+    assert_eq!(
+        at(r"src\test\java\com\example\Outer.java:9"),
+        ["com.example.Outer$Inner#balances()"]
+    );
+    let both = chosen(&known, &["sortIsOrdered"], &["Outer.java:9"], &[]).unwrap();
+    assert_eq!(both.len(), 2);
+}
+
+#[test]
+fn a_line_without_a_forall_names_the_lines_or_files_with_one() {
+    let known = known();
+    let typed = "src/test/java/com/example/SortTest.java:40";
+    let line = args(&format!("run --at={typed}"));
+    let error = chosen(&known, &[], &[typed], &line).unwrap_err();
+    assert_eq!(error.code, Code::NoPropertyAt);
+    assert_eq!(
+        error.message,
+        "no property's forAll is on line 40 of src/test/java/com/example/SortTest.java. There are \
+         forAll calls on lines 31 and 44:\n  proptastic run \
+         --at=src/test/java/com/example/SortTest.java:44"
+    );
+    let one = chosen(&known, &[], &["com/example/Outer.java:3"], &[]).unwrap_err();
+    assert!(chosen(&known, &[], &["example/Outer.java:9"], &[]).is_ok());
+    assert!(chosen(&known, &[], &["xample/Outer.java:9"], &[]).is_err());
+    assert_eq!(
+        one.message,
+        "no property's forAll is on line 3 of com/example/Outer.java. There's one on line 9."
+    );
+    let elsewhere = chosen(&known, &[], &["Cart.java:3"], &[]).unwrap_err();
+    assert_eq!(
+        elsewhere.message,
+        "no property's forAll is in Cart.java. The files with one: com/example/Outer.java and \
+         com/example/SortTest.java."
+    );
+    let nowhere = vec![known[2].clone()];
+    let error = chosen(&nowhere, &[], &["Cart.java:3"], &[]).unwrap_err();
+    assert!(
+        error
+            .message
+            .ends_with("No property here says where its forAll is.")
+    );
+}
+
+#[test]
+fn before_a_first_run_a_name_waits_for_it() {
+    let line = args("run shop --only sortKeepsSize --seed=0x1");
+    let error = chosen(&[], &["sortKeepsSize"], &[], &line).unwrap_err();
+    assert_eq!(error.code, Code::UnknownProperty);
+    assert_eq!(
+        error.message,
+        "there's no property sortKeepsSize yet: proptastic learns which tests are properties on a \
+         first run, which runs every test. To run them all, and register them:\n  proptastic run \
+         shop --seed=0x1"
+    );
+}
+
+#[test]
+fn a_list_past_ten_says_how_many_more() {
+    let names: Vec<String> = (1..=12).map(|n| format!("p{n}")).collect();
+    assert_eq!(
+        listed(names.iter().map(String::as_str)),
+        "p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, and 2 more"
+    );
+    assert_eq!(listed(["a"].into_iter()), "a");
+}

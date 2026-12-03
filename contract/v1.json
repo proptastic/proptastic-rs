@@ -329,7 +329,9 @@
     "dir": "A Java project, a Gradle build with its wrapper: settings.gradle.kts and gradlew",
     "empty": "A directory with no build in it or any directory above it",
     "rust": "A directory with a Cargo.toml and nothing else",
-    "both": "A directory with a pom.xml beside a Cargo.toml"
+    "both": "A directory with a pom.xml beside a Cargo.toml",
+    "failing": "A Gradle build whose wrapper fails before any test runs: settings.gradle.kts, and a gradlew that exits 1",
+    "registered": "A Gradle build that has registered its properties: settings.gradle.kts, gradlew, and build/proptastic/properties.json, a manifest of one property, com.example.SortTest#sortKeepsSize(), its forAll at com/example/SortTest.java:31"
   },
   "errorCases": [
     { "id": "cmd", "args": ["rnu", "{dir}"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "unknown-command", "message": "proptastic has no command rnu. There's one called run.", "note": "A command a slip away from a real one" },
@@ -350,7 +352,10 @@
     { "id": "empty", "args": ["run", "{empty}"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "no-project", "message": "there's no project in {empty} for proptastic to run.", "note": "A directory with no build in it or above it" },
     { "id": "rust", "args": ["run", "{rust}"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "edition-not-released", "message": "{rust} is a Rust project, by its Cargo.toml, and proptastic's Rust edition isn't released yet. For now proptastic runs the Java edition's properties, with Gradle or Maven." },
     { "id": "both", "args": ["run", "{both}"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "which-edition", "message": "{both} has both pom.xml and Cargo.toml, so either edition could read it: say which with --edition=java or --edition=rust" },
-    { "id": "edition", "args": ["run", "{dir}", "--edition=rust"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "edition-not-released", "message": "--edition=rust names proptastic's Rust edition, which isn't released yet. For now proptastic runs the Java edition's properties, with Gradle or Maven.", "note": "An edition named whose CLI support isn't released" }
+    { "id": "edition", "args": ["run", "{dir}", "--edition=rust"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "edition-not-released", "message": "--edition=rust names proptastic's Rust edition, which isn't released yet. For now proptastic runs the Java edition's properties, with Gradle or Maven.", "note": "An edition named whose CLI support isn't released" },
+    { "id": "unknownproperty", "args": ["run", "{registered}", "--only=sortKeepSize"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "unknown-property", "message": "there's no property sortKeepSize. There's one called sortKeepsSize.", "note": "A property's name a slip away from one the manifest has" },
+    { "id": "noat", "args": ["run", "{registered}", "--at=src/test/java/com/example/SortTest.java:30"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 2, "code": "no-property-at", "message": "no property's forAll is on line 30 of src/test/java/com/example/SortTest.java. There's one on line 31:", "note": "A line next to the forAll's, and the line again with it" },
+    { "id": "hostfailed", "args": ["run", "{failing}"], "env": {"PROPTASTIC_FORMAT": "jsonl"}, "exit": 3, "code": "host-failed", "message": "the build failed before any property ran.", "note": "The build failed, and wrote no property's event" }
   ],
   "help": {
     "top": { "exit": 0, "stream": "stdout", "first": "^proptastic \\S+: finds the inputs your code gets wrong\\.$", "sections": ["Usage:", "Examples:", "Environment:", "Exit codes:"], "last": "^Docs: https://\\S+/$" },

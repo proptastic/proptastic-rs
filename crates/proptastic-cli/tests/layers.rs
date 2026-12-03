@@ -10,7 +10,11 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The layers, top first; a crate may use those in the layers below its own.
-const LAYERS: &[&[&str]] = &[&["proptastic-cli"], &["proptastic-files"]];
+const LAYERS: &[&[&str]] = &[
+    &["proptastic-cli"],
+    &["proptastic-hosts"],
+    &["proptastic-files"],
+];
 
 fn layer_of(name: &str) -> Option<usize> {
     LAYERS.iter().position(|layer| layer.contains(&name))

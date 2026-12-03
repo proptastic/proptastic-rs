@@ -1,0 +1,3 @@
+{"schema":"proptastic.manifest/v1","edition":"java","properties":[
+{"id":"SortTest#sortKeepsSize()","class":"SortTest","method":"sortKeepsSize","signature":"sortKeepsSize()","key":"SortTest#sortKeepsSize()","domains":"lists(integers[-2147483648,2147483647])[0,100]","seed":"0x2fc03457e2e24c2","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"SortTest.java","line":19}}
+]}

@@ -328,16 +328,38 @@ fn laid_out(help: &str, layout: &Value, [first, last]: [&str; 2]) {
 
 /// The places an error case runs in, each made fresh: `{dir}`, a Java project, Gradle's; `{empty}`,
 /// a directory with no build in it or above it; `{rust}`, a Cargo.toml alone; `{both}`, a pom.xml
-/// beside a Cargo.toml.
+/// beside a Cargo.toml; `{failing}`, a Gradle build whose wrapper fails before any test runs; and
+/// `{registered}`, a Gradle build whose manifest has one property.
 struct Places {
     root: PathBuf,
 }
 
-const PLACES: [(&str, &[&str]); 4] = [
-    ("dir", &["settings.gradle.kts", "gradlew"]),
+/// A wrapper that fails at once, as a build that doesn't compile does.
+const FAILING: &str = "#!/bin/sh\necho \"Compilation failed\" >&2\nexit 1\n";
+
+/// A manifest of one property, `com.example.SortTest#sortKeepsSize()`, its `forAll` on line 31.
+const MANIFEST: &str = r#"{"schema":"proptastic.manifest/v1","edition":"java","properties":[
+{"id":"com.example.SortTest#sortKeepsSize()","class":"com.example.SortTest","method":"sortKeepsSize","signature":"sortKeepsSize()","key":"com.example.SortTest#sortKeepsSize()","domains":"lists(integers)","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"com/example/SortTest.java","line":31}}
+]}
+"#;
+
+const PLACES: [(&str, &[(&str, &str)]); 6] = [
+    ("dir", &[("settings.gradle.kts", ""), ("gradlew", "")]),
     ("empty", &[]),
-    ("rust", &["Cargo.toml"]),
-    ("both", &["pom.xml", "Cargo.toml"]),
+    ("rust", &[("Cargo.toml", "")]),
+    ("both", &[("pom.xml", ""), ("Cargo.toml", "")]),
+    (
+        "failing",
+        &[("settings.gradle.kts", ""), ("gradlew", FAILING)],
+    ),
+    (
+        "registered",
+        &[
+            ("settings.gradle.kts", ""),
+            ("gradlew", FAILING),
+            ("build/proptastic/properties.json", MANIFEST),
+        ],
+    ),
 ];
 
 impl Places {
@@ -347,8 +369,8 @@ impl Places {
         for (place, files) in PLACES {
             let dir = root.join(place);
             std::fs::create_dir_all(&dir).unwrap();
-            for file in files {
-                std::fs::write(dir.join(file), "").unwrap();
+            for (file, text) in files {
+                written(&dir.join(file), text);
             }
         }
         Places {
@@ -362,6 +384,18 @@ impl Places {
             let path = self.root.join(place).display().to_string();
             text.replace(&format!("{{{place}}}"), &path)
         })
+    }
+}
+
+/// `text` written to `path`, executable when it's a script.
+fn written(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    if text.starts_with("#!") {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(path, executable).unwrap();
     }
 }
 

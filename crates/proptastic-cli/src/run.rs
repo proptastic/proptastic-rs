@@ -1,0 +1,288 @@
+//! `run`: the build's own test runner runs the properties, and the CLI makes the settings arrive
+//! and says what happened (decisions 49 and 50).
+//!
+//! 1. The manifests say which tests are properties. Before there's one, the first run runs every
+//!    test and registers the properties it finds; after, a run runs only the properties, or those
+//!    `--only` and `--at` choose, each by its exact id.
+//! 2. Each setting goes to the tests as its `PROPTASTIC_*` variable, with `PROPTASTIC_COMMANDS`
+//!    set to `proptastic`, so a failure's rerun line is this CLI's (decision 63). Every other
+//!    `PROPTASTIC_*` already set passes through.
+//! 3. The run's events are those that started since the CLI started the build (decision 61): the
+//!    summary is made from them, never from the build's output.
+//!
+//! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
+//! build failed and no property did: the build itself, or a test that isn't a property.
+
+use std::path::Path;
+use std::time::SystemTime;
+
+use proptastic_files::events::{self, Event};
+use proptastic_files::manifest;
+use proptastic_files::time::Instant;
+use proptastic_hosts::Module;
+use proptastic_hosts::gradle::Gradle;
+use proptastic_hosts::process::{self, Output, Ran, Variable};
+
+use crate::failure::{Code, Failure};
+use crate::line::Line;
+use crate::project::Project;
+use crate::select::{self, Known};
+use crate::summary::{self, Report, Style};
+use crate::{Answer, Environment};
+
+/// How the run's answer is written: `--format`'s, and whether it's in colour.
+#[derive(Debug, Clone, Copy)]
+pub struct Said<'a> {
+    pub format: &'a str,
+    pub color: bool,
+}
+
+impl Said<'_> {
+    /// Whether the answer is for a tool or an agent, as lines of JSON.
+    fn streams(&self) -> bool {
+        matches!(self.format, "agent" | "jsonl")
+    }
+}
+
+/// Runs `line`'s properties in `project`, a Gradle build, typed as `args`.
+pub fn gradle(
+    line: &Line,
+    project: &Project,
+    environment: &Environment,
+    args: &[String],
+    said: Said<'_>,
+) -> Result<Answer, Failure> {
+    let gradle = Gradle::at(
+        &project.dir,
+        environment.get("PATH"),
+        environment.get("PROPTASTIC_DIR"),
+    )
+    .ok_or_else(|| no_gradle(&project.dir))?;
+    let variables = variables(line)?;
+    let known = known(&gradle.registered())?;
+    let only = line.values("only");
+    let at = line.values("at");
+    let chosen = select::chosen(&known, &only, &at, args)?;
+    let first = known.is_empty();
+    let invocation = if first {
+        gradle.everything(&line.build)
+    } else {
+        let pairs: Vec<_> = chosen
+            .iter()
+            .map(|(module, property)| (module, property))
+            .collect();
+        gradle.only(&pairs, &line.build)
+    };
+    let shown = invocation.shown(&environment.cwd);
+    let output = if said.streams() {
+        Output::Kept
+    } else {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "proptastic: running {shown}");
+        Output::Shown
+    };
+    let start = Instant::from_system(SystemTime::now())
+        .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
+    let ran = process::run(&invocation, &variables, output)
+        .map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?;
+    if first {
+        let registered = self::known(&gradle.registered())?;
+        let found = found(&registered.iter().collect::<Vec<_>>(), start)?;
+        return answered(&found, &ran, Some(registered.len()), said, shown);
+    }
+    let found = found(&chosen, start)?;
+    answered(&found, &ran, None, said, shown)
+}
+
+/// The properties each registered module's manifest has, with the module.
+fn known(modules: &[Module]) -> Result<Vec<Known>, Failure> {
+    let mut known = Vec::new();
+    for module in modules {
+        let manifest = manifest::read(&module.files)
+            .map_err(|error| Code::Disk.with(format!("couldn't read the manifest: {error}")))?;
+        for property in manifest
+            .map(|manifest| manifest.properties)
+            .unwrap_or_default()
+        {
+            known.push((module.clone(), property));
+        }
+    }
+    Ok(known)
+}
+
+/// What the run found of each property chosen: its event, if it wrote one since `start`, with
+/// the event's line as the library wrote it.
+struct Found<'a> {
+    known: &'a Known,
+    event: Option<(Event, String)>,
+}
+
+fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Failure> {
+    let mut found = Vec::new();
+    for known in chosen {
+        let (module, property) = known;
+        let event = events::read(&module.files, &property.id)
+            .map_err(|error| Code::Disk.with(format!("couldn't read an event: {error}")))?
+            .filter(|event| event.started_since(start));
+        let line = event
+            .as_ref()
+            .and_then(|_| std::fs::read_to_string(events::file(&module.files, &property.id)).ok());
+        found.push(Found {
+            known,
+            event: event.zip(line.map(|line| line.trim().to_string())),
+        });
+    }
+    Ok(found)
+}
+
+/// The answer to a run that `ran`: the summary, or under the agent and jsonl
+/// formats the run's events a line each; and its exit, or `host-failed` when the build failed and
+/// no property did.
+fn answered(
+    found: &[Found<'_>],
+    ran: &Ran,
+    registered: Option<usize>,
+    said: Said<'_>,
+    shown: String,
+) -> Result<Answer, Failure> {
+    let mut report = Report {
+        registered,
+        ran: shown,
+        ..Report::default()
+    };
+    let mut lines = String::new();
+    for found in found {
+        let id = found.known.1.id.clone();
+        match &found.event {
+            Some((Event::Passed(passed), line)) => {
+                report.passed.push((id, (**passed).clone()));
+                lines.push_str(&format!("{line}\n"));
+            }
+            Some((Event::Failed(failed), line)) => {
+                report.failed.push((id, (**failed).clone()));
+                lines.push_str(&format!("{line}\n"));
+            }
+            _ => report.missing.push(id),
+        }
+    }
+    let stdout = if said.streams() {
+        lines
+    } else {
+        let style = Style {
+            color: said.color,
+            concise: said.format == "concise",
+        };
+        summary::render(&report, style)
+    };
+    if report.failed.is_empty() && !ran.passed() {
+        return Ok(host_failed(&report, ran, stdout, said));
+    }
+    if report.passed.is_empty() && report.failed.is_empty() {
+        return Err(nothing_ran(&report));
+    }
+    let exit = u8::from(!report.failed.is_empty());
+    Ok(Answer {
+        stdout,
+        stderr: String::new(),
+        exit,
+    })
+}
+
+/// The build failed and no property did: what's known, the build's last lines when they were
+/// kept, and the command to see it all, exit 3.
+fn host_failed(report: &Report, ran: &Ran, stdout: String, said: Said<'_>) -> Answer {
+    let headline = if report.passed.is_empty() {
+        "the build failed before any property ran.".to_string()
+    } else {
+        "the build failed, and no property did: a test that isn't a property failed, or the \
+         build did."
+            .to_string()
+    };
+    let exited = match ran.exit {
+        Some(code) => format!("It exited with {code}"),
+        None => "It was stopped by a signal".to_string(),
+    };
+    let tail = if ran.tail.is_empty() {
+        ".".to_string()
+    } else {
+        let lines: Vec<String> = ran.tail.iter().map(|line| format!("  {line}")).collect();
+        format!(". Its last lines:\n{}", lines.join("\n"))
+    };
+    let failure = Code::HostFailed.with(format!(
+        "{headline}\n{exited}{tail}\nTo see why, run it as proptastic did:\n  {}",
+        report.ran
+    ));
+    let stdout = if said.streams() {
+        format!("{stdout}{}\n", failure.event(Some("java")))
+    } else {
+        stdout
+    };
+    Answer {
+        stdout,
+        stderr: failure.rendered(),
+        exit: failure.code.exit(),
+    }
+}
+
+/// The build passed, and no property chosen wrote an event.
+fn nothing_ran(report: &Report) -> Failure {
+    if report.registered.is_some() {
+        return Code::Other.with(format!(
+            "{} ran every test, and none was a property: no test called forAll, so there's \
+             nothing for proptastic to run.",
+            report.ran
+        ));
+    }
+    Code::Other.with(format!(
+        "{} passed, and none of the properties chosen ran: {}. If they're gone or renamed, \
+         delete the manifest, properties.json, and run again to register the properties afresh.",
+        report.ran,
+        report.missing.join(", ")
+    ))
+}
+
+/// The variables the build runs with: each setting asked for, and `PROPTASTIC_COMMANDS`, so a
+/// rerun line is the CLI's; `PROPTASTIC_EVENTS` taken away, as the run is read from its events.
+fn variables(line: &Line) -> Result<Vec<Variable>, Failure> {
+    let set = |name: &str, value: &str| Variable::Set(name.to_string(), value.to_string());
+    let mut variables = vec![
+        set("PROPTASTIC_COMMANDS", "proptastic"),
+        Variable::Removed("PROPTASTIC_EVENTS".to_string()),
+    ];
+    for (option, variable) in [
+        ("seed", "PROPTASTIC_SEED"),
+        ("tries", "PROPTASTIC_TRIES"),
+        ("profile", "PROPTASTIC_PROFILE"),
+        ("color", "PROPTASTIC_COLOR"),
+    ] {
+        if let Some(value) = line.value(option) {
+            variables.push(set(variable, value));
+        }
+    }
+    if line.flag("replay") {
+        if let Some(tries) = line.value("tries") {
+            return Err(Code::OptionValue.with(format!(
+                "--replay runs no new tries, so it doesn't go with --tries={tries}: give one or \
+                 the other."
+            )));
+        }
+        variables.push(set("PROPTASTIC_TRIES", "0"));
+    }
+    if line.flag("no-shrink") {
+        variables.push(set("PROPTASTIC_SHRINK", "false"));
+    }
+    if line.flag("statistics") {
+        variables.push(set("PROPTASTIC_STATISTICS", "on"));
+    }
+    Ok(variables)
+}
+
+/// No wrapper and no Gradle on the PATH.
+fn no_gradle(dir: &Path) -> Failure {
+    Code::Other.with(format!(
+        "{} is a Gradle build, and there's no Gradle wrapper (gradlew) in it or above it, nor \
+         gradle on the PATH, to run its tests with. Add the build's wrapper, or put Gradle on the \
+         PATH, and run again.",
+        dir.display()
+    ))
+}

@@ -1,0 +1,211 @@
+//! A host's command, run: with the settings as variables, its output shown as it comes or kept,
+//! and how it exited.
+//!
+//! Shown, the build's output goes to stderr as the build writes it, so stdout holds only
+//! proptastic's summary, and Gradle's console stays live on a terminal. Kept, for a tool or an
+//! agent reading proptastic's own lines, it's read and only its last lines are held, for an error
+//! to quote. Ctrl-C reaches the build as it reaches proptastic, from the terminal.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use crate::Invocation;
+
+/// The lines of a kept output an error quotes: the last of them.
+pub const TAIL: usize = 20;
+
+/// What becomes of the build's output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// Written to stderr as it comes.
+    Shown,
+    /// Read, its last [`TAIL`] lines held.
+    Kept,
+}
+
+/// A variable a host run sets, or takes away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Variable {
+    Set(String, String),
+    Removed(String),
+}
+
+/// How the build ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ran {
+    /// Its exit status; `None` when a signal stopped it.
+    pub exit: Option<i32>,
+    /// The last lines of its output, when it was kept.
+    pub tail: Vec<String>,
+}
+
+impl Ran {
+    /// Whether the build passed.
+    pub fn passed(&self) -> bool {
+        self.exit == Some(0)
+    }
+}
+
+/// Runs `invocation` with `variables` on top of this process's own, its output as `output` says.
+/// An error is the program's, which couldn't be started.
+pub fn run(
+    invocation: &Invocation,
+    variables: &[Variable],
+    output: Output,
+) -> std::io::Result<Ran> {
+    let Some((program, rest)) = invocation.program.split_first() else {
+        return Err(std::io::Error::other("no program to run"));
+    };
+    let mut command = Command::new(program);
+    command
+        .args(rest)
+        .args(&invocation.args)
+        .current_dir(&invocation.dir)
+        .stdin(Stdio::null());
+    for variable in variables {
+        match variable {
+            Variable::Set(name, value) => command.env(name, value),
+            Variable::Removed(name) => command.env_remove(name),
+        };
+    }
+    match output {
+        Output::Shown => {
+            let status = command
+                .stdout(Stdio::from(std::io::stderr()))
+                .stderr(Stdio::inherit())
+                .status()?;
+            Ok(Ran {
+                exit: status.code(),
+                tail: Vec::new(),
+            })
+        }
+        Output::Kept => kept(&mut command),
+    }
+}
+
+/// Runs `command` with its output read from both streams at once, so neither fills and stops it,
+/// and its last lines held.
+fn kept(command: &mut Command) -> std::io::Result<Ran> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
+    let readers: Vec<_> = [
+        child
+            .stdout
+            .take()
+            .map(|out| Box::new(out) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|err| Box::new(err) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|stream| {
+        let tail = Arc::clone(&tail);
+        std::thread::spawn(move || hold(stream, &tail))
+    })
+    .collect();
+    let status = child.wait()?;
+    for reader in readers {
+        let _ = reader.join();
+    }
+    let tail = tail
+        .lock()
+        .map(|held| held.iter().cloned().collect())
+        .unwrap_or_default();
+    Ok(Ran {
+        exit: status.code(),
+        tail,
+    })
+}
+
+/// Reads `stream` to its end, keeping its last [`TAIL`] lines in `tail`.
+fn hold(stream: Box<dyn Read + Send>, tail: &Mutex<VecDeque<String>>) {
+    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        if let Ok(mut held) = tail.lock() {
+            if held.len() == TAIL {
+                held.pop_front();
+            }
+            held.push_back(line);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn sh(script: &str) -> Invocation {
+        Invocation {
+            program: vec!["sh".into(), "-c".into(), script.into()],
+            args: vec![],
+            dir: PathBuf::from("."),
+        }
+    }
+
+    #[test]
+    fn a_kept_output_holds_its_last_lines_from_both_streams() {
+        let ran = run(
+            &sh("i=0; while [ $i -lt 30 ]; do echo out $i; i=$((i+1)); done; echo err >&2; exit 3"),
+            &[],
+            Output::Kept,
+        )
+        .unwrap();
+        assert_eq!(ran.exit, Some(3));
+        assert!(!ran.passed());
+        assert_eq!(ran.tail.len(), TAIL);
+        assert!(ran.tail.contains(&"err".to_string()));
+        assert!(ran.tail.contains(&"out 29".to_string()));
+        assert!(!ran.tail.contains(&"out 0".to_string()));
+    }
+
+    #[test]
+    fn the_variables_are_set_and_taken_away() {
+        let variables = [
+            Variable::Set("PROPTASTIC_COMMANDS".into(), "proptastic".into()),
+            Variable::Removed("HOME".into()),
+        ];
+        let ran = run(
+            &sh("echo \"$PROPTASTIC_COMMANDS:${HOME:-none}\""),
+            &variables,
+            Output::Kept,
+        )
+        .unwrap();
+        assert!(ran.passed());
+        assert_eq!(ran.tail, vec!["proptastic:none".to_string()]);
+    }
+
+    #[test]
+    fn a_shown_output_ends_with_the_exit_and_no_lines_held() {
+        let ran = run(&sh("exit 0"), &[], Output::Shown).unwrap();
+        assert_eq!(
+            ran,
+            Ran {
+                exit: Some(0),
+                tail: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn a_program_that_isnt_there_is_an_error() {
+        let missing = Invocation {
+            program: vec!["/no/such/gradlew".into()],
+            args: vec![],
+            dir: PathBuf::from("."),
+        };
+        assert!(run(&missing, &[], Output::Shown).is_err());
+        let none = Invocation {
+            program: vec![],
+            args: vec![],
+            dir: PathBuf::from("."),
+        };
+        assert!(run(&none, &[], Output::Kept).is_err());
+    }
+}
