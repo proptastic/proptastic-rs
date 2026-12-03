@@ -1,0 +1,70 @@
+# Searching for longer
+
+A run tries each property a hundred times or so, at random. Some bugs need an input with a shape
+random tries almost never draw: a header whose first four bytes are a magic number, the third of
+five nested options set. `proptastic fuzz` searches for as long as you give it, the corpus first,
+and stops at the first counterexample.
+
+When it can start its worker, the search is coverage-guided: the worker runs on the tests' own
+class path and JVM, with proptastic's agent counting the branches the code under test reaches in
+`--cover`'s packages (by default the properties' test classes' packages), and it keeps and changes
+the inputs that reach a branch none before them did. So it climbs into the code rather than
+sampling around its entrance. It needs a test JDK of 24 or later, and `proptastic-fuzz` and
+`proptastic-agent` at the project's proptastic version. Otherwise it runs the build in rounds, a
+fresh seed each, and its first line says it isn't coverage-guided, and why.
+
+It never says a property passed: a search that finds nothing says what it searched.
+
+Each output below was captured from a real search of a header reader (Gradle, JDK 25) that
+divides by a version byte only the magic bytes `CA FE BA BE` reach, and `tests/fuzz.rs` holds the
+command to it, replaying what that search said and left.
+
+## A counterexample
+
+```sh
+proptastic fuzz --for=20s --only=anyBytesReadAsAHeaderOrNone
+```
+
+<!-- output: found -->
+```text
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTest#anyBytesReadAsAHeaderOrNone  counterexample c93dee444
+    anyBytesReadAsAHeaderOrNone failed after 3,702 tries of a search (seed 0xfd2d4d6aa748afa4)
+      shrunk counterexample: bytes = [202, 254, 186, 190, 0, 0]
+                     pin it: .example(List.of(202, 254, 186, 190, 0, 0))
+                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xfd2d4d6aa748afa4
+
+ Next: proptastic example c93dee444 · or propose: proptastic example c93dee444 --propose --reason="<why>"
+
+ Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
+
+searched 1.0s · 3,702 tries · 5 of 41 branches in codec · found c93dee444
+```
+
+## Nothing found
+
+```sh
+proptastic fuzz --for=4s
+```
+
+<!-- output: nothing -->
+```text
+searched 1.0s · 384,470 tries · 5 of 41 branches in codec · nothing found
+```
+
+## Host rounds
+
+On a test JDK below 24 the agent can't run, so `fuzz` runs the build in rounds instead:
+
+```sh
+proptastic fuzz --for=20s --only=aShortHeaderIsNone
+```
+
+<!-- output: rounds -->
+```text
+ ! host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24
+ Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
+
+searched 1.0s · 45.6M tries · nothing found
+```

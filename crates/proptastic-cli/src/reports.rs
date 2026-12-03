@@ -153,6 +153,7 @@ pub fn json(report: &Report, sources: &Sources<'_>, exit: u8, previous: Option<&
         "overridden": report.overridden.iter().map(|o| o.event()).collect::<Vec<_>>(),
         "warnings": report.warnings,
         "changes": previous.map(|previous| changes(&properties, previous)),
+        "fuzz": report.fuzz,
         "properties": properties,
     })
 }

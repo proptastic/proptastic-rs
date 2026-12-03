@@ -63,6 +63,24 @@
         }
       }
     },
+    "fuzz": {
+      "type": ["object", "null"],
+      "description": "What `fuzz` searched, on a fuzz run's report; absent or `null` on `run`'s (decision 56).",
+      "required": ["guided", "durationMs", "tries", "kept", "hangs", "crashes"],
+      "properties": {
+        "guided": { "type": "boolean", "description": "Whether the search was coverage-guided, by a worker with the agent, rather than rounds of the host." },
+        "why": { "type": ["string", "null"], "description": "Why it ran host rounds, when it did." },
+        "cover": { "type": ["string", "null"], "description": "The packages coverage was added to, as the agent was given them." },
+        "durationMs": { "type": "integer", "minimum": 0, "description": "How long it searched." },
+        "tries": { "type": "integer", "minimum": 0, "description": "Inputs tried, across every property." },
+        "valid": { "type": ["integer", "null"], "minimum": 0, "description": "Tries no filter or assumption rejected; `null` in host rounds." },
+        "branchesReached": { "type": ["integer", "null"], "minimum": 0, "description": "Branches reached in the covered packages; `null` in host rounds." },
+        "branchesLoaded": { "type": ["integer", "null"], "minimum": 0, "description": "Branches in the covered classes loaded, of which `branchesReached` were reached; `null` in host rounds." },
+        "kept": { "type": "integer", "minimum": 0, "description": "Inputs the search kept: a count of inputs, never coverage." },
+        "hangs": { "type": "array", "items": { "type": "string" }, "description": "Each input that ran past its limit, as the file it was written to." },
+        "crashes": { "type": "array", "items": { "type": "string" }, "description": "Each input running when a worker ended, as the file it was written to." }
+      }
+    },
     "warnings": { "type": "array", "items": { "type": "string" }, "description": "What else the person should know, as the human formats' `!` lines say it." },
     "changes": {
       "description": "What changed since the last report in the same place, by the manifest's ids; `null` when there was none to compare with.",

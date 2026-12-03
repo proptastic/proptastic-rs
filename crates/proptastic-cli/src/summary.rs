@@ -44,6 +44,8 @@ pub struct Report {
     pub asked_reports: Vec<crate::reports::Asked>,
     pub files: std::path::PathBuf,
     pub reports: Vec<String>,
+    /// What `fuzz` searched, for the report's `fuzz`; `None` on `run`.
+    pub fuzz: Option<serde_json::Value>,
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.

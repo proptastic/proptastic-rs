@@ -1,0 +1,4 @@
+{"schema":"proptastic.manifest/v1","edition":"java","properties":[
+{"id":"codec.HeaderTest#aShortHeaderIsNone()","class":"codec.HeaderTest","method":"aShortHeaderIsNone","signature":"aShortHeaderIsNone()","key":"codec.HeaderTest#aShortHeaderIsNone()","domains":"lists(integers[0,255])[0,5]","seed":"0x1cb66fc00bb85fa5","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"codec/HeaderTest.java","line":21},"task":null},
+{"id":"codec.HeaderTest#anyBytesReadAsAHeaderOrNone()","class":"codec.HeaderTest","method":"anyBytesReadAsAHeaderOrNone","signature":"anyBytesReadAsAHeaderOrNone()","key":"codec.HeaderTest#anyBytesReadAsAHeaderOrNone()","domains":"lists(integers[0,255])[6,12]","seed":"0x4b4120dc1e56ccfd","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"codec/HeaderTest.java","line":15},"task":null}
+]}

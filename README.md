@@ -19,7 +19,8 @@ its build files. `proptastic run` runs a Gradle or Maven build's properties, as
 [docs/run.md](docs/run.md) shows, `proptastic explain` says what a run knows of each, as [docs/explain.md](docs/explain.md) shows,
 `proptastic example` keeps a counterexample as an `.example(…)`, as
 [docs/example.md](docs/example.md) shows, and `proptastic corpus` shows, merges and prunes the
-inputs kept, as [docs/corpus.md](docs/corpus.md) shows; `fuzz` says its own work isn't built yet. Nothing
+inputs kept, as [docs/corpus.md](docs/corpus.md) shows, and `proptastic fuzz` searches for longer,
+coverage-guided where its worker runs, as [docs/fuzz.md](docs/fuzz.md) shows. Nothing
 here is released or promised.
 
 ## What it will do
@@ -27,7 +28,7 @@ here is released or promised.
 | Command | Job |
 |---|---|
 | `proptastic run` | Runs the properties through the build's own test runner, with the settings asked for, and summarises them |
-| `proptastic fuzz --for=30m` | Searches for a counterexample within a time budget, corpus first; a random search, not coverage-guided |
+| `proptastic fuzz --for=30m` | Searches for a counterexample within a time budget, corpus first; coverage-guided where its worker runs, else rounds of the build |
 | `proptastic example ID` | Pins a saved counterexample as an `.example(…)`, or proposes it for a person to accept |
 | `proptastic explain PROPERTY` | Says everything the last run knows of a property |
 | `proptastic corpus` | Shows, merges and prunes the inputs kept |

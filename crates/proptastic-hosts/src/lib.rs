@@ -18,6 +18,7 @@ use proptastic_files::manifest::{self, Property};
 pub mod gradle;
 pub mod maven;
 pub mod process;
+pub mod runtime;
 
 /// A build tool that runs a project's tests: where proptastic's files are in each module, and the
 /// commands that run every test or only the properties chosen, forced to run where the build would
@@ -40,6 +41,15 @@ pub trait Host {
         whole: &[Whole],
         build: &[String],
     ) -> Invocation;
+    /// What `module`'s test task `task` (its default without one) runs its tests on, its classes
+    /// compiled: the JVM, `fallback` when the build doesn't say one, and the class path. Why not,
+    /// when the build can't say.
+    fn test_runtime(
+        &self,
+        module: &Module,
+        task: Option<&str>,
+        fallback: &Path,
+    ) -> Result<runtime::TestRuntime, String>;
 }
 
 /// A test class run whole, so that a property added to it since the manifest was written runs and

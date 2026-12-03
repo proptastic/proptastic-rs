@@ -33,7 +33,10 @@ pub enum Code {
     UnknownProperty,
     NoPropertyAt,
     UnknownOutcome,
+    FixedSeed,
     HostFailed,
+    FailedBeforeSearch,
+    InputHung,
     NotProposed,
     NotThere,
     PinRefused,
@@ -63,7 +66,10 @@ impl Code {
         Code::UnknownProperty,
         Code::NoPropertyAt,
         Code::UnknownOutcome,
+        Code::FixedSeed,
         Code::HostFailed,
+        Code::FailedBeforeSearch,
+        Code::InputHung,
         Code::NotProposed,
         Code::NotThere,
         Code::PinRefused,
@@ -92,7 +98,10 @@ impl Code {
             Code::UnknownProperty => "unknown-property",
             Code::NoPropertyAt => "no-property-at",
             Code::UnknownOutcome => "unknown-outcome",
+            Code::FixedSeed => "fixed-seed",
             Code::HostFailed => "host-failed",
+            Code::FailedBeforeSearch => "failed-before-search",
+            Code::InputHung => "input-hung",
             Code::NotProposed => "not-proposed",
             Code::NotThere => "not-there",
             Code::PinRefused => "pin-refused",
@@ -107,7 +116,7 @@ impl Code {
     pub fn exit(self) -> u8 {
         match self {
             Code::Internal => 4,
-            Code::HostFailed => 3,
+            Code::HostFailed | Code::FailedBeforeSearch | Code::InputHung => 3,
             Code::NotProposed
             | Code::NotThere
             | Code::PinRefused
@@ -247,7 +256,7 @@ mod tests {
         for code in Code::ALL {
             let exit = match code {
                 Code::Internal => 4,
-                Code::HostFailed => 3,
+                Code::HostFailed | Code::FailedBeforeSearch | Code::InputHung => 3,
                 Code::NotProposed
                 | Code::NotThere
                 | Code::PinRefused

@@ -67,8 +67,9 @@ Formatting is rustfmt's, with its defaults: that is the spec, not taste.
   first, then the pull request that moves the pin, back to back.
 - **The code changes only when a person says so.** `example` pins a counterexample on a person's
   word; CI and agents propose.
-- **Say what it isn't.** `fuzz` is a long random search, corpus first, not coverage-guided, and
-  says so; a corpus count never poses as coverage.
+- **Say what it isn't.** `fuzz` says which search it ran: coverage-guided by its worker, counting
+  branches reached over branches loaded, or host rounds, and why; a corpus count never poses as
+  coverage, and a search that finds nothing never says a property passed.
 - **Errors end in commands.** An error is `proptastic: ` and one sentence naming what's wrong in
   the user's words, then the command to run, with the user's values, on stderr, exit 2.
 - **Never name a private project** in the repository, a commit or a pull request.

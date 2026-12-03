@@ -1,0 +1,45 @@
+use super::*;
+
+#[test]
+fn a_duration_is_read_in_its_unit() {
+    assert_eq!(duration("500ms"), Duration::from_millis(500));
+    assert_eq!(duration("90s"), Duration::from_secs(90));
+    assert_eq!(duration("30m"), Duration::from_secs(1_800));
+    assert_eq!(duration("2h"), Duration::from_secs(7_200));
+}
+
+#[test]
+fn cover_is_written_as_the_agent_takes_it() {
+    assert_eq!(covered("com.example, org/x/,"), "com/example/,org/x/");
+    assert_eq!(covered(""), "");
+}
+
+#[test]
+fn what_was_searched_is_said_never_a_pass() {
+    let plan = Plan {
+        chosen: Vec::new(),
+        budget: None,
+        tries: None,
+        workers: 1,
+        cover: "com/example/,org/x/".to_string(),
+        live: live::Style::None,
+    };
+    let mut searched = Searched {
+        tries: 2_100_000,
+        reached: Some(1_204),
+        loaded: Some(3_977),
+        elapsed: Duration::from_secs(31 * 60),
+        ..Searched::default()
+    };
+    assert_eq!(
+        said(&searched, &plan),
+        "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · nothing found"
+    );
+    searched.found = Some(("A#b()".into(), None));
+    searched.loaded = Some(0);
+    searched.tries = 1;
+    assert_eq!(
+        said(&searched, &plan),
+        "searched 31m · 1 try · found a counterexample of A#b()"
+    );
+}

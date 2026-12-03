@@ -64,16 +64,20 @@ const COMMANDS: &[Command] = &[
         name: "fuzz",
         page: "fuzz",
         synopsis: "proptastic fuzz [DIR] [OPTIONS]",
-        summary: "Search for a counterexample for as long as you allow: a random search, the \
-                  corpus first, not coverage-guided",
-        detail: "It runs the build in rounds, a fresh seed each, and stops when the time runs \
-                 out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never \
-                 says a property passed.",
+        summary: "Search for a counterexample for as long as you allow, the corpus first: \
+                  coverage-guided when its worker runs, else rounds of the build, and it says \
+                  which",
+        detail: "Coverage-guided, its worker runs on the tests' own class path with the agent \
+                 counting the branches --cover's packages reach, and says how many of those \
+                 loaded were reached; without a worker it can start, it runs the build in \
+                 rounds, a fresh seed each, and says why on its first line. It stops when the \
+                 time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. \
+                 It never says a property passed.",
         exits: "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a \
                 mistake in the command, the environment or a file, or a build proptastic couldn't \
                 read; 3 when a pinned example or saved counterexample failed before the search \
-                began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the \
-                corpus is kept.",
+                began, or an input hung; 4 when proptastic itself went wrong; 130 when stopped \
+                with Ctrl-C; the corpus is kept.",
         takes_id: false,
         examples: &[
             "proptastic fuzz --for=30m",
@@ -216,6 +220,29 @@ const OPTIONS: &[CliOption] = &[
         commands: &["fuzz"],
         environment: "",
         example: "proptastic fuzz --for=30m",
+    },
+    CliOption {
+        name: "cover",
+        value: "PACKAGES",
+        kind: Kind::Value,
+        group: "Settings",
+        choices: &[],
+        help: "The packages coverage-guided fuzz counts branches in, comma-separated; the \
+               properties' test classes' packages when not given",
+        commands: &["fuzz"],
+        environment: "",
+        example: "proptastic fuzz --for=30m --cover=com/example/codec",
+    },
+    CliOption {
+        name: "workers",
+        value: "N",
+        kind: Kind::Value,
+        group: "Settings",
+        choices: &[],
+        help: "How many workers search at once, each on its own properties; 1 when not given",
+        commands: &["fuzz"],
+        environment: "",
+        example: "proptastic fuzz --for=1h --workers=4",
     },
     CliOption {
         name: "replay",
@@ -435,7 +462,7 @@ const EXIT_CODES: &[Entry] = &[
         name: "3",
         meaning: "The build, or a test that isn't a property, failed before any property ran; \
                   for fuzz, a pinned example or saved counterexample failed before the search \
-                  began",
+                  began, or an input hung",
         detail: "",
     },
     Entry {

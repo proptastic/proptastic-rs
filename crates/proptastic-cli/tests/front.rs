@@ -47,19 +47,21 @@ fn the_version_and_the_help_are_on_stdout() {
 }
 
 #[test]
-fn a_command_not_built_yet_says_so_with_its_edition() {
+fn fuzz_before_any_run_says_to_run_first_with_its_edition() {
     let gradle = project("gradle", &["settings.gradle.kts", "gradlew"]);
-    let explain = proptastic(
+    let fuzz = proptastic(
         &["fuzz", &gradle.display().to_string()],
         &[("PROPTASTIC_FORMAT", "jsonl")],
     );
-    assert_eq!(explain.status.code(), Some(2));
-    assert_eq!(
-        text(&explain.stderr),
-        "proptastic: proptastic fuzz isn't built yet: it comes with proptastic for Java 1.0, \
-         and this proptastic only reads the command line.\n"
+    assert_eq!(fuzz.status.code(), Some(2));
+    assert!(
+        text(&fuzz.stderr).starts_with(
+            "proptastic: fuzz searches the properties a run has registered, and none has here yet."
+        ),
+        "{}",
+        text(&fuzz.stderr)
     );
-    let event: serde_json::Value = serde_json::from_str(text(&explain.stdout).trim()).unwrap();
+    let event: serde_json::Value = serde_json::from_str(text(&fuzz.stdout).trim()).unwrap();
     assert_eq!(event["code"], "other");
     assert_eq!(event["edition"], "java");
     std::fs::remove_dir_all(gradle).ok();
