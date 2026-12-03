@@ -153,7 +153,12 @@ mod tests {
     #[test]
     fn a_kept_output_holds_its_last_lines_from_both_streams() {
         let ran = run(
-            &sh("i=0; while [ $i -lt 30 ]; do echo out $i; i=$((i+1)); done; echo err >&2; exit 3"),
+            // The streams are read at once, so the line on stderr comes after a pause, once
+            // stdout's are read: the tail is in the order the lines were read.
+            &sh(
+                "i=0; while [ $i -lt 30 ]; do echo out $i; i=$((i+1)); done; sleep 1; \
+                 echo err >&2; exit 3",
+            ),
             &[],
             Output::Kept,
         )
