@@ -24,7 +24,10 @@ fn a_long_form_line_has_its_label_dim_and_a_line_after_it_none() {
 fn facts_line_up_on_their_colons_and_hang_their_later_lines() {
     let facts: Vec<Fact> = vec![
         ("input", vec!["steps:".into(), "add(1)".into()]),
-        ("how sure", vec!["0 of 1 try".into(), "    the tries: 1".into()]),
+        (
+            "how sure",
+            vec!["0 of 1 try".into(), "    the tries: 1".into()],
+        ),
     ];
     assert_eq!(
         aligned(&facts, false),
