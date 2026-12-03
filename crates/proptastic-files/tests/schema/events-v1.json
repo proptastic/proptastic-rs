@@ -4,7 +4,7 @@
   "title": "proptastic events, v1",
   "description": "One event, a JSON object on a line of its own, keyed on its `reason`. The library writes each property's last event to `events/<property>.json` in its directory (PROPTASTIC_DIR, else proptastic's directory in the build's output), replacing the one before: `property-passed` or `property-failed`. The CLI writes `run-failed` as the last line of its output under `--format=agent` or `jsonl` when it can't run. Within v1, events only gain fields, reasons and enum values: read what you know, and ignore a field or an event you don't.",
   "type": "object",
-  "required": ["schema", "edition", "reason"],
+  "required": ["schema", "reason"],
   "properties": {
     "schema": { "$ref": "#/$defs/schema" },
     "edition": { "$ref": "#/$defs/edition" },
@@ -34,7 +34,7 @@
     },
     "edition": {
       "enum": ["java", "rust", "swift"],
-      "description": "Which edition wrote the event."
+      "description": "Which edition wrote the event, or which the CLI ran: every `property-passed` and `property-failed` has it, and a `run-failed` once the CLI has chosen an edition (decision 68)."
     },
     "property": {
       "type": "string",
@@ -293,7 +293,10 @@
       "required": ["schema", "reason", "code", "message", "help", "exitCode", "rendered"],
       "properties": {
         "schema": { "$ref": "#/$defs/schema" },
-        "edition": { "$ref": "#/$defs/edition" },
+        "edition": {
+          "$ref": "#/$defs/edition",
+          "description": "The edition the CLI chose for the project, by `--edition` or from what it found there. Absent when the CLI failed before it chose one, as for a mistake in the command or no project found: then no edition was involved (decision 68)."
+        },
         "reason": { "const": "run-failed" },
         "code": {
           "type": "string",

@@ -80,7 +80,9 @@ pub fn fingerprint(shape: &str) -> String {
     hex16(&format!("proptastic.domains/v1 {shape}"))
 }
 
-/// An entry's name: the first 16 hex digits of the SHA-256 of its `choices=` line.
+/// An entry's name, without `.txt`: the first 16 hex digits of the SHA-256 of its `choices=` line,
+/// the choices' text as written (`counterexamples.corpusNames` in the contract). A name is read
+/// from its file, never worked out again, so this is for an entry being saved.
 pub fn hash(choices: &Choices) -> String {
     hex16(&format!("choices={}", choices.text()))
 }
@@ -135,19 +137,23 @@ pub fn read_kept(dir: &Path) -> Result<Kept, Error> {
     })
 }
 
-/// An entry file's text, `None` when it holds no choices it can read.
+/// An entry file's text, `None` when it holds no choices it can read: none, or choices that break
+/// their grammar ([`crate::choices`]). A carriage return before a line feed is taken.
 pub fn entry(hash: &str, text: &str) -> Option<Entry> {
     let field = |name: &str| {
         text.lines()
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
             .find_map(|line| line.strip_prefix(name))
-            .map(str::trim)
     };
     let choices = Choices::parse(field("choices=")?).ok()?;
     Some(Entry {
         hash: hash.to_string(),
         choices,
-        domain: field("domain=").unwrap_or_default().to_string(),
-        input: field("input=").unwrap_or_default().replace("\\n", "\n"),
+        domain: field("domain=").unwrap_or_default().trim().to_string(),
+        input: field("input=")
+            .unwrap_or_default()
+            .trim()
+            .replace("\\n", "\n"),
     })
 }
 
@@ -195,6 +201,9 @@ mod tests {
         assert_eq!((bare.domain.as_str(), bare.input.as_str()), ("", ""));
         assert_eq!(super::entry("x", "domain=1\n"), None);
         assert_eq!(super::entry("x", "choices=a\n"), None);
+        assert_eq!(super::entry("x", "choices= 0/1\n"), None);
+        let crlf = super::entry("x", "choices=0/1\r\ndomain=3f1c\r\n").unwrap();
+        assert_eq!((crlf.choices.text(), crlf.domain.as_str()), ("0/1", "3f1c"));
     }
 
     #[test]

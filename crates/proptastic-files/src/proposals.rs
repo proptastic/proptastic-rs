@@ -21,8 +21,11 @@
 //!     reason: 'the empty list after a remove'
 //! ```
 //!
-//! The contract names what a proposal carries but gives the file no schema yet; these keys are its
-//! words, and `example --propose` will write them.
+//! The file is the contract's `proptastic.proposals/v1` (decision 68), whose schema describes the
+//! document as it reads. [`write`] writes it as that decision says: a `- id:` line, then the other
+//! keys in the schema's order, each value in single quotes with a quote inside doubled, but `id`
+//! and `found`, which need none; `at` and `code` together, or neither. [`parse`] reads more than
+//! that, leniently: a key it doesn't know is skipped, as within v1 a proposal only gains keys.
 
 use std::path::Path;
 
@@ -55,6 +58,59 @@ pub struct Proposal {
     pub seed: String,
     /// Why this input belongs in the spec, as `--reason` said.
     pub reason: String,
+}
+
+/// The first line [`write`] writes.
+pub const HEADER: &str =
+    "# Examples proposed for a person to accept: proptastic example ID --accept";
+
+/// The text of the proposals file holding `proposals`, `None` when there are none: a file with no
+/// proposals is deleted, not left empty.
+pub fn write(proposals: &[Proposal]) -> Option<String> {
+    if proposals.is_empty() {
+        return None;
+    }
+    let mut text = format!("{HEADER}\nproposals:\n");
+    for proposal in proposals {
+        text.push_str(&format!("  - id: {}\n", proposal.id));
+        let mut line = |key: &str, value: String| text.push_str(&format!("    {key}: {value}\n"));
+        line("property", quoted(&proposal.property));
+        if let Some(at) = &proposal.at {
+            line("at", quoted(&format!("{}:{}", at.path, at.line)));
+            line("code", quoted(&proposal.code));
+        }
+        line("pin", quoted(&proposal.pin));
+        line("counterexample", quoted(&proposal.counterexample));
+        line("found", proposal.found.clone());
+        line("when", quoted(&proposal.when));
+        line("seed", quoted(&proposal.seed));
+        line("reason", quoted(&proposal.reason));
+    }
+    Some(text)
+}
+
+/// `value` in single quotes, a quote inside doubled. A line break can't be carried there on one
+/// line, so a value with one is in double quotes, with `\n`, `\r`, `\t`, `\"` and `\\` escaped,
+/// as [`parse`] reads it.
+fn quoted(value: &str) -> String {
+    if !value.contains(['\n', '\r']) {
+        return format!("'{}'", value.replace('\'', "''"));
+    }
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// The proposals of the project in `project`, none when there's no file.
@@ -178,6 +234,7 @@ fn unescaped(text: &str) -> Result<String, String> {
         }
         match chars.next() {
             Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
             Some('t') => out.push('\t'),
             Some(escaped @ ('"' | '\\')) => out.push(escaped),
             other => {
@@ -263,6 +320,72 @@ proposals:
             said("  - id: \"tab\\\"\n"),
             "line 1: `\\` isn't an escape proptastic reads"
         );
+    }
+
+    fn sorted() -> Proposal {
+        Proposal {
+            id: "c4f1a2b9e".into(),
+            property: "com.example.SortTest#sortKeepsSize()".into(),
+            at: Some(At {
+                path: "com/example/SortTest.java".into(),
+                line: 14,
+            }),
+            code: "forAll(lists(integers()))".into(),
+            pin: ".example(List.of(0, 0))".into(),
+            counterexample: "xs = [0, 0]".into(),
+            found: "run".into(),
+            when: "2026-12-02T21:24:13.120Z".into(),
+            seed: "0x4ccaeb5ee21ede08".into(),
+            reason: "it's the empty list after a remove".into(),
+        }
+    }
+
+    #[test]
+    fn proposals_are_written_in_the_schemas_order_and_quoting() {
+        let line_broken = Proposal {
+            id: "c00000001".into(),
+            property: "A#b()".into(),
+            counterexample: "push(1)\npop() = \"1\"\t\\\r".into(),
+            found: "fuzz".into(),
+            ..sorted()
+        };
+        let line_broken = Proposal {
+            at: None,
+            ..line_broken
+        };
+        let text = write(&[sorted(), line_broken.clone()]).unwrap();
+        assert_eq!(
+            text,
+            format!(
+                "{HEADER}
+proposals:
+  - id: c4f1a2b9e
+    property: 'com.example.SortTest#sortKeepsSize()'
+    at: 'com/example/SortTest.java:14'
+    code: 'forAll(lists(integers()))'
+    pin: '.example(List.of(0, 0))'
+    counterexample: 'xs = [0, 0]'
+    found: run
+    when: '2026-12-02T21:24:13.120Z'
+    seed: '0x4ccaeb5ee21ede08'
+    reason: 'it''s the empty list after a remove'
+  - id: c00000001
+    property: 'A#b()'
+    pin: '.example(List.of(0, 0))'
+    counterexample: \"push(1)\\npop() = \\\"1\\\"\\t\\\\\\r\"
+    found: fuzz
+    when: '2026-12-02T21:24:13.120Z'
+    seed: '0x4ccaeb5ee21ede08'
+    reason: 'it''s the empty list after a remove'
+"
+            )
+        );
+        let line_broken = Proposal {
+            code: String::new(),
+            ..line_broken
+        };
+        assert_eq!(parse(&text).unwrap(), vec![sorted(), line_broken]);
+        assert_eq!(write(&[]), None, "no proposals, no file");
     }
 
     #[test]

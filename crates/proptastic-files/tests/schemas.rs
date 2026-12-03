@@ -1,5 +1,5 @@
-//! The readers are held to the schemas in proptastic's contract, `proptastic.events/v1` and
-//! `proptastic.manifest/v1`. `tests/schema` keeps a copy of each, whose SHA-256 must be the one
+//! The readers are held to the schemas in proptastic's contract, `proptastic.events/v1`,
+//! `proptastic.manifest/v1` and `proptastic.proposals/v1`, and the proposals' writer too. `tests/schema` keeps a copy of each, whose SHA-256 must be the one
 //! the pinned contract gives (`contract/v1.json`'s `schemas`), so moving the pin past a schema's
 //! change fails here until the copy, and the readers, follow it.
 //!
@@ -8,12 +8,13 @@
 //! level, whose fields are its reasons' (`allOf`), and an event's `reason` must be one of those
 //! the schema knows. So a fixture with a field or reason the schema doesn't know fails, and so
 //! does one that the readers would read without keeping a field: each fixture is read, written
-//! back, and must be what it was.
+//! back, and must be what it was. The proposals' schema is closed as well, so what the writer
+//! writes carries the keys it asks for, in their forms, and no others.
 //!
 //! The fixtures are the Java library's own files (`tests/fixtures/java`, made by
 //! `SortProperties.java` there at proptastic 292e4a4), and events written by hand for what that
 //! run didn't reach: a model followed, threads, a flaky counterexample from the corpus, and the
-//! CLI's `run-failed`.
+//! CLI's `run-failed`, once it has chosen an edition and before (decision 68).
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
@@ -23,7 +24,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use proptastic_files::events::{self, Event};
-use proptastic_files::manifest;
+use proptastic_files::manifest::{self, At};
+use proptastic_files::proposals::{self, Proposal};
 use serde_json::{Map, Value};
 use sha2::Digest;
 
@@ -153,7 +155,7 @@ fn written_back(event: &Event) -> Value {
 #[test]
 fn the_schemas_are_the_contracts() {
     let contract = contract();
-    for name in ["events", "manifest"] {
+    for name in ["events", "manifest", "proposals"] {
         let copy = std::fs::read(here().join(format!("tests/schema/{name}-v1.json"))).unwrap();
         let hash = format!("{:x}", sha2::Sha256::digest(&copy));
         assert_eq!(
@@ -254,4 +256,106 @@ fn the_java_manifest_is_the_closed_schemas_and_read_whole() {
         .unwrap();
     let kept: BTreeSet<&String> = value["properties"][0].as_object().unwrap().keys().collect();
     assert_eq!(kept, fields.keys().collect(), "the fixture has every field");
+}
+
+/// One proposal as `example --propose` makes it, with a line break in its counterexample.
+fn proposed(at: Option<At>) -> Proposal {
+    Proposal {
+        id: "c4f1a2b9e".into(),
+        property: "com.example.StackTest#popUndoesPush()".into(),
+        code: at
+            .as_ref()
+            .map(|_| "forAll(commands())".into())
+            .unwrap_or_default(),
+        at,
+        pin: ".example(List.of(push(1), pop()))".into(),
+        counterexample: "push(1)\npop() = 'one'".into(),
+        found: "fuzz".into(),
+        when: "2026-12-02T21:24:13.120Z".into(),
+        seed: "0x4ccaeb5ee21ede08".into(),
+        reason: "a pop after a push, as the bug report had it".into(),
+    }
+}
+
+/// The proposals file's text as the document it reads as, each proposal's keys as the text has
+/// them and the values as the reader reads them; and each proposal's keys in the text's order.
+fn as_document(text: &str) -> (Value, Vec<Vec<String>>) {
+    let read = proposals::parse(text).unwrap();
+    let mut keys: Vec<Vec<String>> = Vec::new();
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let line = line.trim_start();
+        if line.starts_with("- ") {
+            keys.push(Vec::new());
+        }
+        let key = line.trim_start_matches("- ").split_once(':').unwrap().0;
+        if let Some(last) = keys.last_mut() {
+            last.push(key.to_string());
+        }
+    }
+    let items = read.iter().zip(&keys).map(|(proposal, keys)| {
+        let at = proposal
+            .at
+            .as_ref()
+            .map(|at| format!("{}:{}", at.path, at.line));
+        let fields = keys.iter().map(|key| {
+            let value = match key.as_str() {
+                "id" => proposal.id.clone(),
+                "property" => proposal.property.clone(),
+                "at" => at.clone().unwrap(),
+                "code" => proposal.code.clone(),
+                "pin" => proposal.pin.clone(),
+                "counterexample" => proposal.counterexample.clone(),
+                "found" => proposal.found.clone(),
+                "when" => proposal.when.clone(),
+                "seed" => proposal.seed.clone(),
+                "reason" => proposal.reason.clone(),
+                other => panic!("the writer wrote a key the reader doesn't know: {other}"),
+            };
+            (key.clone(), Value::from(value))
+        });
+        Value::Object(fields.collect())
+    });
+    let document = serde_json::json!({ "proposals": items.collect::<Vec<_>>() });
+    (document, keys)
+}
+
+/// The proposal's keys in the order the schema's text lists them, which is the order they're
+/// written in (decision 68): `serde_json` keeps an object's keys sorted, so it's read from the text.
+fn schemas_order() -> Vec<String> {
+    let raw = std::fs::read_to_string(here().join("tests/schema/proposals-v1.json")).unwrap();
+    let def = &raw[raw.find("\"proposal\": {").unwrap()..];
+    let schema = schema("proposals");
+    let mut keys: Vec<(usize, String)> = schema["$defs"]["proposal"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|key| (def.find(&format!("\"{key}\": {{")).unwrap(), key.clone()))
+        .collect();
+    keys.sort();
+    keys.into_iter().map(|(_, key)| key).collect()
+}
+
+#[test]
+fn what_the_proposals_writer_writes_is_the_closed_schemas() {
+    let validator = validator("proposals");
+    let at = At {
+        path: "com/example/StackTest.java".into(),
+        line: 21,
+    };
+    let written = proposals::write(&[proposed(Some(at)), proposed(None)]).unwrap();
+    let (document, keys) = as_document(&written);
+    let wrong = errors(&validator, &document);
+    assert!(wrong.is_empty(), "{written}\n{wrong:#?}");
+    assert_eq!(keys[0], schemas_order(), "every key, in the schema's order");
+    let second = &document["proposals"][1];
+    assert!(second.get("at").is_none() && second.get("code").is_none());
+    let mut wrong_id = document.clone();
+    wrong_id["proposals"][0]["id"] = "C4F1A2B9E".into();
+    assert!(!errors(&validator, &wrong_id).is_empty());
+    let mut no_reason = document;
+    no_reason["proposals"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("reason");
+    assert!(!errors(&validator, &no_reason).is_empty());
 }

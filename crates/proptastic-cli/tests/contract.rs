@@ -7,7 +7,12 @@
 //! synopses, summaries, exits and options; each option's form, choices, variables and commands; the
 //! CLI's own variables; the exit codes; each error code it raises and its exit; the help's layout,
 //! proptastic's and each command's; and each of the contract's `errorCases`, run as a person would
-//! type it, to its exit, code and first line.
+//! type it, to its exit, code and first line, its `run-failed` event the events schema's.
+//!
+//! It also holds the files' readers to the contract's counterexamples section, its `goldenIds`
+//! binding (E23): each golden id, worked out by the reader of a saved counterexample's file; each
+//! golden corpus entry's name; and each of the choices' text examples read and written back, and
+//! each text it refuses refused.
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
@@ -19,6 +24,8 @@ use std::process::{Command, Output};
 
 use proptastic_cli::Proptastic;
 use proptastic_cli::failure::Code;
+use proptastic_files::choices::Choices;
+use proptastic_files::{corpus, counterexamples};
 use regex::Regex;
 use serde_json::Value;
 use sha2::Digest;
@@ -372,6 +379,7 @@ fn each_error_case_ends_as_the_contract_says() {
     let cases = contract["errorCases"].as_array().unwrap();
     assert!(!cases.is_empty(), "the contract has its error cases");
     let places = Places::new();
+    let events = events_schema();
     for case in cases {
         let id = text(&case["id"]);
         let args: Vec<String> = strings(&case["args"])
@@ -390,7 +398,7 @@ fn each_error_case_ends_as_the_contract_says() {
         let stderr = String::from_utf8_lossy(&run.stderr);
         let exit = run.status.code().map(i64::from);
         assert_eq!(exit, case["exit"].as_i64(), "{id}: {stderr}");
-        let event = run_failed(id, &run);
+        let event = run_failed(id, &run, &events);
         assert_eq!(event["code"], case["code"], "{id}");
         if let Some(message) = case["message"].as_str() {
             assert_eq!(text(&event["message"]), places.put(message), "{id}");
@@ -398,13 +406,21 @@ fn each_error_case_ends_as_the_contract_says() {
     }
 }
 
-/// The `run-failed` event that ends `run`'s stdout, with every field the events schema asks of it,
-/// and the words stderr has.
-fn run_failed(id: &str, run: &Output) -> Value {
+/// The events schema, as the files' crate keeps its copy at the pin's hash.
+fn events_schema() -> jsonschema::Validator {
+    let schema = read("crates/proptastic-files/tests/schema/events-v1.json");
+    jsonschema::validator_for(&serde_json::from_str(&schema).unwrap()).unwrap()
+}
+
+/// The `run-failed` event that ends `run`'s stdout, the events schema's, and with the words stderr
+/// has. Before it chose an edition the CLI names none (decision 68).
+fn run_failed(id: &str, run: &Output, events: &jsonschema::Validator) -> Value {
     let stdout = String::from_utf8_lossy(&run.stdout);
     let last = stdout.lines().last();
     let event: Value = serde_json::from_str(last.unwrap_or_default())
         .unwrap_or_else(|error| panic!("{id}: no event on stdout ({error}): {stdout}"));
+    let wrong: Vec<String> = events.iter_errors(&event).map(|e| e.to_string()).collect();
+    assert!(wrong.is_empty(), "{id}: {event}: {wrong:#?}");
     assert_eq!(event["schema"], "proptastic.events/v1", "{id}");
     assert_eq!(event["reason"], "run-failed", "{id}");
     let exit = run.status.code().map(i64::from);
@@ -419,4 +435,77 @@ fn run_failed(id: &str, run: &Output) -> Value {
         assert!(known.contains(&applicability), "{id}: {applicability}");
     }
     event
+}
+
+/// The case of the contract's counterexamples section that `what` names, for a failure's message.
+fn what(entry: &Value) -> String {
+    format!("{} ({})", text(&entry["what"]), entry)
+}
+
+#[test]
+fn each_golden_id_is_the_one_a_saved_counterexample_gets() {
+    let contract = contract();
+    let golden = contract["counterexamples"]["ids"]["golden"]
+        .as_array()
+        .unwrap();
+    assert!(!golden.is_empty(), "the contract has its golden ids");
+    for entry in golden {
+        let choices = text(&entry["choices"]);
+        let file = format!("seed=1\nchoices={choices}\n");
+        let saved = counterexamples::parse(&file, Path::new("golden.txt")).unwrap();
+        let property = text(&entry["property"]);
+        assert_eq!(
+            saved.id_or_computed(property),
+            text(&entry["id"]),
+            "{}",
+            what(entry)
+        );
+        assert_eq!(saved.choices.to_string(), choices, "{}", what(entry));
+        let kept = format!("id={}\n{file}", text(&entry["id"]));
+        let saved = counterexamples::parse(&kept, Path::new("golden.txt")).unwrap();
+        assert_eq!(saved.id_or_computed("renamed#since()"), text(&entry["id"]));
+    }
+}
+
+#[test]
+fn each_golden_corpus_name_is_the_one_an_entry_gets() {
+    let contract = contract();
+    let golden = contract["counterexamples"]["corpusNames"]["golden"]
+        .as_array()
+        .unwrap();
+    assert!(!golden.is_empty(), "the contract has its golden names");
+    for entry in golden {
+        let choices = Choices::parse(text(&entry["choices"])).unwrap();
+        let name = format!("{}.txt", corpus::hash(&choices));
+        assert_eq!(name, text(&entry["name"]), "{}", what(entry));
+    }
+}
+
+#[test]
+fn each_choices_example_is_read_and_written_back_and_each_refused_text_refused() {
+    let contract = contract();
+    let section = &contract["counterexamples"]["choices"];
+    let examples = section["examples"].as_array().unwrap();
+    assert!(!examples.is_empty(), "the contract has its examples");
+    for example in examples {
+        let given = text(&example["text"]);
+        let read = Choices::parse(given).unwrap_or_else(|error| panic!("{example}: {error}"));
+        let values: Vec<String> = read.choices().iter().map(|c| c.value.to_string()).collect();
+        let bounds: Vec<String> = read.choices().iter().map(|c| c.bound.to_string()).collect();
+        assert_eq!(values, strings(&example["values"]), "{example}");
+        assert_eq!(bounds, strings(&example["bounds"]), "{example}");
+        let writes = example["writes"].as_str().unwrap_or(given);
+        assert_eq!(read.to_string(), writes, "{example}");
+        assert_eq!(read.text(), given, "the text as written, which ids hash");
+    }
+    let refused = strings(&section["refused"]);
+    assert!(!refused.is_empty(), "the contract has texts it refuses");
+    for given in refused {
+        assert!(Choices::parse(&given).is_err(), "{given:?} is refused");
+        let file = format!("id=c00000000\nseed=1\nchoices={given}\n");
+        let saved = counterexamples::parse(&file, Path::new("refused.txt"));
+        assert!(saved.is_err(), "a counterexample with {given:?} is refused");
+        let entry = format!("proptastic.corpus/v1\nchoices={given}\n");
+        assert_eq!(corpus::entry("refused", &entry), None, "{given:?}");
+    }
 }
