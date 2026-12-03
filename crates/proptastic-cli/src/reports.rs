@@ -1,7 +1,8 @@
 //! proptastic's own report of a run (decision 76), apart from the build's test report: Surefire,
 //! Gradle's HTML and an IDE show a property as one pass or one stack trace, and what proptastic
 //! knows is lost there. `--report=KIND[:PATH]`, repeated, says which to write: `json`, `html` or
-//! `sarif`, each into `report/` in proptastic's directory unless a path follows, or `none`.
+//! `sarif`, each into `report/` in proptastic's directory unless a path follows, or `none`; by
+//! default the JSON and the HTML.
 //!
 //! The JSON, `report.json`, is `proptastic.report/v1`: the run, and each property the run chose or
 //! registered with its verdict, its event as the library wrote it, the counterexample saved for it
@@ -19,8 +20,13 @@ use crate::line::Line;
 use crate::select::{self, Known};
 use crate::summary::Report;
 
-/// The report's file name, in its directory.
+/// Each report's file name, in its directory.
 pub const JSON: &str = "report.json";
+pub const HTML: &str = "index.html";
+pub const SARIF: &str = "report.sarif";
+
+pub mod html;
+pub mod sarif;
 
 /// The directory reports go in, within proptastic's directory.
 pub const DIR: &str = "report";
@@ -32,15 +38,14 @@ pub struct Asked {
     pub path: Option<PathBuf>,
 }
 
-/// The reports `line` asks for: by default the JSON; none with `none`. A kind not built yet is
-/// said, before anything runs.
+/// The reports `line` asks for: by default the JSON and the HTML; none with `none`.
 pub fn asked(line: &Line) -> Result<Vec<Asked>, Failure> {
     let given = line.values("report");
     if given.is_empty() {
-        return Ok(vec![Asked {
-            kind: "json",
-            path: None,
-        }]);
+        return Ok(["json", "html"]
+            .into_iter()
+            .map(|kind| Asked { kind, path: None })
+            .collect());
     }
     let mut reports = Vec::new();
     for value in given {
@@ -48,18 +53,29 @@ pub fn asked(line: &Line) -> Result<Vec<Asked>, Failure> {
             Some((kind, path)) => (kind, Some(PathBuf::from(path))),
             None => (value, None),
         };
-        match kind {
+        let kind = match kind {
             "none" => return Ok(Vec::new()),
-            "json" => reports.push(Asked { kind: "json", path }),
+            "json" => "json",
+            "html" => "html",
+            "sarif" => "sarif",
             other => {
                 return Err(Code::OptionValue.with(format!(
-                    "--report={other} isn't built yet: this proptastic writes the JSON report, \
-                     report.json. To write it:\n  proptastic run --report=json"
+                    "--report takes json, html, sarif or none, not {other}"
                 )));
             }
-        }
+        };
+        reports.push(Asked { kind, path });
     }
     Ok(reports)
+}
+
+/// The file each kind is written to in the report directory, unless a path follows it.
+fn file_name(kind: &str) -> &'static str {
+    match kind {
+        "html" => HTML,
+        "sarif" => SARIF,
+        _ => JSON,
+    }
 }
 
 /// What the report is built from beyond the summary's report: the line, the properties the
@@ -75,19 +91,33 @@ pub struct Sources<'a> {
 /// written, as typed from where the CLI runs. A report that can't be written is a warning, never
 /// a failed run.
 pub fn write(reports: &[Asked], report: &mut Report, sources: &Sources<'_>, exit: u8) {
+    if reports.is_empty() {
+        return;
+    }
+    let place = |asked: &Asked| match &asked.path {
+        Some(path) => sources.cwd.join(path),
+        None => sources.files.join(DIR).join(file_name(asked.kind)),
+    };
+    // The JSON it replaces, to say what changed: where this run writes its JSON, or the default.
+    let json_file = reports
+        .iter()
+        .find(|asked| asked.kind == "json")
+        .map_or_else(|| sources.files.join(DIR).join(JSON), place);
+    let previous = std::fs::read_to_string(&json_file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let value = json(report, sources, exit, previous.as_ref());
     for asked in reports {
-        let file = match &asked.path {
-            Some(path) => sources.cwd.join(path),
-            None => sources.files.join(DIR).join(JSON),
+        let file = place(asked);
+        let text = match asked.kind {
+            "html" => html::page(&value),
+            "sarif" => format!("{:#}\n", sarif::document(&value)),
+            _ => format!("{value:#}\n"),
         };
-        let previous = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        let value = json(report, sources, exit, previous.as_ref());
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&file, format!("{value:#}\n")));
+            .and_then(|()| std::fs::write(&file, text));
         match written {
             Ok(()) => report.reports.push(shown(&file, sources.cwd)),
             Err(error) => report.warnings.push(format!(
