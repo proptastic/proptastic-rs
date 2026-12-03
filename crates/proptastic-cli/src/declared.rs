@@ -329,7 +329,7 @@ const OPTIONS: &[CliOption] = &[
         choices: &["json", "html", "sarif", "none"],
         help: "proptastic's own report of the run, beside the build's test report: json, html \
                or sarif, each into report/ in proptastic's directory unless a path follows the \
-               kind, or none; json when not given",
+               kind, or none; json and html when not given",
         commands: &["run", "fuzz"],
         environment: "",
         example: "--report=json",

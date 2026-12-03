@@ -229,7 +229,7 @@ proptastic corpus --merge=ci-corpus
 
 ### `--report`
 
-`--report=KIND[:PATH]`, for [`fuzz`](#fuzz), [`run`](#run). proptastic's own report of the run, beside the build's test report: json, html or sarif, each into report/ in proptastic's directory unless a path follows the kind, or none; json when not given. One of `json`, `html`, `sarif`, `none`.
+`--report=KIND[:PATH]`, for [`fuzz`](#fuzz), [`run`](#run). proptastic's own report of the run, beside the build's test report: json, html or sarif, each into report/ in proptastic's directory unless a path follows the kind, or none; json and html when not given. One of `json`, `html`, `sarif`, `none`.
 
 ```sh
 proptastic fuzz --report=json
