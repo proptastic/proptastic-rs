@@ -37,7 +37,7 @@ pub fn search(
         notes: vec![note],
         ..Searched::default()
     };
-    let mut live = Live::new(plan.live, plan.budget);
+    let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let began = Instant::now();
     loop {
         let left = plan.budget.map_or(super::SLICE, |budget| {
@@ -52,7 +52,7 @@ pub fn search(
             searching: format!("a round of {}", super::live::elapsed(round)),
             ..Now::default()
         });
-        if one_round(plan, host, asked, round, &mut searched)? {
+        if one_round(plan, host, asked, round, &mut searched)? || tastic_terminal::stopping() {
             break;
         }
     }
@@ -106,7 +106,7 @@ fn one_round(
             _ => {}
         }
     }
-    if !any && !ran.passed() {
+    if !any && !ran.passed() && !tastic_terminal::stopping() {
         searched.host_failed = Some(ran.tail);
         return Ok(true);
     }

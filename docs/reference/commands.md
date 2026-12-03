@@ -23,7 +23,7 @@ proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 
 **Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
-**Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.
+**Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
 
 ## fuzz
 
@@ -293,6 +293,7 @@ proptastic fuzz --for=30m --progress=counter
 - `FORCE_COLOR`: Colour where auto wouldn't.
 - `TERM`: dumb means no colour and no live block.
 - `CI`: Makes pr the default profile; example refuses to pin or accept.
+- `PROPTASTIC_TERM_PROGRESS`: Whether fuzz shows its progress in the terminal's tab, true or false, over what the terminal says of itself.
 
 ## Exit codes
 
@@ -301,4 +302,4 @@ proptastic fuzz --for=30m --progress=counter
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
 - **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began, or an input hung.
 - **4**: proptastic itself went wrong.
-- **130**: fuzz was stopped with Ctrl-C; the corpus is kept.
+- **130**: fuzz or run was stopped with Ctrl-C: fuzz stops its search, says what it searched and keeps the corpus; run stops the build.

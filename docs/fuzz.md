@@ -53,6 +53,20 @@ proptastic fuzz --for=4s
 searched 1.0s · 384,470 tries · 5 of 41 branches in codec · nothing found
 ```
 
+## Stopping it
+
+Without `--for`, it searches until you stop it. The first Ctrl-C tells the worker to stop, and
+`fuzz` says what it searched and exits 130; the corpus is kept. A second Ctrl-C ends it at once.
+
+```sh
+proptastic fuzz --only=aShortHeaderIsNone
+```
+
+<!-- output: ctrl-c -->
+```text
+searched 1.0s · 500 tries · 6 of 41 branches in codec · stopped with Ctrl-C, nothing found
+```
+
 ## Host rounds
 
 On a test JDK below 24 the agent can't run, so `fuzz` runs the build in rounds instead:

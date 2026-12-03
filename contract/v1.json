@@ -263,7 +263,7 @@
     ]
   },
   "commands": [
-    { "name": "run", "synopsis": "proptastic run [DIR] [OPTIONS] [-- BUILD-ARGUMENTS]", "summary": "Run the properties with the build's own test runner, with the settings asked for, and summarise them", "exits": { "0": "Every property passed", "1": "A property has a counterexample", "2": "A mistake in the command, the environment or a file, or a build proptastic couldn't read", "3": "The build, or a test that isn't a property, failed before any property ran", "4": "proptastic itself went wrong" }, "options": ["--profile", "--seed", "--tries", "--only", "--at", "--replay", "--no-shrink", "--statistics", "--report", "--format", "--color", "--edition"] },
+    { "name": "run", "synopsis": "proptastic run [DIR] [OPTIONS] [-- BUILD-ARGUMENTS]", "summary": "Run the properties with the build's own test runner, with the settings asked for, and summarise them", "exits": { "0": "Every property passed", "1": "A property has a counterexample", "2": "A mistake in the command, the environment or a file, or a build proptastic couldn't read", "3": "The build, or a test that isn't a property, failed before any property ran", "4": "proptastic itself went wrong", "130": "Stopped with Ctrl-C: the build was stopped, and nothing it left is reported" }, "options": ["--profile", "--seed", "--tries", "--only", "--at", "--replay", "--no-shrink", "--statistics", "--report", "--format", "--color", "--edition"] },
     { "name": "fuzz", "synopsis": "proptastic fuzz [DIR] [OPTIONS]", "summary": "Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which", "exits": { "0": "The time ran out and nothing was found", "1": "A counterexample", "2": "A mistake in the command, the environment or a file, or a build proptastic couldn't read", "3": "A pinned example or saved counterexample failed before the search began, or an input hung", "4": "proptastic itself went wrong", "130": "Stopped with Ctrl-C; the corpus is kept" }, "options": ["--for", "--tries", "--only", "--at", "--cover", "--workers", "--progress", "--report", "--format", "--color", "--edition"] },
     { "name": "explain", "synopsis": "proptastic explain [PROPERTY [OUTCOME]] [DIR]", "summary": "Everything known of one property, or of one of its outcomes, from the last run; with none, every property known", "exits": { "0": "Whatever it finds: it explains, it doesn't judge", "2": "No such property or outcome, or no project", "4": "proptastic itself went wrong" }, "options": ["--at", "--format", "--color", "--edition"] },
     { "name": "example", "synopsis": "proptastic example [ID] [DIR] [OPTIONS]", "summary": "Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting", "exits": { "0": "Pinned, proposed, accepted, removed or pruned, or the list shown", "1": "A refusal that did nothing, or a pinned line that didn't compile, which was taken out again", "2": "A mistake in the command, the environment or a file", "4": "proptastic itself went wrong" }, "options": ["--propose", "--reason", "--accept", "--remove", "--prune", "--format", "--color", "--edition"] },
@@ -300,7 +300,8 @@
     { "variable": "NO_COLOR", "takes": "anything not empty", "concept": "no colour, unless --color says otherwise" },
     { "variable": "FORCE_COLOR", "takes": "anything not empty", "concept": "colour where `auto` wouldn't" },
     { "variable": "TERM", "takes": "`dumb` means no colour and no live block", "concept": "the terminal" },
-    { "variable": "CI", "takes": "anything not empty", "concept": "makes `pr` the default profile; `example` refuses to pin or accept" }
+    { "variable": "CI", "takes": "anything not empty", "concept": "makes `pr` the default profile; `example` refuses to pin or accept" },
+    { "variable": "PROPTASTIC_TERM_PROGRESS", "takes": "`true` or `false`", "concept": "whether fuzz shows its progress in the terminal's tab, over what the terminal says of itself; `CARGO_TERM_PROGRESS_TERM_INTEGRATION` after it" }
   ],
   "exitCodes": {
     "0": "Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked",
@@ -308,7 +309,7 @@
     "2": "A mistake in the command, a file or the environment, or a build proptastic couldn't read",
     "3": "The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began, or an input hung",
     "4": "proptastic itself went wrong",
-    "130": "fuzz was stopped with Ctrl-C; the corpus is kept"
+    "130": "fuzz or run was stopped with Ctrl-C: fuzz stops its search, says what it searched and keeps the corpus; run stops the build"
   },
   "errors": [
     { "code": "unknown-command", "exit": 2, "mutastic": true, "concept": "a command proptastic doesn't have" },

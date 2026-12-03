@@ -138,8 +138,10 @@ fn hosted(
     let began = std::time::Instant::now();
     let start = Instant::from_system(SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
-    let ran = process::run(&invocation, &variables, output)
-        .map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?;
+    let ran = match caught(&invocation, &variables, output) {
+        Ok(_) if tastic_terminal::stopping() => return Ok(stopped(args)),
+        ran => ran.map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?,
+    };
     let after = self::known(&host.registered())?;
     let report = Report {
         registered: first.then_some(after.len()),
@@ -408,6 +410,36 @@ fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
         stdout,
         stderr: failure.rendered(),
         exit: failure.code.exit(),
+    }
+}
+
+/// `invocation` run, the first Ctrl-C stopping the build, which the CLI waits for; a second ends
+/// the CLI at once.
+fn caught(
+    invocation: &proptastic_hosts::Invocation,
+    variables: &[Variable],
+    output: Output,
+) -> std::io::Result<Ran> {
+    tastic_terminal::catch_interrupts(true);
+    let ran = process::run(invocation, variables, output);
+    tastic_terminal::catch_interrupts(false);
+    ran
+}
+
+/// Ctrl-C stopped the build: nothing it left is reported, exit 130.
+fn stopped(args: &[String]) -> Answer {
+    let typed: Vec<String> = args
+        .iter()
+        .map(|arg| proptastic_hosts::option_quoted(arg))
+        .collect();
+    let shown = format!("proptastic {}", typed.join(" "));
+    Answer {
+        stdout: String::new(),
+        stderr: format!(
+            "proptastic: stopped with Ctrl-C, so the build was stopped and nothing it left is \
+             reported. To run it again:\n  {shown}\n"
+        ),
+        exit: 130,
     }
 }
 

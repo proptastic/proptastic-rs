@@ -62,6 +62,8 @@ pub struct Now {
 /// The line on stderr, drawn as the style says.
 pub struct Live {
     style: Style,
+    /// Whether the terminal's tab shows the progress too (OSC 9;4).
+    tab: bool,
     began: Instant,
     budget: Option<Duration>,
     last: Instant,
@@ -74,12 +76,20 @@ impl Live {
         let now = Instant::now();
         Live {
             style,
+            tab: false,
             began: now,
             budget,
             last: now,
             frame: 0,
             drawn: false,
         }
+    }
+
+    /// The progress shown in the terminal's tab too, where `tab` says the terminal draws it and
+    /// the line is drawn in place.
+    pub fn with_tab(mut self, tab: bool) -> Live {
+        self.tab = tab && matches!(self.style, Style::Bar | Style::Counter);
+        self
     }
 
     /// How long since the search began.
@@ -111,17 +121,44 @@ impl Live {
                     &format!("{} {bar}{line}", glyphs::SPINNER[self.frame]),
                     columns(),
                 );
-                let _ = write!(std::io::stderr(), "\r\x1b[2K{drawn}");
+                let _ = write!(std::io::stderr(), "\r\x1b[2K{drawn}{}", self.tab_drawn());
                 self.drawn = true;
             }
         }
     }
 
-    /// Takes the line away, before the answer.
+    /// Takes the line away, before the answer, and the tab's progress.
     pub fn clear(&mut self) {
         if self.drawn {
-            let _ = write!(std::io::stderr(), "\r\x1b[2K");
+            let cleared = if self.tab {
+                tastic_terminal::TAB_CLEARED
+            } else {
+                ""
+            };
+            let _ = write!(std::io::stderr(), "\r\x1b[2K{cleared}");
+            tastic_terminal::tab_shown(false);
             self.drawn = false;
+        }
+    }
+
+    /// The tab's progress now: how much of `--for` has gone, or busy without an end.
+    fn tab_drawn(&self) -> String {
+        if !self.tab {
+            return String::new();
+        }
+        tastic_terminal::tab_shown(true);
+        match self.budget {
+            Some(budget) => {
+                let done = self.elapsed().as_secs_f64() / budget.as_secs_f64().max(0.001);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a share clamped to 0..=100 fits a byte"
+                )]
+                let percent = (done.clamp(0.0, 1.0) * 100.0).round() as u8;
+                format!("\x1b]9;4;1;{percent}\x1b\\")
+            }
+            None => "\x1b]9;4;3;0\x1b\\".to_string(),
         }
     }
 
@@ -143,6 +180,14 @@ impl Live {
         }
         parts.join(" · ")
     }
+}
+
+/// Whether the terminal's tab draws progress: as `PROPTASTIC_TERM_PROGRESS` says, else Cargo's
+/// variable, else what the terminal says of itself.
+pub fn tab(environment: &Environment) -> bool {
+    tastic_terminal::tab_progress_for("PROPTASTIC_TERM_PROGRESS", |name| {
+        environment.get(name).map(str::to_string)
+    })
 }
 
 /// The terminal's width, `COLUMNS`', else 100.
@@ -247,12 +292,27 @@ mod tests {
             (Style::Bar, None),
             (Style::Counter, None),
         ] {
-            let mut drawn = Live::new(style, budget);
+            let mut drawn = Live::new(style, budget).with_tab(true);
             drawn.show(&Now::default());
             assert!(drawn.drawn);
             drawn.clear();
             assert!(!drawn.drawn);
         }
         assert!(columns() > 20);
+        assert!(tab(&Environment::with(&[(
+            "PROPTASTIC_TERM_PROGRESS",
+            "true"
+        )])));
+        assert!(!tab(&Environment::with(&[
+            ("PROPTASTIC_TERM_PROGRESS", "false"),
+            ("WT_SESSION", "1")
+        ])));
+        assert_eq!(
+            Live::new(Style::Bar, Some(Duration::from_secs(1)))
+                .with_tab(true)
+                .tab_drawn(),
+            "\x1b]9;4;1;0\x1b\\"
+        );
+        assert_eq!(Live::new(Style::None, None).with_tab(true).tab_drawn(), "");
     }
 }

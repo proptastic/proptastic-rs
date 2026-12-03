@@ -32,7 +32,10 @@ mutastic-swift takes mutastic's core, and moved to a tag before a release
 - `tastic-output`: colour roles, glyphs, escaping, help's layout, close names, the progress bar
   and heartbeat, the events' envelope.
 - `tastic-terminal`: the terminal's width, keys and Ctrl-C, the family's one crate with unsafe
-  code. Taken with `fuzz`.
+  code. `run` and `fuzz` catch the first Ctrl-C with it (`catch_interrupts`): `run` waits for the
+  build to stop and exits 130; `fuzz` sends its workers `STOP`, says what it searched and exits
+  130. A second Ctrl-C ends either at once. `fuzz` shows its progress in the terminal's tab
+  where `tab_progress_for` says the terminal draws it, `PROPTASTIC_TERM_PROGRESS` first.
 
 `proptastic-cli`'s `Proptastic` (`declared.rs`) gives its words to `tastic-cli` through
 `Declaring`: its name, its tagline, its five commands and their options, its variables and exit

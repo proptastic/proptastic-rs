@@ -64,8 +64,9 @@ pub struct Plan<'a> {
     pub workers: usize,
     /// `--cover`, or the properties' test classes' packages, as the agent takes them.
     pub cover: String,
-    /// How the search shows it's going.
+    /// How the search shows it's going, and whether the terminal's tab shows it too.
     pub live: live::Style,
+    pub tab: bool,
 }
 
 /// What a search did, of every property it searched.
@@ -94,6 +95,8 @@ pub struct Searched {
     pub ran: String,
     /// The build failed in a round, and no property did: its last lines.
     pub host_failed: Option<Vec<String>>,
+    /// Whether Ctrl-C stopped it.
+    pub stopped: bool,
 }
 
 /// Searches `asked`'s properties.
@@ -111,13 +114,16 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
     let plan = plan(asked, &known)?;
     let started = proptastic_files::time::Instant::from_system(std::time::SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
+    // The first Ctrl-C stops the search, which says what it searched; a second ends it at once.
+    tastic_terminal::catch_interrupts(true);
     let searched = match guided::ready(&plan, host.as_ref(), asked) {
         Ok(workers) => guided::search(&plan, workers, asked),
-        Err(why) => {
-            fixed_seed(&plan, asked)?;
-            rounds::search(&plan, host.as_ref(), asked, &why)
-        }
-    }?;
+        Err(why) => fixed_seed(&plan, asked)
+            .and_then(|()| rounds::search(&plan, host.as_ref(), asked, &why)),
+    };
+    tastic_terminal::catch_interrupts(false);
+    let mut searched = searched?;
+    searched.stopped = tastic_terminal::stopping();
     answered(
         &searched,
         &plan,
@@ -159,6 +165,7 @@ fn plan<'a>(asked: &Asked<'_>, known: &'a [Known]) -> Result<Plan<'a>, Failure> 
         workers,
         cover,
         live: live::Style::asked(line.value("progress"), asked.environment),
+        tab: live::tab(asked.environment),
     })
 }
 
@@ -276,7 +283,11 @@ fn answered(
             searched.ran
         )));
     }
-    let exit = u8::from(searched.found.is_some());
+    let exit = match (&searched.found, searched.stopped) {
+        (Some(_), _) => 1,
+        (None, true) => 130,
+        (None, false) => 0,
+    };
     let mut report = report(searched, plan, host, asked, started);
     report.asked_reports = wanted;
     let known: Vec<Known> = plan.chosen.iter().map(|known| (*known).clone()).collect();
@@ -461,6 +472,7 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
     parts.push(match &searched.found {
         Some((_, Some(id))) => format!("found {id}"),
         Some((property, None)) => format!("found a counterexample of {property}"),
+        None if searched.stopped => "stopped with Ctrl-C, nothing found".to_string(),
         None => "nothing found".to_string(),
     });
     parts.join(" · ")

@@ -8,7 +8,7 @@
       "synopsis": "proptastic run [DIR] [OPTIONS] [-- BUILD-ARGUMENTS]",
       "summary": "Run the properties with the build's own test runner, with the settings asked for, and summarise them",
       "detail": "Each option that is a setting reaches the tests as its PROPTASTIC_ variable, and every PROPTASTIC_ variable already set passes through. Words after -- go to the build as they are.",
-      "exits": "0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.",
+      "exits": "0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.",
       "takesCounterexampleId": false,
       "examples": [
         {
@@ -684,6 +684,11 @@
       "name": "CI",
       "meaning": "Makes pr the default profile; example refuses to pin or accept",
       "detail": ""
+    },
+    {
+      "name": "PROPTASTIC_TERM_PROGRESS",
+      "meaning": "Whether fuzz shows its progress in the terminal's tab, true or false, over what the terminal says of itself",
+      "detail": ""
     }
   ],
   "exitCodes": [
@@ -714,7 +719,7 @@
     },
     {
       "name": "130",
-      "meaning": "fuzz was stopped with Ctrl-C; the corpus is kept",
+      "meaning": "fuzz or run was stopped with Ctrl-C: fuzz stops its search, says what it searched and keeps the corpus; run stops the build",
       "detail": ""
     }
   ]

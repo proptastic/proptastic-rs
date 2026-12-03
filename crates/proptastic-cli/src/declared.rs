@@ -52,7 +52,8 @@ const COMMANDS: &[Command] = &[
         exits: "0 when every property passed; 1 when a property has a counterexample; 2 for a \
                 mistake in the command, the environment or a file, or a build proptastic couldn't \
                 read; 3 when the build, or a test that isn't a property, failed before any \
-                property ran; 4 when proptastic itself went wrong.",
+                property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: \
+                the build was stopped, and nothing it left is reported.",
         takes_id: false,
         examples: &[
             "proptastic run",
@@ -436,6 +437,12 @@ const ENVIRONMENT: &[Entry] = &[
         meaning: "Makes pr the default profile; example refuses to pin or accept",
         detail: "",
     },
+    Entry {
+        name: "PROPTASTIC_TERM_PROGRESS",
+        meaning: "Whether fuzz shows its progress in the terminal's tab, true or false, over what \
+                  the terminal says of itself",
+        detail: "",
+    },
 ];
 
 /// The exit codes, as the contract words them (`exitCodes`): mutastic's meanings, and fuzz's 130.
@@ -472,7 +479,8 @@ const EXIT_CODES: &[Entry] = &[
     },
     Entry {
         name: "130",
-        meaning: "fuzz was stopped with Ctrl-C; the corpus is kept",
+        meaning: "fuzz or run was stopped with Ctrl-C: fuzz stops its search, says what it \
+                  searched and keeps the corpus; run stops the build",
         detail: "",
     },
 ];

@@ -439,3 +439,83 @@ fn a_seed_fixed_in_a_chain_or_a_bad_option_is_refused() {
     assert_eq!(workers.status.code(), Some(2));
     assert!(stderr(&workers).contains("--workers takes how many workers search at once"));
 }
+
+/// `proptastic` with `args` in `dir`, sent Ctrl-C's signal once `started` is there in `dir`, then
+/// `after` more.
+fn interrupted(
+    dir: &Path,
+    (args, env): (&[&str], &[(&str, &str)]),
+    started: &str,
+    after: std::time::Duration,
+) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command.args(args).current_dir(dir);
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
+        command.env_remove(name);
+    }
+    command
+        .env_remove("JAVA_HOME")
+        .env("HOME", dir.join("home"))
+        .envs(env.iter().copied())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let child = command.spawn().unwrap();
+    for _ in 0..400 {
+        if dir.join(started).exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(after);
+    let sent = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn ctrl_c_stops_the_search_which_says_what_it_searched() {
+    let dir = project("ctrl-c", "25");
+    let stopped = interrupted(
+        &dir,
+        (
+            &["fuzz", "--only=aShortHeaderIsNone", "--report=none"],
+            &[("FAKE_WORKER", "stop")],
+        ),
+        "fuzzed.txt",
+        std::time::Duration::from_millis(500),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    documented("ctrl-c", &stdout(&stopped));
+    assert!(
+        steady(&stdout(&stopped))
+            .ends_with("searched 1.0s · 500 tries · 6 of 41 branches in codec · stopped with Ctrl-C, nothing found\n"),
+        "{}",
+        stdout(&stopped)
+    );
+}
+
+#[test]
+fn ctrl_c_stops_a_run_and_says_how_to_run_it_again() {
+    let dir = project("run-ctrl-c", "25");
+    let stopped = interrupted(
+        &dir,
+        (
+            &["run", "--only=aShortHeaderIsNone"],
+            &[("FAKE_SLEEP", "2")],
+        ),
+        "host-args.txt",
+        std::time::Duration::from_millis(200),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    assert!(
+        stderr(&stopped).ends_with(
+            "proptastic: stopped with Ctrl-C, so the build was stopped and nothing it left is \
+             reported. To run it again:\n  proptastic run --only=aShortHeaderIsNone\n"
+        ),
+        "{}",
+        stderr(&stopped)
+    );
+}
