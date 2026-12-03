@@ -1,0 +1,1 @@
+{"schema":"proptastic.events/v1","edition":"java","reason":"property-passed","property":"SortTest#holdsAgain","run":"dc5fe34939b29598","started":"2026-12-03T06:28:46.492Z","tries":100,"discarded":0,"seed":"0x55285bacf9393c52","corpus":0,"profile":"local","statistics":{},"durationMs":2,"howSure":{"passed":100,"unit":"tries","bound":0.029513049607039932}}

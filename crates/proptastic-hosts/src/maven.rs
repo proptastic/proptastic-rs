@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::Property;
 
-use crate::{Host, Invocation, Module};
+use crate::{Host, Invocation, Module, Whole};
 
 /// Where proptastic writes in a module, unless `PROPTASTIC_DIR` says.
 pub const FILES: &str = "target/proptastic";
@@ -99,13 +99,13 @@ impl Maven {
         }
     }
 
-    /// Whether `property` runs under Failsafe: the manifest says `verify` ran it (decision 75);
-    /// or, in a manifest written before it said, the build has Failsafe and the property's class
-    /// is named as Failsafe's tests are.
-    pub fn integration(&self, property: &Property) -> bool {
-        match property.task.as_deref() {
+    /// Whether a test of `class` runs under Failsafe: its `task`, as the manifest says, is
+    /// `verify` (decision 75); or, where the manifest doesn't say, the build has Failsafe and the
+    /// class is named as Failsafe's tests are.
+    pub fn integration(&self, task: Option<&str>, class: &str) -> bool {
+        match task {
             Some(task) => task == "verify",
-            None => self.failsafe && matches_any(FAILSAFE, &class_file(&property.class)),
+            None => self.failsafe && matches_any(FAILSAFE, &class_file(class)),
         }
     }
 
@@ -160,12 +160,31 @@ impl Host for Maven {
     }
 
     /// `test -Dtest=…`, or `verify` with `-Dit.test=…` too when a property chosen is Failsafe's;
-    /// `-Dtest='!*'` then when none is Surefire's.
-    fn only(&self, chosen: &[(&Module, &Property)], build: &[String]) -> Invocation {
-        let (integration, unit): (Vec<&Property>, Vec<&Property>) = chosen
-            .iter()
-            .map(|(_, property)| *property)
-            .partition(|property| self.integration(property));
+    /// `-Dtest='!*'` then when none is Surefire's. A class run whole is named alone.
+    fn only(
+        &self,
+        chosen: &[(&Module, &Property)],
+        whole: &[Whole],
+        build: &[String],
+    ) -> Invocation {
+        let mut unit: Vec<(&str, Option<&str>)> = Vec::new();
+        let mut integration: Vec<(&str, Option<&str>)> = Vec::new();
+        for (_, property) in chosen {
+            let entry = (property.class.as_str(), Some(property.method.as_str()));
+            if self.integration(property.task.as_deref(), &property.class) {
+                integration.push(entry);
+            } else {
+                unit.push(entry);
+            }
+        }
+        for class in whole {
+            let entry = (class.class.as_str(), None);
+            if self.integration(class.task.as_deref(), &class.class) {
+                integration.push(entry);
+            } else {
+                unit.push(entry);
+            }
+        }
         let mut args = vec![self.goal(!integration.is_empty()).to_string()];
         let tests = if unit.is_empty() {
             "!*".to_string()
@@ -190,24 +209,32 @@ impl Maven {
     }
 }
 
-/// The `-Dtest` value that selects `properties`: each class once, in the order first named, with
-/// its methods joined by `+`, and the classes by commas: `com.example.A#one+two,com.example.B#three`.
-pub fn filter(properties: &[&Property]) -> String {
-    let mut classes: Vec<(&str, Vec<&str>)> = Vec::new();
-    for property in properties {
-        let method = property.method.as_str();
-        match classes
-            .iter_mut()
-            .find(|(class, _)| *class == property.class)
-        {
-            Some((_, methods)) if !methods.contains(&method) => methods.push(method),
-            Some(_) => {}
-            None => classes.push((&property.class, vec![method])),
+/// The `-Dtest` value that selects `tests`, each a class and a method, or a class alone to run it
+/// whole: each class once, in the order first named, with its methods joined by `+`, and the
+/// classes by commas, `com.example.A#one+two,com.example.B#three,com.example.C`.
+pub fn filter(tests: &[(&str, Option<&str>)]) -> String {
+    let mut classes: Vec<(&str, Option<Vec<&str>>)> = Vec::new();
+    for (class, method) in tests {
+        let at = match classes.iter().position(|(had, _)| had == class) {
+            Some(at) => at,
+            None => {
+                classes.push((class, Some(Vec::new())));
+                classes.len() - 1
+            }
+        };
+        let methods = &mut classes[at].1;
+        match (methods.as_mut(), method) {
+            (Some(methods), Some(method)) if !methods.contains(method) => methods.push(method),
+            (_, None) => *methods = None,
+            _ => {}
         }
     }
     classes
         .iter()
-        .map(|(class, methods)| format!("{class}#{}", methods.join("+")))
+        .map(|(class, methods)| match methods {
+            Some(methods) if !methods.is_empty() => format!("{class}#{}", methods.join("+")),
+            _ => (*class).to_string(),
+        })
         .collect::<Vec<_>>()
         .join(",")
 }

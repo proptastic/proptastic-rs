@@ -32,6 +32,9 @@ pub struct Report {
     pub duration_ms: u64,
     /// The run's events, each line as the library wrote it.
     pub lines: Vec<String>,
+    /// The properties a later run registered, by the manifest's ids: added since the manifest
+    /// was written, in a class run whole as its source changed.
+    pub added: Vec<String>,
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
@@ -76,6 +79,9 @@ pub fn render(report: &Report, style: Style) -> String {
     }
     if !report.missing.is_empty() {
         out.push_str(&format!("\n{}\n", missing(&report.missing)));
+    }
+    if !report.added.is_empty() {
+        out.push_str(&format!("\n{}\n", added(&report.added)));
     }
     if let Some(count) = report.registered.filter(|count| *count > 0) {
         let noun = if count == 1 { "property" } else { "properties" };
@@ -189,14 +195,30 @@ fn facts(report: &Report, style: Style) -> String {
 
 /// The properties chosen that wrote no event, though the build passed: gone, or renamed.
 fn missing(ids: &[String]) -> String {
+    format!(
+        " ! didn't run: {}. The manifest has {}, but the build ran no test by {}: if {} gone or \
+         renamed, delete the manifest, properties.json, and run again to register the properties \
+         afresh.",
+        crate::select::listed(ids.iter().map(String::as_str)),
+        if ids.len() == 1 { "it" } else { "them" },
+        if ids.len() == 1 {
+            "that name"
+        } else {
+            "those names"
+        },
+        if ids.len() == 1 { "it's" } else { "they're" },
+    )
+}
+
+/// The properties a later run registered: `registered 1 new property: SortTest#sorts()`.
+pub fn added(ids: &[String]) -> String {
     let noun = if ids.len() == 1 {
         "property"
     } else {
         "properties"
     };
     format!(
-        " ! {} {noun} in the manifest didn't run: {}. If one is gone or renamed, delete the \
-         manifest, properties.json, and run again to register the properties afresh.",
+        "registered {} new {noun}: {}",
         thousands(ids.len() as u64),
         ids.join(", ")
     )

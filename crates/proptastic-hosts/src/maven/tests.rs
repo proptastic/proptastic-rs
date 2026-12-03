@@ -133,6 +133,7 @@ fn chosen_properties_join_methods_by_plus_and_classes_by_commas() {
             (&module, &sorts),
             (&module, &reverses),
         ],
+        &[],
         &["-q".to_string()],
     );
     assert_eq!(
@@ -160,9 +161,9 @@ fn failsafes_properties_run_under_verify_with_it_test() {
     let module = maven.module(&dir);
     let it = property("com.example.ListsIT", "reversesTwiceInTheJar");
     let unit = property("com.example.ListsProperties", "reversesTwice");
-    assert!(maven.integration(&it));
-    assert!(!maven.integration(&unit));
-    let alone = maven.only(&[(&module, &it)], &[]);
+    assert!(maven.integration(it.task.as_deref(), &it.class));
+    assert!(!maven.integration(unit.task.as_deref(), &unit.class));
+    let alone = maven.only(&[(&module, &it)], &[], &[]);
     assert_eq!(
         alone.args,
         vec![
@@ -176,13 +177,13 @@ fn failsafes_properties_run_under_verify_with_it_test() {
     let mut said = unit.clone();
     said.task = Some("verify".into());
     assert!(
-        maven.integration(&said),
+        maven.integration(said.task.as_deref(), &said.class),
         "the manifest's task wins over the name"
     );
     let mut named = it.clone();
     named.task = Some("test".into());
-    assert!(!maven.integration(&named));
-    let both = maven.only(&[(&module, &unit), (&module, &it)], &[]);
+    assert!(!maven.integration(named.task.as_deref(), &named.class));
+    let both = maven.only(&[(&module, &unit), (&module, &it)], &[], &[]);
     assert_eq!(
         both.args[1],
         "-Dtest=com.example.ListsProperties#reversesTwice"
@@ -241,4 +242,37 @@ fn an_include_reads_as_surefire_reads_it() {
         class_file("com.example.Outer$Inner"),
         "com/example/Outer.java"
     );
+}
+
+#[test]
+fn a_class_run_whole_is_named_alone_beside_the_properties() {
+    let dir = tree(&[("pom.xml", FAILSAFE_POM), ("mvnw", "")]);
+    let maven = Maven::at(&dir, None, None).unwrap();
+    let module = maven.module(&dir);
+    let reverses = property("com.example.ListsProperties", "reversesTwice");
+    let whole = |class: &str, task: Option<&str>| Whole {
+        module: module.clone(),
+        class: class.into(),
+        task: task.map(str::to_string),
+    };
+    let run = maven.only(
+        &[(&module, &reverses)],
+        &[
+            whole("com.example.ListsProperties", Some("test")),
+            whole("com.example.NewProperties", None),
+            whole("com.example.NewIT", None),
+        ],
+        &[],
+    );
+    assert_eq!(
+        run.args,
+        vec![
+            "verify",
+            "-Dtest=com.example.ListsProperties,com.example.NewProperties",
+            "-Dsurefire.failIfNoSpecifiedTests=false",
+            "-Dit.test=com.example.NewIT",
+            "-Dit.failIfNoSpecifiedTests=false"
+        ]
+    );
+    std::fs::remove_dir_all(dir).ok();
 }

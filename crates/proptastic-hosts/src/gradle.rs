@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 
 use proptastic_files::manifest::Property;
 
-use crate::{Host, Invocation, Module};
+use crate::{Host, Invocation, Module, Whole};
 
 /// Gradle's settings files, which mark the top of a build.
 const SETTINGS: &[&str] = &["settings.gradle.kts", "settings.gradle"];
@@ -253,11 +253,23 @@ impl Host for Gradle {
 
     /// Only the properties `chosen`, each with the module it's in, forced to run: each module's
     /// task that ran them once, with a `--tests` for each of its properties, in the order given.
-    fn only(&self, chosen: &[(&Module, &Property)], build: &[String]) -> Invocation {
+    fn only(
+        &self,
+        chosen: &[(&Module, &Property)],
+        whole: &[Whole],
+        build: &[String],
+    ) -> Invocation {
         let mut tasks: Vec<(String, Vec<String>)> = Vec::new();
-        for (module, property) in chosen {
-            let task = self.task(module, property.task.as_deref().unwrap_or(TASK));
-            let filter = filter(property);
+        let filters = chosen
+            .iter()
+            .map(|(module, property)| (*module, property.task.as_deref(), filter(property)))
+            .chain(
+                whole
+                    .iter()
+                    .map(|class| (&class.module, class.task.as_deref(), class.class.clone())),
+            );
+        for (module, task, filter) in filters {
+            let task = self.task(module, task.unwrap_or(TASK));
             match tasks.iter_mut().find(|(had, _)| *had == task) {
                 Some((_, filters)) if !filters.contains(&filter) => filters.push(filter),
                 Some(_) => {}
