@@ -5,14 +5,34 @@
 //! channel every host passes on to its tests (the contract's decisions 49 and 50).
 //!
 //! - [`gradle`]: Gradle, `./gradlew test --rerun`, a property by `--tests 'Class.method'`.
+//! - [`maven`]: Maven, `./mvnw test`, properties by `-Dtest='Class#method+method,Other#method'`;
+//!   `verify` and `-Dit.test` for Failsafe's.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
-//! Maven comes next, as its own module beside Gradle's.
+//! Each host is a [`Host`]: the CLI runs any of them the same way.
 
 use std::path::{Path, PathBuf};
 
+use proptastic_files::manifest::{self, Property};
+
 pub mod gradle;
+pub mod maven;
 pub mod process;
+
+/// A build tool that runs a project's tests: where proptastic's files are in each module, and the
+/// commands that run every test or only the properties chosen, forced to run where the build would
+/// call them up to date.
+pub trait Host {
+    /// Its name, as a person calls it: `Gradle`.
+    fn name(&self) -> &'static str;
+    /// The modules within the directory it runs in that have a manifest, in order of their
+    /// directories: those whose properties have run since their files were made.
+    fn registered(&self) -> Vec<Module>;
+    /// Every test the build has, forced to run: the first run, before any manifest.
+    fn everything(&self, build: &[String]) -> Invocation;
+    /// Only the properties `chosen`, each with the module it's in, forced to run.
+    fn only(&self, chosen: &[(&Module, &Property)], build: &[String]) -> Invocation;
+}
 
 /// A module of the build with proptastic's files: where it is, where proptastic writes for it,
 /// and the build's name for it.
@@ -37,12 +57,15 @@ pub struct Invocation {
     pub args: Vec<String>,
     /// Where it runs.
     pub dir: PathBuf,
+    /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`.
+    pub elsewhere: &'static str,
 }
 
 impl Invocation {
     /// The command as a person types it from `here`: the wrapper as `./gradlew` from its own
-    /// directory, else by its path from `here`; `-p` and the directory it runs in when that isn't
-    /// `here`; each word quoted for a shell where it needs it.
+    /// directory, else by its path from `here`; `-p` (or the host's own option) and the directory
+    /// it runs in when that isn't `here`; each word quoted for a shell where it needs it, an
+    /// option's value after its `=`, as `-Dtest='SortTest#sortKeepsSize'`.
     pub fn shown(&self, here: &Path) -> String {
         let mut words: Vec<String> = Vec::new();
         let (last, before) = match self.program.split_last() {
@@ -57,11 +80,24 @@ impl Invocation {
             words.push(quoted(last));
         }
         if self.dir != here {
-            words.push("-p".to_string());
+            words.push(self.elsewhere.to_string());
             words.push(quoted(&from(here, &self.dir, false)));
         }
-        words.extend(self.args.iter().map(|word| quoted(word)));
+        words.extend(self.args.iter().map(|word| option_quoted(word)));
         words.join(" ")
+    }
+}
+
+/// `word` as a shell reads it as one word, an option's value quoted after its plain name and `=`:
+/// `-Dtest='SortTest#sortKeepsSize'`, as the library's rerun lines write it.
+pub fn option_quoted(word: &str) -> String {
+    match word.split_once('=') {
+        Some((option, value))
+            if option.starts_with('-') && quoted(option) == option && !value.is_empty() =>
+        {
+            format!("{option}={}", quoted(value))
+        }
+        _ => quoted(word),
     }
 }
 
@@ -92,6 +128,129 @@ pub fn quoted(word: &str) -> String {
     }
 }
 
+/// Directories no module is in, or that are a module's own output: not looked in for modules.
+const NOT_MODULES: &[&str] = &["build", "src", "node_modules", "target", "out", "gradle"];
+
+/// How deep under the project a module is looked for.
+const DEPTH: usize = 6;
+
+/// The modules within `scope` that have a manifest, as `module` makes each from its directory,
+/// in order of their directories. With `files`, `PROPTASTIC_DIR`, an absolute path, there's one
+/// place for every module's files: `scope`'s module, when there's a manifest there.
+pub(crate) fn registered(
+    scope: &Path,
+    files: Option<&str>,
+    module: &dyn Fn(&Path) -> Module,
+) -> Vec<Module> {
+    if let Some(shared) = files.filter(|dir| Path::new(dir).is_absolute()) {
+        let registered = Path::new(shared).join(manifest::FILE).is_file();
+        return registered.then(|| module(scope)).into_iter().collect();
+    }
+    let mut found = Vec::new();
+    look(scope, 0, module, &mut found);
+    found.sort_by(|a, b| a.dir.cmp(&b.dir));
+    found
+}
+
+/// Looks in `dir`, `depth` below the scope, for modules with a manifest.
+fn look(dir: &Path, depth: usize, module: &dyn Fn(&Path) -> Module, found: &mut Vec<Module>) {
+    let here = module(dir);
+    if here.files.join(manifest::FILE).is_file() {
+        found.push(here);
+    }
+    if depth == DEPTH {
+        return;
+    }
+    for sub in subdirectories(dir) {
+        look(&sub, depth + 1, module, found);
+    }
+}
+
+/// The directories in `dir` a module could be in: not hidden, and not a module's output or
+/// sources.
+pub(crate) fn subdirectories(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            !name.starts_with('.') && !NOT_MODULES.contains(&name.as_str())
+        })
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// proptastic's directory for the module in `dir`: `PROPTASTIC_DIR` from it when that's set,
+/// else the host's own, `default`.
+pub(crate) fn files_of(dir: &Path, files: Option<&str>, default: &str) -> PathBuf {
+    dir.join(files.unwrap_or(default))
+}
+
+/// The wrapper called `name` nearest `scope`: in it or a directory above it, up to the build's
+/// `root`, and past that to the top of the repository it's in, where a build nested in another
+/// finds the wrapper they share. Outside a repository, no further than `root`.
+pub(crate) fn wrapper(scope: &Path, root: &Path, name: &str) -> Option<PathBuf> {
+    let top = root
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(root);
+    for dir in scope.ancestors() {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if dir == top {
+            break;
+        }
+    }
+    None
+}
+
+/// The words a wrapper runs with: itself when it's executable, else after `sh`, as a checkout can
+/// lose the bit. On Windows, `gradlew.bat` or `mvnw.cmd` runs as it is.
+pub(crate) fn program_of(wrapper: &Path) -> Vec<String> {
+    let shown = wrapper.display().to_string();
+    if cfg!(windows) || executable(wrapper) {
+        vec![shown]
+    } else {
+        vec!["sh".to_string(), shown]
+    }
+}
+
+#[cfg(unix)]
+fn executable(file: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    file.metadata()
+        .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(_file: &Path) -> bool {
+    true
+}
+
+/// `name` as a program in one of `path`'s directories, the PATH's value: on Windows, the file
+/// there, `gradle.bat` or `mvn.cmd`, as Windows adds only `.exe` itself.
+pub(crate) fn on_path(name: &str, path: &str) -> Option<String> {
+    let endings: &[&str] = if cfg!(windows) {
+        &[".exe", ".bat", ".cmd"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(path)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(|dir| {
+            endings
+                .iter()
+                .map(move |ending| dir.join(format!("{name}{ending}")))
+        })
+        .find(|file| file.is_file() && executable(file))
+        .map(|file| file.display().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +261,10 @@ mod tests {
         assert_eq!(quoted("--only=A#b()"), "'--only=A#b()'");
         assert_eq!(quoted("it's"), r"'it'\''s'");
         assert_eq!(quoted(""), "''");
+        assert_eq!(option_quoted("-Dtest=A#b+c,D#e"), "-Dtest='A#b+c,D#e'");
+        assert_eq!(option_quoted("-Dtest=!*"), "-Dtest='!*'");
+        assert_eq!(option_quoted("-q"), "-q");
+        assert_eq!(option_quoted("a=b c"), "'a=b c'");
     }
 
     #[test]
@@ -110,6 +273,7 @@ mod tests {
             program: vec!["/work/shop/gradlew".into()],
             args: vec!["test".into(), "--tests".into(), "A.b c".into()],
             dir: PathBuf::from("/work/shop"),
+            elsewhere: "-p",
         };
         assert_eq!(
             run.shown(Path::new("/work/shop")),
@@ -127,6 +291,7 @@ mod tests {
             program: vec!["sh".into(), "/work/shop/gradlew".into()],
             args: vec![],
             dir: PathBuf::from("/work/shop/app"),
+            elsewhere: "-p",
         };
         assert_eq!(
             unexecutable.shown(Path::new("/work/shop/app")),
@@ -136,7 +301,18 @@ mod tests {
             program: vec!["gradle".into()],
             args: vec!["test".into()],
             dir: PathBuf::from("/work"),
+            elsewhere: "-p",
         };
         assert_eq!(on_path.shown(Path::new("/work")), "gradle test");
+        let maven = Invocation {
+            program: vec!["/work/shop/mvnw".into()],
+            args: vec!["test".into(), "-Dtest=A#b".into()],
+            dir: PathBuf::from("/work/shop/core"),
+            elsewhere: "-f",
+        };
+        assert_eq!(
+            maven.shown(Path::new("/work/shop")),
+            "./mvnw -f core test -Dtest='A#b'"
+        );
     }
 }

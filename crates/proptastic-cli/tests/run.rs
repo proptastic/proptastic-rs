@@ -1,7 +1,8 @@
-//! `proptastic run` on a Gradle build, end to end: the binary runs the build's wrapper, and reads
-//! what it left. The wrapper here is a stand-in that writes the files a real run of proptastic's
-//! quickstart wrote (`tests/fixtures/quickstart`), its events stamped as started now, and records
-//! the words and variables it was run with. What `run` prints is held to `docs/run.md`, whose
+//! `proptastic run` on a Gradle or Maven build, end to end: the binary runs the build's wrapper,
+//! and reads what it left. The wrapper here is a stand-in that writes the files a real run wrote,
+//! of proptastic's quickstart on Gradle (`tests/fixtures/quickstart`) or of its `sample-maven`
+//! (`tests/fixtures/sample-maven`), its events stamped as started now, and records the words and
+//! variables it was run with. What `run` prints is held to `docs/run.md`, whose
 //! outputs were captured from that real run: `PROPTASTIC_DOCS_WRITE=1` writes them again.
 #![cfg(unix)]
 #![expect(
@@ -13,16 +14,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The stand-in for Gradle: what a real run wrote, as if it ran now.
+/// The stand-in for the build's wrapper: what a real run wrote, as if it ran now, to `FILES`.
 const WRAPPER: &str = r#"#!/bin/sh
-printf '%s\n' "$@" > gradle-args.txt
+printf '%s\n' "$@" > host-args.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_EVENTS:-unset}" \
-  "${PROPTASTIC_TRIES:-}" > gradle-env.txt
+  "${PROPTASTIC_TRIES:-}" > host-env.txt
 echo "> Task :test"
 if [ -n "$FAKE_RUN" ]; then
-  mkdir -p build/proptastic
-  cp -R "$FAKE_RUN"/. build/proptastic/
-  for event in build/proptastic/events/*.json; do
+  mkdir -p FILES
+  cp -R "$FAKE_RUN"/. FILES/
+  for event in FILES/events/*.json; do
     [ -f "$event" ] || continue
     [ -n "$FAKE_STALE" ] && continue
     sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" > "$event.new"
@@ -39,16 +40,29 @@ fn fixtures() -> PathBuf {
 
 /// A Gradle build of its own for `name`, with the stand-in wrapper.
 fn project(name: &str) -> PathBuf {
+    built(
+        name,
+        "settings.gradle.kts",
+        "rootProject.name = \"quickstart\"\n",
+        "gradlew",
+        "build/proptastic",
+    )
+}
+
+/// A Maven build of its own for `name`, with `pom` and the stand-in wrapper.
+fn maven(name: &str, pom: &str) -> PathBuf {
+    built(name, "pom.xml", pom, "mvnw", "target/proptastic")
+}
+
+/// A build of its own for `name`: its build file, and the stand-in as its wrapper, writing to
+/// `files`.
+fn built(name: &str, build: &str, text: &str, wrapper: &str, files: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("proptastic-run-{}-{name}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("settings.gradle.kts"),
-        "rootProject.name = \"quickstart\"\n",
-    )
-    .unwrap();
-    let wrapper = dir.join("gradlew");
-    std::fs::write(&wrapper, WRAPPER).unwrap();
+    std::fs::write(dir.join(build), text).unwrap();
+    let wrapper = dir.join(wrapper);
+    std::fs::write(&wrapper, WRAPPER.replace("FILES", files)).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::canonicalize(dir).unwrap()
 }
@@ -124,9 +138,9 @@ fn the_quickstart_runs_as_the_docs_show() {
     );
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
     documented("first", &text(&first.stdout));
-    assert_eq!(lines(dir.join("gradle-args.txt")), ["test", "--rerun"]);
+    assert_eq!(lines(dir.join("host-args.txt")), ["test", "--rerun"]);
     assert_eq!(
-        lines(dir.join("gradle-env.txt")),
+        lines(dir.join("host-env.txt")),
         ["proptastic", "", "unset", ""]
     );
     let stderr = text(&first.stderr);
@@ -143,10 +157,10 @@ fn the_quickstart_runs_as_the_docs_show() {
     assert_eq!(again.status.code(), Some(1), "{}", text(&again.stderr));
     documented("rerun", &text(&again.stdout));
     assert_eq!(
-        lines(dir.join("gradle-args.txt")),
+        lines(dir.join("host-args.txt")),
         ["test", "--rerun", "--tests", "SortTest.sortKeepsSize"]
     );
-    assert_eq!(lines(dir.join("gradle-env.txt"))[1], "0x2fc03457e2e24c2");
+    assert_eq!(lines(dir.join("host-env.txt"))[1], "0x2fc03457e2e24c2");
 
     let fixed = proptastic(
         &dir,
@@ -183,7 +197,7 @@ fn concise_leaves_out_the_passes_and_jsonl_prints_the_events() {
         &[],
     );
     assert!(text(&colored.stdout).contains("\x1b[32m✓\x1b[0m"));
-    assert_eq!(lines(dir.join("gradle-env.txt"))[0], "proptastic");
+    assert_eq!(lines(dir.join("host-env.txt"))[0], "proptastic");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -263,7 +277,7 @@ fn a_property_that_didnt_run_is_said_beside_those_that_did() {
         text(&said.stdout)
     );
     assert_eq!(
-        lines(dir.join("gradle-args.txt")),
+        lines(dir.join("host-args.txt")),
         [
             "test",
             "--rerun",
@@ -281,7 +295,7 @@ fn settings_reach_the_build_as_variables() {
     let dir = project("settings");
     let replay = proptastic(&dir, &["run", "--replay"], Some("quickstart/passes"), &[]);
     assert_eq!(replay.status.code(), Some(0));
-    assert_eq!(lines(dir.join("gradle-env.txt"))[3], "0");
+    assert_eq!(lines(dir.join("host-env.txt"))[3], "0");
     let tries = proptastic(
         &dir,
         &["run", "--tries=7", "--", "--offline"],
@@ -289,9 +303,9 @@ fn settings_reach_the_build_as_variables() {
         &[],
     );
     assert_eq!(tries.status.code(), Some(0));
-    assert_eq!(lines(dir.join("gradle-env.txt"))[3], "7");
+    assert_eq!(lines(dir.join("host-env.txt"))[3], "7");
     assert_eq!(
-        lines(dir.join("gradle-args.txt")).last().unwrap(),
+        lines(dir.join("host-args.txt")).last().unwrap(),
         "--offline"
     );
     let both = proptastic(&dir, &["run", "--replay", "--tries=7"], None, &[]);
@@ -299,7 +313,7 @@ fn settings_reach_the_build_as_variables() {
     assert!(text(&both.stderr).contains("--replay runs no new tries"));
     let events = [("PROPTASTIC_EVENTS", "false")];
     proptastic(&dir, &["run"], Some("quickstart/passes"), &events);
-    assert_eq!(lines(dir.join("gradle-env.txt"))[2], "unset");
+    assert_eq!(lines(dir.join("host-env.txt"))[2], "unset");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -311,6 +325,120 @@ fn a_build_with_no_wrapper_and_no_gradle_is_said() {
     assert_eq!(said.status.code(), Some(2));
     assert!(
         text(&said.stderr).contains("there's no Gradle wrapper (gradlew) in it or above it"),
+        "{}",
+        text(&said.stderr)
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The sample-maven's three runs, as the docs show them: the first runs every test and registers
+/// the five properties, one of which fails as Surefire's sample means it to, its rerun line runs it
+/// alone from the same seed, and `--only` runs two by name, joined by `+` in one class.
+#[test]
+fn the_sample_maven_runs_as_the_docs_show() {
+    let dir = maven("sample-maven", "<project/>\n");
+    let failing = [("FAKE_EXIT", "1"), ("FAKE_SAYS", "FAILURE")];
+    let first = proptastic(
+        &dir,
+        &["run", "--format=full"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    documented("maven-first", &text(&first.stdout));
+    assert_eq!(lines(dir.join("host-args.txt")), ["test"]);
+    assert!(text(&first.stderr).starts_with("proptastic: running ./mvnw test\n"));
+
+    let rerun = [
+        "run",
+        "--only=com.example.SurefireProperties#aFailurePrintsMavensRerunLine()",
+        "--seed=0xaaa2364ca95a90c",
+        "--format=full",
+    ];
+    let again = proptastic(&dir, &rerun, Some("sample-maven/rerun"), &failing);
+    assert_eq!(again.status.code(), Some(1), "{}", text(&again.stderr));
+    documented("maven-rerun", &text(&again.stdout));
+    assert_eq!(
+        lines(dir.join("host-args.txt")),
+        [
+            "test",
+            "-Dtest=com.example.SurefireProperties#aFailurePrintsMavensRerunLine",
+            "-Dsurefire.failIfNoSpecifiedTests=false"
+        ]
+    );
+    assert_eq!(lines(dir.join("host-env.txt"))[1], "0xaaa2364ca95a90c");
+
+    let only = [
+        "run",
+        "--only=reversesTwice",
+        "--only=sortsAsTheJdkDoes",
+        "--format=full",
+    ];
+    let two = proptastic(&dir, &only, Some("sample-maven/only"), &[]);
+    assert_eq!(two.status.code(), Some(0), "{}", text(&two.stderr));
+    documented("maven-only", &text(&two.stdout));
+    assert_eq!(
+        lines(dir.join("host-args.txt"))[1],
+        "-Dtest=com.example.ListsProperties#reversesTwice+sortsAsTheJdkDoes"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A class that calls `forAll` and that Surefire doesn't include is named, with the include that
+/// runs it: beside the summary, and as the reason when no property ran.
+#[test]
+fn a_class_surefire_doesnt_include_is_named_with_its_include() {
+    let dir = maven("not-included", "<project/>\n");
+    let source = dir.join("src/test/java/com/example/ListsProperties.java");
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(&source, "class ListsProperties { void p() { forAll(x); } }").unwrap();
+    let said = proptastic(&dir, &["run", "--format=jsonl"], None, &[]);
+    assert_eq!(said.status.code(), Some(2));
+    assert!(
+        text(&said.stderr).contains(
+            "proptastic: ./mvnw test passed, and no property ran. Surefire didn't run \
+             ListsProperties, though it calls forAll: it runs only classes named *Test, Test*, \
+             *Tests or *TestCase unless the pom includes others. To run it, add \
+             <include>**/*Properties.java</include> to Surefire's <includes> in pom.xml."
+        ),
+        "{}",
+        text(&said.stderr)
+    );
+    // Once a run registers ListsProperties, only a class no run has registered is named.
+    let other = dir.join("src/test/java/com/example/Checks.java");
+    std::fs::write(&other, "class Checks { void p() { forAll(x); } }").unwrap();
+    let beside = proptastic(&dir, &["run"], Some("sample-maven/only"), &[]);
+    assert_eq!(beside.status.code(), Some(0), "{}", text(&beside.stderr));
+    assert!(
+        text(&beside.stdout).contains(
+            " ! Surefire didn't run Checks, though it calls forAll: it runs only classes named \
+             *Test, Test*, *Tests or *TestCase unless the pom includes others. To run it, add \
+             <include>**/Checks.java</include> to Surefire's <includes> in pom.xml.\n"
+        ),
+        "{}",
+        text(&beside.stdout)
+    );
+    let warned = proptastic(
+        &dir,
+        &["run", "--format=jsonl"],
+        Some("sample-maven/only"),
+        &[],
+    );
+    assert!(text(&warned.stderr).starts_with("proptastic: Surefire didn't run Checks"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_maven_build_with_no_wrapper_and_no_maven_is_said() {
+    let dir = maven("nomvnw", "<project/>\n");
+    std::fs::remove_file(dir.join("mvnw")).unwrap();
+    let said = proptastic(&dir, &["run"], None, &[("PATH", "")]);
+    assert_eq!(said.status.code(), Some(2));
+    assert!(
+        text(&said.stderr).contains(
+            "is a Maven build, and there's no Maven wrapper (mvnw) in it or above it, nor mvn on \
+             the PATH"
+        ),
         "{}",
         text(&said.stderr)
     );

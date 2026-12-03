@@ -1,0 +1,1 @@
+{"schema":"proptastic.events/v1","edition":"java","reason":"property-passed","property":"SurefireProperties#eventsGoUnderTarget","run":"d8f573a5292418ab","started":"2026-12-03T05:40:13.295Z","tries":5,"discarded":0,"seed":"0x2ccf4e74137cd1e6","corpus":0,"profile":"local","statistics":{},"durationMs":75,"howSure":{"passed":5,"unit":"tries","bound":0.4507197283469411}}

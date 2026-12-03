@@ -146,6 +146,7 @@ mod tests {
             program: vec!["sh".into(), "-c".into(), script.into()],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         }
     }
 
@@ -199,12 +200,14 @@ mod tests {
             program: vec!["/no/such/gradlew".into()],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         };
         assert!(run(&missing, &[], Output::Shown).is_err());
         let none = Invocation {
             program: vec![],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         };
         assert!(run(&none, &[], Output::Kept).is_err());
     }

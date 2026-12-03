@@ -1,4 +1,5 @@
 use super::*;
+use crate::Host;
 use proptastic_files::manifest::{Profile, Seeded};
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

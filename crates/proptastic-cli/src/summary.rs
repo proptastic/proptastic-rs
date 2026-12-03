@@ -17,6 +17,8 @@ pub struct Report {
     pub registered: Option<usize>,
     /// The build's command, as the person would type it.
     pub ran: String,
+    /// What the person should know of the run beyond its properties: what the build didn't run.
+    pub warnings: Vec<String>,
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
@@ -53,10 +55,13 @@ pub fn render(report: &Report, style: Style) -> String {
         }
     }
     out.push_str(&facts(report, style));
+    for warning in &report.warnings {
+        out.push_str(&format!("\n ! {warning}\n"));
+    }
     if !report.missing.is_empty() {
         out.push_str(&format!("\n{}\n", missing(&report.missing)));
     }
-    if let Some(count) = report.registered {
+    if let Some(count) = report.registered.filter(|count| *count > 0) {
         let noun = if count == 1 { "property" } else { "properties" };
         out.push_str(&format!(
             "\nregistered {count} {noun}; later runs run only those\n"
