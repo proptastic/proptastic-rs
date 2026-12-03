@@ -66,8 +66,20 @@ pub fn run(
     };
     match project.host {
         project::Host::Gradle => {
-            let gradle = Gradle::at(&project.dir, path, files)
+            let mut gradle = Gradle::at(&project.dir, path, files)
                 .ok_or_else(|| no_host(&project.dir, "Gradle", "gradlew", "gradle"))?;
+            // Gradle says the projects' paths, where a build has several, and on a first run
+            // the test tasks to run: one configuration of the build, before the run.
+            if gradle.modules || gradle.registered().is_empty() {
+                if !said.streams() {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "proptastic: asking Gradle for the build's projects and test tasks"
+                    );
+                }
+                gradle.ask();
+            }
             hosted(&gradle, &asked, &|_| Vec::new())
         }
         project::Host::Maven => {
@@ -219,13 +231,15 @@ fn answered(
             _ => report.missing.push(id),
         }
     }
-    let ran_with: Vec<&Property> = after
+    let ran_with: Vec<(&Property, bool)> = after
         .iter()
         .map(|(_, property)| property)
-        .filter(|property| {
+        .filter_map(|property| {
             let id = &property.id;
-            report.passed.iter().any(|(had, _)| had == id)
-                || report.failed.iter().any(|(had, _)| had == id)
+            let failed = report.failed.iter().find(|(had, _)| had == id);
+            let replayed = failed.is_some_and(|(_, failed)| failed.tries == Some(0));
+            let ran = failed.is_some() || report.passed.iter().any(|(had, _)| had == id);
+            ran.then_some((property, replayed))
         })
         .collect();
     report.overridden = overridden::overridden(asked.line, &ran_with);

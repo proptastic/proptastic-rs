@@ -1,0 +1,3 @@
+{"schema":"proptastic.manifest/v1","edition":"java","properties":[
+{"id":"app.AppTest#appHolds()","class":"app.AppTest","method":"appHolds","signature":"appHolds()","key":"app.AppTest#appHolds()","domains":"integers[-2147483648,2147483647]","seed":"0xfb7d5a12a419770","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"app/AppTest.java","line":10},"task":"test"}
+]}

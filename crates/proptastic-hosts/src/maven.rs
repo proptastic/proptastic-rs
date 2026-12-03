@@ -99,10 +99,14 @@ impl Maven {
         }
     }
 
-    /// Whether `property` runs under Failsafe: the build has it, and the property's class is named
-    /// as Failsafe's tests are.
+    /// Whether `property` runs under Failsafe: the manifest says `verify` ran it (decision 75);
+    /// or, in a manifest written before it said, the build has Failsafe and the property's class
+    /// is named as Failsafe's tests are.
     pub fn integration(&self, property: &Property) -> bool {
-        self.failsafe && matches_any(FAILSAFE, &class_file(&property.class))
+        match property.task.as_deref() {
+            Some(task) => task == "verify",
+            None => self.failsafe && matches_any(FAILSAFE, &class_file(&property.class)),
+        }
     }
 
     /// The classes in `scope`'s test sources that call `forAll` but that no manifest has among

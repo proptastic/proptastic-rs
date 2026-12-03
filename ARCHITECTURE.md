@@ -45,30 +45,32 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   editions (`edition-not-released`);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs every test and registers the
-  properties; after, `select.rs` chooses them from the manifests, by `--only` and `--at`; the
-  settings go as `PROPTASTIC_*` variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the
-  answer is made from the events that started since the CLI started the build, never from the
-  build's output: `summary.rs`'s summary, or the events a line each under `agent` and `jsonl`.
+- `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs
+  every test and registers the properties; after, `select.rs` chooses them from the manifests, by
+  `--only` and `--at`; the settings go as `PROPTASTIC_*` variables, `PROPTASTIC_COMMANDS=proptastic`
+  among them; and the answer is made from the events that started since the CLI started the build,
+  never from the build's output: `summary.rs`'s summary, or the events a line each under `agent` and
+  `jsonl`.
 
 ## The hosts
 
 `proptastic-hosts` is the one crate that knows a build tool. Each is a `Host`: the modules with a
 manifest, the command for a first run, and the command for the properties chosen, so `run` drives
-either the same way. `gradle` finds the build's settings,
-its wrapper (in the project or above it, to the top of its repository; `sh gradlew` when the bit is
-lost; `gradle` on the PATH without one), and each module with a manifest under its
-`build/proptastic`, or `PROPTASTIC_DIR`. It writes `test --rerun` for a first run, and for chosen
-properties each module's test task once, by its path in a build of several, with a
-`--tests 'Class.method'` for each property: a filter given to every module's task would fail the
-modules where it matches nothing. `maven` finds the wrapper (`mvnw`, or `mvn` on the PATH), each
-module's `target/proptastic`, and whether a pom names Failsafe. It writes `test`, or `verify` with
-Failsafe, and for chosen properties one `-Dtest` with each class's methods joined by `+` and the
-classes by commas (`+` doesn't join classes), `-Dit.test` for Failsafe's, and
-`-Dsurefire.failIfNoSpecifiedTests=false`. It also names the classes that call `forAll` that
-Surefire doesn't include, as a `*Properties` class isn't by default. `process` runs the command with the variables, its output on
-stderr as it comes, or kept back with its last lines held for an error to quote, and says how it
-exited.
+either the same way. `gradle` finds the build's settings, its wrapper (in the project or above it,
+to the top of its repository; `sh gradlew` when the bit is lost; `gradle` on the PATH without one),
+and each module with a manifest under its `build/proptastic`, or `PROPTASTIC_DIR`. It asks Gradle
+for the build's projects (their paths, directories and test tasks) with an init script, on a first
+run and in a build of several modules; it writes every test task with `--rerun` for a first run
+(`--rerun-tasks` before Gradle 7.6), and for chosen properties each module's task that ran them once
+(the manifest's `task`), by its path in a build of several, with a `--tests 'Class.method'` for each
+property: a filter given to every module's task would fail the modules where it matches nothing.
+`maven` finds the wrapper (`mvnw`, or `mvn` on the PATH), each module's `target/proptastic`, and
+whether a pom names Failsafe. It writes `test`, or `verify` with Failsafe, and for chosen properties
+one `-Dtest` with each class's methods joined by `+` and the classes by commas (`+` doesn't join
+classes), `-Dit.test` for Failsafe's, and `-Dsurefire.failIfNoSpecifiedTests=false`. It also names
+the classes that call `forAll` that Surefire doesn't include, as a `*Properties` class isn't by
+default. `process` runs the command with the variables, its output on stderr as it comes, or kept
+back with its last lines held for an error to quote, and says how it exited.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
@@ -107,12 +109,12 @@ what the proposals' writer writes is the closed proposals schema's.
 ## The contract
 
 proptastic's contract, `contract/v1.json` in proptastic/proptastic, states what every edition and
-the CLI share. It's kept here as a copy at a pinned commit ([contract/README.md](contract/README.md)),
-and `crates/proptastic-cli/tests/contract.rs` checks the CLI against it: the copy against its pin;
-the commands, options, variables, exit codes and error codes against the CLI section; the help's
-layout, proptastic's and each command's; and each of the contract's `errorCases`, run against the
-binary, to its exit, code and first line, its `run-failed` the events schema's. It also holds the
-readers to the contract's counterexamples section, Rust's `goldenIds` binding (E23): each golden
-id, each golden corpus entry name, and each of the choices' texts read, written back or refused.
-`tests/docs.rs` holds `docs/commands.json` and
+the CLI share. It's kept here as a copy at a pinned commit
+([contract/README.md](contract/README.md)), and `crates/proptastic-cli/tests/contract.rs` checks the
+CLI against it: the copy against its pin; the commands, options, variables, exit codes and error
+codes against the CLI section; the help's layout, proptastic's and each command's; and each of the
+contract's `errorCases`, run against the binary, to its exit, code and first line, its `run-failed`
+the events schema's. It also holds the readers to the contract's counterexamples section, Rust's
+`goldenIds` binding (E23): each golden id, each golden corpus entry name, and each of the choices'
+texts read, written back or refused. `tests/docs.rs` holds `docs/commands.json` and
 `docs/reference/commands.md` to the declarations (`just docs-output` writes them again).

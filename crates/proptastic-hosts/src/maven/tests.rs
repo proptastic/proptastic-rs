@@ -34,6 +34,7 @@ fn property(class: &str, method: &str) -> Property {
         budget: None,
         profile: Profile::Local,
         at: None,
+        task: None,
     }
 }
 
@@ -172,6 +173,15 @@ fn failsafes_properties_run_under_verify_with_it_test() {
             "-Dit.failIfNoSpecifiedTests=false"
         ]
     );
+    let mut said = unit.clone();
+    said.task = Some("verify".into());
+    assert!(
+        maven.integration(&said),
+        "the manifest's task wins over the name"
+    );
+    let mut named = it.clone();
+    named.task = Some("test".into());
+    assert!(!maven.integration(&named));
     let both = maven.only(&[(&module, &unit), (&module, &it)], &[]);
     assert_eq!(
         both.args[1],

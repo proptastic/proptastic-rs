@@ -1,0 +1,4 @@
+{"schema":"proptastic.manifest/v1","edition":"java","properties":[
+{"id":"core.DocsProperties#docsHold()","class":"core.DocsProperties","method":"docsHold","signature":"docsHold()","key":"core.DocsProperties#docsHold()","domains":"integers[-2147483648,2147483647]","seed":"0x6663af3789be3096","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"core/DocsProperties.java","line":10},"task":"docsTest"},
+{"id":"core.SortTest#holds()","class":"core.SortTest","method":"holds","signature":"holds()","key":"core.SortTest#holds()","domains":"integers[-2147483648,2147483647]","seed":"0x6523936d5df12694","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"core/SortTest.java","line":10},"task":"test"}
+]}

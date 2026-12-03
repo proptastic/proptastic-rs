@@ -31,11 +31,16 @@ pub struct Overridden {
 }
 
 /// The settings `line` asked for that the properties in `ran`, as the manifest has them after the
-/// run, didn't run with, each value they ran with once.
-pub fn overridden(line: &Line, ran: &[&Property]) -> Vec<Overridden> {
+/// run, didn't run with, each value they ran with once. A property whose saved counterexample
+/// failed again (`true` beside it) ran from that counterexample's seed, not the one asked for, so
+/// its seed says nothing of the build.
+pub fn overridden(line: &Line, ran: &[(&Property, bool)]) -> Vec<Overridden> {
     let mut found: Vec<Overridden> = Vec::new();
-    for property in ran {
-        for (setting, option, asked, used, chain) in differences(line, property) {
+    for (property, replayed) in ran {
+        let differ = differences(line, property)
+            .into_iter()
+            .filter(|(setting, ..)| !(*replayed && *setting == "seed"));
+        for (setting, option, asked, used, chain) in differ {
             let same = found
                 .iter_mut()
                 .find(|had| had.setting == setting && had.ran == used && had.chain == chain);
