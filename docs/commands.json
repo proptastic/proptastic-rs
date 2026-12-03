@@ -1,0 +1,654 @@
+{
+  "schema": "proptastic.commands/v1",
+  "docs": "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/",
+  "commands": [
+    {
+      "name": "run",
+      "page": "run",
+      "synopsis": "proptastic run [DIR] [OPTIONS] [-- BUILD-ARGUMENTS]",
+      "summary": "Run the properties with the build's own test runner, with the settings asked for, and summarise them",
+      "detail": "Each option that is a setting reaches the tests as its PROPTASTIC_ variable, and every PROPTASTIC_ variable already set passes through. Words after -- go to the build as they are.",
+      "exits": "0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.",
+      "takesFailureId": false,
+      "examples": [
+        {
+          "commandLine": "proptastic run"
+        },
+        {
+          "commandLine": "proptastic run --replay"
+        },
+        {
+          "commandLine": "proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline"
+        }
+      ],
+      "options": [
+        "--only",
+        "--at",
+        "--edition",
+        "--profile",
+        "--seed",
+        "--tries",
+        "--replay",
+        "--no-shrink",
+        "--statistics",
+        "--format",
+        "--color"
+      ]
+    },
+    {
+      "name": "fuzz",
+      "page": "fuzz",
+      "synopsis": "proptastic fuzz [DIR] [OPTIONS]",
+      "summary": "Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided",
+      "detail": "It runs the build in rounds, a fresh seed each, and stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.",
+      "exits": "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved failure failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.",
+      "takesFailureId": false,
+      "examples": [
+        {
+          "commandLine": "proptastic fuzz --for=30m"
+        },
+        {
+          "commandLine": "proptastic fuzz --for=2h --only=sortKeepsSize"
+        }
+      ],
+      "options": [
+        "--only",
+        "--at",
+        "--edition",
+        "--tries",
+        "--for",
+        "--format",
+        "--color",
+        "--progress"
+      ]
+    },
+    {
+      "name": "explain",
+      "page": "explain",
+      "synopsis": "proptastic explain [PROPERTY [OUTCOME]] [DIR]",
+      "summary": "Everything known of one property, or of one of its outcomes, from the last run; with none, every property known",
+      "detail": "It reads the manifest, the events, a saved failure, the proposals and the corpus, and runs the property once only when there's no last run for it.",
+      "exits": "0 whatever it finds: it explains, it doesn't judge; 2 when there's no such property or outcome, or no project; 4 when proptastic itself went wrong.",
+      "takesFailureId": false,
+      "examples": [
+        {
+          "commandLine": "proptastic explain"
+        },
+        {
+          "commandLine": "proptastic explain sortKeepsSize"
+        },
+        {
+          "commandLine": "proptastic explain --at=src/test/java/shop/SortTest.java:31"
+        }
+      ],
+      "options": [
+        "--at",
+        "--edition",
+        "--format",
+        "--color"
+      ]
+    },
+    {
+      "name": "example",
+      "page": "example",
+      "synopsis": "proptastic example [ID] [DIR] [OPTIONS]",
+      "summary": "Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting",
+      "detail": "A pinned line is checked by running the property again, and taken out if it doesn't compile. With CI set, it proposes but never pins.",
+      "exits": "0 when pinned, proposed, accepted, removed or pruned, or the list shown; 1 for a refusal that did nothing, or a pinned line that didn't compile, which was taken out again; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.",
+      "takesFailureId": true,
+      "examples": [
+        {
+          "commandLine": "proptastic example"
+        },
+        {
+          "commandLine": "proptastic example c4f1a2b9e"
+        },
+        {
+          "commandLine": "proptastic example c4f1a2b9e --propose --reason=\"empty carts\""
+        }
+      ],
+      "options": [
+        "--edition",
+        "--propose",
+        "--reason",
+        "--accept",
+        "--remove",
+        "--prune",
+        "--format",
+        "--color"
+      ]
+    },
+    {
+      "name": "corpus",
+      "page": "corpus",
+      "synopsis": "proptastic corpus [DIR] [OPTIONS]",
+      "summary": "Show the inputs kept for each property; --merge or --prune them",
+      "detail": "The corpus is a cache of inputs worth trying first, which a fuzz run rebuilds. Its count is of inputs kept, never coverage.",
+      "exits": "0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.",
+      "takesFailureId": false,
+      "examples": [
+        {
+          "commandLine": "proptastic corpus"
+        },
+        {
+          "commandLine": "proptastic corpus --merge=ci-corpus"
+        }
+      ],
+      "options": [
+        "--only",
+        "--edition",
+        "--prune",
+        "--merge",
+        "--format",
+        "--color"
+      ]
+    }
+  ],
+  "options": [
+    {
+      "name": "--only",
+      "synopsis": "--only=PROPERTY",
+      "kind": "repeated",
+      "group": "Which properties",
+      "value": "PROPERTY",
+      "choices": [],
+      "help": "Only this property, by its id as the manifest has it, or by its name alone when exactly one property has that name",
+      "commands": [
+        "corpus",
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --only=SortTest#sortKeepsSize"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --only=SortTest#sortKeepsSize"
+        },
+        "run": {
+          "commandLine": "proptastic run --only=SortTest#sortKeepsSize"
+        }
+      }
+    },
+    {
+      "name": "--at",
+      "synopsis": "--at=PATH:LINE",
+      "kind": "repeated",
+      "group": "Which properties",
+      "value": "PATH:LINE",
+      "choices": [],
+      "help": "Only the property whose forAll is on this line",
+      "commands": [
+        "explain",
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "explain": {
+          "commandLine": "proptastic explain --at=src/test/java/shop/SortTest.java:31"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --at=src/test/java/shop/SortTest.java:31"
+        },
+        "run": {
+          "commandLine": "proptastic run --at=src/test/java/shop/SortTest.java:31"
+        }
+      }
+    },
+    {
+      "name": "--edition",
+      "synopsis": "--edition=EDITION",
+      "kind": "value",
+      "group": "Which properties",
+      "value": "EDITION",
+      "choices": [
+        "java",
+        "rust",
+        "swift"
+      ],
+      "help": "Which edition's build to run, when DIR's build files could be either's",
+      "commands": [
+        "corpus",
+        "example",
+        "explain",
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --edition=java"
+        },
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --edition=java"
+        },
+        "explain": {
+          "commandLine": "proptastic explain --edition=java"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --edition=java"
+        },
+        "run": {
+          "commandLine": "proptastic run --edition=java"
+        }
+      }
+    },
+    {
+      "name": "--profile",
+      "synopsis": "--profile=PROFILE",
+      "kind": "value",
+      "group": "Settings",
+      "value": "PROFILE",
+      "choices": [
+        "local",
+        "pr",
+        "nightly"
+      ],
+      "help": "Sets PROPTASTIC_PROFILE: how hard to search, pr when CI is set and local otherwise",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --profile=nightly"
+        }
+      }
+    },
+    {
+      "name": "--seed",
+      "synopsis": "--seed=SEED",
+      "kind": "value",
+      "group": "Settings",
+      "value": "SEED",
+      "choices": [],
+      "help": "Start from this seed, 0x and hex digits, as a failure prints it. Sets PROPTASTIC_SEED",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --seed=0x5eed"
+        }
+      }
+    },
+    {
+      "name": "--tries",
+      "synopsis": "--tries=N",
+      "kind": "value",
+      "group": "Settings",
+      "value": "N",
+      "choices": [],
+      "help": "Tries per property, in place of the profile's; fuzz stops searching a property after that many. Sets PROPTASTIC_TRIES",
+      "commands": [
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "fuzz": {
+          "commandLine": "proptastic fuzz --tries=10000"
+        },
+        "run": {
+          "commandLine": "proptastic run --tries=10000"
+        }
+      }
+    },
+    {
+      "name": "--for",
+      "synopsis": "--for=DURATION",
+      "kind": "value",
+      "group": "Settings",
+      "value": "DURATION",
+      "choices": [],
+      "help": "How long fuzz searches, such as 30m or 2h, split into each property's PROPTASTIC_BUDGET round by round; until Ctrl-C when not given",
+      "commands": [
+        "fuzz"
+      ],
+      "environment": "",
+      "examples": {
+        "fuzz": {
+          "commandLine": "proptastic fuzz --for=30m"
+        }
+      }
+    },
+    {
+      "name": "--replay",
+      "synopsis": "--replay",
+      "kind": "flag",
+      "group": "Settings",
+      "value": "",
+      "choices": [],
+      "help": "No new tries: the pinned examples, the saved failure and the corpus only. Sets PROPTASTIC_TRIES=0",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --replay"
+        }
+      }
+    },
+    {
+      "name": "--no-shrink",
+      "synopsis": "--no-shrink",
+      "kind": "flag",
+      "group": "Settings",
+      "value": "",
+      "choices": [],
+      "help": "Report the first counterexample as found. Sets PROPTASTIC_SHRINK=false",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --no-shrink"
+        }
+      }
+    },
+    {
+      "name": "--statistics",
+      "synopsis": "--statistics",
+      "kind": "flag",
+      "group": "Settings",
+      "value": "",
+      "choices": [],
+      "help": "Print what classify counted for each property, pass or fail. Sets PROPTASTIC_STATISTICS=on",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --statistics"
+        }
+      }
+    },
+    {
+      "name": "--propose",
+      "synopsis": "--propose",
+      "kind": "flag",
+      "group": "Examples and the corpus",
+      "value": "",
+      "choices": [],
+      "help": "Propose the example for a person to accept, rather than pin it: a coding agent's way",
+      "commands": [
+        "example"
+      ],
+      "environment": "",
+      "examples": {
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --propose --reason=\"empty carts\""
+        }
+      }
+    },
+    {
+      "name": "--reason",
+      "synopsis": "--reason=WHY",
+      "kind": "value",
+      "group": "Examples and the corpus",
+      "value": "WHY",
+      "choices": [],
+      "help": "Why this input belongs in the spec, kept with the proposal; --propose needs one",
+      "commands": [
+        "example"
+      ],
+      "environment": "",
+      "examples": {
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --propose --reason=\"empty carts\""
+        }
+      }
+    },
+    {
+      "name": "--accept",
+      "synopsis": "--accept",
+      "kind": "flag",
+      "group": "Examples and the corpus",
+      "value": "",
+      "choices": [],
+      "help": "Accept a proposed example: pin it as proposed, and check it",
+      "commands": [
+        "example"
+      ],
+      "environment": "",
+      "examples": {
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --accept"
+        }
+      }
+    },
+    {
+      "name": "--remove",
+      "synopsis": "--remove",
+      "kind": "flag",
+      "group": "Examples and the corpus",
+      "value": "",
+      "choices": [],
+      "help": "Take back a proposal, or an example proptastic pinned if its line hasn't changed",
+      "commands": [
+        "example"
+      ],
+      "environment": "",
+      "examples": {
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --remove"
+        }
+      }
+    },
+    {
+      "name": "--prune",
+      "synopsis": "--prune",
+      "kind": "flag",
+      "group": "Examples and the corpus",
+      "value": "",
+      "choices": [],
+      "help": "Example: drop the saved failures and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover",
+      "commands": [
+        "corpus",
+        "example"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --prune"
+        },
+        "example": {
+          "commandLine": "proptastic example --prune"
+        }
+      }
+    },
+    {
+      "name": "--merge",
+      "synopsis": "--merge=DIR",
+      "kind": "value",
+      "group": "Examples and the corpus",
+      "value": "DIR",
+      "choices": [],
+      "help": "Copy another corpus's entries in, such as CI's",
+      "commands": [
+        "corpus"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --merge=ci-corpus"
+        }
+      }
+    },
+    {
+      "name": "--format",
+      "synopsis": "--format=FORMAT",
+      "kind": "value",
+      "group": "Output",
+      "value": "FORMAT",
+      "choices": [
+        "full",
+        "concise",
+        "agent",
+        "jsonl"
+      ],
+      "help": "How proptastic answers: agent for coding agents, jsonl for tools; full on a terminal, concise elsewhere",
+      "commands": [
+        "corpus",
+        "example",
+        "explain",
+        "fuzz",
+        "run"
+      ],
+      "environment": "PROPTASTIC_FORMAT, PROPTASTIC_AGENT",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --format=agent"
+        },
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --format=agent"
+        },
+        "explain": {
+          "commandLine": "proptastic explain --format=agent"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --format=agent"
+        },
+        "run": {
+          "commandLine": "proptastic run --format=agent"
+        }
+      }
+    },
+    {
+      "name": "--color",
+      "synopsis": "--color=WHEN",
+      "kind": "value",
+      "group": "Output",
+      "value": "WHEN",
+      "choices": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "help": "Sets PROPTASTIC_COLOR: whether what proptastic and the properties print is in colour, auto when not given",
+      "commands": [
+        "corpus",
+        "example",
+        "explain",
+        "fuzz",
+        "run"
+      ],
+      "environment": "PROPTASTIC_COLOR, NO_COLOR, FORCE_COLOR",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --color=never"
+        },
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --color=never"
+        },
+        "explain": {
+          "commandLine": "proptastic explain --color=never"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --color=never"
+        },
+        "run": {
+          "commandLine": "proptastic run --color=never"
+        }
+      }
+    },
+    {
+      "name": "--progress",
+      "synopsis": "--progress=STYLE",
+      "kind": "value",
+      "group": "Output",
+      "value": "STYLE",
+      "choices": [
+        "auto",
+        "bar",
+        "counter",
+        "none"
+      ],
+      "help": "How fuzz shows it's searching; auto when not given",
+      "commands": [
+        "fuzz"
+      ],
+      "environment": "PROPTASTIC_PROGRESS",
+      "examples": {
+        "fuzz": {
+          "commandLine": "proptastic fuzz --for=30m --progress=counter"
+        }
+      }
+    }
+  ],
+  "environment": [
+    {
+      "name": "PROPTASTIC_FORMAT",
+      "meaning": "Stands in for --format when it isn't given: full, concise, agent or jsonl",
+      "detail": ""
+    },
+    {
+      "name": "PROPTASTIC_PROGRESS",
+      "meaning": "Stands in for --progress when it isn't given: auto, bar, counter or none",
+      "detail": ""
+    },
+    {
+      "name": "PROPTASTIC_HEARTBEAT",
+      "meaning": "How often fuzz says it's still searching where there's no terminal: a duration, or 0 for none; 30s when not set",
+      "detail": ""
+    },
+    {
+      "name": "NO_COLOR",
+      "meaning": "No colour, unless --color says otherwise",
+      "detail": ""
+    },
+    {
+      "name": "FORCE_COLOR",
+      "meaning": "Colour where auto wouldn't",
+      "detail": ""
+    },
+    {
+      "name": "TERM",
+      "meaning": "dumb means no colour and no live block",
+      "detail": ""
+    },
+    {
+      "name": "CI",
+      "meaning": "Makes pr the default profile; example refuses to pin or accept",
+      "detail": ""
+    }
+  ],
+  "exitCodes": [
+    {
+      "name": "0",
+      "meaning": "Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked",
+      "detail": ""
+    },
+    {
+      "name": "1",
+      "meaning": "A property has a counterexample, or a refusal that did nothing, or a pinned line that didn't compile",
+      "detail": ""
+    },
+    {
+      "name": "2",
+      "meaning": "A mistake in the command, a file or the environment, or a build proptastic couldn't read",
+      "detail": ""
+    },
+    {
+      "name": "3",
+      "meaning": "The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved failure failed before the search began",
+      "detail": ""
+    },
+    {
+      "name": "4",
+      "meaning": "proptastic itself went wrong",
+      "detail": ""
+    },
+    {
+      "name": "130",
+      "meaning": "fuzz was stopped with Ctrl-C; the corpus is kept",
+      "detail": ""
+    }
+  ]
+}

@@ -13,6 +13,7 @@ Try it:
 Where things are:
   crates/proptastic-cli/   the proptastic command
   contract/                the copy of proptastic's contract, and its pin
+  docs/                    the command reference, written from the CLI's declarations
   changes/                 the next release's changelog, one file an entry
   scripts/                 what the recipes run
 
