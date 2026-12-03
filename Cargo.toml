@@ -23,9 +23,9 @@ rust-version = "1.100"
 # (`tastic-terminal`: Ctrl-C and the tab's progress for `fuzz` and `run`), at the same rev, as the
 # three depend on each other by path there. Moved to a tag before proptastic-rs releases.
 [workspace.dependencies]
-tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
-tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
-tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
+tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
+tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
+tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
 
 [workspace.lints.rust]
 # Forbidden, not denied: an `#[allow]` further down can't switch it back on. The one crate the
