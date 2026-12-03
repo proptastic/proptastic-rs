@@ -51,7 +51,7 @@ const EDITIONS: &[Builds] = &[
 /// The words a command took, each in its place.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Words {
-    /// A saved failure's id, for `example`.
+    /// A counterexample's id, for `example`.
     pub id: Option<String>,
     /// A property, and one of its outcomes, for `explain`.
     pub property: Option<String>,
@@ -74,8 +74,8 @@ pub struct Project {
     pub host: Host,
 }
 
-/// Whether `word` is a saved failure's id: `c` and eight hex digits.
-pub fn is_failure_id(word: &str) -> bool {
+/// Whether `word` is a counterexample's id: `c` and eight hex digits.
+pub fn is_counterexample_id(word: &str) -> bool {
     word.strip_prefix('c').is_some_and(|hex| {
         hex.len() == 8 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
@@ -94,12 +94,15 @@ pub fn words(line: &Line) -> Result<Words, Failure> {
     let mut words = Words::default();
     match command.name {
         "example" => {
-            if rest.first().is_some_and(|first| is_failure_id(first)) {
+            if rest
+                .first()
+                .is_some_and(|first| is_counterexample_id(first))
+            {
                 words.id = Some(rest.remove(0));
             } else if let Some(first) = rest.first().filter(|first| looks_like_id(first)) {
                 return Err(Code::NeedsId.with(format!(
-                    "{first} isn't a saved failure's id, which is a c and eight hex digits. To \
-                     see the saved failures:\n  proptastic example"
+                    "{first} isn't a counterexample's id, which is a c and eight hex digits. To \
+                     see the counterexamples:\n  proptastic example"
                 )));
             }
             example_needs(line, words.id.as_deref())?;
@@ -134,8 +137,8 @@ fn example_needs(line: &Line, id: Option<&str>) -> Result<(), Failure> {
     for option in ["accept", "remove", "propose"] {
         if line.flag(option) && id == "<id>" {
             return Err(Code::NeedsId.with(format!(
-                "--{option} needs a saved failure's id, a c and eight hex digits, as proptastic \
-                 example lists them:\n  proptastic example <id> --{option}"
+                "--{option} needs a counterexample's id, a c and eight hex digits, as \
+                 proptastic example lists them:\n  proptastic example <id> --{option}"
             )));
         }
     }
@@ -353,17 +356,17 @@ mod tests {
     #[test]
     fn example_asks_for_the_id_and_reason_its_options_need() {
         let cases = [
-            ("example --accept", "--accept needs a saved failure's id"),
-            ("example --remove", "--remove needs a saved failure's id"),
+            ("example --accept", "--accept needs a counterexample's id"),
+            ("example --remove", "--remove needs a counterexample's id"),
             (
                 "example --propose --reason=x",
-                "--propose needs a saved failure's id",
+                "--propose needs a counterexample's id",
             ),
             (
                 "example c4f1a2b9e --propose",
                 "--propose needs --reason, why this input belongs",
             ),
-            ("example c4f1a2b", "c4f1a2b isn't a saved failure's id"),
+            ("example c4f1a2b", "c4f1a2b isn't a counterexample's id"),
         ];
         for (text, said) in cases {
             let error = words_of(text).unwrap_err();
@@ -479,9 +482,9 @@ mod tests {
 
     #[test]
     fn an_id_is_c_and_eight_hex_digits() {
-        assert!(is_failure_id("c4f1a2b9e"));
-        assert!(!is_failure_id("c4F1A2B9E"));
-        assert!(!is_failure_id("m4f1a2b9e"));
-        assert!(!is_failure_id("c4f1a2b9"));
+        assert!(is_counterexample_id("c4f1a2b9e"));
+        assert!(!is_counterexample_id("c4F1A2B9E"));
+        assert!(!is_counterexample_id("m4f1a2b9e"));
+        assert!(!is_counterexample_id("c4f1a2b9"));
     }
 }

@@ -38,13 +38,13 @@ proptastic fuzz --for=2h --only=sortKeepsSize
 
 **Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
-**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved failure failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
+**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
 
 ## explain
 
 `proptastic explain [PROPERTY [OUTCOME]] [DIR]`
 
-Everything known of one property, or of one of its outcomes, from the last run; with none, every property known. It reads the manifest, the events, a saved failure, the proposals and the corpus, and runs the property once only when there's no last run for it.
+Everything known of one property, or of one of its outcomes, from the last run; with none, every property known. It reads the manifest, the events, a saved counterexample, the proposals and the corpus, and runs the property once only when there's no last run for it.
 
 ```sh
 proptastic explain
@@ -156,7 +156,7 @@ proptastic fuzz --for=30m
 
 ### `--replay`
 
-`--replay`, for [`run`](#run). No new tries: the pinned examples, the saved failure and the corpus only. Sets PROPTASTIC_TRIES=0.
+`--replay`, for [`run`](#run). No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0.
 
 ```sh
 proptastic run --replay
@@ -212,7 +212,7 @@ proptastic example c4f1a2b9e --remove
 
 ### `--prune`
 
-`--prune`, for [`corpus`](#corpus), [`example`](#example). Example: drop the saved failures and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover.
+`--prune`, for [`corpus`](#corpus), [`example`](#example). Example: drop the counterexamples and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover.
 
 ```sh
 proptastic corpus --prune
@@ -274,6 +274,6 @@ proptastic fuzz --for=30m --progress=counter
 - **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
 - **1**: A property has a counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
-- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved failure failed before the search began.
+- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began.
 - **4**: proptastic itself went wrong.
 - **130**: fuzz was stopped with Ctrl-C; the corpus is kept.

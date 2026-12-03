@@ -9,7 +9,7 @@
       "summary": "Run the properties with the build's own test runner, with the settings asked for, and summarise them",
       "detail": "Each option that is a setting reaches the tests as its PROPTASTIC_ variable, and every PROPTASTIC_ variable already set passes through. Words after -- go to the build as they are.",
       "exits": "0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.",
-      "takesFailureId": false,
+      "takesCounterexampleId": false,
       "examples": [
         {
           "commandLine": "proptastic run"
@@ -41,8 +41,8 @@
       "synopsis": "proptastic fuzz [DIR] [OPTIONS]",
       "summary": "Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided",
       "detail": "It runs the build in rounds, a fresh seed each, and stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.",
-      "exits": "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved failure failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.",
-      "takesFailureId": false,
+      "exits": "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.",
+      "takesCounterexampleId": false,
       "examples": [
         {
           "commandLine": "proptastic fuzz --for=30m"
@@ -67,9 +67,9 @@
       "page": "explain",
       "synopsis": "proptastic explain [PROPERTY [OUTCOME]] [DIR]",
       "summary": "Everything known of one property, or of one of its outcomes, from the last run; with none, every property known",
-      "detail": "It reads the manifest, the events, a saved failure, the proposals and the corpus, and runs the property once only when there's no last run for it.",
+      "detail": "It reads the manifest, the events, a saved counterexample, the proposals and the corpus, and runs the property once only when there's no last run for it.",
       "exits": "0 whatever it finds: it explains, it doesn't judge; 2 when there's no such property or outcome, or no project; 4 when proptastic itself went wrong.",
-      "takesFailureId": false,
+      "takesCounterexampleId": false,
       "examples": [
         {
           "commandLine": "proptastic explain"
@@ -95,7 +95,7 @@
       "summary": "Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting",
       "detail": "A pinned line is checked by running the property again, and taken out if it doesn't compile. With CI set, it proposes but never pins.",
       "exits": "0 when pinned, proposed, accepted, removed or pruned, or the list shown; 1 for a refusal that did nothing, or a pinned line that didn't compile, which was taken out again; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.",
-      "takesFailureId": true,
+      "takesCounterexampleId": true,
       "examples": [
         {
           "commandLine": "proptastic example"
@@ -125,7 +125,7 @@
       "summary": "Show the inputs kept for each property; --merge or --prune them",
       "detail": "The corpus is a cache of inputs worth trying first, which a fuzz run rebuilds. Its count is of inputs kept, never coverage.",
       "exits": "0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.",
-      "takesFailureId": false,
+      "takesCounterexampleId": false,
       "examples": [
         {
           "commandLine": "proptastic corpus"
@@ -322,7 +322,7 @@
       "group": "Settings",
       "value": "",
       "choices": [],
-      "help": "No new tries: the pinned examples, the saved failure and the corpus only. Sets PROPTASTIC_TRIES=0",
+      "help": "No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0",
       "commands": [
         "run"
       ],
@@ -448,7 +448,7 @@
       "group": "Examples and the corpus",
       "value": "",
       "choices": [],
-      "help": "Example: drop the saved failures and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover",
+      "help": "Example: drop the counterexamples and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover",
       "commands": [
         "corpus",
         "example"
@@ -637,7 +637,7 @@
     },
     {
       "name": "3",
-      "meaning": "The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved failure failed before the search began",
+      "meaning": "The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began",
       "detail": ""
     },
     {

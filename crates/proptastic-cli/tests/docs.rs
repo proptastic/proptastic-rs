@@ -37,15 +37,15 @@ fn the_commands_reference_is_the_parsers_declarations() {
 }
 
 #[test]
-fn every_id_the_reference_names_is_a_failures() {
+fn every_id_the_reference_names_is_a_counterexamples() {
     let json = commands::json::<Proptastic>();
     let model: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(model["schema"], "proptastic.commands/v1");
     let id = regex::Regex::new(r"\bc[0-9a-f]{6,}\b").unwrap();
     for found in id.find_iter(&json) {
         assert!(
-            proptastic_cli::project::is_failure_id(found.as_str()),
-            "{} isn't a saved failure's id, c and eight hex digits",
+            proptastic_cli::project::is_counterexample_id(found.as_str()),
+            "{} isn't a counterexample's id, c and eight hex digits",
             found.as_str()
         );
     }
