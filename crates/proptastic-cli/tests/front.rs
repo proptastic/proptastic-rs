@@ -50,13 +50,13 @@ fn the_version_and_the_help_are_on_stdout() {
 fn a_command_not_built_yet_says_so_with_its_edition() {
     let gradle = project("gradle", &["settings.gradle.kts", "gradlew"]);
     let explain = proptastic(
-        &["corpus", &gradle.display().to_string()],
+        &["fuzz", &gradle.display().to_string()],
         &[("PROPTASTIC_FORMAT", "jsonl")],
     );
     assert_eq!(explain.status.code(), Some(2));
     assert_eq!(
         text(&explain.stderr),
-        "proptastic: proptastic corpus isn't built yet: it comes with proptastic for Java 1.0, \
+        "proptastic: proptastic fuzz isn't built yet: it comes with proptastic for Java 1.0, \
          and this proptastic only reads the command line.\n"
     );
     let event: serde_json::Value = serde_json::from_str(text(&explain.stdout).trim()).unwrap();

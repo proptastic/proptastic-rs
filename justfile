@@ -80,7 +80,7 @@ audit:
 # Writes the docs' outputs again: the command reference from the declarations, and run's captures
 [group('contract')]
 docs-output:
-    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run --test explain --test example
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run --test explain --test example --test corpus
 
 # Checks the CLI against proptastic's contract at its pin
 [group('contract')]

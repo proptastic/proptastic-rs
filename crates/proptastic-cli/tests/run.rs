@@ -671,6 +671,12 @@ fn a_property_added_since_the_manifest_runs_and_is_registered() {
     for class in ["SortTest.java", "NewProperties.java"] {
         let source = fixtures().join("gradle-added/sources").join(class);
         std::fs::copy(source, sources.join(class)).unwrap();
+        // macOS's copy keeps the fixture's own time, which can be older than the manifest's
+        let copied = std::fs::File::options()
+            .write(true)
+            .open(sources.join(class))
+            .unwrap();
+        copied.set_modified(std::time::SystemTime::now()).unwrap();
     }
     let said = proptastic(&dir, &["run", "--format=full"], Some("gradle-added"), &[]);
     assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
