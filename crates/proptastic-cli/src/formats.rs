@@ -47,6 +47,7 @@ pub fn finished(report: &Report, exit: u8) -> Value {
         "registered": report.registered,
         "overridden": report.overridden.iter().map(|o| o.event()).collect::<Vec<_>>(),
         "warnings": report.warnings,
+        "reports": report.reports,
         "durationMs": report.duration_ms,
         "exitCode": exit,
     })
@@ -83,6 +84,9 @@ pub fn agent(report: &Report, token: &str) -> String {
         out.push_str(&format!("note: {note}\n"));
     }
     out.push_str(&format!("ran: {}\n", report.ran));
+    if !report.reports.is_empty() {
+        out.push_str(&format!("reports: {}\n", report.reports.join(" · ")));
+    }
     if report.failed.is_empty() {
         return out;
     }

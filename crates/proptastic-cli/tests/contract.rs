@@ -659,3 +659,35 @@ fn follows(lines: &[&str], mut at: usize, parts: &Value, all: &str) -> usize {
     }
     at
 }
+
+/// The JSON report a run writes by default (decision 76) is `proptastic.report/v1`, each property's
+/// event an event of the events schema; a second run compares with the first.
+#[test]
+#[cfg(unix)]
+fn the_json_report_is_the_schemas() {
+    let schema = read("crates/proptastic-files/tests/schema/report-v1.json");
+    let report = jsonschema::validator_for(&serde_json::from_str(&schema).unwrap()).unwrap();
+    let events = events_schema();
+    let dir = replayed("report");
+    let args = vec!["run".to_string(), dir.display().to_string()];
+    for _ in 0..2 {
+        let run = proptastic(&args, &[]);
+        assert_eq!(run.status.code(), Some(1));
+    }
+    let written = dir.join("target/proptastic/report/report.json");
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(&written).unwrap()).unwrap();
+    let wrong: Vec<String> = report.iter_errors(&value).map(|e| e.to_string()).collect();
+    assert!(wrong.is_empty(), "{value:#}: {wrong:#?}");
+    let properties = value["properties"].as_array().unwrap();
+    assert_eq!(properties.len(), 5);
+    for property in properties {
+        let wrong: Vec<String> = events
+            .iter_errors(&property["event"])
+            .map(|e| e.to_string())
+            .collect();
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", property["id"]);
+    }
+    assert_eq!(value["totals"]["failed"], 1);
+    assert_eq!(value["changes"]["newlyFailing"], serde_json::json!([]));
+    std::fs::remove_dir_all(dir).ok();
+}

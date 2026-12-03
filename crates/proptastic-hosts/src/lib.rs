@@ -28,6 +28,8 @@ pub trait Host {
     /// The modules within the directory it runs in that have a manifest, in order of their
     /// directories: those whose properties have run since their files were made.
     fn registered(&self) -> Vec<Module>;
+    /// proptastic's directory of the module the CLI runs in, where its reports go.
+    fn files(&self) -> PathBuf;
     /// Every test the build has, forced to run: the first run, before any manifest.
     fn everything(&self, build: &[String]) -> Invocation;
     /// Only the properties `chosen`, each with the module it's in, and the classes `whole`, every

@@ -1,0 +1,217 @@
+{
+  "schema": "proptastic.report/v1",
+  "edition": "java",
+  "tool": {
+    "name": "proptastic",
+    "version": "0.1.0"
+  },
+  "command": "run",
+  "project": "/work/sample-maven",
+  "host": "maven",
+  "ran": "./mvnw test -Dtest='com.example.CounterProperties#aCounterOfAdditionsNeverGoesBelowZero,com.example.ListsProperties#reversesTwice+sortsAsTheJdkDoes,com.example.SurefireProperties#aFailurePrintsMavensRerunLine+eventsGoUnderTarget' -Dsurefire.failIfNoSpecifiedTests=false",
+  "started": "2026-12-03T06:37:44.476Z",
+  "durationMs": 1677,
+  "exitCode": 1,
+  "asked": {
+    "replay": false
+  },
+  "totals": {
+    "passed": 4,
+    "failed": 1,
+    "didntRun": 0,
+    "added": 0,
+    "registered": null
+  },
+  "overridden": [],
+  "warnings": [],
+  "changes": {
+    "newlyFailing": [],
+    "fixed": []
+  },
+  "properties": [
+    {
+      "id": "com.example.CounterProperties#aCounterOfAdditionsNeverGoesBelowZero()",
+      "name": "CounterProperties#aCounterOfAdditionsNeverGoesBelowZero",
+      "module": ".",
+      "task": "test",
+      "at": {
+        "path": "com/example/CounterProperties.java",
+        "line": 27
+      },
+      "verdict": "passed",
+      "event": {
+        "schema": "proptastic.events/v1",
+        "edition": "java",
+        "reason": "property-passed",
+        "property": "CounterProperties#aCounterOfAdditionsNeverGoesBelowZero",
+        "run": "9f0f119e158dfd6b",
+        "started": "2026-12-03T06:37:46.097Z",
+        "tries": 100,
+        "discarded": 0,
+        "seed": "0x11c96a6c9c52d19c",
+        "corpus": 0,
+        "profile": "local",
+        "statistics": {},
+        "durationMs": 5,
+        "howSure": {
+          "passed": 100,
+          "unit": "runs",
+          "bound": 0.029513049607039932
+        }
+      },
+      "counterexample": null,
+      "corpus": 0
+    },
+    {
+      "id": "com.example.ListsProperties#reversesTwice()",
+      "name": "ListsProperties#reversesTwice",
+      "module": ".",
+      "task": "test",
+      "at": {
+        "path": "com/example/ListsProperties.java",
+        "line": 14
+      },
+      "verdict": "passed",
+      "event": {
+        "schema": "proptastic.events/v1",
+        "edition": "java",
+        "reason": "property-passed",
+        "property": "ListsProperties#reversesTwice",
+        "run": "9f0f119e158dfd6b",
+        "started": "2026-12-03T06:37:46.107Z",
+        "tries": 100,
+        "discarded": 0,
+        "seed": "0x5b9a23cff978d1",
+        "corpus": 0,
+        "profile": "local",
+        "statistics": {},
+        "durationMs": 4,
+        "howSure": {
+          "passed": 100,
+          "unit": "tries",
+          "bound": 0.029513049607039932
+        }
+      },
+      "counterexample": null,
+      "corpus": 0
+    },
+    {
+      "id": "com.example.ListsProperties#sortsAsTheJdkDoes()",
+      "name": "ListsProperties#sortsAsTheJdkDoes",
+      "module": ".",
+      "task": "test",
+      "at": {
+        "path": "com/example/ListsProperties.java",
+        "line": 20
+      },
+      "verdict": "passed",
+      "event": {
+        "schema": "proptastic.events/v1",
+        "edition": "java",
+        "reason": "property-passed",
+        "property": "ListsProperties#sortsAsTheJdkDoes",
+        "run": "9f0f119e158dfd6b",
+        "started": "2026-12-03T06:37:46.115Z",
+        "tries": 100,
+        "discarded": 0,
+        "seed": "0x7d13416f84f3e1b5",
+        "corpus": 0,
+        "profile": "local",
+        "statistics": {},
+        "durationMs": 3,
+        "howSure": {
+          "passed": 100,
+          "unit": "tries",
+          "bound": 0.029513049607039932
+        }
+      },
+      "counterexample": null,
+      "corpus": 0
+    },
+    {
+      "id": "com.example.SurefireProperties#aFailurePrintsMavensRerunLine()",
+      "name": "SurefireProperties#aFailurePrintsMavensRerunLine",
+      "module": ".",
+      "task": "test",
+      "at": {
+        "path": "com/example/SurefireProperties.java",
+        "line": 22
+      },
+      "verdict": "failed",
+      "event": {
+        "schema": "proptastic.events/v1",
+        "edition": "java",
+        "reason": "property-failed",
+        "property": "SurefireProperties#aFailurePrintsMavensRerunLine",
+        "run": "9f0f119e158dfd6b",
+        "started": "2026-12-03T06:37:46.062Z",
+        "id": "ca1714346",
+        "tries": 0,
+        "discarded": 0,
+        "shrinkSteps": 0,
+        "fromCorpus": false,
+        "seed": "0x3e5835e892101416",
+        "shrunk": true,
+        "flaky": false,
+        "counterexample": {
+          "text": "xs = [0, 0]",
+          "values": [
+            {
+              "name": "xs",
+              "text": "[0, 0]"
+            }
+          ]
+        },
+        "pin": ".example(List.of(0, 0))",
+        "failsForAny": [],
+        "rerun": "proptastic run --only='com.example.SurefireProperties#aFailurePrintsMavensRerunLine()' --seed=0x3e5835e892101416",
+        "assertion": "expected: <2> but was: <1>",
+        "location": {
+          "path": "com/example/SurefireProperties.java",
+          "line": 23
+        },
+        "statistics": {},
+        "durationMs": 11,
+        "rendered": "aFailurePrintsMavensRerunLine failed on its saved counterexample (seed 0x3e5835e892101416)\n  shrunk counterexample: xs = [0, 0]\n                 pin it: .example(List.of(0, 0))\n                  rerun: proptastic run --only='com.example.SurefireProperties#aFailurePrintsMavensRerunLine()' --seed=0x3e5835e892101416"
+      },
+      "counterexample": {
+        "id": "ca1714346",
+        "file": "target/proptastic/counterexamples/com.example.SurefireProperties_aFailurePrintsMavensRerunLine__.txt"
+      },
+      "corpus": 0
+    },
+    {
+      "id": "com.example.SurefireProperties#eventsGoUnderTarget()",
+      "name": "SurefireProperties#eventsGoUnderTarget",
+      "module": ".",
+      "task": "test",
+      "at": {
+        "path": "com/example/SurefireProperties.java",
+        "line": 36
+      },
+      "verdict": "passed",
+      "event": {
+        "schema": "proptastic.events/v1",
+        "edition": "java",
+        "reason": "property-passed",
+        "property": "SurefireProperties#eventsGoUnderTarget",
+        "run": "9f0f119e158dfd6b",
+        "started": "2026-12-03T06:37:46Z",
+        "tries": 5,
+        "discarded": 0,
+        "seed": "0x3b5a130fbef74472",
+        "corpus": 0,
+        "profile": "local",
+        "statistics": {},
+        "durationMs": 46,
+        "howSure": {
+          "passed": 5,
+          "unit": "tries",
+          "bound": 0.4507197283469411
+        }
+      },
+      "counterexample": null,
+      "corpus": 0
+    }
+  ]
+}

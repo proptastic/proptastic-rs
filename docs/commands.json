@@ -31,6 +31,7 @@
         "--replay",
         "--no-shrink",
         "--statistics",
+        "--report",
         "--format",
         "--color"
       ]
@@ -57,6 +58,7 @@
         "--edition",
         "--tries",
         "--for",
+        "--report",
         "--format",
         "--color",
         "--progress"
@@ -478,6 +480,33 @@
       "examples": {
         "corpus": {
           "commandLine": "proptastic corpus --merge=ci-corpus"
+        }
+      }
+    },
+    {
+      "name": "--report",
+      "synopsis": "--report=KIND[:PATH]",
+      "kind": "repeated",
+      "group": "Output",
+      "value": "KIND[:PATH]",
+      "choices": [
+        "json",
+        "html",
+        "sarif",
+        "none"
+      ],
+      "help": "proptastic's own report of the run, beside the build's test report: json, html or sarif, each into report/ in proptastic's directory unless a path follows the kind, or none; json when not given",
+      "commands": [
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "fuzz": {
+          "commandLine": "proptastic fuzz --report=json"
+        },
+        "run": {
+          "commandLine": "proptastic run --report=json"
         }
       }
     },

@@ -31,7 +31,7 @@ use crate::project::{self, Project};
 use crate::select::{self, Known};
 use crate::summary::{self, Report, Style};
 use crate::{Answer, Environment};
-use crate::{formats, overridden};
+use crate::{formats, overridden, reports};
 
 /// How the run's answer is written: `--format`'s, and whether it's in colour.
 #[derive(Debug, Clone, Copy)]
@@ -119,6 +119,7 @@ fn hosted(
         ..
     } = *asked;
     let variables = variables(line)?;
+    let asked_reports = reports::asked(line)?;
     let known = known(&host.registered())?;
     let only = line.values("only");
     let at = line.values("at");
@@ -148,6 +149,9 @@ fn hosted(
         host: host.name().to_lowercase(),
         chosen: chosen.iter().map(|(_, p)| p.id.clone()).collect(),
         duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+        started: start.written(),
+        asked_reports,
+        files: host.files(),
         ..Report::default()
     };
     let new: Vec<&Known> = after
@@ -257,6 +261,65 @@ fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Fai
     Ok(found)
 }
 
+/// Each property found, put with the passes, the failures or those that didn't run, its event's
+/// line kept.
+fn sorted(found: &[Found<'_>], report: &mut Report) {
+    for found in found {
+        let id = found.known.1.id.clone();
+        match &found.event {
+            Some((Event::Passed(passed), line)) => {
+                report.events.insert(id.clone(), line.clone());
+                report.passed.push((id, (**passed).clone()));
+                report.lines.push(line.clone());
+            }
+            Some((Event::Failed(failed), line)) => {
+                report.events.insert(id.clone(), line.clone());
+                report.failed.push((id, (**failed).clone()));
+                report.lines.push(line.clone());
+            }
+            _ => report.missing.push(id),
+        }
+    }
+}
+
+/// The properties that ran, as the manifest has them after the run, each with whether its saved
+/// counterexample failed again, so its seed was that counterexample's.
+fn ran_with<'a>(after: &'a [Known], report: &Report) -> Vec<(&'a Property, bool)> {
+    after
+        .iter()
+        .map(|(_, property)| property)
+        .filter_map(|property| {
+            let id = &property.id;
+            let failed = report.failed.iter().find(|(had, _)| had == id);
+            let replayed = failed.is_some_and(|(_, failed)| failed.tries == Some(0));
+            let ran = failed.is_some() || report.passed.iter().any(|(had, _)| had == id);
+            ran.then_some((property, replayed))
+        })
+        .collect()
+}
+
+/// `report` in the format `said` asks for.
+fn rendered(report: &Report, said: Said<'_>, exit: u8) -> String {
+    match said.format {
+        "jsonl" => formats::jsonl(report, exit),
+        "agent" => {
+            let data: String = report
+                .failed
+                .iter()
+                .map(|(_, f)| f.rendered.as_str())
+                .collect();
+            formats::agent(report, &formats::token(&data))
+        }
+        _ => summary::render(
+            report,
+            Style {
+                color: said.color,
+                concise: said.format == "concise",
+            },
+        ),
+    }
+}
+
 /// The answer to a run that `ran`, its `report` begun: the summary, or under the agent and jsonl
 /// formats the run's events a line each; and its exit, or `host-failed` when the build failed and
 /// no property did.
@@ -268,57 +331,30 @@ fn answered(
     asked: Asked<'_>,
 ) -> Result<Answer, Failure> {
     let said = asked.said;
-    for found in found {
-        let id = found.known.1.id.clone();
-        match &found.event {
-            Some((Event::Passed(passed), line)) => {
-                report.passed.push((id, (**passed).clone()));
-                report.lines.push(line.clone());
-            }
-            Some((Event::Failed(failed), line)) => {
-                report.failed.push((id, (**failed).clone()));
-                report.lines.push(line.clone());
-            }
-            _ => report.missing.push(id),
-        }
-    }
-    let ran_with: Vec<(&Property, bool)> = after
-        .iter()
-        .map(|(_, property)| property)
-        .filter_map(|property| {
-            let id = &property.id;
-            let failed = report.failed.iter().find(|(had, _)| had == id);
-            let replayed = failed.is_some_and(|(_, failed)| failed.tries == Some(0));
-            let ran = failed.is_some() || report.passed.iter().any(|(had, _)| had == id);
-            ran.then_some((property, replayed))
-        })
-        .collect();
-    report.overridden = overridden::overridden(asked.line, &ran_with);
-    if report.failed.is_empty() && !ran.passed() {
-        return Ok(host_failed(&report, ran, said));
-    }
-    if report.passed.is_empty() && report.failed.is_empty() {
+    sorted(found, &mut report);
+    report.overridden = overridden::overridden(asked.line, &ran_with(after, &report));
+    let failed_host = report.failed.is_empty() && !ran.passed();
+    if !failed_host && report.passed.is_empty() && report.failed.is_empty() {
         return Err(nothing_ran(&report));
     }
-    let exit = u8::from(!report.failed.is_empty());
-    let stdout = match said.format {
-        "jsonl" => formats::jsonl(&report, exit),
-        "agent" => {
-            let data: String = report
-                .failed
-                .iter()
-                .map(|(_, f)| f.rendered.as_str())
-                .collect();
-            formats::agent(&report, &formats::token(&data))
-        }
-        _ => summary::render(
-            &report,
-            Style {
-                color: said.color,
-                concise: said.format == "concise",
-            },
-        ),
+    let exit = if failed_host {
+        Code::HostFailed.exit()
+    } else {
+        u8::from(!report.failed.is_empty())
     };
+    let wanted = std::mem::take(&mut report.asked_reports);
+    let files = report.files.clone();
+    let sources = reports::Sources {
+        line: asked.line,
+        after,
+        files: &files,
+        cwd: &asked.environment.cwd,
+    };
+    reports::write(&wanted, &mut report, &sources, exit);
+    if failed_host {
+        return Ok(host_failed(&report, ran, said));
+    }
+    let stdout = rendered(&report, said, exit);
     Ok(Answer {
         stdout,
         stderr: String::new(),

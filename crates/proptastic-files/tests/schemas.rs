@@ -373,3 +373,22 @@ fn what_the_proposals_writer_writes_is_the_closed_schemas() {
         .remove("reason");
     assert!(!errors(&validator, &no_reason).is_empty());
 }
+
+/// A report the CLI wrote on proptastic's `sample-maven` (its project's directory put as
+/// `/work/sample-maven`), the second of two runs, so it compares with the first: the closed
+/// schema's, each property's event the events schema's.
+#[test]
+fn the_sample_mavens_report_is_the_closed_schemas() {
+    let report = json(&here().join("tests/fixtures/report/report.json"));
+    let wrong = errors(&validator("report"), &report);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let events = validator("events");
+    for property in report["properties"].as_array().unwrap() {
+        let wrong = errors(&events, &property["event"]);
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", property["id"]);
+    }
+    let mut extra = report.clone();
+    extra["properties"][0]["coverage"] = Value::from(1);
+    assert!(!errors(&validator("report"), &extra).is_empty());
+    assert_eq!(report["changes"]["fixed"], Value::Array(Vec::new()));
+}
