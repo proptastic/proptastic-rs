@@ -56,9 +56,10 @@ fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing
     };
     assert_eq!(
         render(&report, Style::default()),
-        " Properties  none ran\n        Ran  gradle test\n\n ! 2 properties in the manifest \
-         didn't run: A#b(), A#c(). If one is gone or renamed, delete the manifest, \
-         properties.json, and run again to register the properties afresh.\n"
+        " Properties  none ran\n        Ran  gradle test\n\n ! didn't run: A#b() and A#c(). The \
+         manifest has them, but the build ran no test by those names: if they're gone or \
+         renamed, delete the manifest, properties.json, and run again to register the \
+         properties afresh.\n"
     );
 }
 

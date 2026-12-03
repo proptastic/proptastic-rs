@@ -111,6 +111,9 @@ fn notes(report: &Report) -> Vec<String> {
             report.missing.join(", ")
         ));
     }
+    if !report.added.is_empty() {
+        notes.push(crate::summary::added(&report.added));
+    }
     if let Some(count) = report.registered.filter(|count| *count > 0) {
         let noun = if count == 1 { "property" } else { "properties" };
         notes.push(format!(

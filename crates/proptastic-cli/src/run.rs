@@ -23,7 +23,7 @@ use proptastic_files::time::Instant;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
-use proptastic_hosts::{Host, Module};
+use proptastic_hosts::{Host, Module, Whole};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
@@ -124,15 +124,8 @@ fn hosted(
     let at = line.values("at");
     let chosen = select::chosen(&known, &only, &at, args)?;
     let first = known.is_empty();
-    let invocation = if first {
-        host.everything(&line.build)
-    } else {
-        let pairs: Vec<_> = chosen
-            .iter()
-            .map(|(module, property)| (module, property))
-            .collect();
-        host.only(&pairs, &line.build)
-    };
+    let bare = only.is_empty() && at.is_empty();
+    let invocation = invocation(host, &known, &chosen, bare, &line.build);
     let shown = invocation.shown(&environment.cwd);
     let output = if said.streams() {
         Output::Kept
@@ -157,12 +150,70 @@ fn hosted(
         duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
         ..Report::default()
     };
-    let found = if first {
-        found(&after.iter().collect::<Vec<_>>(), start)?
-    } else {
-        found(&chosen, start)?
+    let new: Vec<&Known> = after
+        .iter()
+        .filter(|(_, p)| !first && !known.iter().any(|(_, had)| had.id == p.id))
+        .collect();
+    let report = Report {
+        added: new.iter().map(|(_, p)| p.id.clone()).collect(),
+        ..report
     };
+    let ran_now: Vec<&Known> = if first {
+        after.iter().collect()
+    } else {
+        chosen.iter().copied().chain(new).collect()
+    };
+    let found = found(&ran_now, start)?;
     answered(&found, &after, &ran, report, *asked)
+}
+
+/// The command that runs `chosen` among `known` on `host`: every test on a first run, before any
+/// manifest; else the properties chosen, and on a `bare` run, with no `--only` or `--at`, the
+/// classes changed since, whole.
+fn invocation(
+    host: &dyn Host,
+    known: &[Known],
+    chosen: &[&Known],
+    bare: bool,
+    build: &[String],
+) -> proptastic_hosts::Invocation {
+    if known.is_empty() {
+        return host.everything(build);
+    }
+    let pairs: Vec<_> = chosen
+        .iter()
+        .map(|(module, property)| (module, property))
+        .collect();
+    let whole = if bare { added(host, known) } else { Vec::new() };
+    host.only(&pairs, &whole, build)
+}
+
+/// The test classes to run whole beside the properties, so a property added since the manifests
+/// were written is registered: each class whose source calls `forAll` and changed since its
+/// module's manifest. It runs under the task of a property it has, else, on Gradle, the task its
+/// source set is named for, `docsTest` for `src/docsTest`.
+fn added(host: &dyn Host, known: &[Known]) -> Vec<Whole> {
+    let mut whole = Vec::new();
+    for module in host.registered() {
+        let written = std::fs::metadata(module.files.join(manifest::FILE))
+            .and_then(|metadata| metadata.modified());
+        let Ok(written) = written else {
+            continue;
+        };
+        for (class, set) in proptastic_hosts::changed(&module.dir, written) {
+            let had = known
+                .iter()
+                .find(|(theirs, p)| *theirs == module && p.class == class)
+                .and_then(|(_, p)| p.task.clone());
+            let task = had.or_else(|| (host.name() == "Gradle").then_some(set));
+            whole.push(Whole {
+                module: module.clone(),
+                class,
+                task,
+            });
+        }
+    }
+    whole
 }
 
 /// The properties each registered module's manifest has, with the module.

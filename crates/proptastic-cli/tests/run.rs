@@ -321,7 +321,7 @@ fn a_property_that_didnt_run_is_said_beside_those_that_did() {
     assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
     assert!(
         text(&said.stdout)
-            .contains(" ! 1 property in the manifest didn't run: SortTest#sortIsOrdered()."),
+            .contains(" ! didn't run: SortTest#sortIsOrdered(). The manifest has it, but the build ran no test by that name"),
         "{}",
         text(&said.stdout)
     );
@@ -632,6 +632,63 @@ fn each_property_runs_under_its_task_by_its_projects_real_path() {
             "--tests",
             "core.SortTest.holds"
         ]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A property added since the manifest was written: a bare run runs the classes whose source
+/// changed and calls `forAll` whole, beside the properties it knows, and registers what they add,
+/// as a real run of that build did.
+#[test]
+fn a_property_added_since_the_manifest_runs_and_is_registered() {
+    let dir = built(
+        "added",
+        "settings.gradle.kts",
+        "include(\"core\", \"app\")\nproject(\":app\").projectDir = file(\"applications/app\")\n",
+        "gradlew",
+        "build/proptastic",
+    );
+    std::fs::write(dir.join("gradlew"), MULTI).unwrap();
+    let before = fixtures().join("gradle-multi");
+    let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    for module in ["core", "applications/app"] {
+        let files = dir.join(module).join("build/proptastic");
+        std::fs::create_dir_all(&files).unwrap();
+        let manifest = files.join("properties.json");
+        std::fs::copy(
+            before.join(module).join("proptastic/properties.json"),
+            &manifest,
+        )
+        .unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&manifest)
+            .unwrap();
+        file.set_modified(an_hour_ago).unwrap();
+    }
+    let sources = dir.join("core/src/test/java/core");
+    std::fs::create_dir_all(&sources).unwrap();
+    for class in ["SortTest.java", "NewProperties.java"] {
+        let source = fixtures().join("gradle-added/sources").join(class);
+        std::fs::copy(source, sources.join(class)).unwrap();
+    }
+    let said = proptastic(&dir, &["run", "--format=full"], Some("gradle-added"), &[]);
+    assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
+    documented("gradle-added", &text(&said.stdout));
+    let args = lines(dir.join("host-args.txt")).join(" ");
+    assert!(
+        args.ends_with(
+            ":core:test --rerun --tests core.SortTest.holds --tests core.NewProperties --tests \
+             core.SortTest"
+        ),
+        "{args}"
+    );
+    let only = proptastic(&dir, &["run", "--only=appHolds"], Some("gradle-added"), &[]);
+    assert_eq!(only.status.code(), Some(0), "{}", text(&only.stderr));
+    assert_eq!(
+        lines(dir.join("host-args.txt")).join(" "),
+        ":app:test --rerun --tests app.AppTest.appHolds",
+        "--only runs only what it names"
     );
     std::fs::remove_dir_all(dir).ok();
 }

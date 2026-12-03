@@ -177,7 +177,7 @@ fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
     let root = gradle.module(&single);
     let sort = property("com.example.SortTest", "sortKeepsSize");
     let bank = property("BankTest", "balanceNeverNegative");
-    let run = gradle.only(&[(&root, &sort), (&root, &bank)], &[]);
+    let run = gradle.only(&[(&root, &sort), (&root, &bank)], &[], &[]);
     assert_eq!(
         run.args.join(" "),
         "test --rerun --tests com.example.SortTest.sortKeepsSize --tests \
@@ -194,6 +194,7 @@ fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
     );
     let run = gradle.only(
         &[(&core, &sort), (&top, &bank), (&core, &bank)],
+        &[],
         &["-q".into()],
     );
     assert_eq!(
@@ -303,7 +304,7 @@ fn each_property_runs_under_the_task_that_ran_it() {
     docs.task = Some("docsTest".into());
     let mut more = property("core.SortTest", "sorts");
     more.task = Some("test".into());
-    let run = gradle.only(&[(&core, &unit), (&core, &docs), (&core, &more)], &[]);
+    let run = gradle.only(&[(&core, &unit), (&core, &docs), (&core, &more)], &[], &[]);
     assert_eq!(
         run.args.join(" "),
         ":core:test --rerun --tests core.SortTest.holds --tests core.SortTest.sorts \
@@ -328,7 +329,7 @@ fn a_gradle_older_than_7_6_reruns_every_task() {
     let root = gradle.module(&dir);
     let sort = property("SortTest", "holds");
     assert_eq!(
-        gradle.only(&[(&root, &sort)], &[]).args,
+        gradle.only(&[(&root, &sort)], &[], &[]).args,
         vec!["test", "--tests", "SortTest.holds", "--rerun-tasks"]
     );
     assert_eq!(gradle.everything(&[]).args, vec!["test", "--rerun-tasks"]);
@@ -357,5 +358,55 @@ fn gradle_on_the_path_says_its_version() {
     let path = dir.join("bin").display().to_string();
     let gradle = Gradle::at(&dir, Some(&path), None).unwrap();
     assert_eq!(gradle.version, Some((7, 5)));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_class_run_whole_goes_under_its_task_beside_the_properties() {
+    let dir = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    let root = gradle.module(&dir);
+    let sort = property("SortTest", "holds");
+    let whole = crate::Whole {
+        module: root.clone(),
+        class: "DocsProperties".into(),
+        task: Some("docsTest".into()),
+    };
+    let added = crate::Whole {
+        module: root.clone(),
+        class: "SortTest".into(),
+        task: None,
+    };
+    assert_eq!(
+        gradle
+            .only(&[(&root, &sort)], &[whole, added], &[])
+            .args
+            .join(" "),
+        "test --rerun --tests SortTest.holds --tests SortTest docsTest --rerun --tests \
+         DocsProperties"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_sources_changed_since_a_time_that_call_forall_are_found_by_class_and_set() {
+    let dir = tree(&[
+        ("src/main/java/a/Sort.java", "forAll"),
+        ("src/test/java/a/SortTest.java", "forAll(x)"),
+        ("src/test/java/a/Plain.java", "class Plain {}"),
+        ("src/docsTest/kotlin/b/Docs.kt", "forAll(y)"),
+    ]);
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let found = crate::changed(&dir, before);
+    assert_eq!(
+        found,
+        vec![
+            ("b.Docs".to_string(), "docsTest".to_string()),
+            ("a.SortTest".to_string(), "test".to_string())
+        ]
+    );
+    let after = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    assert!(crate::changed(&dir, after).is_empty());
+    assert!(crate::changed(&dir.join("nowhere"), before).is_empty());
     std::fs::remove_dir_all(dir).ok();
 }

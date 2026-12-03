@@ -271,6 +271,33 @@ It also sets `PROPTASTIC_COMMANDS=proptastic`, so a failure's `rerun:` line is a
 line, and takes away `PROPTASTIC_EVENTS`, as the summary is read from the events. Words after `--`
 go to the build as they are: `proptastic run -- --offline`.
 
+## A property added later
+
+Once the manifest exists, a run runs only the properties it names, so a property written after it
+wouldn't run. So when `proptastic run` is given no `--only` or `--at`, it also runs, whole, each
+test class whose source calls `forAll` and has changed since its module's manifest was written:
+under the task of a property it has, or, on Gradle, the task its source set is named for
+(`src/docsTest` runs under `docsTest`). Whatever properties they add are registered, and the
+summary says so. The next run is back to the properties alone, as the manifest is newer than the
+sources. Captured after adding `holdsAgain` to `SortTest` and a new `NewProperties` class:
+
+<!-- output: gradle-added -->
+```text
+ ✓ AppTest#appHolds         100 tries · seed 0x33407bfb2dace8
+ ✓ DocsProperties#docsHold  100 tries · seed 0x31620189dc44af42
+ ✓ SortTest#holds           100 tries · seed 0x64b70031811d36a9
+ ✓ NewProperties#added      100 tries · seed 0x5d3a923f7f65823f
+ ✓ SortTest#holdsAgain      100 tries · seed 0x55285bacf9393c52
+
+ Properties  ✓ 5 passed (5)
+        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds --tests core.NewProperties --tests core.SortTest
+
+registered 2 new properties: core.NewProperties#added(), core.SortTest#holdsAgain()
+```
+
+A property in the manifest that the build ran no test for is said plainly as `didn't run`, with
+what to do if it's gone or renamed: a run never counts it as a pass.
+
 ## Choosing properties
 
 - `--only=sortKeepsSize` runs one property: by its id as the manifest has it,

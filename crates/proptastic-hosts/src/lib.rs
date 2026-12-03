@@ -30,8 +30,90 @@ pub trait Host {
     fn registered(&self) -> Vec<Module>;
     /// Every test the build has, forced to run: the first run, before any manifest.
     fn everything(&self, build: &[String]) -> Invocation;
-    /// Only the properties `chosen`, each with the module it's in, forced to run.
-    fn only(&self, chosen: &[(&Module, &Property)], build: &[String]) -> Invocation;
+    /// Only the properties `chosen`, each with the module it's in, and the classes `whole`, every
+    /// test in them, forced to run.
+    fn only(
+        &self,
+        chosen: &[(&Module, &Property)],
+        whole: &[Whole],
+        build: &[String],
+    ) -> Invocation;
+}
+
+/// A test class run whole, so that a property added to it since the manifest was written runs and
+/// is registered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Whole {
+    /// The module it's in.
+    pub module: Module,
+    /// Its full name, `com.example.SortTest`.
+    pub class: String,
+    /// The task that runs it, as the manifest names one: a property's of the class, or the source
+    /// set's for a class the manifest hasn't, `docsTest` for `src/docsTest`.
+    pub task: Option<String>,
+}
+
+/// The test sources in `module`'s directory changed since `since` that call `forAll`, each as its
+/// class's full name and its source set: `com.example.SortTest` in `test`. A source set is a
+/// directory of `src` but `main`, its code under `java`, `kotlin` or `groovy`.
+pub fn changed(module: &Path, since: std::time::SystemTime) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let Ok(sets) = std::fs::read_dir(module.join("src")) else {
+        return found;
+    };
+    let mut sets: Vec<PathBuf> = sets.filter_map(Result::ok).map(|set| set.path()).collect();
+    sets.sort();
+    for set in sets.iter().filter(|set| !set.ends_with("main")) {
+        let name = set
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for language in ["java", "kotlin", "groovy"] {
+            let root = set.join(language);
+            sources(&root, &root, since, &name, &mut found);
+        }
+    }
+    found
+}
+
+/// The files under `dir`, within the source root `root`, changed since `since` and calling
+/// `forAll`, each as its class and `set`.
+fn sources(
+    root: &Path,
+    dir: &Path,
+    since: std::time::SystemTime,
+    set: &str,
+    found: &mut Vec<(String, String)>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            sources(root, &path, since, set, found);
+            continue;
+        }
+        let newer = path
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified > since);
+        let calls = newer && std::fs::read_to_string(&path).is_ok_and(|t| t.contains("forAll"));
+        let class = path
+            .strip_prefix(root)
+            .ok()
+            .filter(|_| calls)
+            .and_then(|file| Some((file, file.extension()?)))
+            .map(|(file, ending)| {
+                let name = file.to_string_lossy();
+                let stem = &name[..name.len() - ending.len() - 1];
+                stem.replace(['/', '\\'], ".")
+            });
+        if let Some(class) = class {
+            found.push((class, set.to_string()));
+        }
+    }
 }
 
 /// A module of the build with proptastic's files: where it is, where proptastic writes for it,
