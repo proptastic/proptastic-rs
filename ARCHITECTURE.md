@@ -42,5 +42,6 @@ request to mutastic-rs, then a move of the rev here.
 
 proptastic's contract, `contract/v1.json` in proptastic/proptastic, states what every edition and
 the CLI share. It's kept here as a copy at a pinned commit ([contract/README.md](contract/README.md)),
-and `crates/proptastic-cli/tests/contract.rs` checks the CLI against it. Until the contract has its
-CLI section, the test holds the copy to its pin and the settings' rule.
+and `crates/proptastic-cli/tests/contract.rs` checks the CLI against it: for now the copy against its
+pin, the settings' rule, help's first and last lines and the exit codes. The commands, options,
+errors and help's sections are checked as the commands are declared.

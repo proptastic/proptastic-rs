@@ -13,7 +13,7 @@ contract is kept here as a copy:
 
 ```sh
 just pin-contract            # proptastic main, as it is now
-just pin-contract 35cedb8    # a commit, or a branch
+just pin-contract b927a6a    # a commit, or a branch
 just contract                # the check
 ```
 

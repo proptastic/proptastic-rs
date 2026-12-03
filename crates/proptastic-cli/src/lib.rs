@@ -13,26 +13,30 @@ use tastic_cli::mistyped;
 /// proptastic's declarations, through the family's [`Declaring`]: none of its commands yet.
 pub struct Proptastic;
 
-/// The exit codes, as mutastic's mean the same (the plan's "Exits"), with fuzz's 130 to come.
+/// The exit codes, as the contract words them (`exitCodes`): mutastic's meanings, and fuzz's 130.
 const EXIT_CODES: &[Entry] = &[
     Entry {
         name: "0",
-        meaning: "Every property held, or the help or version asked for",
+        meaning: "Every property passed; fuzz searched for the time given and found nothing; \
+                  explain, example and corpus did what was asked",
         detail: "",
     },
     Entry {
         name: "1",
-        meaning: "A property failed",
+        meaning: "A property has a counterexample, or a refusal that did nothing, or a pinned \
+                  line that didn't compile",
         detail: "",
     },
     Entry {
         name: "2",
-        meaning: "A mistake in the command, the environment or a file",
+        meaning: "A mistake in the command, a file or the environment, or a build proptastic \
+                  couldn't read",
         detail: "",
     },
     Entry {
         name: "3",
-        meaning: "The build, or a test that isn't a property, failed before any property ran",
+        meaning: "The build, or a test that isn't a property, failed before any property ran; \
+                  for fuzz, a pinned example or saved failure failed before the search began",
         detail: "",
     },
     Entry {
@@ -40,15 +44,24 @@ const EXIT_CODES: &[Entry] = &[
         meaning: "proptastic itself went wrong",
         detail: "",
     },
+    Entry {
+        name: "130",
+        meaning: "fuzz was stopped with Ctrl-C; the corpus is kept",
+        detail: "",
+    },
 ];
+
+/// Where an exit code's meaning starts in the help.
+const MEANING_COLUMN: usize = 9;
 
 impl Declaring for Proptastic {
     const TOOL: &'static str = "proptastic";
-    const TAGLINE: &'static str =
-        "runs your properties through your build, searches longer, and keeps what it finds.";
+    const TAGLINE: &'static str = "finds the inputs your code gets wrong.";
     const SCHEMA: &'static str = "proptastic.commands/v1";
-    /// GitHub until proptastic.io is bought, as the Java library's `Guides.DOCS` points.
-    const DOCS: &'static str = "https://github.com/proptastic/proptastic";
+    /// GitHub's rendering of the docs pages until the site has a domain, as the contract's `help`
+    /// says.
+    const DOCS: &'static str =
+        "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/";
     /// A saved failure's id: `c` and eight hex digits.
     const EXAMPLE_ID: &'static str = "c4f1a2b9e";
     const TAKES_ID_KEY: &'static str = "takesFailureId";
@@ -126,7 +139,14 @@ fn usage() -> String {
     out.push(String::new());
     out.push("Exit codes:".to_string());
     for code in Proptastic::EXIT_CODES {
-        out.push(format!("  {}    {}", code.name, code.meaning));
+        let lines = help::wrapped(code.meaning, WIDTH - MEANING_COLUMN);
+        for (at, line) in lines.iter().enumerate() {
+            let name = if at == 0 { code.name } else { "" };
+            out.push(format!(
+                "  {name:<width$}{line}",
+                width = MEANING_COLUMN - 2
+            ));
+        }
     }
     out.push(String::new());
     out.push(format!("Docs: {}", Proptastic::DOCS));
@@ -148,13 +168,11 @@ mod tests {
         assert!(
             asked
                 .stdout
-                .starts_with("proptastic 0.1.0: runs your properties")
+                .starts_with("proptastic 0.1.0: finds the inputs your code gets wrong.\n")
         );
-        assert!(
-            asked
-                .stdout
-                .ends_with("Docs: https://github.com/proptastic/proptastic\n")
-        );
+        assert!(asked.stdout.ends_with(
+            "\nDocs: https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/\n"
+        ));
         assert_eq!(answer(&words("help")), asked);
         assert_eq!(answer(&words("-h")), asked);
     }

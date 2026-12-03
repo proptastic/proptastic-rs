@@ -3,19 +3,23 @@
 //! contract is kept here as a copy, `contract/v1.json`, at the commit `contract/pin.json` names,
 //! and `just pin-contract` moves it (`scripts/pin-contract.sh`).
 //!
-//! A stub until the contract has a CLI section (slice C1): this holds the copy to its pin, and the
-//! CLI to the settings' rule it will pass on, every setting a `PROPTASTIC_` variable. Once the
-//! contract declares the commands, options, exit codes and errors, this checks the CLI's
-//! declarations against them, as mutastic-rs's `tests/contract.rs` does for mutastic.
+//! A stub until the CLI declares its commands (slice R2): this holds the copy to its pin, the CLI
+//! to the settings' rule it will pass on (every setting a `PROPTASTIC_` variable), its help's first
+//! and last lines and its exit codes. R2 checks the commands, options, environment, errors and
+//! help sections against the contract, as mutastic-rs's `tests/contract.rs` does for mutastic.
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
 )]
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
+use proptastic_cli::Proptastic;
+use regex::Regex;
 use serde_json::Value;
 use sha2::Digest;
+use tastic_cli::commands::Declaring;
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -75,14 +79,59 @@ fn every_setting_the_cli_passes_on_is_a_proptastic_variable() {
     }
 }
 
+fn help(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_proptastic"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// `--help`'s first and last lines, its stream and exit, and `proptastic` alone's, as the
+/// contract's `help` has them. Its sections and each command's help come with the commands (R2).
 #[test]
-fn the_cli_section_is_still_to_come() {
+fn the_help_starts_and_ends_as_the_contract_says() {
     let contract = contract();
-    for section in ["commands", "options", "exitCodes", "errors", "help"] {
-        assert!(
-            contract.get(section).is_none(),
-            "the contract has a CLI section now (`{section}`, slice C1): check the CLI's \
-             declarations against it here, and drop this"
-        );
+    let top = &contract["help"]["top"];
+    let asked = help(&["--help"]);
+    assert_eq!(
+        asked.status.code(),
+        top["exit"].as_i64().map(|exit| exit as i32)
+    );
+    assert_eq!(top["stream"], "stdout");
+    let text = String::from_utf8_lossy(&asked.stdout).into_owned();
+    let first = Regex::new(top["first"].as_str().unwrap()).unwrap();
+    let last = Regex::new(top["last"].as_str().unwrap()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(first.is_match(lines[0]), "{}: {}", top["first"], lines[0]);
+    assert!(
+        last.is_match(lines[lines.len() - 1]),
+        "{}: {text}",
+        top["last"]
+    );
+    let width = contract["help"]["command"]["width"].as_u64().unwrap() as usize;
+    for line in &lines {
+        assert!(line.chars().count() <= width, "wider than {width}: {line}");
+    }
+    let none = &contract["help"]["none"];
+    let bare = help(&[]);
+    assert_eq!(
+        bare.status.code(),
+        none["exit"].as_i64().map(|exit| exit as i32)
+    );
+    assert_eq!(none["stream"], "stderr");
+    assert_eq!(String::from_utf8_lossy(&bare.stderr), text);
+}
+
+/// Each exit code the help lists, with the contract's words for it, and none besides.
+#[test]
+fn the_exit_codes_are_the_contracts() {
+    let contract = contract();
+    let codes = contract["exitCodes"].as_object().unwrap();
+    let declared = Proptastic::EXIT_CODES;
+    let named: Vec<&str> = declared.iter().map(|code| code.name).collect();
+    let listed: Vec<&str> = codes.keys().map(String::as_str).collect();
+    assert_eq!(named, listed);
+    for code in declared {
+        assert_eq!(codes[code.name], code.meaning, "exit {}", code.name);
     }
 }

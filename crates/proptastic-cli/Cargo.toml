@@ -19,6 +19,7 @@ path = "src/main.rs"
 tastic-cli.workspace = true
 
 [dev-dependencies]
+regex = "1"
 serde_json = "1"
 sha2 = "0.10"
 
