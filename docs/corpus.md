@@ -1,9 +1,11 @@
 # The inputs kept
 
-A property's corpus is the inputs worth trying first: each counterexample a run recorded, and
-what a fuzz run kept. `.proptastic/corpus/` holds them, a directory a property, an entry a file
-named by its choices' hash, so one input found on two machines is one file. It's a cache: a fuzz
-run rebuilds it, so it isn't committed, and nothing here is coverage, only inputs kept.
+A property's corpus is the inputs worth trying first: each counterexample a run recorded,
+including those a fuzz run's rounds found. `.proptastic/corpus/` holds them, a directory a
+property, an entry a file named by its choices' hash, so one input found on two machines is one
+file. It's a cache: a fuzz run rebuilds it, so it isn't committed, and nothing here is coverage,
+only inputs kept. The inputs a coverage-guided search keeps aren't here: they're in `fuzz/kept/`,
+in proptastic's directory, which the next search of the property starts from.
 
 `proptastic corpus` shows what's kept, merges in another machine's, such as CI's, and prunes it:
 the directories no property uses any more, the entries a change of domains made stale, the
