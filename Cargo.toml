@@ -19,12 +19,13 @@ readme = "README.md"
 rust-version = "1.100"
 
 # The family's crates, from mutastic-rs's repository at one commit, moved forward on purpose: the
-# command line (`tastic-cli`) and the output kit (`tastic-output`) now; the terminal
-# (`tastic-terminal`) at the same rev when a slice first reads keys with it, as the three depend
-# on each other by path there. Moved to a tag before proptastic-rs releases.
+# command line (`tastic-cli`), the output kit (`tastic-output`) and the terminal
+# (`tastic-terminal`: Ctrl-C and the tab's progress for `fuzz` and `run`), at the same rev, as the
+# three depend on each other by path there. Moved to a tag before proptastic-rs releases.
 [workspace.dependencies]
-tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "b8b1316fdc0020df672b5b20b9f6f590f4b8db53" }
-tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "b8b1316fdc0020df672b5b20b9f6f590f4b8db53" }
+tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
+tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
+tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "233ddebbdb2688a6ef7093d5f050d735ef935061" }
 
 [workspace.lints.rust]
 # Forbidden, not denied: an `#[allow]` further down can't switch it back on. The one crate the

@@ -23,6 +23,7 @@ fn what_was_searched_is_said_never_a_pass() {
         workers: 1,
         cover: "com/example/,org/x/".to_string(),
         live: live::Style::None,
+        tab: false,
     };
     let mut searched = Searched {
         tries: 2_100_000,

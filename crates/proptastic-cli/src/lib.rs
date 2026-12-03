@@ -189,8 +189,10 @@ fn command(
     answered.map_err(|failure| (failure, Some("java")))
 }
 
-/// Whether proptastic's own answer is in colour: as `--color` or `PROPTASTIC_COLOR` says, else
-/// with `FORCE_COLOR`, else on a terminal that isn't `dumb` without `NO_COLOR`.
+/// Whether proptastic's own answer is in colour (decision 22): as `--color` or `PROPTASTIC_COLOR`
+/// says, else `auto`: never with `NO_COLOR`, a `dumb` terminal, an agent reading
+/// (`PROPTASTIC_AGENT`) or a mutant's run (`PROPTASTIC_MUTANT`); else with `FORCE_COLOR`, unless
+/// it's `0` or `false`, or on a terminal.
 fn colored(line: &Line, environment: &Environment) -> bool {
     let asked = line
         .value("color")
@@ -199,10 +201,17 @@ fn colored(line: &Line, environment: &Environment) -> bool {
         Some("always") => true,
         Some("never") => false,
         _ => {
-            environment.get("FORCE_COLOR").is_some()
-                || (environment.terminal
-                    && environment.get("NO_COLOR").is_none()
-                    && environment.get("TERM") != Some("dumb"))
+            let agent = environment
+                .get("PROPTASTIC_AGENT")
+                .is_some_and(|value| matches!(value, "1" | "true" | "on"));
+            let off = environment.get("NO_COLOR").is_some()
+                || environment.get("TERM") == Some("dumb")
+                || agent
+                || environment.get("PROPTASTIC_MUTANT").is_some();
+            let forced = environment
+                .get("FORCE_COLOR")
+                .is_some_and(|value| !matches!(value, "0" | "false"));
+            !off && (forced || environment.terminal)
         }
     }
 }
@@ -214,6 +223,9 @@ fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
     let mut read = Vec::new();
     if line.value("format").is_none() {
         read.push(("PROPTASTIC_FORMAT", FORMATS));
+    }
+    if line.value("color").is_none() {
+        read.push(("PROPTASTIC_COLOR", &["auto", "always", "never"]));
     }
     if line.command.name == "fuzz" && line.value("progress").is_none() {
         read.push(("PROPTASTIC_PROGRESS", &["auto", "bar", "counter", "none"]));
@@ -382,6 +394,48 @@ mod tests {
             !given.stderr.contains("PROPTASTIC_FORMAT"),
             "{}",
             given.stderr
+        );
+    }
+
+    #[test]
+    fn colour_is_decision_22s() {
+        let line = |args: &str| match line::read(&words(args)).unwrap() {
+            Asked::Command(line) => line,
+            _ => unreachable!(),
+        };
+        let run = line("run");
+        let at = |variables: &[(&str, &str)], terminal: bool| {
+            let mut environment = Environment::with(variables);
+            environment.terminal = terminal;
+            colored(&run, &environment)
+        };
+        assert!(at(&[], true));
+        assert!(!at(&[], false));
+        assert!(at(&[("FORCE_COLOR", "1")], false));
+        assert!(!at(&[("FORCE_COLOR", "0")], false));
+        assert!(!at(&[("FORCE_COLOR", "false")], false));
+        assert!(!at(&[("FORCE_COLOR", "1"), ("NO_COLOR", "1")], true));
+        assert!(!at(&[("TERM", "dumb")], true));
+        assert!(!at(&[("PROPTASTIC_AGENT", "1")], true));
+        assert!(!at(&[("PROPTASTIC_MUTANT", "m1234abcd")], true));
+        assert!(at(
+            &[("PROPTASTIC_COLOR", "always"), ("NO_COLOR", "1")],
+            false
+        ));
+        assert!(!at(&[("PROPTASTIC_COLOR", "never")], true));
+        assert!(colored(
+            &line("run --color=always"),
+            &Environment::with(&[("NO_COLOR", "1")])
+        ));
+        let refused = answer(
+            &words("run"),
+            &Environment::with(&[("PROPTASTIC_COLOR", "sometimes")]),
+        );
+        assert_eq!(refused.exit, 2);
+        assert!(
+            refused.stderr.contains("PROPTASTIC_COLOR is sometimes"),
+            "{}",
+            refused.stderr
         );
     }
 

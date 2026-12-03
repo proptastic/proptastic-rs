@@ -191,7 +191,11 @@ impl Worker {
             .append(true)
             .open(log.join("worker.log"))
             .map_or_else(|_| Stdio::null(), Stdio::from);
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        // A group of its own, so a person's Ctrl-C reaches fuzz, which sends STOP, not the JVM.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command
             .args(args)
             .current_dir(&group.module.dir)
             .env("PROPTASTIC_COMMANDS", "proptastic")
@@ -275,7 +279,7 @@ pub fn search(plan: &Plan<'_>, ready: Ready, asked: &Asked<'_>) -> Result<Search
     let jobs = jobs(plan, &ready.groups);
     let groups = Arc::new(ready.groups);
     let mut first = Some(ready.first);
-    let mut live = Live::new(plan.live, plan.budget);
+    let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let budget = plan.budget;
     let tries = plan.tries;
     let handles: Vec<_> = (0..workers)
@@ -392,7 +396,7 @@ fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared) {
     let rounds = if slot.share.is_some() { 1 } else { usize::MAX };
     for _ in 0..rounds {
         for job in slot.jobs {
-            if shared.stop.load(Ordering::Relaxed) {
+            if stopping(shared) {
                 return halted(worker);
             }
             worker = worker_for(worker, job, slot, shared);
@@ -406,6 +410,11 @@ fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared) {
         }
     }
     halted(worker);
+}
+
+/// Whether every search should stop: a counterexample found elsewhere, or Ctrl-C.
+fn stopping(shared: &Shared) -> bool {
+    shared.stop.load(Ordering::Relaxed) || tastic_terminal::stopping()
 }
 
 fn halted(worker: Option<Worker>) {
@@ -474,7 +483,7 @@ fn searched_one(
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                if shared.stop.load(Ordering::Relaxed) && !stopped {
+                if stopping(shared) && !stopped {
                     stopped = worker.send(&["STOP"]);
                 }
             }
