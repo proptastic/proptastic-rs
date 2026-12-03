@@ -12,10 +12,9 @@ impl Declaring for Proptastic {
     const TOOL: &'static str = "proptastic";
     const TAGLINE: &'static str = "finds the inputs your code gets wrong.";
     const SCHEMA: &'static str = "proptastic.commands/v1";
-    /// GitHub's rendering of the docs pages until the site has a domain, as the contract's `help`
-    /// says.
-    const DOCS: &'static str =
-        "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/";
+    /// The docs site, as the contract's `reference` says: each command's page is under it at
+    /// `reference/<command>/`.
+    const DOCS: &'static str = "https://docs.proptastic.io/";
     /// A counterexample's id: `c` and eight hex digits.
     const EXAMPLE_ID: &'static str = "c4f1a2b9e";
     const TAKES_ID_KEY: &'static str = "takesCounterexampleId";

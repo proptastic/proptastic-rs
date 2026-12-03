@@ -415,7 +415,7 @@ mod tests {
         };
         assert!(top.starts_with("proptastic 0.1.0: finds the inputs your code gets wrong.\n"));
         assert!(top.ends_with(
-            "\nproptastic <command> --help says more about each.\nDocs: https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/\n"
+            "\nproptastic <command> --help says more about each.\nDocs: https://docs.proptastic.io/\n"
         ));
         for asked in [
             "help run",
