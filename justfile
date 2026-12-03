@@ -62,15 +62,25 @@ test *args:
 [group('check')]
 check: lint test
 
-# What CI runs on a pull request: the checks
+# Runs the tests measured, and fails below the coverage floor: set where the code was, then held
 [group('check')]
-ci: lint test
+coverage:
+    cargo llvm-cov --locked --fail-under-lines 95
+
+# What CI runs on a pull request: the format, the lints, and the tests above the coverage floor
+[group('check')]
+ci: lint coverage
 
 # Checks the dependencies' advisories, licences and sources with cargo-deny
 [group('check')]
 audit:
     @cargo deny --version > /dev/null 2>&1 || { echo "audit: cargo-deny isn't installed: brew install cargo-deny, or cargo install --locked cargo-deny" >&2; exit 2; }
     cargo deny check
+
+# Writes the command reference again from the declarations: docs/commands.json and its page
+[group('contract')]
+docs-output:
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs
 
 # Checks the CLI against proptastic's contract at its pin
 [group('contract')]

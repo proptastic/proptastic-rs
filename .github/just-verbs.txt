@@ -6,6 +6,8 @@ check
 ci
 clippy
 contract
+coverage
+docs-output
 fmt
 install
 justfile-check

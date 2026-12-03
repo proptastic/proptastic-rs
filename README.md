@@ -12,8 +12,11 @@ A Java team can already run proptastic: its properties sit in plain `@Test` meth
 run knows. It drives the project's own build, reads the files the library writes, and changes the
 code only when a person says so. It ships with proptastic for Java 1.0.
 
-**It isn't built yet.** This is the scaffold: `proptastic --help` and `--version` work, and every
-command is refused until its slice lands. Nothing here is released or promised.
+**It isn't built yet.** The front door is: every command and option is declared, `--help` and
+each command's help are written from them, a mistyped line gets the family's errors (with a
+`run-failed` event under `--format=agent` or `jsonl`), and a directory is routed to its edition by
+its build files. A command that reaches a Java project then says its own work isn't built, and
+what runs the properties today. Nothing here is released or promised.
 
 ## What it will do
 

@@ -1,0 +1,279 @@
+# Commands
+
+Written from the `proptastic` command's own declarations, as its `--help` is.
+
+- [`proptastic run`](#run): Run the properties with the build's own test runner, with the settings asked for, and summarise them
+- [`proptastic fuzz`](#fuzz): Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided
+- [`proptastic explain`](#explain): Everything known of one property, or of one of its outcomes, from the last run; with none, every property known
+- [`proptastic example`](#example): Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting
+- [`proptastic corpus`](#corpus): Show the inputs kept for each property; --merge or --prune them
+- [Environment](#environment) and [exit codes](#exit-codes)
+
+## run
+
+`proptastic run [DIR] [OPTIONS] [-- BUILD-ARGUMENTS]`
+
+Run the properties with the build's own test runner, with the settings asked for, and summarise them. Each option that is a setting reaches the tests as its PROPTASTIC_ variable, and every PROPTASTIC_ variable already set passes through. Words after -- go to the build as they are.
+
+```sh
+proptastic run
+proptastic run --replay
+proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
+```
+
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+
+**Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.
+
+## fuzz
+
+`proptastic fuzz [DIR] [OPTIONS]`
+
+Search for a counterexample for as long as you allow: a random search, the corpus first, not coverage-guided. It runs the build in rounds, a fresh seed each, and stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
+
+```sh
+proptastic fuzz --for=30m
+proptastic fuzz --for=2h --only=sortKeepsSize
+```
+
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+
+**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved failure failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
+
+## explain
+
+`proptastic explain [PROPERTY [OUTCOME]] [DIR]`
+
+Everything known of one property, or of one of its outcomes, from the last run; with none, every property known. It reads the manifest, the events, a saved failure, the proposals and the corpus, and runs the property once only when there's no last run for it.
+
+```sh
+proptastic explain
+proptastic explain sortKeepsSize
+proptastic explain --at=src/test/java/shop/SortTest.java:31
+```
+
+**Options:** [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+
+**Exit status:** 0 whatever it finds: it explains, it doesn't judge; 2 when there's no such property or outcome, or no project; 4 when proptastic itself went wrong.
+
+## example
+
+`proptastic example [ID] [DIR] [OPTIONS]`
+
+Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting. A pinned line is checked by running the property again, and taken out if it doesn't compile. With CI set, it proposes but never pins.
+
+```sh
+proptastic example
+proptastic example c4f1a2b9e
+proptastic example c4f1a2b9e --propose --reason="empty carts"
+```
+
+**Options:** [`--edition=EDITION`](#--edition), [`--propose`](#--propose), [`--reason=WHY`](#--reason), [`--accept`](#--accept), [`--remove`](#--remove), [`--prune`](#--prune), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+
+**Exit status:** 0 when pinned, proposed, accepted, removed or pruned, or the list shown; 1 for a refusal that did nothing, or a pinned line that didn't compile, which was taken out again; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
+
+## corpus
+
+`proptastic corpus [DIR] [OPTIONS]`
+
+Show the inputs kept for each property; --merge or --prune them. The corpus is a cache of inputs worth trying first, which a fuzz run rebuilds. Its count is of inputs kept, never coverage.
+
+```sh
+proptastic corpus
+proptastic corpus --merge=ci-corpus
+```
+
+**Options:** [`--only=PROPERTY`](#--only), [`--edition=EDITION`](#--edition), [`--prune`](#--prune), [`--merge=DIR`](#--merge), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+
+**Exit status:** 0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
+
+## Options
+
+### `--only`
+
+`--only=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Only this property, by its id as the manifest has it, or by its name alone when exactly one property has that name.
+
+```sh
+proptastic corpus --only=SortTest#sortKeepsSize
+proptastic fuzz --only=SortTest#sortKeepsSize
+proptastic run --only=SortTest#sortKeepsSize
+```
+
+### `--at`
+
+`--at=PATH:LINE`, for [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Only the property whose forAll is on this line.
+
+```sh
+proptastic explain --at=src/test/java/shop/SortTest.java:31
+proptastic fuzz --at=src/test/java/shop/SortTest.java:31
+proptastic run --at=src/test/java/shop/SortTest.java:31
+```
+
+### `--edition`
+
+`--edition=EDITION`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which edition's build to run, when DIR's build files could be either's. One of `java`, `rust`, `swift`.
+
+```sh
+proptastic corpus --edition=java
+proptastic example c4f1a2b9e --edition=java
+proptastic explain --edition=java
+proptastic fuzz --edition=java
+proptastic run --edition=java
+```
+
+### `--profile`
+
+`--profile=PROFILE`, for [`run`](#run). Sets PROPTASTIC_PROFILE: how hard to search, pr when CI is set and local otherwise. One of `local`, `pr`, `nightly`.
+
+```sh
+proptastic run --profile=nightly
+```
+
+### `--seed`
+
+`--seed=SEED`, for [`run`](#run). Start from this seed, 0x and hex digits, as a failure prints it. Sets PROPTASTIC_SEED.
+
+```sh
+proptastic run --seed=0x5eed
+```
+
+### `--tries`
+
+`--tries=N`, for [`fuzz`](#fuzz), [`run`](#run). Tries per property, in place of the profile's; fuzz stops searching a property after that many. Sets PROPTASTIC_TRIES.
+
+```sh
+proptastic fuzz --tries=10000
+proptastic run --tries=10000
+```
+
+### `--for`
+
+`--for=DURATION`, for [`fuzz`](#fuzz). How long fuzz searches, such as 30m or 2h, split into each property's PROPTASTIC_BUDGET round by round; until Ctrl-C when not given.
+
+```sh
+proptastic fuzz --for=30m
+```
+
+### `--replay`
+
+`--replay`, for [`run`](#run). No new tries: the pinned examples, the saved failure and the corpus only. Sets PROPTASTIC_TRIES=0.
+
+```sh
+proptastic run --replay
+```
+
+### `--no-shrink`
+
+`--no-shrink`, for [`run`](#run). Report the first counterexample as found. Sets PROPTASTIC_SHRINK=false.
+
+```sh
+proptastic run --no-shrink
+```
+
+### `--statistics`
+
+`--statistics`, for [`run`](#run). Print what classify counted for each property, pass or fail. Sets PROPTASTIC_STATISTICS=on.
+
+```sh
+proptastic run --statistics
+```
+
+### `--propose`
+
+`--propose`, for [`example`](#example). Propose the example for a person to accept, rather than pin it: a coding agent's way.
+
+```sh
+proptastic example c4f1a2b9e --propose --reason="empty carts"
+```
+
+### `--reason`
+
+`--reason=WHY`, for [`example`](#example). Why this input belongs in the spec, kept with the proposal; --propose needs one.
+
+```sh
+proptastic example c4f1a2b9e --propose --reason="empty carts"
+```
+
+### `--accept`
+
+`--accept`, for [`example`](#example). Accept a proposed example: pin it as proposed, and check it.
+
+```sh
+proptastic example c4f1a2b9e --accept
+```
+
+### `--remove`
+
+`--remove`, for [`example`](#example). Take back a proposal, or an example proptastic pinned if its line hasn't changed.
+
+```sh
+proptastic example c4f1a2b9e --remove
+```
+
+### `--prune`
+
+`--prune`, for [`corpus`](#corpus), [`example`](#example). Example: drop the saved failures and proposals whose property has gone or whose line changed; corpus: drop orphans, hold each property to its cap, and keep a minimal cover.
+
+```sh
+proptastic corpus --prune
+proptastic example --prune
+```
+
+### `--merge`
+
+`--merge=DIR`, for [`corpus`](#corpus). Copy another corpus's entries in, such as CI's.
+
+```sh
+proptastic corpus --merge=ci-corpus
+```
+
+### `--format`
+
+`--format=FORMAT`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). How proptastic answers: agent for coding agents, jsonl for tools; full on a terminal, concise elsewhere. One of `full`, `concise`, `agent`, `jsonl`. Also set by `PROPTASTIC_FORMAT` or `PROPTASTIC_AGENT`.
+
+```sh
+proptastic corpus --format=agent
+proptastic example c4f1a2b9e --format=agent
+proptastic explain --format=agent
+proptastic fuzz --format=agent
+proptastic run --format=agent
+```
+
+### `--color`
+
+`--color=WHEN`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Sets PROPTASTIC_COLOR: whether what proptastic and the properties print is in colour, auto when not given. One of `auto`, `always`, `never`. Also set by `PROPTASTIC_COLOR` or `NO_COLOR` or `FORCE_COLOR`.
+
+```sh
+proptastic corpus --color=never
+proptastic example c4f1a2b9e --color=never
+proptastic explain --color=never
+proptastic fuzz --color=never
+proptastic run --color=never
+```
+
+### `--progress`
+
+`--progress=STYLE`, for [`fuzz`](#fuzz). How fuzz shows it's searching; auto when not given. One of `auto`, `bar`, `counter`, `none`. Also set by `PROPTASTIC_PROGRESS`.
+
+```sh
+proptastic fuzz --for=30m --progress=counter
+```
+
+## Environment
+
+- `PROPTASTIC_FORMAT`: Stands in for --format when it isn't given: full, concise, agent or jsonl.
+- `PROPTASTIC_PROGRESS`: Stands in for --progress when it isn't given: auto, bar, counter or none.
+- `PROPTASTIC_HEARTBEAT`: How often fuzz says it's still searching where there's no terminal: a duration, or 0 for none; 30s when not set.
+- `NO_COLOR`: No colour, unless --color says otherwise.
+- `FORCE_COLOR`: Colour where auto wouldn't.
+- `TERM`: dumb means no colour and no live block.
+- `CI`: Makes pr the default profile; example refuses to pin or accept.
+
+## Exit codes
+
+- **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
+- **1**: A property has a counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
+- **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
+- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved failure failed before the search began.
+- **4**: proptastic itself went wrong.
+- **130**: fuzz was stopped with Ctrl-C; the corpus is kept.

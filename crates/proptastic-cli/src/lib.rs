@@ -1,79 +1,27 @@
 //! proptastic's command line. A Java team already runs its properties with `./gradlew test` or
 //! `mvn test`; the CLI does the three jobs left to the person: making the settings reach the
 //! tests, searching for longer with Ctrl-C handled, and pinning a counterexample as an
-//! `.example(…)` when a person says so. Its five commands, `run`, `fuzz`, `example`, `explain`
-//! and `corpus`, come in the slices after this one; until then it answers `--help`, `--version`
-//! and nothing else, in the family's words, which `tastic-cli` holds.
+//! `.example(…)` when a person says so.
+//!
+//! This is its front door: the five commands declared ([`declared`]), the line read as they say
+//! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
+//! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]). Each
+//! command's own work comes in the slices after this one; until then a command that reaches its
+//! project says so, and what to run instead.
 
-use tastic_cli::commands::{CliOption, Command, Declaring, Entry};
-use tastic_cli::failure::{self, Failure};
-use tastic_cli::help::{self, WIDTH};
-use tastic_cli::mistyped;
+use std::collections::BTreeMap;
 
-/// proptastic's declarations, through the family's [`Declaring`]: none of its commands yet.
-pub struct Proptastic;
+use tastic_cli::commands::Declaring;
 
-/// The exit codes, as the contract words them (`exitCodes`): mutastic's meanings, and fuzz's 130.
-const EXIT_CODES: &[Entry] = &[
-    Entry {
-        name: "0",
-        meaning: "Every property passed; fuzz searched for the time given and found nothing; \
-                  explain, example and corpus did what was asked",
-        detail: "",
-    },
-    Entry {
-        name: "1",
-        meaning: "A property has a counterexample, or a refusal that did nothing, or a pinned \
-                  line that didn't compile",
-        detail: "",
-    },
-    Entry {
-        name: "2",
-        meaning: "A mistake in the command, a file or the environment, or a build proptastic \
-                  couldn't read",
-        detail: "",
-    },
-    Entry {
-        name: "3",
-        meaning: "The build, or a test that isn't a property, failed before any property ran; \
-                  for fuzz, a pinned example or saved failure failed before the search began",
-        detail: "",
-    },
-    Entry {
-        name: "4",
-        meaning: "proptastic itself went wrong",
-        detail: "",
-    },
-    Entry {
-        name: "130",
-        meaning: "fuzz was stopped with Ctrl-C; the corpus is kept",
-        detail: "",
-    },
-];
+pub mod declared;
+pub mod failure;
+pub mod line;
+pub mod project;
 
-/// Where an exit code's meaning starts in the help.
-const MEANING_COLUMN: usize = 9;
-
-impl Declaring for Proptastic {
-    const TOOL: &'static str = "proptastic";
-    const TAGLINE: &'static str = "finds the inputs your code gets wrong.";
-    const SCHEMA: &'static str = "proptastic.commands/v1";
-    /// GitHub's rendering of the docs pages until the site has a domain, as the contract's `help`
-    /// says.
-    const DOCS: &'static str =
-        "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/";
-    /// A saved failure's id: `c` and eight hex digits.
-    const EXAMPLE_ID: &'static str = "c4f1a2b9e";
-    const TAKES_ID_KEY: &'static str = "takesFailureId";
-    const COMMANDS: &'static [Command] = &[];
-    const OPTIONS: &'static [CliOption] = &[];
-    const ENVIRONMENT: &'static [Entry] = &[];
-    const EXIT_CODES: &'static [Entry] = EXIT_CODES;
-    const RUNNERS: &'static [(&'static str, &'static str)] = &[];
-    const WORDS: &'static [&'static str] = &["help"];
-    const EXAMPLES: &'static [&'static str] = &[];
-    const PAGE_HEAD: &'static str = "";
-}
+pub use declared::Proptastic;
+use failure::{Code, Failure};
+use line::{Asked, Line};
+use project::{Host, Project};
 
 /// What the command prints, and the status it exits with.
 #[derive(Debug, PartialEq, Eq)]
@@ -83,74 +31,192 @@ pub struct Answer {
     pub exit: u8,
 }
 
-/// The answer to `args`, the words after `proptastic`: the help, on stdout when it's asked for and
-/// on stderr with nothing to do, as the family's tools give it; the version; or a command it
-/// doesn't take yet, refused with exit 2.
-pub fn answer(args: &[String]) -> Answer {
-    match args.first().map(String::as_str) {
-        None => Answer {
-            stdout: String::new(),
-            stderr: usage(),
-            exit: 2,
-        },
-        Some("--help" | "-h" | "help") => Answer {
-            stdout: usage(),
-            stderr: String::new(),
-            exit: 0,
-        },
-        Some("--version" | "-V") => Answer {
-            stdout: format!("proptastic {}\n", env!("CARGO_PKG_VERSION")),
-            stderr: String::new(),
-            exit: 0,
-        },
-        Some(_) => {
-            let refused = Failure::new(
-                failure::UNKNOWN_COMMAND,
-                mistyped::command::<Proptastic>(args),
-            );
-            Answer {
-                stdout: String::new(),
-                stderr: format!("proptastic: {refused}\n"),
-                exit: 2,
-            }
+/// The environment a command reads, apart from the line: its variables.
+#[derive(Debug, Default)]
+pub struct Environment {
+    variables: BTreeMap<String, String>,
+}
+
+impl Environment {
+    /// The process's own.
+    pub fn of_process() -> Environment {
+        Environment {
+            variables: std::env::vars().collect(),
         }
+    }
+
+    /// Just these, for a test.
+    pub fn with(variables: &[(&str, &str)]) -> Environment {
+        Environment {
+            variables: variables
+                .iter()
+                .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+                .collect(),
+        }
+    }
+
+    /// The variable `name`, when it's set and not empty.
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.variables
+            .get(name)
+            .map(String::as_str)
+            .filter(|value| !value.is_empty())
     }
 }
 
-/// What `proptastic --help` says while its commands are being built: what it is, what's coming,
-/// the exit codes and where the docs are, in the family's layout and width.
-fn usage() -> String {
-    let mut out = help::wrapped(
-        &format!(
-            "{} {}: {}",
-            Proptastic::TOOL,
-            env!("CARGO_PKG_VERSION"),
-            Proptastic::TAGLINE
-        ),
-        WIDTH,
-    );
-    out.push(String::new());
-    out.extend(help::wrapped(
-        "Its commands, run, fuzz, example, explain and corpus, are being built, and ship with \
-         proptastic for Java 1.0. Until then, run your properties as your build runs its tests: \
-         ./gradlew test, or mvn test.",
-        WIDTH,
-    ));
-    out.push(String::new());
-    out.push("Exit codes:".to_string());
-    for code in Proptastic::EXIT_CODES {
-        let lines = help::wrapped(code.meaning, WIDTH - MEANING_COLUMN);
-        for (at, line) in lines.iter().enumerate() {
-            let name = if at == 0 { code.name } else { "" };
-            out.push(format!(
-                "  {name:<width$}{line}",
-                width = MEANING_COLUMN - 2
-            ));
+/// The formats an answer takes, as `--format` and `PROPTASTIC_FORMAT` name them.
+const FORMATS: &[&str] = &["full", "concise", "agent", "jsonl"];
+
+/// The answer to `args`, the words after `proptastic`: the help, on stdout when it's asked for and
+/// on stderr with nothing to do, as the family's tools give it; the version; or a command, read,
+/// routed to its project, and answered.
+pub fn answer(args: &[String], environment: &Environment) -> Answer {
+    if args.is_empty() {
+        return Answer {
+            stdout: String::new(),
+            stderr: line::general(),
+            exit: 2,
+        };
+    }
+    let asked = match line::read(args) {
+        Ok(asked) => asked,
+        Err(failure) => return failed(&failure, args, environment, None),
+    };
+    match asked {
+        Asked::Help(text) => Answer {
+            stdout: text,
+            stderr: String::new(),
+            exit: 0,
+        },
+        Asked::Version => Answer {
+            stdout: format!("{} {}\n", Proptastic::TOOL, env!("CARGO_PKG_VERSION")),
+            stderr: String::new(),
+            exit: 0,
+        },
+        Asked::Command(line) => match command(&line, args, environment) {
+            Ok(answer) => answer,
+            Err((failure, edition)) => failed(&failure, args, environment, edition),
+        },
+    }
+}
+
+/// A command read: its environment checked, its words put in place, its project found, then its
+/// work, which the slices after this one bring. The edition, once known, goes with a failure.
+fn command(
+    line: &Line,
+    args: &[String],
+    environment: &Environment,
+) -> Result<Answer, (Failure, Option<&'static str>)> {
+    checked(line, environment).map_err(|failure| (failure, None))?;
+    let words = project::words(line).map_err(|failure| (failure, None))?;
+    let project = project::find(&words.dir, line.value("edition"), args)
+        .map_err(|failure| (failure, None))?;
+    Err((not_built(line, &project), Some("java")))
+}
+
+/// The variables `line`'s command reads, checked before anything runs: a value proptastic can't
+/// use is said, with what it takes.
+fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
+    // A variable stands in for its option only when the option isn't given.
+    let mut read = Vec::new();
+    if line.value("format").is_none() {
+        read.push(("PROPTASTIC_FORMAT", FORMATS));
+    }
+    if line.command.name == "fuzz" && line.value("progress").is_none() {
+        read.push(("PROPTASTIC_PROGRESS", &["auto", "bar", "counter", "none"]));
+    }
+    for (variable, takes) in read {
+        if let Some(value) = environment
+            .get(variable)
+            .filter(|value| !takes.contains(value))
+        {
+            return Err(Code::Environment.with(format!(
+                "{variable} is {value}, which proptastic doesn't take: it takes {}. To run \
+                 without it:\n  unset {variable}",
+                tastic_cli::mistyped::listed(takes)
+            )));
         }
     }
-    out.push(String::new());
-    out.push(format!("Docs: {}", Proptastic::DOCS));
-    format!("{}\n", out.join("\n"))
+    let heartbeat = environment.get("PROPTASTIC_HEARTBEAT");
+    let fuzz = line.command.name == "fuzz";
+    let wrong = |value: &&str| fuzz && *value != "0" && !line::is_duration(value);
+    if let Some(value) = heartbeat.filter(wrong) {
+        return Err(Code::Environment.with(format!(
+            "PROPTASTIC_HEARTBEAT is {value}, which proptastic doesn't take: it takes a duration, \
+             such as 30s, or 0 for none. To run without it:\n  unset PROPTASTIC_HEARTBEAT"
+        )));
+    }
+    Ok(())
+}
+
+/// A command whose own work isn't built yet, said honestly: what it will do, and for `run`, the
+/// build's own command, which runs the properties today.
+fn not_built(line: &Line, project: &Project) -> Failure {
+    let name = line.command.name;
+    let lead = format!(
+        "proptastic {name} isn't built yet: it comes with proptastic for Java 1.0, and this \
+         proptastic only reads the command line."
+    );
+    if name != "run" {
+        return Code::Other.with(lead);
+    }
+    let wrapper = |file: &str| project.dir.join(file).is_file();
+    let build = match project.host {
+        Host::Gradle if wrapper("gradlew") => "./gradlew test",
+        Host::Gradle => "gradle test",
+        Host::Maven if wrapper("mvnw") => "./mvnw test",
+        Host::Maven => "mvn test",
+    };
+    Code::Other.with(format!(
+        "{lead} Until then, run the properties as the build runs its tests, in {}:\n  {build}",
+        project.dir.display()
+    ))
+}
+
+/// The format `args` asks for, when it's one proptastic takes, else `PROPTASTIC_FORMAT`'s, else
+/// the agent's with `PROPTASTIC_AGENT` on: read from the line alone, as a failure can come from
+/// reading it.
+fn format_asked<'a>(args: &'a [String], environment: &'a Environment) -> Option<&'a str> {
+    let ours = args
+        .iter()
+        .position(|arg| arg == "--")
+        .map_or(args, |at| &args[..at]);
+    let given = ours
+        .iter()
+        .rev()
+        .find_map(|arg| arg.strip_prefix("--format="))
+        .filter(|format| FORMATS.contains(format));
+    let agent = environment
+        .get("PROPTASTIC_AGENT")
+        .is_some_and(|value| matches!(value, "1" | "true" | "on"));
+    given
+        .or_else(|| {
+            environment
+                .get("PROPTASTIC_FORMAT")
+                .filter(|format| FORMATS.contains(format))
+        })
+        .or(agent.then_some("agent"))
+}
+
+/// A failure, said on stderr, and under the agent or jsonl format, as the `run-failed` event that
+/// ends stdout.
+fn failed(
+    failure: &Failure,
+    args: &[String],
+    environment: &Environment,
+    edition: Option<&str>,
+) -> Answer {
+    let streams = matches!(format_asked(args, environment), Some("agent" | "jsonl"));
+    let stdout = if streams {
+        format!("{}\n", failure.event(edition))
+    } else {
+        String::new()
+    };
+    Answer {
+        stdout,
+        stderr: failure.rendered(),
+        exit: failure.code.exit(),
+    }
 }
 
 #[cfg(test)]
@@ -161,56 +227,104 @@ mod tests {
         line.split_whitespace().map(str::to_string).collect()
     }
 
+    fn quiet() -> Environment {
+        Environment::default()
+    }
+
     #[test]
     fn help_asked_for_is_on_stdout_and_exits_0() {
-        let asked = answer(&words("--help"));
+        let asked = answer(&words("--help"), &quiet());
         assert_eq!(asked.exit, 0);
         assert!(
             asked
                 .stdout
                 .starts_with("proptastic 0.1.0: finds the inputs your code gets wrong.\n")
         );
-        assert!(asked.stdout.ends_with(
-            "\nDocs: https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/\n"
-        ));
-        assert_eq!(answer(&words("help")), asked);
-        assert_eq!(answer(&words("-h")), asked);
+        assert_eq!(answer(&words("help"), &quiet()), asked);
+        assert_eq!(answer(&words("-h"), &quiet()), asked);
     }
 
     #[test]
     fn nothing_to_do_is_the_help_on_stderr_and_exits_2() {
-        let bare = answer(&[]);
+        let bare = answer(&[], &quiet());
         assert_eq!((bare.stdout.as_str(), bare.exit), ("", 2));
-        assert_eq!(bare.stderr, answer(&words("--help")).stdout);
+        assert_eq!(bare.stderr, answer(&words("--help"), &quiet()).stdout);
     }
 
     #[test]
     fn no_line_of_help_is_wider_than_the_familys() {
-        for line in usage().lines() {
-            assert!(line.chars().count() <= WIDTH, "{line}");
-            assert_eq!(line, line.trim_end(), "{line}");
+        let mut texts = vec![line::general()];
+        for command in Proptastic::COMMANDS {
+            texts.push(answer(&words(&format!("{} --help", command.name)), &quiet()).stdout);
+        }
+        for text in texts {
+            for line in text.lines() {
+                assert!(line.chars().count() <= tastic_cli::help::WIDTH, "{line}");
+                assert_eq!(line, line.trim_end(), "{line}");
+            }
         }
     }
 
     #[test]
-    fn a_command_not_built_yet_is_refused_in_the_familys_words() {
-        let refused = answer(&words("run --seed=7"));
-        assert_eq!(refused.exit, 2);
-        assert_eq!(refused.stdout, "");
+    fn a_failure_is_on_stderr_and_an_event_under_the_agent_format() {
+        let plain = answer(&words("rnu"), &quiet());
+        assert_eq!(plain.exit, 2);
+        assert_eq!(plain.stdout, "");
         assert_eq!(
-            refused.stderr,
-            "proptastic: proptastic has no command run. To see its commands:\n  proptastic --help\n"
+            plain.stderr,
+            "proptastic: proptastic has no command rnu. There's one called run.\n  proptastic run\n"
         );
-        let close = answer(&words("hlep"));
+        let agent = answer(&words("rnu --format=agent"), &quiet());
+        let event: serde_json::Value = serde_json::from_str(agent.stdout.trim_end()).unwrap();
+        assert_eq!(event["code"], "unknown-command");
+        assert_eq!(event["rendered"], agent.stderr);
+        let variable = Environment::with(&[("PROPTASTIC_AGENT", "1")]);
+        let by_variable = answer(&words("rnu"), &variable);
         assert_eq!(
-            close.stderr,
-            "proptastic: proptastic has no command hlep. There's one called help.\n  proptastic help\n"
+            by_variable.stdout,
+            agent.stdout.replace(" --format=agent", "")
+        );
+        let bad_format = answer(
+            &words("run --format=xml"),
+            &Environment::with(&[("PROPTASTIC_FORMAT", "jsonl")]),
+        );
+        assert!(bad_format.stdout.contains("\"code\":\"option-value\""));
+    }
+
+    #[test]
+    fn a_variable_proptastic_cant_use_is_said() {
+        let wrong = Environment::with(&[("PROPTASTIC_FORMAT", "xml")]);
+        let said = answer(&words("run"), &wrong);
+        assert_eq!(said.exit, 2);
+        assert_eq!(
+            said.stderr,
+            "proptastic: PROPTASTIC_FORMAT is xml, which proptastic doesn't take: it takes full, \
+             concise, agent or jsonl. To run without it:\n  unset PROPTASTIC_FORMAT\n"
+        );
+        let said = |name: &str, value: &str| {
+            answer(&words("fuzz"), &Environment::with(&[(name, value)])).stderr
+        };
+        assert!(said("PROPTASTIC_PROGRESS", "dots").contains("PROPTASTIC_PROGRESS is dots"));
+        assert!(said("PROPTASTIC_HEARTBEAT", "often").contains("PROPTASTIC_HEARTBEAT is often"));
+        assert!(!said("PROPTASTIC_HEARTBEAT", "0").contains("PROPTASTIC_HEARTBEAT"));
+        assert!(!said("PROPTASTIC_HEARTBEAT", "10s").contains("PROPTASTIC_HEARTBEAT"));
+        let given = answer(&words("run --format=concise"), &wrong);
+        assert!(
+            !given.stderr.contains("PROPTASTIC_FORMAT"),
+            "{}",
+            given.stderr
         );
     }
 
     #[test]
     fn the_version_is_the_workspaces() {
-        assert_eq!(answer(&words("--version")).stdout, "proptastic 0.1.0\n");
-        assert_eq!(answer(&words("-V")), answer(&words("--version")));
+        assert_eq!(
+            answer(&words("--version"), &quiet()).stdout,
+            "proptastic 0.1.0\n"
+        );
+        assert_eq!(
+            answer(&words("-V"), &quiet()),
+            answer(&words("--version"), &quiet())
+        );
     }
 }

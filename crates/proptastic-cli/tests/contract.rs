@@ -3,23 +3,26 @@
 //! contract is kept here as a copy, `contract/v1.json`, at the commit `contract/pin.json` names,
 //! and `just pin-contract` moves it (`scripts/pin-contract.sh`).
 //!
-//! A stub until the CLI declares its commands (slice R2): this holds the copy to its pin, the CLI
-//! to the settings' rule it will pass on (every setting a `PROPTASTIC_` variable), its help's first
-//! and last lines and its exit codes. R2 checks the commands, options, environment, errors and
-//! help sections against the contract, as mutastic-rs's `tests/contract.rs` does for mutastic.
+//! This holds the copy to its pin, and the CLI to the contract's CLI section: its commands, their
+//! synopses, summaries, exits and options; each option's form, choices, variables and commands; the
+//! CLI's own variables; the exit codes; each error code it raises and its exit; the help's layout,
+//! proptastic's and each command's; and each of the contract's `errorCases`, run as a person would
+//! type it, to its exit, code and first line.
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
 )]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use proptastic_cli::Proptastic;
+use proptastic_cli::failure::Code;
 use regex::Regex;
 use serde_json::Value;
 use sha2::Digest;
-use tastic_cli::commands::Declaring;
+use tastic_cli::commands::{self, Declaring, Kind};
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -38,11 +41,22 @@ fn contract() -> Value {
     serde_json::from_str(&read("contract/v1.json")).unwrap()
 }
 
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| items.iter().map(|item| text(item).to_string()).collect())
+        .unwrap_or_default()
+}
+
 #[test]
 fn the_copy_is_the_contract_the_pin_names() {
     let pin = pin();
-    let commit = pin["commit"].as_str().unwrap_or_default();
-    let date = pin["date"].as_str().unwrap_or_default();
+    let commit = text(&pin["commit"]);
+    let date = text(&pin["date"]);
     assert!(
         commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "contract/pin.json names a commit of 40 hex digits, not {commit:?}: just pin-contract"
@@ -67,7 +81,7 @@ fn every_setting_the_cli_passes_on_is_a_proptastic_variable() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|setting| setting["variable"].as_str().unwrap())
+        .map(|setting| text(&setting["variable"]))
         .collect();
     assert!(!variables.is_empty(), "the contract lists its settings");
     for variable in variables {
@@ -79,47 +93,117 @@ fn every_setting_the_cli_passes_on_is_a_proptastic_variable() {
     }
 }
 
-fn help(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_proptastic"))
-        .args(args)
-        .output()
-        .unwrap()
+/// Each command, in the contract's order, with its synopsis, summary and options, and an `Exits`
+/// paragraph that gives each of the contract's exits for it, in its words.
+#[test]
+fn the_commands_are_the_contracts() {
+    let contract = contract();
+    let listed = contract["commands"].as_array().unwrap();
+    let names: Vec<&str> = listed
+        .iter()
+        .map(|command| text(&command["name"]))
+        .collect();
+    let declared: Vec<&str> = Proptastic::COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(declared, names);
+    for listed in listed {
+        let name = text(&listed["name"]);
+        let command = commands::command::<Proptastic>(name).unwrap();
+        assert_eq!(command.synopsis, text(&listed["synopsis"]), "{name}");
+        assert_eq!(command.summary, text(&listed["summary"]), "{name}");
+        let taken: BTreeSet<String> = commands::options_for::<Proptastic>(name)
+            .iter()
+            .map(|option| format!("--{}", option.name))
+            .collect();
+        let said: BTreeSet<String> = strings(&listed["options"]).into_iter().collect();
+        assert_eq!(taken, said, "{name}'s options");
+        exits_said(name, command.exits, listed["exits"].as_object().unwrap());
+    }
 }
 
-/// `--help`'s first and last lines, its stream and exit, and `proptastic` alone's, as the
-/// contract's `help` has them. Its sections and each command's help come with the commands (R2).
-#[test]
-fn the_help_starts_and_ends_as_the_contract_says() {
-    let contract = contract();
-    let top = &contract["help"]["top"];
-    let asked = help(&["--help"]);
-    assert_eq!(
-        asked.status.code(),
-        top["exit"].as_i64().map(|exit| exit as i32)
-    );
-    assert_eq!(top["stream"], "stdout");
-    let text = String::from_utf8_lossy(&asked.stdout).into_owned();
-    let first = Regex::new(top["first"].as_str().unwrap()).unwrap();
-    let last = Regex::new(top["last"].as_str().unwrap()).unwrap();
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(first.is_match(lines[0]), "{}: {}", top["first"], lines[0]);
-    assert!(
-        last.is_match(lines[lines.len() - 1]),
-        "{}: {text}",
-        top["last"]
-    );
-    let width = contract["help"]["command"]["width"].as_u64().unwrap() as usize;
-    for line in &lines {
-        assert!(line.chars().count() <= width, "wider than {width}: {line}");
+/// `exits`, a command's `Exits` paragraph, gives each of the contract's exits for it, in order,
+/// each in the contract's words.
+fn exits_said(name: &str, exits: &str, wanted: &serde_json::Map<String, Value>) {
+    let code = Regex::new(r"(?:^|; )(\d+) ").unwrap();
+    let given: Vec<&str> = code
+        .captures_iter(exits)
+        .map(|found| found.get(1).unwrap().as_str())
+        .collect();
+    let codes: Vec<&str> = wanted.keys().map(String::as_str).collect();
+    assert_eq!(given, codes, "{name}'s exits: {exits}");
+    for (exit, meaning) in wanted {
+        let meaning = lowered(text(meaning));
+        assert!(
+            exits.contains(&meaning),
+            "{name}'s exit {exit} doesn't say \"{meaning}\": {exits}"
+        );
     }
-    let none = &contract["help"]["none"];
-    let bare = help(&[]);
-    assert_eq!(
-        bare.status.code(),
-        none["exit"].as_i64().map(|exit| exit as i32)
-    );
-    assert_eq!(none["stream"], "stderr");
-    assert_eq!(String::from_utf8_lossy(&bare.stderr), text);
+}
+
+/// `Every property passed` as a clause says it: `every property passed`.
+fn lowered(meaning: &str) -> String {
+    let mut chars = meaning.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
+
+/// Each option, as the contract has it: its form, its value's name, its choices, the variables
+/// that stand in for it and the one it sets, and the commands that take it.
+#[test]
+fn the_options_are_the_contracts() {
+    let contract = contract();
+    let listed = contract["options"].as_array().unwrap();
+    let names: BTreeSet<String> = listed.iter().map(|o| text(&o["name"]).into()).collect();
+    let declared: BTreeSet<String> = Proptastic::OPTIONS
+        .iter()
+        .map(|option| format!("--{}", option.name))
+        .collect();
+    assert_eq!(declared, names);
+    for listed in listed {
+        let name = text(&listed["name"]);
+        let option = commands::option::<Proptastic>(&name[2..]).unwrap();
+        let kind = match option.kind {
+            Kind::Flag => "flag",
+            Kind::Value => "value",
+            Kind::Repeated => "repeated",
+            Kind::OptionalValue => "optional_value",
+        };
+        assert_eq!(kind, text(&listed["kind"]), "{name}");
+        assert_eq!(option.value, text(&listed["value"]), "{name}");
+        assert_eq!(option.choices, strings(&listed["choices"]), "{name}");
+        let environment = strings(&listed["environment"]).join(", ");
+        assert_eq!(option.environment, environment, "{name}");
+        if let Some(sets) = listed["sets"].as_str() {
+            assert!(
+                option.help.contains(sets),
+                "{name}'s help doesn't say it sets {sets}"
+            );
+        }
+        let takers: BTreeSet<&str> = contract["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|command| strings(&command["options"]).iter().any(|o| o == name))
+            .map(|command| text(&command["name"]))
+            .collect();
+        let taken: BTreeSet<&str> = option.commands.iter().copied().collect();
+        assert_eq!(taken, takers, "the commands that take {name}");
+    }
+}
+
+/// The CLI's own variables, in the contract's order: not the library's settings, which pass
+/// through.
+#[test]
+fn the_environment_is_the_contracts() {
+    let contract = contract();
+    let listed: Vec<&str> = contract["environment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| text(&entry["variable"]))
+        .collect();
+    let declared: Vec<&str> = Proptastic::ENVIRONMENT.iter().map(|e| e.name).collect();
+    assert_eq!(declared, listed);
 }
 
 /// Each exit code the help lists, with the contract's words for it, and none besides.
@@ -127,11 +211,212 @@ fn the_help_starts_and_ends_as_the_contract_says() {
 fn the_exit_codes_are_the_contracts() {
     let contract = contract();
     let codes = contract["exitCodes"].as_object().unwrap();
-    let declared = Proptastic::EXIT_CODES;
-    let named: Vec<&str> = declared.iter().map(|code| code.name).collect();
+    let named: Vec<&str> = Proptastic::EXIT_CODES
+        .iter()
+        .map(|code| code.name)
+        .collect();
     let listed: Vec<&str> = codes.keys().map(String::as_str).collect();
     assert_eq!(named, listed);
-    for code in declared {
+    for code in Proptastic::EXIT_CODES {
         assert_eq!(codes[code.name], code.meaning, "exit {}", code.name);
     }
+}
+
+/// Each error code the CLI raises is one of the contract's, with its exit.
+#[test]
+fn each_error_code_is_the_contracts() {
+    let contract = contract();
+    let errors = contract["errors"].as_array().unwrap();
+    for code in Code::ALL {
+        let listed = errors
+            .iter()
+            .find(|error| error["code"] == code.name())
+            .unwrap_or_else(|| panic!("{} isn't one of the contract's errors", code.name()));
+        assert_eq!(
+            listed["exit"].as_u64(),
+            Some(u64::from(code.exit())),
+            "{}",
+            code.name()
+        );
+    }
+}
+
+fn proptastic(args: &[String], env: &[(String, String)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command.args(args);
+    for (name, _) in std::env::vars().filter(|(name, _)| proptastic_variable(name)) {
+        command.env_remove(name);
+    }
+    command.envs(env.iter().map(|(name, value)| (name, value)));
+    command.output().unwrap()
+}
+
+/// A variable the CLI reads, which a test sets only on purpose.
+fn proptastic_variable(name: &str) -> bool {
+    name.starts_with("PROPTASTIC_") || ["CI", "NO_COLOR", "FORCE_COLOR"].contains(&name)
+}
+
+fn words(line: &str) -> Vec<String> {
+    line.split(' ').map(str::to_string).collect()
+}
+
+/// `--help`'s first and last lines, its sections in order, its stream and exit, and `proptastic`
+/// alone's, as the contract's `help` has them.
+#[test]
+fn the_help_is_laid_out_as_the_contract_says() {
+    let contract = contract();
+    let top = &contract["help"]["top"];
+    let asked = proptastic(&words("--help"), &[]);
+    let status = |value: &Value| value.as_i64().map(|exit| exit as i32);
+    assert_eq!(asked.status.code(), status(&top["exit"]));
+    assert_eq!(top["stream"], "stdout");
+    let help = String::from_utf8_lossy(&asked.stdout).into_owned();
+    laid_out(&help, top, ["first", "last"]);
+    let none = &contract["help"]["none"];
+    let bare = proptastic(&[], &[]);
+    assert_eq!(bare.status.code(), status(&none["exit"]));
+    assert_eq!(none["stream"], "stderr");
+    assert_eq!(String::from_utf8_lossy(&bare.stderr), help);
+}
+
+/// Each command's `--help`: its first line, its `Exits` paragraph, its sections in order, its page
+/// in the docs last, and no line wider than the contract's width.
+#[test]
+fn each_commands_help_is_laid_out_as_the_contract_says() {
+    let contract = contract();
+    let layout = &contract["help"]["command"];
+    for command in Proptastic::COMMANDS {
+        let asked = proptastic(&words(&format!("{} --help", command.name)), &[]);
+        assert_eq!(asked.status.code(), Some(0), "{}", command.name);
+        let help = String::from_utf8_lossy(&asked.stdout).into_owned();
+        laid_out(&help, layout, ["first", "docs"]);
+        let exits = Regex::new(text(&layout["exits"])).unwrap();
+        assert!(help.lines().any(|line| exits.is_match(line)), "{help}");
+    }
+}
+
+/// `help`'s first line matches `layout[first]`, its last `layout[last]`; its sections are lines of
+/// their own, in order; and no line is wider than the contract's width.
+fn laid_out(help: &str, layout: &Value, [first, last]: [&str; 2]) {
+    let lines: Vec<&str> = help.lines().collect();
+    let starts = Regex::new(text(&layout[first])).unwrap();
+    let ends = Regex::new(text(&layout[last])).unwrap();
+    assert!(starts.is_match(lines[0]), "{}: {}", layout[first], lines[0]);
+    assert!(
+        ends.is_match(lines[lines.len() - 1]),
+        "{}: {help}",
+        layout[last]
+    );
+    let mut from = 0;
+    for section in strings(&layout["sections"]) {
+        let at = lines[from..].iter().position(|line| *line == section);
+        let at = at.unwrap_or_else(|| panic!("no {section} after line {from}: {help}"));
+        from += at + 1;
+    }
+    let width = contract()["help"]["command"]["width"].as_u64().unwrap() as usize;
+    for line in &lines {
+        assert!(line.chars().count() <= width, "wider than {width}: {line}");
+    }
+}
+
+/// The places an error case runs in, each made fresh: `{dir}`, a Java project, Gradle's; `{empty}`,
+/// a directory with no build in it or above it; `{rust}`, a Cargo.toml alone; `{both}`, a pom.xml
+/// beside a Cargo.toml.
+struct Places {
+    root: PathBuf,
+}
+
+const PLACES: [(&str, &[&str]); 4] = [
+    ("dir", &["settings.gradle.kts", "gradlew"]),
+    ("empty", &[]),
+    ("rust", &["Cargo.toml"]),
+    ("both", &["pom.xml", "Cargo.toml"]),
+];
+
+impl Places {
+    fn new() -> Places {
+        let root = std::env::temp_dir().join(format!("proptastic-cases-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        for (place, files) in PLACES {
+            let dir = root.join(place);
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in files {
+                std::fs::write(dir.join(file), "").unwrap();
+            }
+        }
+        Places {
+            root: std::fs::canonicalize(root).unwrap(),
+        }
+    }
+
+    /// `text` with each place's path in place of its name in braces.
+    fn put(&self, text: &str) -> String {
+        PLACES.iter().fold(text.to_string(), |text, (place, _)| {
+            let path = self.root.join(place).display().to_string();
+            text.replace(&format!("{{{place}}}"), &path)
+        })
+    }
+}
+
+impl Drop for Places {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).ok();
+    }
+}
+
+/// Each of the contract's `errorCases`, run as typed: its exit, the `run-failed` event's code and
+/// first line, the event's fields, and stderr's `proptastic: ` with the same words.
+#[test]
+fn each_error_case_ends_as_the_contract_says() {
+    let contract = contract();
+    let cases = contract["errorCases"].as_array().unwrap();
+    assert!(!cases.is_empty(), "the contract has its error cases");
+    let places = Places::new();
+    for case in cases {
+        let id = text(&case["id"]);
+        let args: Vec<String> = strings(&case["args"])
+            .iter()
+            .map(|arg| places.put(arg))
+            .collect();
+        let env: Vec<(String, String)> = case["env"]
+            .as_object()
+            .map(|env| {
+                env.iter()
+                    .map(|(name, value)| (name.clone(), text(value).to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let run = proptastic(&args, &env);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let exit = run.status.code().map(i64::from);
+        assert_eq!(exit, case["exit"].as_i64(), "{id}: {stderr}");
+        let event = run_failed(id, &run);
+        assert_eq!(event["code"], case["code"], "{id}");
+        if let Some(message) = case["message"].as_str() {
+            assert_eq!(text(&event["message"]), places.put(message), "{id}");
+        }
+    }
+}
+
+/// The `run-failed` event that ends `run`'s stdout, with every field the events schema asks of it,
+/// and the words stderr has.
+fn run_failed(id: &str, run: &Output) -> Value {
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let last = stdout.lines().last();
+    let event: Value = serde_json::from_str(last.unwrap_or_default())
+        .unwrap_or_else(|error| panic!("{id}: no event on stdout ({error}): {stdout}"));
+    assert_eq!(event["schema"], "proptastic.events/v1", "{id}");
+    assert_eq!(event["reason"], "run-failed", "{id}");
+    let exit = run.status.code().map(i64::from);
+    assert_eq!(event["exitCode"].as_i64(), exit, "{id}");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(text(&event["rendered"]), stderr, "{id}");
+    assert!(stderr.starts_with("proptastic: "), "{id}: {stderr}");
+    for help in event["help"].as_array().unwrap() {
+        assert!(help["command"].is_string(), "{id}");
+        let applicability = text(&help["applicability"]);
+        let known = ["exact", "placeholders", "maybe"];
+        assert!(known.contains(&applicability), "{id}: {applicability}");
+    }
+    event
 }
