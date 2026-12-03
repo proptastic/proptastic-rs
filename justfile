@@ -1,0 +1,113 @@
+# The build's verbs, one word each, the same as mutastic-rs's and mutastic-swift's where they have
+# them: `just` lists them. A recipe is one line over cargo or a script, so the words outlive the
+# tools beneath.
+
+set minimum-version := "1.59.0"
+set default-list
+# A recipe's arguments reach its commands as "$@", each as it was typed: a glob or a space in one
+# isn't split or expanded again.
+set positional-arguments
+
+# Turns on the commit message hook
+[group('setup')]
+setup:
+    git config core.hooksPath .githooks
+
+# Says what this repository is, how to try it and where things are
+[group('setup')]
+start-here:
+    @cat .github/start-here.txt
+
+# Runs proptastic built from here, with the words after it: just run --help
+[group('run')]
+run *args:
+    cargo run --locked --quiet --bin proptastic -- "$@"
+
+# Compiles proptastic
+[group('build')]
+build:
+    cargo build --locked
+
+# Installs the proptastic command built from here
+[group('build')]
+install:
+    cargo install --locked --path crates/proptastic-cli
+
+# Writes Cargo.lock again, after changing a version
+[group('build')]
+lock:
+    cargo update --workspace
+
+# Formats the code
+[group('check')]
+fmt:
+    cargo fmt --all
+
+# Checks the format and every lint, as errors, without the tests
+[group('check')]
+lint: && clippy
+    cargo fmt --all --check
+
+# Lints every target, warnings as errors
+[group('check')]
+clippy:
+    cargo clippy --all-targets --locked -- -D warnings
+
+# Runs the tests, or those the arguments pick: just test --test contract
+[group('check')]
+test *args:
+    cargo test --locked "$@"
+
+# Everything a pull request needs to pass: the format, the lints and the tests
+[group('check')]
+check: lint test
+
+# What CI runs on a pull request: the checks
+[group('check')]
+ci: lint test
+
+# Checks the dependencies' advisories, licences and sources with cargo-deny
+[group('check')]
+audit:
+    @cargo deny --version > /dev/null 2>&1 || { echo "audit: cargo-deny isn't installed: brew install cargo-deny, or cargo install --locked cargo-deny" >&2; exit 2; }
+    cargo deny check
+
+# Checks the CLI against proptastic's contract at its pin
+[group('contract')]
+contract:
+    cargo test --locked --test contract
+
+# Pins proptastic's contract at a commit or branch of proptastic, main by default
+[group('contract')]
+pin-contract *REF:
+    sh scripts/pin-contract.sh "$@"
+
+# Prints the next release's changelog section, as it would read
+[group('merge')]
+changelog-preview *args:
+    sh scripts/changelog.sh preview "$@"
+
+# Checks the changelog's entries, and that only a release edits CHANGELOG.md
+[group('merge')]
+changelog-check *args:
+    sh scripts/changelog.sh check "$@"
+
+# Merges a pull request once its checks pass, through the merge queue if main has one: just merge 7 body.txt
+[group('merge')]
+merge N *body:
+    sh .githooks/merge-pr "$@"
+
+# Checks the justfile's format, that its verbs are those .github/just-verbs.txt lists, and that
+# `just start-here` names only verbs and paths that are here
+[group('ci')]
+[script('bash')]
+justfile-check:
+    set -euo pipefail
+    just="{{ just_executable() }}"
+    "$just" --justfile justfile --fmt --check
+    if ! "$just" --justfile justfile --summary | tr ' ' '\n' | diff -u .github/just-verbs.txt -; then
+      echo "The verbs aren't those .github/just-verbs.txt lists (-), but the justfile's (+)." >&2
+      echo "People and agents type them: keep a verb, or say it's gone in the list and the docs." >&2
+      exit 1
+    fi
+    sh scripts/start-here-check.sh "$just"

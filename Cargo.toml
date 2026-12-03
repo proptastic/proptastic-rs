@@ -1,0 +1,38 @@
+[workspace]
+members = ["crates/proptastic-cli"]
+resolver = "3"
+
+[workspace.package]
+# Unreleased: the first release ships with proptastic's Java 1.0, and is numbered then.
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/proptastic/proptastic-rs"
+readme = "README.md"
+# The toolchain rust-toolchain.toml pins: the CLI is an application, built with one exact release,
+# so there is no older toolchain to hold it to.
+rust-version = "1.100"
+
+# The family's crates, from mutastic-rs's repository at one commit, moved forward on purpose: the
+# command line (`tastic-cli`) now; the output kit (`tastic-output`) and the terminal
+# (`tastic-terminal`) at the same rev when a slice first draws or reads keys with them, as the
+# three depend on each other by path there. Moved to a tag before proptastic-rs releases.
+[workspace.dependencies]
+tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "b8b1316fdc0020df672b5b20b9f6f590f4b8db53" }
+
+[workspace.lints.rust]
+# Forbidden, not denied: an `#[allow]` further down can't switch it back on. The one crate the
+# family has with unsafe code is tastic-terminal, in mutastic-rs, audited there.
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# mutastic-rs's, kept so from the first line: no `unwrap` outside tests (clippy.toml allows it
+# there), every `#[allow]` says why beside it, a set's `insert` answers whether it was new, and an
+# `expect` outside tests says beside it why the value is always there.
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes_without_reason = "warn"
+set_contains_or_insert = "warn"
+# Pedantic, and off by default: clippy.toml sets where a function is too long to read at a glance.
+too_many_lines = "warn"

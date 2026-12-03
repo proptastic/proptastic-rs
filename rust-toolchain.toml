@@ -1,0 +1,6 @@
+# An application pins its toolchain: one exact release builds, formats and lints it, here and in
+# CI, so a new stable's lints or rustfmt never turn a clean checkout red. Moved forward on purpose.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

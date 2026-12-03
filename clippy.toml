@@ -1,0 +1,9 @@
+# A test's `unwrap` is its assertion that the value is there; elsewhere `unwrap_used` holds.
+allow-unwrap-in-tests = true
+
+# The three things a formatter can't count, from "Code That Sparks Joy for Readers": a function
+# taken in at a glance, a call that reads without a struct, and a body that isn't a staircase.
+# Set before there is code, so the code is written to them; never raised to make a build pass.
+too-many-lines-threshold = 60
+too-many-arguments-threshold = 5
+excessive-nesting-threshold = 4

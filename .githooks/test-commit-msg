@@ -1,0 +1,286 @@
+#!/bin/sh
+# Tests the commit-msg hook on messages it must pass and messages it must stop, each with the
+# error it must give, then check-commits on a small history of its own, check-title on pull
+# request titles, and merge-pr against a fake gh. Run it after changing any of them:
+# sh .githooks/test-commit-msg
+
+cd "$(dirname "$0")" || exit 2
+message=$(mktemp)
+trap 'rm -f "$message" "$message.err"' EXIT
+failures=0
+cases=0
+
+# passes <name> <message>
+passes() {
+  cases=$((cases + 1))
+  printf '%s\n' "$2" > "$message"
+  if ! sh ./commit-msg "$message" 2> "$message.err"; then
+    echo "FAIL $1: stopped a good message: $(cat "$message.err")"
+    failures=$((failures + 1))
+  fi
+}
+
+# stops <name> <expected error> <message>
+stops() {
+  cases=$((cases + 1))
+  printf '%s\n' "$3" > "$message"
+  if sh ./commit-msg "$message" 2> "$message.err"; then
+    echo "FAIL $1: passed a bad message"
+    failures=$((failures + 1))
+  elif ! grep -qF "$2" "$message.err"; then
+    echo "FAIL $1: expected \"$2\", got: $(cat "$message.err")"
+    failures=$((failures + 1))
+  fi
+}
+
+long_url='See https://github.com/mutastic/mutastic/blob/main/docs/src/content/docs/guides/running-in-ci.md'
+long_trailer='Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com> and a long tail of text'
+
+passes "subject only" "fix: keep the exit status"
+passes "scope" "feat(cli): add --since to run"
+passes "breaking" "feat(api)!: drop the old event names"
+passes "50 characters" "docs(engine): $(printf '%036d' 0)"
+passes "characters, not bytes (57 bytes)" "docs: naïve résumé café déjà vu, über straße faç"
+passes "body and trailer" "fix(report): order covering tests by name
+
+Cards listed tests in the order they first ran, so two runs of the same
+build could differ.
+
+$long_trailer"
+passes "url" "docs: link the CI guide
+
+$long_url"
+passes "indented code" "test(engine): cover the long command
+
+    ./gradlew :mutastic-cli:test -Pmutastic.shard=1/4 --tests '*EndToEndTest*'"
+passes "fenced code" "test: cover the long command
+
+\`\`\`
+./gradlew :mutastic-cli:test -Pmutastic.shard=1/4 --tests '*EndToEndTest*'
+\`\`\`"
+passes "breaking change footer" "feat(cli)!: rename --format=json to jsonl
+
+BREAKING CHANGE: --format=json is now --format=jsonl, which every tool reading the events must use"
+passes "comments stripped" "chore: bump the wrapper
+# Please enter the commit message for your changes. Lines starting with '#' will be ignored, and an empty message aborts the commit."
+passes "scissors" "ci: pin checkout
+# ------------------------ >8 ------------------------
+a diff line that is much longer than seventy-two characters, which git drops anyway"
+passes "merge" "Merge branch 'main' into a-branch-with-a-very-long-name-indeed-and-more"
+passes "revert" "Revert \"feat(cli): add --since to run, which this subject makes far too long\""
+passes "fixup" "fixup! feat(cli): add --since to run, which this subject makes far too long"
+passes "squash" "squash! feat(cli): add --since"
+
+stops "empty" "the message is empty" ""
+stops "no type" "needs \"type(scope): subject\"" "Keep the exit status"
+stops "old style" "needs \"type(scope): subject\"" "The Output page opens with why there's more than one format"
+stops "unknown type" "unknown type \"feature\"" "feature: add --since"
+stops "upper-case scope" "lower-case scope" "fix(CLI): keep the exit status"
+stops "no space" "needs \"type(scope): subject\"" "fix:keep the exit status"
+stops "no summary" "needs \"type(scope): subject\"" "fix(cli): "
+stops "51 characters" "the subject is 51 characters" "docs(engine): $(printf '%037d' 0)"
+stops "capital" "starts with a capital" "fix(cli): Keep the exit status"
+stops "capital, no scope" "starts with a capital" "docs!: JUnit 5 is the only runner"
+stops "full stop" "ends with a full stop" "fix: keep the exit status."
+stops "no blank line" "line 2 must be blank" "fix: keep the exit status
+Because it was lost."
+stops "73 characters" "line 3 is 73 characters" "fix: keep the exit status
+
+$(printf '%073d' 0)"
+stops "long prose before trailers" "line 3 is 77 characters" "fix: keep the exit status
+
+Note: a body line that looks like a trailer is still prose when it isn't last
+
+$long_trailer"
+
+# check-title: the squash merge's subject, " (#<number>)" and all, by commit-msg's rules.
+# titled <name> <status> <expected output, or none> <number> <title>
+titled() {
+  cases=$((cases + 1))
+  status=0
+  sh ./check-title "$4" "$5" > "$message" 2>&1 || status=$?
+  if [ "$status" -ne "$2" ] || { [ -n "$3" ] && ! grep -qF "$3" "$message"; }; then
+    echo "FAIL $1: expected status $2 and \"$3\", got $status: $(cat "$message")"
+    failures=$((failures + 1))
+  fi
+}
+titled "title of 44 at #59" 0 "" 59 "docs(engine): $(printf '%030d' 0)"
+titled "title of 45 at #59" 1 "the title of #59 can be at most 44 characters, and is 45" 59 \
+  "docs(engine): $(printf '%031d' 0)"
+titled "title of 43 at #1234" 1 "the title of #1234 can be at most 42 characters, and is 43" 1234 \
+  "docs(engine): $(printf '%029d' 0)"
+titled "title not conventional" 1 "needs \"type(scope): subject\"" 7 "Check the squash title"
+titled "number not a number" 2 "not a pull request number" "#7" "ci: check the squash title"
+
+# check-commits, on a history with the hook added part-way: a branch written before then and
+# merged after it keeps its older style, and a new commit in the older style still fails.
+repo=$(mktemp -d)
+trap 'rm -f "$message" "$message.err"; rm -rf "$repo"' EXIT
+git_in() {
+  git -C "$repo" -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+# commit_on <date> <message> [file]: a commit authored on <date>, with <file> added if given
+commit_on() {
+  if [ -n "${3:-}" ]; then
+    mkdir -p "$repo/$(dirname "$3")"
+    cp "./$(basename "$3")" "$repo/$3"
+    git_in add "$3"
+  fi
+  GIT_AUTHOR_DATE="$1T12:00:00Z" GIT_COMMITTER_DATE="$1T12:00:00Z" \
+    git_in commit -q --allow-empty -m "$2"
+}
+# checks <name> <status> <expected output> <base>: check-commits from <base> to HEAD
+checks() {
+  cases=$((cases + 1))
+  status=0
+  (cd "$repo" && sh .githooks/check-commits "$4" HEAD) > "$message" 2>&1 || status=$?
+  if [ "$status" -ne "$2" ] || ! grep -qF "$3" "$message"; then
+    echo "FAIL $1: expected status $2 and \"$3\", got $status: $(cat "$message")"
+    failures=$((failures + 1))
+  fi
+}
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+git_in init -q -b main
+commit_on 2026-01-01 "The first commit, in the older style"
+git_in switch -q -c older
+commit_on 2026-01-02 "Work on a branch, written before the hook"
+git_in switch -q main
+commit_on 2026-02-01 "ci: check commit messages" .githooks/commit-msg
+commit_on 2026-02-01 "ci: add check-commits" .githooks/check-commits
+base=$(git_in rev-parse HEAD)
+commit_on 2026-02-02 "fix: keep the exit status"
+GIT_AUTHOR_DATE=2026-02-03T12:00:00Z GIT_COMMITTER_DATE=2026-02-03T12:00:00Z \
+  git_in merge -q --no-ff -m "Merge branch 'older'" older
+checks "older commit merged later" 0 "not checked, written 2026-01-02, before the convention: Work on a branch" "$base"
+checks "older commit counted" 0 "2 commit(s) since" "$base"
+commit_on 2026-02-04 "Keep the exit status, in the older style"
+checks "new commit in the older style" 1 "Keep the exit status, in the older style" "$base"
+
+# merge-pr, against a fake gh that answers for pull request #59 and writes down the merge it is
+# asked for. FAKE_QUEUE says whether main has a merge queue, FAKE_SQUASH what the squash commit's
+# body is (BLANK or PR_BODY), FAKE_QUEUED whether #59 is in it already, and FAKE_LANDED how the
+# wait ends: MERGED, or OPEN for a pull request the queue dropped. FAKE_ENQUEUE=refused has GitHub
+# refuse to queue it, as for checks still running. FAKE_REQUIRED is the required checks' status,
+# when it differs from every check's.
+bin=$(mktemp -d)
+trap 'rm -f "$message" "$message.err"; rm -rf "$repo" "$bin"' EXIT
+cat > "$bin/gh" <<'GH'
+#!/bin/sh
+case "$1 $2" in
+  "repo view") echo mutastic/example ;;
+  "api graphql")
+    case "$*" in
+      *squashMergeCommitMessage*)
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$FAKE_SQUASH" "$FAKE_QUEUE" "$FAKE_QUEUED" PR_59 1a2b3c \
+          "$FAKE_TITLE" ;;
+      *enqueuePullRequest*)
+        echo "enqueuePullRequest $4 $6" >> "$FAKE_MERGE"
+        [ "$FAKE_ENQUEUE" != refused ] || exit 1
+        ;;
+      *enablePullRequestAutoMerge*) echo "enablePullRequestAutoMerge $4 $6" >> "$FAKE_MERGE" ;;
+      *) printf '%s\t%s\tfalse\tfalse\t-\t-\n' "$FAKE_LANDED" 4d5e6f ;;
+    esac
+    ;;
+  "api repos/mutastic/example/commits/4d5e6f") echo "the commit on main" ;;
+  "pr view") echo "the description" ;;
+  "pr checks")
+    case "$*" in
+      *--required*) echo "messages: status ${FAKE_REQUIRED:-$FAKE_STATUS}"; exit "${FAKE_REQUIRED:-$FAKE_STATUS}" ;;
+      *) echo "messages: status $FAKE_STATUS"; exit "$FAKE_STATUS" ;;
+    esac
+    ;;
+  "pr edit" | "pr merge")
+    printf '%s\n' "$*" >> "$FAKE_MERGE"
+    while [ "$#" -gt 0 ]; do
+      [ "$1" = --body-file ] && cat "$2" >> "$FAKE_MERGE"
+      shift
+    done
+    ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$bin/gh"
+printf '%s\n' "Main's check counts the squash merge's message." "" "$long_trailer" > "$bin/body"
+printf '%s\n' "$(printf '%073d' 0)" > "$bin/long-body"
+printf '%s\n' "#58 left this out." > "$bin/hash-body"
+export FAKE_MERGE="$bin/merge" MERGE_PR_POLL=0
+# merged <name> <status> <expected output or merge> <title> <checks' status> [merge-pr arguments]
+# A merge asked for fails a case expected to fail, unless it's the queue that drops it.
+merged() {
+  cases=$((cases + 1))
+  name=$1 expected_status=$2 expected=$3 pr_title=$4 checks=$5
+  shift 5
+  rm -f "$FAKE_MERGE"
+  status=0
+  FAKE_TITLE=$pr_title FAKE_STATUS=$checks FAKE_QUEUE=${queue:-false} FAKE_SQUASH=${squash:-BLANK} \
+    FAKE_REQUIRED=${required:-} FAKE_QUEUED=${queued:-false} FAKE_LANDED=${landed:-MERGED} FAKE_ENQUEUE=${enqueue:-} PATH="$bin:$PATH" \
+    sh ./merge-pr "$@" > "$message" 2>&1 || status=$?
+  if [ -f "$FAKE_MERGE" ]; then
+    [ "$expected_status" -eq 0 ] || [ "${landed:-}" = OPEN ] || echo "merged anyway" >> "$message"
+    cat "$FAKE_MERGE" >> "$message"
+  fi
+  if [ "$status" -ne "$expected_status" ] || ! grep -qF -- "$expected" "$message" ||
+    grep -q "merged anyway" "$message"; then
+    echo "FAIL $name: expected status $expected_status and \"$expected\", got $status: $(cat "$message")"
+    failures=$((failures + 1))
+  fi
+}
+# unmerged <name> <unexpected output>: the case just run printed no such thing.
+unmerged() {
+  if grep -qF -- "$2" "$message"; then
+    echo "FAIL $1: didn't expect \"$2\": $(cat "$message")"
+    failures=$((failures + 1))
+  fi
+}
+title="ci: check the squash title"
+merged "merge" 0 "--subject ci: check the squash title (#59)" "$title" 0 59
+merged "merge the head checked" 0 "--match-head-commit 1a2b3c" "$title" 0 59
+merged "merge with a body" 0 "Main's check counts the squash merge's message." "$title" 0 59 "$bin/body"
+merged "checks running" 1 "still running" "$title" 8 59
+merged "checks failed" 1 "not every check on #59 has passed" "$title" 1 59
+merged "checks failed, --admin" 0 "--admin" "$title" 1 --admin 59
+merged "title too long" 1 "can be at most 44 characters, and is 45" \
+  "docs(engine): $(printf '%031d' 0)" 0 59
+merged "body too wide" 1 "line 3 is 73 characters" "$title" 0 59 "$bin/long-body"
+merged "body with #" 1 "lines starting with #" "$title" 0 59 "$bin/hash-body"
+merged "no number" 2 "usage: merge-pr" "$title" 0
+
+# With a merge queue: the pull request joins it, and the queue writes the commit.
+queue=true
+merged "queue" 0 "enqueuePullRequest id=PR_59 head=1a2b3c" "$title" 0 59
+unmerged "queue, not gh pr merge" "pr merge"
+unmerged "queue, no auto-merge" "AutoMerge"
+enqueue=refused
+merged "queue refused, auto-merge" 0 "enablePullRequestAutoMerge id=PR_59 head=1a2b3c" "$title" 8 59
+enqueue=
+merged "queue, message still checked" 1 "line 3 is 73 characters" "$title" 0 59 "$bin/long-body"
+merged "queue, checks still checked" 1 "not every check on #59 has passed" "$title" 1 59
+merged "queue, checks running" 0 "enqueuePullRequest id=PR_59 head=1a2b3c" "$title" 8 59
+merged "queue, blank body leaves the description" 0 "lands once it passes" "$title" 0 59 "$bin/body"
+unmerged "queue, description kept" "pr edit"
+squash=PR_BODY
+merged "queue, body to the description" 0 "--body-file" "$title" 0 59 "$bin/body"
+merged "queue, the description is the body" 0 "Main's check counts the squash merge's message." \
+  "$title" 0 59 "$bin/body"
+merged "queue, an empty body empties the description" 0 "pr edit 59" "$title" 0 59
+squash=
+merged "queue, --wait" 0 "landed on main as 4d5e6f" "$title" 0 --wait 59
+merged "queue, --wait prints the commit" 0 "the commit on main" "$title" 0 --wait 59
+landed=OPEN
+merged "queue, dropped" 1 "left the merge queue without merging" "$title" 0 --wait 59
+landed=
+queued=true
+merged "queue, already queued" 0 "already queued" "$title" 0 59
+unmerged "queue, already queued, not again" "enqueuePullRequest"
+merged "queue, already queued, --wait" 0 "landed on main as 4d5e6f" "$title" 0 --wait 59
+queued=
+required=0
+merged "queue, a check not required failed" 0 "enqueuePullRequest id=PR_59 head=1a2b3c" "$title" 1 59
+required=
+merged "queue, --admin still queues" 0 "enqueuePullRequest id=PR_59 head=1a2b3c" "$title" 1 --admin 59
+unmerged "queue, --admin not past it" "pr merge"
+queue=
+
+echo "test-commit-msg: $cases cases, $failures failed"
+[ "$failures" -eq 0 ]

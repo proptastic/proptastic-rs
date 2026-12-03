@@ -1,0 +1,3 @@
+# rustfmt's defaults are the spec. Written down so plain `rustfmt` (an editor, a hook) formats as
+# `cargo fmt` does, rather than falling back to the 2015 style.
+style_edition = "2024"
