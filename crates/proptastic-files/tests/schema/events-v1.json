@@ -213,6 +213,10 @@
               "unreachable": {
                 "type": "string",
                 "description": "Why the draws can't reach it, as `.unreachable` said; absent unless it said."
+              },
+              "smallest": {
+                "type": "string",
+                "description": "The smallest input that reached a model's outcome, as `explain PROPERTY OUTCOME` shows it: each value shown a comma apart, the shortest first, then the first in order; absent for a spec's actions and for an outcome no try reached."
               }
             }
           }

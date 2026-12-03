@@ -31,6 +31,7 @@ pub enum Code {
     WhichEdition,
     UnknownProperty,
     NoPropertyAt,
+    UnknownOutcome,
     HostFailed,
 }
 
@@ -54,6 +55,7 @@ impl Code {
         Code::WhichEdition,
         Code::UnknownProperty,
         Code::NoPropertyAt,
+        Code::UnknownOutcome,
         Code::HostFailed,
     ];
 
@@ -76,6 +78,7 @@ impl Code {
             Code::WhichEdition => "which-edition",
             Code::UnknownProperty => "unknown-property",
             Code::NoPropertyAt => "no-property-at",
+            Code::UnknownOutcome => "unknown-outcome",
             Code::HostFailed => "host-failed",
         }
     }

@@ -51,6 +51,11 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   among them; and the answer is made from the events that started since the CLI started the build,
   never from the build's output: `summary.rs`'s summary, or the events a line each under `agent` and
   `jsonl`.
+- `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
+  event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
+  decision 41 worked from the event's numbers, word for word the library's; an outcome of a
+  followed model from the event's `outcomes`. It runs the property alone only when there's no last
+  run of it, and exits 0 whatever it finds.
 
 ## The hosts
 

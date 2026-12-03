@@ -221,7 +221,7 @@ fn added(host: &dyn Host, known: &[Known]) -> Vec<Whole> {
 }
 
 /// The properties each registered module's manifest has, with the module.
-fn known(modules: &[Module]) -> Result<Vec<Known>, Failure> {
+pub(crate) fn known(modules: &[Module]) -> Result<Vec<Known>, Failure> {
     let mut known = Vec::new();
     for module in modules {
         let manifest = manifest::read(&module.files)
@@ -469,6 +469,32 @@ fn variables(line: &Line) -> Result<Vec<Variable>, Failure> {
         variables.push(set("PROPTASTIC_STATISTICS", "on"));
     }
     Ok(variables)
+}
+
+/// The host that runs `project`'s tests, for a command that reads what its runs left and may run
+/// one property: Gradle asked for the build's projects first when `asked` and it has several, so
+/// a property runs under its own project's task.
+pub(crate) fn host(
+    project: &Project,
+    environment: &Environment,
+    asked: bool,
+) -> Result<Box<dyn Host>, Failure> {
+    let path = environment.get("PATH");
+    let files = environment.get("PROPTASTIC_DIR");
+    match project.host {
+        project::Host::Gradle => {
+            let mut gradle = Gradle::at(&project.dir, path, files)
+                .ok_or_else(|| no_host(&project.dir, "Gradle", "gradlew", "gradle"))?;
+            if asked && gradle.modules {
+                gradle.ask();
+            }
+            Ok(Box::new(gradle))
+        }
+        project::Host::Maven => Ok(Box::new(
+            Maven::at(&project.dir, path, files)
+                .ok_or_else(|| no_host(&project.dir, "Maven", "mvnw", "mvn"))?,
+        )),
+    }
 }
 
 /// No wrapper, and the build tool `name` isn't on the PATH as `program`.

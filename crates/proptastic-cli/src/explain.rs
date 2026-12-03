@@ -1,0 +1,814 @@
+//! `explain`: what proptastic knows of a property from its last run (decision 57), in mutastic's
+//! shape: a headline with the file and line, the facts aligned on their colons, then About. Its
+//! `how sure` fact is decision 41's long form, worked from the numbers the event holds; with an
+//! outcome, where the outcome sits in the model, its share of the last run and the smallest input
+//! that reached it. Bare, every property the manifests have, a line each.
+//!
+//! It reads the manifest, the events, a saved counterexample, the proposals and the corpus, and
+//! runs the property once only when there's no last run of it. It explains, it doesn't judge: it
+//! exits 0 whatever it finds.
+
+use std::path::{Path, PathBuf};
+
+use proptastic_files::events::{self, Event, Failed, Outcome, Passed};
+use proptastic_files::manifest::Property;
+use proptastic_files::proposals::{self, Proposal};
+use proptastic_files::{corpus, counterexamples};
+use proptastic_hosts::process::{self, Output, Variable};
+use proptastic_hosts::{Module, quoted};
+use serde_json::{Value, json};
+use tastic_output::{glyphs, paint, similar};
+
+use crate::failure::{Code, Failure};
+use crate::how_sure::{self, Unit};
+use crate::line::Line;
+use crate::project::{Project, Words};
+use crate::select::{self, Known};
+use crate::summary::thousands;
+use crate::{Answer, Environment, run};
+
+/// How the answer is written: `--format`'s, and whether it's in colour.
+#[derive(Debug, Clone, Copy)]
+pub struct Said<'a> {
+    pub format: &'a str,
+    pub color: bool,
+}
+
+/// What `explain` was asked, and where.
+pub struct Asked<'a> {
+    pub line: &'a Line,
+    pub words: &'a Words,
+    pub project: &'a Project,
+    pub environment: &'a Environment,
+    pub args: &'a [String],
+}
+
+/// Explains what `asked` names: every property, one, or one of its outcomes.
+pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
+    let host = run::host(asked.project, asked.environment, false)?;
+    let known = run::known(&host.registered())?;
+    let at = asked.line.values("at");
+    let named: Vec<&str> = asked.words.property.iter().map(String::as_str).collect();
+    if named.is_empty() && at.is_empty() {
+        return Ok(answered(listed(&known, asked, said)));
+    }
+    let chosen = select::chosen(&known, &named, &at, asked.args)?;
+    let mut out = String::new();
+    for (index, known) in chosen.iter().enumerate() {
+        let mut found = Found::of(known, asked.project)?;
+        if found.event.is_none() {
+            found.event = ran_once(known, asked)?;
+        }
+        if index > 0 && said.format != "jsonl" {
+            out.push('\n');
+        }
+        out.push_str(&match (&asked.words.outcome, said.format) {
+            (_, "jsonl") => format!("{}\n", found.json()),
+            (Some(outcome), _) => outcome_card(&found, outcome, said, asked.args)?,
+            (None, _) => card(&found, said, asked.words),
+        });
+    }
+    Ok(answered(out))
+}
+
+fn answered(stdout: String) -> Answer {
+    Answer {
+        stdout,
+        stderr: String::new(),
+        exit: 0,
+    }
+}
+
+/// What's known of one property: the manifest's record, its last event, its saved
+/// counterexample, its proposals and its corpus.
+struct Found<'a> {
+    module: &'a Module,
+    property: &'a Property,
+    event: Option<Event>,
+    saved: Option<counterexamples::Counterexample>,
+    proposals: Vec<Proposal>,
+    kept: Kept,
+    source: Option<PathBuf>,
+    project: &'a Path,
+}
+
+/// The corpus kept for a property: its entries, and how many are stale.
+#[derive(Default)]
+struct Kept {
+    entries: usize,
+    stale: usize,
+}
+
+impl<'a> Found<'a> {
+    fn of(known: &'a Known, project: &'a Project) -> Result<Found<'a>, Failure> {
+        let (module, property) = known;
+        let event = events::read(&module.files, &property.id).map_err(disk)?;
+        let saved = counterexamples::read(&module.files, &property.id)
+            .ok()
+            .flatten();
+        let proposals = proposals::read(&project.dir)
+            .map_err(disk)?
+            .into_iter()
+            .filter(|proposal| proposal.property == property.id)
+            .collect();
+        Ok(Found {
+            module,
+            property,
+            event,
+            saved,
+            proposals,
+            kept: kept(module, property),
+            source: property
+                .at
+                .as_ref()
+                .and_then(|at| source(&module.dir, &at.path)),
+            project: &project.dir,
+        })
+    }
+
+    /// The property as one JSON line, for a tool: who and where it is, its last event as the
+    /// library wrote it, its counterexample, its proposals and its corpus.
+    fn json(&self) -> Value {
+        let event = std::fs::read_to_string(events::file(&self.module.files, &self.property.id))
+            .ok()
+            .and_then(|line| serde_json::from_str::<Value>(&line).ok());
+        json!({
+            "id": self.property.id,
+            "name": select::header(self.property),
+            "at": self.property.at,
+            "source": self.source.as_ref().map(|file| shown(file, self.project)),
+            "task": self.property.task,
+            "event": event,
+            "counterexample": self.saved.as_ref().map(|saved| json!({
+                "id": saved.id_or_computed(&self.property.id),
+                "file": shown(&saved.file, self.project),
+            })),
+            "proposals": self.proposals.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            "corpus": { "entries": self.kept.entries, "stale": self.kept.stale },
+        })
+    }
+}
+
+fn disk(error: proptastic_files::Error) -> Failure {
+    Code::Disk.with(format!(
+        "couldn't read {}: {}",
+        error.file.display(),
+        error.problem
+    ))
+}
+
+/// The inputs kept for `property` in its module's corpus, and how many its domains no longer
+/// draw as they were found.
+fn kept(module: &Module, property: &Property) -> Kept {
+    let dir = corpus::dir(&module.dir.join(corpus::DIR), &property.key);
+    let Ok(read) = corpus::read_kept(&dir) else {
+        return Kept::default();
+    };
+    let fingerprint = corpus::fingerprint(&property.domains);
+    Kept {
+        entries: read.entries.len(),
+        stale: read
+            .entries
+            .iter()
+            .filter(|entry| entry.stale_under(&fingerprint))
+            .count(),
+    }
+}
+
+/// The source file `path`, as the manifest's `at` names it under a source root, in `module`: under
+/// `src/<set>/<language>/`, the test sets first.
+pub fn source(module: &Path, path: &str) -> Option<PathBuf> {
+    let direct = module.join(path);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut sets: Vec<PathBuf> = std::fs::read_dir(module.join("src"))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    sets.sort_by_key(|set| (set.ends_with("main"), set.clone()));
+    sets.iter()
+        .flat_map(|set| ["java", "kotlin", "groovy"].map(|language| set.join(language).join(path)))
+        .find(|file| file.is_file())
+}
+
+/// There's no last run of `known`: it runs once, alone, as `run --only` would, and its event is
+/// read. `None` when it wrote none, as when the build failed before it.
+fn ran_once(known: &Known, asked: &Asked<'_>) -> Result<Option<Event>, Failure> {
+    let (module, property) = known;
+    let host = run::host(asked.project, asked.environment, true)?;
+    let invocation = host.only(&[(module, property)], &[], &[]);
+    let shown = invocation.shown(&asked.environment.cwd);
+    {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stderr(),
+            "proptastic: there's no last run of {}, so it runs once: {shown}",
+            select::header(property)
+        );
+    }
+    let variables = [Variable::Set(
+        "PROPTASTIC_COMMANDS".to_string(),
+        "proptastic".to_string(),
+    )];
+    process::run(&invocation, &variables, Output::Kept)
+        .map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?;
+    events::read(&module.files, &property.id).map_err(disk)
+}
+
+/// Every property the manifests have, a line each: how its last run went, and where it is.
+fn listed(known: &[Known], asked: &Asked<'_>, said: Said<'_>) -> String {
+    if known.is_empty() {
+        return format!(
+            "proptastic knows no property here yet: a first run registers them.\n\n {} \
+             proptastic run{}\n",
+            paint::paint(said.color, paint::BLUE, "Next:"),
+            dir_word(asked.words)
+        );
+    }
+    let mut rows = Vec::new();
+    let mut lines = String::new();
+    for known in known {
+        let Ok(found) = Found::of(known, asked.project) else {
+            continue;
+        };
+        if said.format == "jsonl" {
+            lines.push_str(&format!("{}\n", found.json()));
+            continue;
+        }
+        rows.push((
+            verdict(&found, said.color),
+            select::header(&known.1),
+            summary_of(&found),
+        ));
+    }
+    if said.format == "jsonl" {
+        return lines;
+    }
+    let width = rows
+        .iter()
+        .map(|(_, name, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    for (glyph, name, summary) in &rows {
+        let pad = " ".repeat(width - name.chars().count());
+        lines.push_str(&format!(" {glyph} {name}{pad}  {summary}\n"));
+    }
+    let first = select::header(&known[0].1);
+    lines.push_str(&format!(
+        "\n {} proptastic explain {}{}\n",
+        paint::paint(said.color, paint::BLUE, "Next:"),
+        quoted(&first),
+        dir_word(asked.words)
+    ));
+    lines
+}
+
+/// The directory as typed, after a command it prints: nothing for `.`.
+fn dir_word(words: &Words) -> String {
+    if words.dir == "." {
+        String::new()
+    } else {
+        format!(" {}", quoted(&words.dir))
+    }
+}
+
+/// The glyph for how a property's last run went.
+fn verdict(found: &Found<'_>, color: bool) -> String {
+    match &found.event {
+        Some(Event::Passed(_)) => paint::paint(color, paint::GREEN, glyphs::PASS),
+        Some(Event::Failed(_)) => paint::paint(color, paint::RED, glyphs::FAIL),
+        _ => paint::paint(color, paint::AMBER, glyphs::OPEN),
+    }
+}
+
+/// A property's last run in a few words, and where its `forAll` is.
+fn summary_of(found: &Found<'_>) -> String {
+    let mut said = match &found.event {
+        Some(Event::Passed(passed)) => vec![passed_said(passed)],
+        Some(Event::Failed(failed)) => vec![failed_said(failed)],
+        _ => vec!["no last run".to_string()],
+    };
+    if let Some(Event::Passed(passed)) = &found.event
+        && let Some(model) = &passed.model
+    {
+        said.push(format!("followed {}", model.name));
+    }
+    if let Some(at) = &found.property.at {
+        said.push(format!("{}:{}", at.path, at.line));
+    }
+    said.join(" · ")
+}
+
+fn passed_said(passed: &Passed) -> String {
+    let noun = if passed.tries == 1 { "try" } else { "tries" };
+    format!("passed {} {noun}", thousands(passed.tries))
+}
+
+fn failed_said(failed: &Failed) -> String {
+    match (&failed.id, failed.example) {
+        (_, Some(example)) => format!("failed on example {example}"),
+        (Some(id), None) => format!("failed · counterexample {id}"),
+        (None, None) => "failed".to_string(),
+    }
+}
+
+/// A property's card: the headline, where its `forAll` is, its facts, what to run next, then
+/// About.
+fn card(found: &Found<'_>, said: Said<'_>, words: &Words) -> String {
+    let color = said.color;
+    let name = select::header(found.property);
+    let (label, code) = match &found.event {
+        Some(Event::Passed(_)) => (format!("{} PASSED", glyphs::PASS), paint::GREEN),
+        Some(Event::Failed(_)) => (format!("{} FAILED", glyphs::FAIL), paint::RED),
+        _ => (format!("{} NOT RUN", glyphs::OPEN), paint::AMBER),
+    };
+    let mut out = format!(
+        "  {}  {}\n",
+        paint::paint(color, code, &label),
+        paint::paint(color, paint::BOLD, &name)
+    );
+    out.push_str(&located(found, color));
+    out.push('\n');
+    out.push_str(&aligned(&facts(found), color));
+    out.push('\n');
+    out.push_str(&next(found, color, &dir_word(words)));
+    out.push_str(&about(found, color));
+    out
+}
+
+/// Where the `forAll` is: the file and line, and the line itself, in mutastic's gutter.
+fn located(found: &Found<'_>, color: bool) -> String {
+    let Some(at) = &found.property.at else {
+        return format!(
+            "    {} where its forAll is isn't known: the manifest has no at\n",
+            glyphs::CORNER
+        );
+    };
+    let Some(file) = &found.source else {
+        return format!("    {} {}:{}\n", glyphs::CORNER, at.path, at.line);
+    };
+    let place = format!("{}:{}", shown(file, found.project), at.line);
+    let mut out = format!(
+        "    {} {}\n",
+        glyphs::CORNER,
+        paint::paint(color, paint::CYAN, &place)
+    );
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let number = usize::try_from(at.line).unwrap_or(0);
+    if let Some(code) = text.lines().nth(number.saturating_sub(1)) {
+        let gutter = " ".repeat(number.to_string().len());
+        out.push_str(&format!(" {gutter} {}\n", glyphs::GUTTER));
+        out.push_str(&format!(" {number} {} {code}\n", glyphs::GUTTER));
+        out.push_str(&format!(" {gutter} {}\n", glyphs::GUTTER));
+    }
+    out
+}
+
+/// A fact: its name, and its lines; a line after the first hangs under the first's value, but
+/// the long form's lines, which start with spaces, stay as the library wraps them.
+type Fact = (&'static str, Vec<String>);
+
+/// The facts of a property's last run.
+fn facts(found: &Found<'_>) -> Vec<Fact> {
+    let mut facts = match &found.event {
+        Some(Event::Passed(passed)) => passed_facts(passed),
+        Some(Event::Failed(failed)) => failed_facts(failed),
+        _ => vec![(
+            "last run",
+            vec!["none: it didn't run, so nothing is known of it".into()],
+        )],
+    };
+    facts.push(("counterexample", vec![saved_said(found)]));
+    let corpus = match found.kept {
+        Kept { entries: 0, .. } => "no inputs kept".to_string(),
+        Kept { entries, stale: 0 } => format!("{} kept", inputs(entries)),
+        Kept { entries, stale } => format!(
+            "{} kept, {} stale",
+            inputs(entries),
+            thousands(stale as u64)
+        ),
+    };
+    facts.push(("corpus", vec![corpus]));
+    let proposed: Vec<String> = found
+        .proposals
+        .iter()
+        .map(|p| format!("{}: {}", p.id, p.reason))
+        .collect();
+    facts.push((
+        "proposals",
+        if proposed.is_empty() {
+            vec!["none".into()]
+        } else {
+            proposed
+        },
+    ));
+    facts
+}
+
+fn inputs(count: usize) -> String {
+    let noun = if count == 1 { "input" } else { "inputs" };
+    format!("{} {noun}", thousands(count as u64))
+}
+
+/// A pass's facts: the run, how sure it is in full, the model and its outcomes, and what
+/// `classify` counted.
+fn passed_facts(passed: &Passed) -> Vec<Fact> {
+    let mut run = vec![passed_said(passed)];
+    if passed.discarded > 0 {
+        run.push(format!("{} discarded", thousands(passed.discarded)));
+    }
+    if passed.corpus > 0 {
+        run.push(format!("{} from the corpus", thousands(passed.corpus)));
+    }
+    run.push(format!("seed {}", passed.seed));
+    run.push(format!("{} profile", profile(&passed.profile)));
+    run.push(format!("{}ms", thousands(passed.duration_ms)));
+    let mut facts = vec![
+        ("last run", vec![run.join(" · ")]),
+        ("started", vec![passed.stamp.started.clone()]),
+    ];
+    facts.push(("how sure", how_sure(passed)));
+    if let Some(model) = &passed.model {
+        let version = model
+            .version
+            .as_deref()
+            .map_or_else(String::new, |v| format!(" {v}"));
+        let mut said = format!("{}{version} ({})", model.name, model.kind);
+        if !model.proved.is_empty() {
+            said.push_str(&format!(" · proved {}", model.proved.join(", ")));
+        }
+        facts.push(("model", vec![said]));
+    }
+    if let Some(outcomes) = &passed.outcomes {
+        let total: u64 = outcomes.iter().map(|o| o.count).sum();
+        let shares: Vec<String> = outcomes.iter().map(|o| outcome_share(o, total)).collect();
+        facts.push(("outcomes", vec![shares.join(" · ")]));
+    }
+    if !passed.statistics.is_empty() {
+        let cases: Vec<String> = passed
+            .statistics
+            .iter()
+            .map(|(label, count)| {
+                format!(
+                    "{label} {} ({})",
+                    thousands(*count),
+                    share(*count, passed.tries)
+                )
+            })
+            .collect();
+        facts.push(("cases", vec![cases.join(" · ")]));
+    }
+    facts
+}
+
+fn profile(profile: &proptastic_files::manifest::Profile) -> String {
+    serde_json::to_value(profile)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// The `how sure` fact: the line, then decision 41's long form, from the event's numbers.
+fn how_sure(passed: &Passed) -> Vec<String> {
+    let Some(sure) = &passed.how_sure else {
+        return vec!["nothing was drawn at random, so a pass claims no share of inputs".into()];
+    };
+    let Some(unit) = Unit::named(&sure.unit) else {
+        return vec![format!("{} {} passed", thousands(sure.passed), sure.unit)];
+    };
+    let mut lines = vec![how_sure::said(sure.passed, unit)];
+    lines.extend(how_sure::explained(sure.passed, unit));
+    lines
+}
+
+/// `breach 36 (36%)`, or why it can't come up.
+fn outcome_share(outcome: &Outcome, total: u64) -> String {
+    match &outcome.unreachable {
+        Some(why) => format!("{} unreachable ({why})", outcome.name),
+        None => format!(
+            "{} {} ({})",
+            outcome.name,
+            thousands(outcome.count),
+            share(outcome.count, total)
+        ),
+    }
+}
+
+/// `count` of `total` as a percentage, to one place below 10%: `36%`, `0.4%`.
+fn share(count: u64, total: u64) -> String {
+    if total == 0 {
+        return "0%".to_string();
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "counts of tries are far below 2^52, where a double holds them exactly"
+    )]
+    let percent = count as f64 * 100.0 / total as f64;
+    if percent >= 10.0 || percent == 0.0 {
+        format!("{percent:.0}%")
+    } else {
+        let one = format!("{percent:.1}");
+        format!("{}%", one.trim_end_matches('0').trim_end_matches('.'))
+    }
+}
+
+/// A failure's facts: how it failed, the counterexample as found and as source, and the check's
+/// own message.
+fn failed_facts(failed: &Failed) -> Vec<Fact> {
+    let mut run = vec![failed_said(failed)];
+    if let Some(tries) = failed.tries {
+        let noun = if tries == 1 { "try" } else { "tries" };
+        run.push(format!("after {} {noun}", thousands(tries)));
+    }
+    if let Some(seed) = &failed.seed {
+        run.push(format!("seed {seed}"));
+    }
+    if failed.flaky {
+        run.push("flaky: it passed when run again".to_string());
+    }
+    let mut facts = vec![
+        ("last run", vec![run.join(" · ")]),
+        ("started", vec![failed.stamp.started.clone()]),
+        (
+            "input",
+            failed
+                .counterexample
+                .text
+                .lines()
+                .map(str::to_string)
+                .collect(),
+        ),
+    ];
+    if let Some(pin) = &failed.pin {
+        facts.push(("pin it", vec![pin.clone()]));
+    }
+    if let Some(assertion) = failed.assertion.as_deref().filter(|said| !said.is_empty()) {
+        facts.push((
+            "check said",
+            assertion.lines().map(str::to_string).collect(),
+        ));
+    }
+    if let Some(rerun) = &failed.rerun {
+        facts.push(("rerun", vec![rerun.clone()]));
+    }
+    facts
+}
+
+/// The saved counterexample, by its id and file, or none.
+fn saved_said(found: &Found<'_>) -> String {
+    match &found.saved {
+        Some(saved) => format!(
+            "{} saved in {}, replayed first next run",
+            saved.id_or_computed(&found.property.id),
+            shown(&saved.file, found.project)
+        ),
+        None => "none saved".to_string(),
+    }
+}
+
+/// The facts, each name right-aligned so the colons line up, a value's later lines hanging under
+/// its first; a line of the long form, already indented, as it is.
+fn aligned(facts: &[Fact], color: bool) -> String {
+    let width = facts.iter().map(|(name, _)| name.len()).max().unwrap_or(0) + 1;
+    let mut out = String::new();
+    for (name, lines) in facts {
+        let label = format!(
+            "{}{}",
+            " ".repeat(width - name.len() - 1),
+            paint::paint(color, paint::DIM, &format!("{name}:"))
+        );
+        for (index, line) in lines.iter().enumerate() {
+            if index == 0 {
+                out.push_str(&format!("  {label} {line}\n"));
+            } else if line.starts_with("    ") {
+                out.push_str(&format!("{}\n", dim_label(line, color)));
+            } else {
+                out.push_str(&format!("  {} {line}\n", " ".repeat(width)));
+            }
+        }
+    }
+    out
+}
+
+/// A long-form line with its label dim: a fact's first line is four spaces in, its label up to
+/// the first colon; a line after it, six in, has none.
+fn dim_label(line: &str, color: bool) -> String {
+    let fact = line
+        .strip_prefix("    ")
+        .filter(|rest| !rest.starts_with(' '));
+    match fact.and_then(|rest| rest.split_once(':')) {
+        Some((label, rest)) => format!(
+            "    {}{rest}",
+            paint::paint(color, paint::DIM, &format!("{label}:"))
+        ),
+        None => line.to_string(),
+    }
+}
+
+/// What to run next: pin or propose a counterexample; else explain an outcome of the model;
+/// else run it again.
+fn next(found: &Found<'_>, color: bool, dir: &str) -> String {
+    let id = select::header(found.property);
+    let command = match (&found.event, &found.saved) {
+        (_, Some(saved)) => format!(
+            "proptastic example {}{dir} · proptastic example {} --propose --reason=\"<why>\"{dir}",
+            saved.id_or_computed(&found.property.id),
+            saved.id_or_computed(&found.property.id)
+        ),
+        (Some(Event::Passed(passed)), None) if passed.outcomes.is_some() => {
+            let first = passed
+                .outcomes
+                .as_ref()
+                .and_then(|outcomes| outcomes.first())
+                .map_or("<outcome>", |o| o.name.as_str());
+            format!("proptastic explain {} {}{dir}", quoted(&id), quoted(first))
+        }
+        _ => format!("proptastic run --only={}{dir}", quoted(&id)),
+    };
+    format!(
+        " {} {}\n\n",
+        paint::paint(color, paint::BLUE, "Next:"),
+        paint::paint(color, paint::CYAN, &command)
+    )
+}
+
+/// About this property: its id, its domains, where its corpus is kept, and what runs it.
+fn about(found: &Found<'_>, color: bool) -> String {
+    let name = " About this property ";
+    let rule = glyphs::RULE.repeat(64 - name.chars().count());
+    let property = found.property;
+    let mut facts: Vec<Fact> = vec![
+        (
+            "id",
+            vec![format!("{}, as the manifest names it", property.id)],
+        ),
+        ("domains", vec![property.domains.clone()]),
+        (
+            "corpus key",
+            vec![format!(
+                "{}, the directory its inputs are kept in",
+                property.key
+            )],
+        ),
+    ];
+    let task = property.task.as_deref().unwrap_or("the host's default");
+    facts.push((
+        "runs under",
+        vec![format!("{task}, in {}", module_said(found))],
+    ));
+    format!(
+        "{}\n{}",
+        paint::paint(color, paint::BOLD, &format!("{name}{rule}")),
+        aligned(&facts, color)
+    )
+}
+
+fn module_said(found: &Found<'_>) -> String {
+    if found.module.path == ":" || found.module.path.is_empty() {
+        "the build's root".to_string()
+    } else {
+        format!("module {}", found.module.path)
+    }
+}
+
+/// One outcome of the model a property followed: where it sits in the model, its share of the
+/// last run, and the smallest input that reached it.
+fn outcome_card(
+    found: &Found<'_>,
+    named: &str,
+    said: Said<'_>,
+    args: &[String],
+) -> Result<String, Failure> {
+    let color = said.color;
+    let property = select::header(found.property);
+    let Some(Event::Passed(passed)) = &found.event else {
+        return Err(Code::UnknownOutcome.with(format!(
+            "{property}'s last run didn't pass, so it says nothing of its model's outcomes. To \
+             see what it knows:\n  proptastic explain {}",
+            quoted(&property)
+        )));
+    };
+    let (Some(model), Some(outcomes)) = (&passed.model, &passed.outcomes) else {
+        return Err(Code::UnknownOutcome.with(format!(
+            "{property} follows no model, so it has no outcomes. To see what it knows:\n  \
+             proptastic explain {}",
+            quoted(&property)
+        )));
+    };
+    let Some((place, outcome)) = outcomes.iter().enumerate().find(|(_, o)| o.name == named) else {
+        return Err(unknown_outcome(&property, named, outcomes, args));
+    };
+    let facts = outcome_facts(&property, model, outcomes, place);
+    let mut out = format!(
+        "  {}  {} {}\n",
+        paint::paint(color, paint::BOLD, "OUTCOME"),
+        paint::paint(color, paint::BOLD, &outcome.name),
+        paint::paint(color, paint::DIM, &format!("of {}", model.name))
+    );
+    out.push_str(&located(found, color));
+    out.push('\n');
+    out.push_str(&aligned(&facts, color));
+    Ok(out)
+}
+
+/// An outcome's facts: the property, the model, where the outcome sits among the model's, what it
+/// means, its share of the last run and the smallest input that reached it.
+fn outcome_facts(
+    property: &str,
+    model: &proptastic_files::events::Model,
+    outcomes: &[Outcome],
+    place: usize,
+) -> Vec<Fact> {
+    let outcome = &outcomes[place];
+    let total: u64 = outcomes.iter().map(|o| o.count).sum();
+    let names: Vec<&str> = outcomes.iter().map(|o| o.name.as_str()).collect();
+    let version = model
+        .version
+        .as_deref()
+        .map_or_else(|| ", no version".to_string(), |v| format!(" {v}"));
+    let mut facts: Vec<Fact> = vec![
+        ("property", vec![property.to_string()]),
+        (
+            "model",
+            vec![format!("{}{version} ({})", model.name, model.kind)],
+        ),
+        (
+            "place",
+            vec![format!(
+                "outcome {} of {}: {}",
+                place + 1,
+                names.len(),
+                names.join(", ")
+            )],
+        ),
+        (
+            "means",
+            vec![
+                outcome
+                    .about
+                    .clone()
+                    .unwrap_or_else(|| "the model doesn't say".into()),
+            ],
+        ),
+    ];
+    let run = match &outcome.unreachable {
+        Some(why) => format!("unreachable, as .unreachable said: {why}"),
+        None => format!(
+            "{} of {} tries ({})",
+            thousands(outcome.count),
+            thousands(total),
+            share(outcome.count, total)
+        ),
+    };
+    facts.push(("last run", vec![run]));
+    let smallest = match (&outcome.smallest, outcome.count) {
+        (Some(input), _) => input.clone(),
+        (None, 0) => "none: no try reached it".to_string(),
+        (None, _) => "not kept: the library that ran it doesn't keep one".to_string(),
+    };
+    facts.push(("smallest", vec![smallest]));
+    facts
+}
+
+/// The model has no outcome `named`: the one close name, as typed again; else every outcome.
+fn unknown_outcome(property: &str, named: &str, outcomes: &[Outcome], args: &[String]) -> Failure {
+    let names: Vec<&str> = outcomes.iter().map(|o| o.name.as_str()).collect();
+    let said = format!("{property}'s model has no outcome {named}.");
+    match similar::closest(named, names.iter().copied()) {
+        Some(close) => {
+            let words: Vec<String> = args
+                .iter()
+                .map(|arg| {
+                    if arg == named {
+                        quoted(close)
+                    } else {
+                        quoted(arg)
+                    }
+                })
+                .collect();
+            Code::UnknownOutcome.with(format!(
+                "{said} There's one called {close}.\n  proptastic {}",
+                words.join(" ")
+            ))
+        }
+        None => Code::UnknownOutcome.with(format!(
+            "{said} Its outcomes: {}.",
+            select::listed(names.iter().copied())
+        )),
+    }
+}
+
+/// `path` as typed from `here`: relative when it's within `here`, else whole.
+fn shown(path: &Path, here: &Path) -> String {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let here = std::fs::canonicalize(here).unwrap_or_else(|_| here.to_path_buf());
+    path.strip_prefix(&here).map_or_else(
+        |_| path.display().to_string(),
+        |inside| inside.display().to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests;

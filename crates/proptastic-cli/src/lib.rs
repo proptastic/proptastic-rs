@@ -7,8 +7,9 @@
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
 //! `run` runs a Gradle or Maven build's properties ([`run`]), the ones it chose ([`select`]), and
-//! summarises them ([`summary`]). Each other command's own work comes in the slices after this
-//! one; until then a command that reaches its project says so, and what to run instead.
+//! summarises them ([`summary`]); `explain` says what a run knows of each ([`explain`]). Each
+//! other command's own work comes in the slices after this one; until then a command that reaches
+//! its project says so.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,8 +17,10 @@ use std::path::PathBuf;
 use tastic_cli::commands::Declaring;
 
 pub mod declared;
+pub mod explain;
 pub mod failure;
 pub mod formats;
+pub mod how_sure;
 pub mod line;
 pub mod overridden;
 pub mod project;
@@ -128,19 +131,33 @@ fn command(
     let words = project::words(line).map_err(|failure| (failure, None))?;
     let project = project::find(&words.dir, line.value("edition"), args)
         .map_err(|failure| (failure, None))?;
-    if line.command.name == "run" {
-        let said = run::Said {
-            format: format_asked(args, environment).unwrap_or(if environment.terminal {
-                "full"
-            } else {
-                "concise"
-            }),
-            color: colored(line, environment),
-        };
-        return run::run(line, &project, environment, args, said)
-            .map_err(|failure| (failure, Some("java")));
-    }
-    Err((not_built(line), Some("java")))
+    let format = format_asked(args, environment).unwrap_or(if environment.terminal {
+        "full"
+    } else {
+        "concise"
+    });
+    let color = colored(line, environment) && !matches!(format, "agent" | "jsonl");
+    let answered = match line.command.name {
+        "run" => run::run(
+            line,
+            &project,
+            environment,
+            args,
+            run::Said { format, color },
+        ),
+        "explain" => explain::explain(
+            &explain::Asked {
+                line,
+                words: &words,
+                project: &project,
+                environment,
+                args,
+            },
+            explain::Said { format, color },
+        ),
+        _ => Err(not_built(line)),
+    };
+    answered.map_err(|failure| (failure, Some("java")))
 }
 
 /// Whether proptastic's own answer is in colour: as `--color` or `PROPTASTIC_COLOR` says, else

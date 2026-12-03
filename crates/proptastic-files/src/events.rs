@@ -128,6 +128,10 @@ pub struct Outcome {
     /// Why the draws can't reach it, as `.unreachable` said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<String>,
+    /// The smallest input that reached a model's outcome, as shown: none for a spec's action, or
+    /// an outcome no try reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smallest: Option<String>,
 }
 
 /// The property failed: on a pinned example, with `example`; or on an input it found, with the
