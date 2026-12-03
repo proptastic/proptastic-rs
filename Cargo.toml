@@ -18,7 +18,7 @@ rust-version = "1.100"
 # (`tastic-terminal`) at the same rev when a slice first draws or reads keys with them, as the
 # three depend on each other by path there. Moved to a tag before proptastic-rs releases.
 [workspace.dependencies]
-tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "63717f949dda2e98f830bfd900a68fda86b51389" }
+tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "b8b1316fdc0020df672b5b20b9f6f590f4b8db53" }
 
 [workspace.lints.rust]
 # Forbidden, not denied: an `#[allow]` further down can't switch it back on. The one crate the

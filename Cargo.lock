@@ -237,7 +237,7 @@ dependencies = [
 [[package]]
 name = "tastic-cli"
 version = "1.5.0"
-source = "git+https://github.com/mutastic/mutastic-rs?rev=63717f949dda2e98f830bfd900a68fda86b51389#63717f949dda2e98f830bfd900a68fda86b51389"
+source = "git+https://github.com/mutastic/mutastic-rs?rev=b8b1316fdc0020df672b5b20b9f6f590f4b8db53#b8b1316fdc0020df672b5b20b9f6f590f4b8db53"
 dependencies = [
  "serde_json",
  "tastic-output",
@@ -246,7 +246,7 @@ dependencies = [
 [[package]]
 name = "tastic-output"
 version = "1.5.0"
-source = "git+https://github.com/mutastic/mutastic-rs?rev=63717f949dda2e98f830bfd900a68fda86b51389#63717f949dda2e98f830bfd900a68fda86b51389"
+source = "git+https://github.com/mutastic/mutastic-rs?rev=b8b1316fdc0020df672b5b20b9f6f590f4b8db53#b8b1316fdc0020df672b5b20b9f6f590f4b8db53"
 dependencies = [
  "serde_json",
 ]
