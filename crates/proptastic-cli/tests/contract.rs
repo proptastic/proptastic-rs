@@ -370,15 +370,7 @@ impl Places {
             let dir = root.join(place);
             std::fs::create_dir_all(&dir).unwrap();
             for (file, text) in files {
-                let path = dir.join(file);
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(&path, text).unwrap();
-                #[cfg(unix)]
-                if text.starts_with("#!") {
-                    use std::os::unix::fs::PermissionsExt;
-                    let executable = std::fs::Permissions::from_mode(0o755);
-                    std::fs::set_permissions(&path, executable).unwrap();
-                }
+                written(&dir.join(file), text);
             }
         }
         Places {
@@ -392,6 +384,18 @@ impl Places {
             let path = self.root.join(place).display().to_string();
             text.replace(&format!("{{{place}}}"), &path)
         })
+    }
+}
+
+/// `text` written to `path`, executable when it's a script.
+fn written(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    if text.starts_with("#!") {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(path, executable).unwrap();
     }
 }
 
