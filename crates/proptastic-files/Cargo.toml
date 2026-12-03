@@ -1,0 +1,22 @@
+[package]
+name = "proptastic-files"
+description = "Readers for the files proptastic's libraries leave: the manifest, the events, the counterexamples, the corpus and the proposals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+# Not on crates.io until Brian says so: releases go to GitHub.
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+jsonschema = { version = "0.30", default-features = false }
+
+[lints]
+workspace = true

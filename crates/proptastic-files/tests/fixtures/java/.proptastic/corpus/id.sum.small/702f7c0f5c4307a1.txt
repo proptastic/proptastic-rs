@@ -1,0 +1,4 @@
+proptastic.corpus/v1
+choices=1/1 0/4294967295 1/1 0/4294967295 1/1 0/4294967295 0/1
+domain=71e2d76201b32ad8
+input=xs = [0, 0, 0]

@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+/// Whether `word` is a counterexample's id: `c` and eight hex digits.
+pub use proptastic_files::id::is_counterexample_id;
 use tastic_cli::failure::corrected_line;
 use tastic_cli::routing::{self, Builds};
 use tastic_output::similar;
@@ -72,13 +74,6 @@ pub enum Host {
 pub struct Project {
     pub dir: PathBuf,
     pub host: Host,
-}
-
-/// Whether `word` is a counterexample's id: `c` and eight hex digits.
-pub fn is_counterexample_id(word: &str) -> bool {
-    word.strip_prefix('c').is_some_and(|hex| {
-        hex.len() == 8 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    })
 }
 
 /// A word that reads as an id mistyped: `c` and only hex digits, but not eight of them.

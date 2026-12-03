@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/proptastic-cli"]
+members = ["crates/proptastic-cli", "crates/proptastic-files"]
 resolver = "3"
 
 [workspace.package]
