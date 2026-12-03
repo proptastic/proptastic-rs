@@ -1,6 +1,6 @@
 {
   "schema": "proptastic.commands/v1",
-  "docs": "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/",
+  "docs": "https://docs.proptastic.io/",
   "commands": [
     {
       "name": "run",
