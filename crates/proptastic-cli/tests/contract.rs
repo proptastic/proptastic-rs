@@ -501,6 +501,46 @@ fn each_golden_id_is_the_one_a_saved_counterexample_gets() {
     }
 }
 
+/// Each golden name is the one the CLI finds every file or folder named after its property by
+/// (decision 90): a counterexample's file, an event's, and a corpus's folder. The CLI never names a
+/// search's kept inputs' folder, which fuzz's worker keeps, but the contract lists it with the rest.
+#[test]
+fn each_golden_name_is_every_stores() {
+    let contract = contract();
+    let names = &contract["names"];
+    let uses: std::collections::BTreeMap<&str, &str> = names["uses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|use_| (text(&use_["store"]), text(&use_["path"])))
+        .collect();
+    assert_eq!(
+        uses.keys().copied().collect::<Vec<_>>(),
+        ["corpus", "counterexamples", "events", "fuzz"]
+    );
+    let golden = names["golden"].as_array().unwrap();
+    assert!(!golden.is_empty(), "the contract has its golden names");
+    let dir = Path::new("build");
+    for entry in golden {
+        let property = text(&entry["property"]);
+        let name = text(&entry["name"]);
+        assert_eq!(proptastic_files::name(property), name, "{}", what(entry));
+        let named = |store: &str| uses[store].replace("<name>", name);
+        let found = counterexamples::file(dir, property);
+        assert_eq!(
+            found.strip_prefix(dir).unwrap(),
+            Path::new(&named("counterexamples"))
+        );
+        let found = proptastic_files::events::file(dir, property);
+        assert_eq!(
+            found.strip_prefix(dir).unwrap(),
+            Path::new(&named("events"))
+        );
+        let found = corpus::dir(Path::new(corpus::DIR), property);
+        assert_eq!(format!("{}/", found.display()), named("corpus"));
+    }
+}
+
 #[test]
 fn each_golden_corpus_name_is_the_one_an_entry_gets() {
     let contract = contract();

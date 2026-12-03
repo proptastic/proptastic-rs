@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/proptastic/proptastic/main/contract/schemas/events/v1.json",
   "title": "proptastic events, v1",
-  "description": "One event, a JSON object on a line of its own, keyed on its `reason`. The library writes each property's last event to `events/<property>.json` in its directory (PROPTASTIC_DIR, else proptastic's directory in the build's output), replacing the one before: `property-passed` or `property-failed`. The CLI's `run --format=jsonl` writes `run-started`, then each property's event as the library wrote it, then `run-finished`; under `--format=agent` or `jsonl` the CLI writes `run-failed` as the last line instead when it can't run or finish. Within v1, events only gain fields, reasons and enum values: read what you know, and ignore a field or an event you don't.",
+  "description": "One event, a JSON object on a line of its own, keyed on its `reason`. The library writes each property's last event to `events/<name>.json`, <name> made from the property's id as the contract's `names` says, in its directory (PROPTASTIC_DIR, else proptastic's directory in the build's output), replacing the one before: `property-passed` or `property-failed`. The CLI's `run --format=jsonl` writes `run-started`, then each property's event as the library wrote it, then `run-finished`; under `--format=agent` or `jsonl` the CLI writes `run-failed` as the last line instead when it can't run or finish. Within v1, events only gain fields, reasons and enum values: read what you know, and ignore a field or an event you don't.",
   "type": "object",
   "required": ["schema", "reason"],
   "properties": {

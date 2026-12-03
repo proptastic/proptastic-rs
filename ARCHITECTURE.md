@@ -110,9 +110,12 @@ events and the counterexamples are in proptastic's directory in the build's outp
 takes the directory it reads.
 
 - `manifest`: `properties.json`, every property a run started, and where its `forAll` is (`at`).
-- `events`: each property's last event, `events/<property>.json`. An event is the CLI's run's
-  when it started at or after the CLI started the host (`Event::started_since`), never by a
-  file's time.
+- `events`: each property's last event, `events/<name>.json`. An event is the CLI's run's when
+  it started at or after the CLI started the host (`Event::started_since`), never by a file's
+  time.
+- `name`: the name of every file and folder named after a property, an event's, a
+  counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
+  (decision 90): safe on every system, and no other property's.
 - `counterexamples` and `id`: the counterexample a run saved, with the `id=` the library wrote;
   `read_all` skips a file it refuses, and says which, as the contract counts it as none saved.
   An id is made once and kept (decision 67), so it's trusted, never worked out again from a

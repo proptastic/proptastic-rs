@@ -269,8 +269,8 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
     let events = dir.join("passed");
     std::fs::create_dir_all(&events).unwrap();
     std::fs::copy(
-        fixture().join("files/events/codec.HeaderTest#aShortHeaderIsNone__.json"),
-        events.join("codec.HeaderTest#aShortHeaderIsNone__.json"),
+        fixture().join("files/events/codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+        events.join("codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
     )
     .unwrap();
     let rounds = proptastic(

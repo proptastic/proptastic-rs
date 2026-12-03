@@ -141,7 +141,7 @@
             { "type": "null" }
           ]
         },
-        "corpus": { "type": "integer", "minimum": 0, "description": "The inputs kept in its corpus, under `.proptastic/corpus/<key>/`: a count of inputs, never coverage." }
+        "corpus": { "type": "integer", "minimum": 0, "description": "The inputs kept in its corpus, under `.proptastic/corpus/<name>/`: a count of inputs, never coverage." }
       }
     }
   }

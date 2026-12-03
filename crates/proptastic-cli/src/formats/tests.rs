@@ -2,7 +2,7 @@ use super::*;
 use proptastic_files::events::{self, Event};
 
 const FAILED: &str = include_str!(
-    "../../tests/fixtures/sample-maven/first/events/com.example.SurefireProperties#aFailurePrintsMavensRerunLine__.json"
+    "../../tests/fixtures/sample-maven/first/events/com.example.SurefireProperties_aFailurePrintsMavensRerunLine__-fa874474.json"
 );
 const ON_AN_EXAMPLE: &str = r#"{"schema":"proptastic.events/v1","edition":"java","reason":"property-failed","property":"CartTest#totals","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":2,"shrunk":false,"flaky":true,"counterexample":{"text":"steps:\n  1. add(3)","values":[]},"assertion":"","rendered":""}"#;
 

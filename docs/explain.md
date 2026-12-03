@@ -117,7 +117,7 @@ proptastic explain novemberHas30Days
           pin it: .example(1)
       check said: November has 30 days ==> expected: <true> but was: <false>
            rerun: proptastic run --only='calendar.CalendarTest#novemberHas30Days()' --seed=0x1cf4306b152e2fe5
-  counterexample: c890c8808 saved in build/proptastic/counterexamples/calendar.CalendarTest_novemberHas30Days__.txt, replayed first next run
+  counterexample: c890c8808 saved in build/proptastic/counterexamples/calendar.CalendarTest_novemberHas30Days__-873013e2.txt, replayed first next run
           corpus: no inputs kept
        proposals: c890c8808: November has 30 days in every year
 

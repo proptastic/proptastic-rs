@@ -184,12 +184,13 @@ fn a_counterexample_pinned_by_a_person_is_checked_and_its_fix_seen() {
         std::env::temp_dir().join(format!("proptastic-example-{}-passes", std::process::id()));
     std::fs::create_dir_all(passes.join("events")).unwrap();
     let passed = std::fs::read_to_string(
-        fixture().join("files/events/calendar.CalendarTest#everyMonthHasAtLeast28Days__.json"),
+        fixture()
+            .join("files/events/calendar.CalendarTest_everyMonthHasAtLeast28Days__-54d4a378.json"),
     )
     .unwrap()
     .replace("everyMonthHasAtLeast28Days", "novemberHas30Days");
     std::fs::write(
-        passes.join("events/calendar.CalendarTest#novemberHas30Days__.json"),
+        passes.join("events/calendar.CalendarTest_novemberHas30Days__-873013e2.json"),
         passed,
     )
     .unwrap();
@@ -346,7 +347,8 @@ fn prune_drops_what_no_property_has_and_proposals_whose_line_changed() {
         .replace("CalendarTest.java:29", "CalendarTest.java:28");
     let both = format!("{yaml}{}{}", body(&gone), body(&moved));
     std::fs::write(dir.join(".proptastic/proposals.yaml"), both).unwrap();
-    let orphan = dir.join("build/proptastic/counterexamples/calendar.CalendarTest_gone__.txt");
+    let orphan =
+        dir.join("build/proptastic/counterexamples/calendar.CalendarTest_gone__-e1f448bb.txt");
     std::fs::write(&orphan, "id=c33333333\nseed=1\nchoices=0/1\n").unwrap();
     let pruned = proptastic(&dir, &["example", "--prune"], &[]);
     assert_eq!(pruned.status.code(), Some(0), "{}", stderr(&pruned));

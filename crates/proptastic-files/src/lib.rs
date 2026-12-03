@@ -3,13 +3,14 @@
 //! runner's output:
 //!
 //! - the manifest, `properties.json`, which properties there are and where ([`manifest`]);
-//! - the events, `events/<property>.json`, each property's last outcome ([`events`]);
-//! - the counterexamples, `counterexamples/<property>.txt`, what a run saved to replay
+//! - the events, `events/<name>.json`, each property's last outcome ([`events`]);
+//! - the counterexamples, `counterexamples/<name>.txt`, what a run saved to replay
 //!   ([`counterexamples`]), each with its id ([`id`]);
-//! - the corpus, `.proptastic/corpus/`, inputs worth trying first ([`corpus`]);
+//! - the corpus, `.proptastic/corpus/<name>/`, inputs worth trying first ([`corpus`]);
 //! - the proposals, `.proptastic/proposals.yaml`, examples waiting for a person ([`proposals`]).
 //!
-//! The first three are in proptastic's directory in the build's output (`build/proptastic` under
+//! `<name>` is the property's [`name`], made from its id, or its corpus key, by the one rule every
+//! edition keeps. The first three are in proptastic's directory in the build's output (`build/proptastic` under
 //! Gradle, `target/proptastic` under Maven, or `PROPTASTIC_DIR`), which the host's crate finds; the
 //! last two are under the project. Each reader takes the directory it reads from. Reading is pure:
 //! no process is started and nothing is written.
@@ -20,6 +21,8 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 pub mod choices;
 pub mod corpus;
@@ -83,18 +86,60 @@ pub(crate) fn files_in(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Erro
     Ok(files)
 }
 
-/// `name` with every character outside `kept` and ASCII letters and digits made `_`, as the
-/// library names a property's file.
-pub(crate) fn file_name(name: &str, kept: &[char]) -> String {
-    name.chars()
+/// The most characters of an id a name's readable part keeps.
+const LONGEST: usize = 80;
+
+/// The names Windows keeps for devices: no file or folder there may have one before a dot.
+const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+
+/// The name of every file or folder named after a property, made from its exact id or its corpus
+/// key, safe on every system and no other property's (the contract's `names`, decision 90):
+/// `bank.BankAccountTest_aTransferWithAFeeKeepsTheTotal__-64373114`. It's a readable part, `-`,
+/// and the first 8 hex digits of the SHA-256 of the id exactly.
+///
+/// - The readable part keeps ASCII letters, digits, `.`, `_` and `-`, and writes `_` for anything
+///   else, a character at a time, so no name holds a separator or a character a system refuses.
+/// - It keeps the id's last 80 characters at most, the end being where the test's name is.
+/// - It starts with `_` when it would be empty, start with `.`, which hides a file, or `-`, which
+///   a command reads as an option, or when its text before the first `.` is a Windows device's
+///   name, `CON`, `NUL`, `COM1` and the rest, in any case.
+/// - The hash tells apart ids the readable part can't: `a b` and `a_b`, or `Foo` and `foo` on a
+///   system that ignores case.
+pub fn name(id: &str) -> String {
+    let safe: Vec<char> = id
+        .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || kept.contains(&c) {
+            if c.is_ascii_alphanumeric() || ['.', '_', '-'].contains(&c) {
                 c
             } else {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    let mut readable: String = safe[safe.len().saturating_sub(LONGEST)..].iter().collect();
+    if readable.is_empty() || readable.starts_with(['.', '-']) || is_device(&readable) {
+        readable.insert(0, '_');
+    }
+    let hash: String = Sha256::digest(id.as_bytes())
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{readable}-{hash}")
+}
+
+/// Whether `readable`'s text before its first `.` is a name Windows keeps for a device.
+fn is_device(readable: &str) -> bool {
+    let stem = readable
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    DEVICES.contains(&stem.as_str())
+        || ["COM", "LPT"].iter().any(|port| {
+            stem.strip_prefix(port)
+                .is_some_and(|digit| digit.len() == 1 && digit.bytes().all(|b| b.is_ascii_digit()))
+        })
 }
 
 #[cfg(test)]
@@ -102,16 +147,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_name_keeps_only_what_the_library_keeps() {
+    fn a_name_keeps_only_safe_characters_and_adds_the_hash() {
         assert_eq!(
-            file_name("com.example.A#b(int)", &['.', '_', '-']),
-            "com.example.A_b_int_"
+            name("com.example.A#b(int)"),
+            "com.example.A_b_int_-5561a283"
         );
-        assert_eq!(
-            file_name("com.example.A#b(int)", &['.', '_', '-', '#']),
-            "com.example.A#b_int_"
+        assert!(name("ü").starts_with("_-"));
+        assert!(name("").starts_with("_-"));
+    }
+
+    #[test]
+    fn a_name_is_never_hidden_an_option_or_a_device() {
+        for (id, readable) in [
+            (".config", "_.config-"),
+            ("-rf", "_-rf-"),
+            ("con.Device", "_con.Device-"),
+            ("LPT9", "_LPT9-"),
+            ("com0.x", "_com0.x-"),
+            ("COM10", "COM10-"),
+            ("CONSOLE", "CONSOLE-"),
+        ] {
+            assert!(name(id).starts_with(readable), "{id}: {}", name(id));
+        }
+    }
+
+    #[test]
+    fn a_long_id_keeps_its_end() {
+        let id = format!("com.example.{}.SettlementTest#settles()", "a".repeat(200));
+        let named = name(&id);
+        assert!(named.starts_with(&format!("{}.SettlementTest_settles__-", "a".repeat(55))));
+        assert_eq!(named.len(), 80 + 9);
+    }
+
+    #[test]
+    fn names_differ_where_ids_do_even_ignoring_case() {
+        assert_ne!(name("Foo#a b()"), name("Foo#a_b()"));
+        assert_ne!(
+            name("com.example.Foo#check()").to_lowercase(),
+            name("com.example.foo#check()").to_lowercase()
         );
-        assert_eq!(file_name("ü", &[]), "_");
     }
 
     #[test]
