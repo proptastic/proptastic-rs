@@ -47,7 +47,7 @@ fn a_failure_with_neither_id_nor_example_is_said_to_have_failed() {
 }
 
 #[test]
-fn nothing_found_says_none_ran_with_the_properties_missing() {
+fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing() {
     let report = Report {
         missing: vec!["A#b()".into(), "A#c()".into()],
         ran: "gradle test".into(),
@@ -58,8 +58,7 @@ fn nothing_found_says_none_ran_with_the_properties_missing() {
         render(&report, Style::default()),
         " Properties  none ran\n        Ran  gradle test\n\n ! 2 properties in the manifest \
          didn't run: A#b(), A#c(). If one is gone or renamed, delete the manifest, \
-         properties.json, and run again to register the properties afresh.\n\nregistered 0 \
-         properties; later runs run only those\n"
+         properties.json, and run again to register the properties afresh.\n"
     );
 }
 

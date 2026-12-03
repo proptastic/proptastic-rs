@@ -6,7 +6,7 @@
 //! Its front door: the five commands declared ([`declared`]), the line read as they say
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
-//! `run` runs a Gradle build's properties ([`run`]), the ones it chose ([`select`]), and
+//! `run` runs a Gradle or Maven build's properties ([`run`]), the ones it chose ([`select`]), and
 //! summarises them ([`summary`]). Each other command's own work comes in the slices after this
 //! one; until then a command that reaches its project says so, and what to run instead.
 
@@ -26,7 +26,6 @@ pub mod summary;
 pub use declared::Proptastic;
 use failure::{Code, Failure};
 use line::{Asked, Line};
-use project::{Host, Project};
 
 /// What the command prints, and the status it exits with.
 #[derive(Debug, PartialEq, Eq)]
@@ -126,7 +125,7 @@ fn command(
     let words = project::words(line).map_err(|failure| (failure, None))?;
     let project = project::find(&words.dir, line.value("edition"), args)
         .map_err(|failure| (failure, None))?;
-    if line.command.name == "run" && project.host == Host::Gradle {
+    if line.command.name == "run" {
         let said = run::Said {
             format: format_asked(args, environment).unwrap_or(if environment.terminal {
                 "full"
@@ -135,10 +134,10 @@ fn command(
             }),
             color: colored(line, environment),
         };
-        return run::gradle(line, &project, environment, args, said)
+        return run::run(line, &project, environment, args, said)
             .map_err(|failure| (failure, Some("java")));
     }
-    Err((not_built(line, &project), Some("java")))
+    Err((not_built(line), Some("java")))
 }
 
 /// Whether proptastic's own answer is in colour: as `--color` or `PROPTASTIC_COLOR` says, else
@@ -194,27 +193,12 @@ fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
     Ok(())
 }
 
-/// A command whose own work isn't built yet, said honestly: what it will do, and for `run` on
-/// Maven, the build's own command, which runs the properties today.
-fn not_built(line: &Line, project: &Project) -> Failure {
-    let name = line.command.name;
-    let lead = format!(
-        "proptastic {name} isn't built yet: it comes with proptastic for Java 1.0, and this \
-         proptastic only reads the command line."
-    );
-    if name != "run" {
-        return Code::Other.with(lead);
-    }
-    let wrapper = |file: &str| project.dir.join(file).is_file();
-    let build = match project.host {
-        Host::Gradle if wrapper("gradlew") => "./gradlew test",
-        Host::Gradle => "gradle test",
-        Host::Maven if wrapper("mvnw") => "./mvnw test",
-        Host::Maven => "mvn test",
-    };
+/// A command whose own work isn't built yet, said honestly: what it will do.
+fn not_built(line: &Line) -> Failure {
     Code::Other.with(format!(
-        "{lead} Until then, run the properties as the build runs its tests, in {}:\n  {build}",
-        project.dir.display()
+        "proptastic {} isn't built yet: it comes with proptastic for Java 1.0, and this \
+         proptastic only reads the command line.",
+        line.command.name
     ))
 }
 

@@ -146,13 +146,19 @@ mod tests {
             program: vec!["sh".into(), "-c".into(), script.into()],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         }
     }
 
     #[test]
     fn a_kept_output_holds_its_last_lines_from_both_streams() {
         let ran = run(
-            &sh("i=0; while [ $i -lt 30 ]; do echo out $i; i=$((i+1)); done; echo err >&2; exit 3"),
+            // The streams are read at once, so the line on stderr comes after a pause, once
+            // stdout's are read: the tail is in the order the lines were read.
+            &sh(
+                "i=0; while [ $i -lt 30 ]; do echo out $i; i=$((i+1)); done; sleep 1; \
+                 echo err >&2; exit 3",
+            ),
             &[],
             Output::Kept,
         )
@@ -199,12 +205,14 @@ mod tests {
             program: vec!["/no/such/gradlew".into()],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         };
         assert!(run(&missing, &[], Output::Shown).is_err());
         let none = Invocation {
             program: vec![],
             args: vec![],
             dir: PathBuf::from("."),
+            elsewhere: "-p",
         };
         assert!(run(&none, &[], Output::Kept).is_err());
     }

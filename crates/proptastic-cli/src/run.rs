@@ -11,7 +11,8 @@
 //!    summary is made from them, never from the build's output.
 //!
 //! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
-//! build failed and no property did: the build itself, or a test that isn't a property.
+//! build failed and no property did: the build itself, or a test that isn't a property. Gradle and
+//! Maven run the same way; only the commands differ, which `proptastic-hosts` writes.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -19,13 +20,14 @@ use std::time::SystemTime;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest;
 use proptastic_files::time::Instant;
-use proptastic_hosts::Module;
 use proptastic_hosts::gradle::Gradle;
+use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
+use proptastic_hosts::{Host, Module};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
-use crate::project::Project;
+use crate::project::{self, Project};
 use crate::select::{self, Known};
 use crate::summary::{self, Report, Style};
 use crate::{Answer, Environment};
@@ -44,34 +46,76 @@ impl Said<'_> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle build, typed as `args`.
-pub fn gradle(
+/// Runs `line`'s properties in `project`, a Gradle or Maven build, typed as `args`.
+pub fn run(
     line: &Line,
     project: &Project,
     environment: &Environment,
     args: &[String],
     said: Said<'_>,
 ) -> Result<Answer, Failure> {
-    let gradle = Gradle::at(
-        &project.dir,
-        environment.get("PATH"),
-        environment.get("PROPTASTIC_DIR"),
-    )
-    .ok_or_else(|| no_gradle(&project.dir))?;
+    let path = environment.get("PATH");
+    let files = environment.get("PROPTASTIC_DIR");
+    let asked = Asked {
+        line,
+        environment,
+        args,
+        said,
+    };
+    match project.host {
+        project::Host::Gradle => {
+            let gradle = Gradle::at(&project.dir, path, files)
+                .ok_or_else(|| no_host(&project.dir, "Gradle", "gradlew", "gradle"))?;
+            hosted(&gradle, &asked, &|_| Vec::new())
+        }
+        project::Host::Maven => {
+            let maven = Maven::at(&project.dir, path, files)
+                .ok_or_else(|| no_host(&project.dir, "Maven", "mvnw", "mvn"))?;
+            let unincluded = |known: &[Known]| {
+                let classes: Vec<&str> = known.iter().map(|(_, p)| p.class.as_str()).collect();
+                not_included(&maven.not_included(&classes))
+            };
+            hosted(&maven, &asked, &unincluded)
+        }
+    }
+}
+
+/// What a run was asked: the line, as read and as typed, where, and how to answer.
+#[derive(Clone, Copy)]
+struct Asked<'a> {
+    line: &'a Line,
+    environment: &'a Environment,
+    args: &'a [String],
+    said: Said<'a>,
+}
+
+/// Runs the properties `asked` chooses on `host`; `warned` says what's worth a warning of the
+/// properties known after the run.
+fn hosted(
+    host: &dyn Host,
+    asked: &Asked<'_>,
+    warned: &dyn Fn(&[Known]) -> Vec<String>,
+) -> Result<Answer, Failure> {
+    let Asked {
+        line,
+        environment,
+        args,
+        said,
+    } = *asked;
     let variables = variables(line)?;
-    let known = known(&gradle.registered())?;
+    let known = known(&host.registered())?;
     let only = line.values("only");
     let at = line.values("at");
     let chosen = select::chosen(&known, &only, &at, args)?;
     let first = known.is_empty();
     let invocation = if first {
-        gradle.everything(&line.build)
+        host.everything(&line.build)
     } else {
         let pairs: Vec<_> = chosen
             .iter()
             .map(|(module, property)| (module, property))
             .collect();
-        gradle.only(&pairs, &line.build)
+        host.only(&pairs, &line.build)
     };
     let shown = invocation.shown(&environment.cwd);
     let output = if said.streams() {
@@ -85,13 +129,19 @@ pub fn gradle(
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
     let ran = process::run(&invocation, &variables, output)
         .map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?;
+    let after = self::known(&host.registered())?;
+    let report = Report {
+        registered: first.then_some(after.len()),
+        ran: shown,
+        warnings: warned(&after),
+        ..Report::default()
+    };
     if first {
-        let registered = self::known(&gradle.registered())?;
-        let found = found(&registered.iter().collect::<Vec<_>>(), start)?;
-        return answered(&found, &ran, Some(registered.len()), said, shown);
+        let found = found(&after.iter().collect::<Vec<_>>(), start)?;
+        return answered(&found, &ran, report, said);
     }
     let found = found(&chosen, start)?;
-    answered(&found, &ran, None, said, shown)
+    answered(&found, &ran, report, said)
 }
 
 /// The properties each registered module's manifest has, with the module.
@@ -135,21 +185,15 @@ fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Fai
     Ok(found)
 }
 
-/// The answer to a run that `ran`: the summary, or under the agent and jsonl
+/// The answer to a run that `ran`, its `report` begun: the summary, or under the agent and jsonl
 /// formats the run's events a line each; and its exit, or `host-failed` when the build failed and
 /// no property did.
 fn answered(
     found: &[Found<'_>],
     ran: &Ran,
-    registered: Option<usize>,
+    mut report: Report,
     said: Said<'_>,
-    shown: String,
 ) -> Result<Answer, Failure> {
-    let mut report = Report {
-        registered,
-        ran: shown,
-        ..Report::default()
-    };
     let mut lines = String::new();
     for found in found {
         let id = found.known.1.id.clone();
@@ -166,6 +210,10 @@ fn answered(
         }
     }
     let stdout = if said.streams() {
+        use std::io::Write as _;
+        for warning in &report.warnings {
+            let _ = writeln!(std::io::stderr(), "proptastic: {warning}");
+        }
         lines
     } else {
         let style = Style {
@@ -226,6 +274,13 @@ fn host_failed(report: &Report, ran: &Ran, stdout: String, said: Said<'_>) -> An
 
 /// The build passed, and no property chosen wrote an event.
 fn nothing_ran(report: &Report) -> Failure {
+    if !report.warnings.is_empty() {
+        return Code::Other.with(format!(
+            "{} passed, and no property ran. {}",
+            report.ran,
+            report.warnings.join(" ")
+        ));
+    }
     if report.registered.is_some() {
         return Code::Other.with(format!(
             "{} ran every test, and none was a property: no test called forAll, so there's \
@@ -277,12 +332,38 @@ fn variables(line: &Line) -> Result<Vec<Variable>, Failure> {
     Ok(variables)
 }
 
-/// No wrapper and no Gradle on the PATH.
-fn no_gradle(dir: &Path) -> Failure {
+/// No wrapper, and the build tool `name` isn't on the PATH as `program`.
+fn no_host(dir: &Path, name: &str, wrapper: &str, program: &str) -> Failure {
     Code::Other.with(format!(
-        "{} is a Gradle build, and there's no Gradle wrapper (gradlew) in it or above it, nor \
-         gradle on the PATH, to run its tests with. Add the build's wrapper, or put Gradle on the \
-         PATH, and run again.",
+        "{} is a {name} build, and there's no {name} wrapper ({wrapper}) in it or above it, nor \
+         {program} on the PATH, to run its tests with. Add the build's wrapper, or put {name} on \
+         the PATH, and run again.",
         dir.display()
     ))
+}
+
+/// The classes that call `forAll` and that Surefire doesn't run, as the pom stands, said with the
+/// include that runs them.
+fn not_included(classes: &[String]) -> Vec<String> {
+    let Some(first) = classes.first() else {
+        return Vec::new();
+    };
+    let simple = |class: &str| class.rsplit('.').next().unwrap_or(class).to_string();
+    let include = if classes.iter().all(|class| class.ends_with("Properties")) {
+        "**/*Properties.java".to_string()
+    } else {
+        format!("**/{}.java", simple(first))
+    };
+    let names: Vec<String> = classes.iter().map(|class| simple(class)).collect();
+    let (they, them) = if names.len() == 1 {
+        ("it calls", "it")
+    } else {
+        ("they call", "them")
+    };
+    vec![format!(
+        "Surefire didn't run {}, though {they} forAll: it runs only classes named *Test, Test*, \
+         *Tests or *TestCase unless the pom includes others. To run {them}, add \
+         <include>{include}</include> to Surefire's <includes> in pom.xml.",
+        select::listed(names.iter().map(String::as_str))
+    )]
 }

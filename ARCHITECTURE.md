@@ -10,7 +10,7 @@ two; the plan adds the rest as their slices land, each with what it alone knows.
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle now, Maven next | Now: Gradle |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, per language | `example` |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | `fuzz` |
@@ -45,7 +45,7 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   editions (`edition-not-released`);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle build's properties: the first run runs every test and registers the
+- `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs every test and registers the
   properties; after, `select.rs` chooses them from the manifests, by `--only` and `--at`; the
   settings go as `PROPTASTIC_*` variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the
   answer is made from the events that started since the CLI started the build, never from the
@@ -53,13 +53,20 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 
 ## The hosts
 
-`proptastic-hosts` is the one crate that knows a build tool. `gradle` finds the build's settings,
+`proptastic-hosts` is the one crate that knows a build tool. Each is a `Host`: the modules with a
+manifest, the command for a first run, and the command for the properties chosen, so `run` drives
+either the same way. `gradle` finds the build's settings,
 its wrapper (in the project or above it, to the top of its repository; `sh gradlew` when the bit is
 lost; `gradle` on the PATH without one), and each module with a manifest under its
 `build/proptastic`, or `PROPTASTIC_DIR`. It writes `test --rerun` for a first run, and for chosen
 properties each module's test task once, by its path in a build of several, with a
 `--tests 'Class.method'` for each property: a filter given to every module's task would fail the
-modules where it matches nothing. `process` runs the command with the variables, its output on
+modules where it matches nothing. `maven` finds the wrapper (`mvnw`, or `mvn` on the PATH), each
+module's `target/proptastic`, and whether a pom names Failsafe. It writes `test`, or `verify` with
+Failsafe, and for chosen properties one `-Dtest` with each class's methods joined by `+` and the
+classes by commas (`+` doesn't join classes), `-Dit.test` for Failsafe's, and
+`-Dsurefire.failIfNoSpecifiedTests=false`. It also names the classes that call `forAll` that
+Surefire doesn't include, as a `*Properties` class isn't by default. `process` runs the command with the variables, its output on
 stderr as it comes, or kept back with its last lines held for an error to quote, and says how it
 exited.
 

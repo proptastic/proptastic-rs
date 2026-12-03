@@ -239,7 +239,7 @@ fn word(arg: &str) -> String {
 }
 
 /// `a`, `a and b`, `a, b and c`; past ten, the first ten and how many more.
-fn listed<'a>(items: impl Iterator<Item = &'a str>) -> String {
+pub fn listed<'a>(items: impl Iterator<Item = &'a str>) -> String {
     let items: Vec<&str> = items.collect();
     let (shown, more) = if items.len() > 10 {
         (&items[..10], items.len() - 10)
