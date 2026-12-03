@@ -9,7 +9,9 @@
 //! ```
 //!
 //! The seed is a 64-bit number written signed, as Java's `long` prints it. The id is the one the
-//! library worked out when it saved the file, and is the one to trust ([`crate::id`]).
+//! library made when it first saved the file, and is kept from then on: it's the one to trust
+//! ([`crate::id`]). A file with an `id=` that isn't one, choices that break their grammar
+//! ([`crate::choices`]) or a `format=` line is refused (the contract's decision 67).
 
 use std::path::{Path, PathBuf};
 
@@ -82,24 +84,32 @@ pub fn read_all(dir: &Path) -> Result<Vec<Counterexample>, Error> {
         .collect()
 }
 
-/// A counterexample file's text; `file` is where it was read from.
+/// A counterexample file's text; `file` is where it was read from. A line feed ends each line,
+/// and a carriage return before it is taken too. A line it doesn't know is skipped, but a file
+/// with a `format=` line is refused: a later form of the file adds one, and this reads only the
+/// first (decision 67).
 pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
     let mut id = None;
     let mut seed = None;
     let mut choices = None;
     for line in text.lines() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
         if let Some(said) = line.strip_prefix("id=") {
-            let said = said.trim();
             if !crate::id::is_counterexample_id(said) {
                 return Err(format!(
-                    "`id={said}` isn't a counterexample's id, a c and eight hex digits"
+                    "`id={said}` isn't a counterexample's id, a c and eight lower-case hex digits"
                 ));
             }
             id = Some(said.to_string());
         } else if let Some(said) = line.strip_prefix("seed=") {
-            seed = Some(seed_of(said.trim())?);
+            seed = Some(seed_of(said)?);
         } else if let Some(said) = line.strip_prefix("choices=") {
             choices = Some(Choices::parse(said)?);
+        } else if let Some(said) = line.strip_prefix("format=") {
+            return Err(format!(
+                "`format={said}` is a later form of a counterexample's file than this proptastic \
+                 reads"
+            ));
         }
     }
     let (Some(seed), Some(choices)) = (seed, choices) else {
@@ -113,11 +123,19 @@ pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
     })
 }
 
-/// A seed as the file writes it, signed as Java's `long` prints it, or unsigned.
+/// A seed as the file writes it, a signed decimal as Java's `long` prints it, or unsigned: ASCII
+/// digits after an optional `-`, never a `+`.
 fn seed_of(said: &str) -> Result<u64, String> {
-    said.parse::<u64>()
-        .or_else(|_| said.parse::<i64>().map(i64::cast_unsigned))
-        .map_err(|_| format!("`seed={said}` isn't a seed, a 64-bit number"))
+    let digits = said.strip_prefix('-').unwrap_or(said);
+    let plain = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    plain
+        .then(|| {
+            said.parse::<u64>()
+                .ok()
+                .or_else(|| said.parse::<i64>().ok().map(i64::cast_unsigned))
+        })
+        .flatten()
+        .ok_or_else(|| format!("`seed={said}` isn't a seed, a 64-bit number"))
 }
 
 #[cfg(test)]
@@ -139,6 +157,14 @@ mod tests {
     }
 
     #[test]
+    fn a_line_it_doesnt_know_is_skipped_and_a_lone_line_end_is_read() {
+        let saved =
+            parsed("later=1\nid=cd0f159a6\nseed=-9223372036854775808\nchoices=0/1").unwrap();
+        assert_eq!(saved.seed, 1 << 63);
+        assert_eq!(saved.choices.text(), "0/1");
+    }
+
+    #[test]
     fn a_file_from_before_ids_gets_the_id_the_library_would_have_written() {
         let saved = parsed("seed=18446744073709551615\nchoices=199/4294967295\n").unwrap();
         assert_eq!(saved.id, None);
@@ -151,15 +177,36 @@ mod tests {
 
     #[test]
     fn what_isnt_a_counterexample_is_said() {
-        let said = |text| parsed(text).unwrap_err();
+        let said = |text: &str| parsed(text).unwrap_err();
         assert_eq!(
             said("seed=1\n"),
             "isn't a counterexample: it needs a seed= and a choices= line"
         );
         assert_eq!(
             said("id=c12\nseed=1\nchoices=\n"),
-            "`id=c12` isn't a counterexample's id, a c and eight hex digits"
+            "`id=c12` isn't a counterexample's id, a c and eight lower-case hex digits"
         );
+        for id in [
+            "C4F1A2B9E",
+            "c4F1a2b9e",
+            " c4f1a2b9e",
+            "c4f1a2b9e ",
+            "c4f1a2b9",
+            "",
+        ] {
+            assert!(
+                said(&format!("id={id}\nseed=1\nchoices=\n"))
+                    .contains("isn't a counterexample's id"),
+                "{id:?}"
+            );
+        }
+        assert_eq!(
+            said("format=2\nid=c4f1a2b9e\nseed=1\nchoices=0/1\n"),
+            "`format=2` is a later form of a counterexample's file than this proptastic reads"
+        );
+        assert!(said("seed=+1\nchoices=\n").contains("isn't a seed"));
+        assert!(said("seed=-\nchoices=\n").contains("isn't a seed"));
+        assert!(said("seed=1\nchoices= 0/1\n").contains("a space too many"));
         assert_eq!(
             said("seed=0x1\nchoices=\n"),
             "`seed=0x1` isn't a seed, a 64-bit number"

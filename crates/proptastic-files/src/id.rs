@@ -4,16 +4,12 @@
 //! `id=`, and into the `property-failed` event; `example ID` names it, and a pin's `.via` carries
 //! it.
 //!
-//! **The id written is the one to trust.** A property renamed since the counterexample was saved
-//! has another id now, and its counterexample would hash to another; so the CLI reads the `id=` a
-//! file holds, and never works it out again from the property as the manifest names it today.
-//! [`compute`] is for a file that holds no id, and for checking the library's.
-//!
-//! The rule is the contract's, but what feeds it isn't pinned yet: the choices' text is the
-//! library's (`TypedChoices.text()` in Java), and the contract gives no golden ids. Both are being
-//! weighed. Until then [`compute`] takes the choices' text exactly as the file wrote it, so it
-//! hashes what the library hashed rather than a text written again here, and [`hashed`] is the one
-//! place that says what's hashed.
+//! **The id written is the one to trust.** An id is made once, when the counterexample is first
+//! saved, and kept from then on (decision 67): a property renamed since, or a later form of the
+//! choices' text, keeps it. So the CLI reads the `id=` a file holds, and never works it out again
+//! from the property as the manifest names it today. [`compute`] is for a file that holds no id,
+//! written before ids, whose `choices=` text it hashes exactly as written; the contract's golden
+//! ids (`counterexamples.ids.golden`) hold it to every edition's.
 
 use sha2::{Digest, Sha256};
 

@@ -1,0 +1,1 @@
+{"schema":"proptastic.events/v1","reason":"run-failed","code":"unknown-option","message":"run has no option --nope. To see its options:","help":[{"command":"proptastic run --help","applicability":"exact"}],"exitCode":2,"rendered":"proptastic: run has no option --nope. To see its options:\n  proptastic run --help\n"}

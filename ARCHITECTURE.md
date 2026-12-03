@@ -61,16 +61,22 @@ takes the directory it reads.
   when it started at or after the CLI started the host (`Event::started_since`), never by a
   file's time.
 - `counterexamples` and `id`: the counterexample a run saved, with the `id=` the library wrote.
-  That id is trusted, never worked out again from a property that may have been renamed;
-  `id::compute` gives decision 52's id for a file that has none.
+  An id is made once and kept (decision 67), so it's trusted, never worked out again from a
+  property that may have been renamed; `id::compute` gives decision 52's id for a file that has
+  none, from its `choices=` text as written. A file with a `format=` line or a malformed `id=` is
+  refused.
+- `choices`: the choices' text, to the contract's grammar: read exactly, refused otherwise, and
+  written with every bound.
 - `corpus`: each property's directory, its entries in the library's order, their hashes, and the
   domains' fingerprint that marks one stale.
-- `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape.
+- `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape, read leniently and
+  written as `proptastic.proposals/v1` says (decision 68).
 
 Within v1 the events and the manifest only gain fields, so the readers ignore a field they don't
 know, and an event with a reason they don't know is `Event::Other`. The tests are stricter:
 `tests/schemas.rs` keeps a copy of each schema, checked against the pinned contract's SHA-256,
-closes every object in it, and reads every fixture through the crate and back to the same JSON.
+closes every object in it, and reads every fixture through the crate and back to the same JSON;
+what the proposals' writer writes is the closed proposals schema's.
 `tests/java.rs` reads files the Java library wrote.
 
 ## The contract
@@ -80,5 +86,8 @@ the CLI share. It's kept here as a copy at a pinned commit ([contract/README.md]
 and `crates/proptastic-cli/tests/contract.rs` checks the CLI against it: the copy against its pin;
 the commands, options, variables, exit codes and error codes against the CLI section; the help's
 layout, proptastic's and each command's; and each of the contract's `errorCases`, run against the
-binary, to its exit, code and first line. `tests/docs.rs` holds `docs/commands.json` and
+binary, to its exit, code and first line, its `run-failed` the events schema's. It also holds the
+readers to the contract's counterexamples section, Rust's `goldenIds` binding (E23): each golden
+id, each golden corpus entry name, and each of the choices' texts read, written back or refused.
+`tests/docs.rs` holds `docs/commands.json` and
 `docs/reference/commands.md` to the declarations (`just docs-output` writes them again).
