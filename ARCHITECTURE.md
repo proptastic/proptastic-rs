@@ -5,20 +5,20 @@ How proptastic's CLI is built, for people working on it. [README.md](README.md) 
 ## The workspace
 
 A Cargo workspace, so the CLI's parts are crates that can't reach into each other. Today it holds
-one; the plan adds the rest as their slices land, each with what it alone knows.
+two; the plan adds the rest as their slices land, each with what it alone knows.
 
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven for 1.0 | `run` |
-| `proptastic-files` | Readers and writers for what the library leaves: the manifest, the events, counterexamples, corpus entries, `.proptastic/proposals.yaml` | With `run` |
+| `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, per language | `example` |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | `fuzz` |
 
-The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; nothing reaches up. A layers test,
-as mutastic-rs's `tests/layers.rs`, holds it once there's a second crate. The name `proptastic`
-belongs to the Rust library, which users add with `cargo add proptastic --dev`, so the binary's
-crate is `proptastic-cli`.
+The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; nothing reaches up.
+`crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
+and places each crate as it lands. The name `proptastic` belongs to the Rust library, which users
+add with `cargo add proptastic --dev`, so the binary's crate is `proptastic-cli`.
 
 ## What comes from mutastic-rs
 
@@ -48,6 +48,30 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
+
+## The files a run leaves
+
+`proptastic-files` reads what the library writes, and starts no process. The manifest, the
+events and the counterexamples are in proptastic's directory in the build's output, which
+`proptastic-hosts` will find; the corpus and the proposals are under the project. Each reader
+takes the directory it reads.
+
+- `manifest`: `properties.json`, every property a run started, and where its `forAll` is (`at`).
+- `events`: each property's last event, `events/<property>.json`. An event is the CLI's run's
+  when it started at or after the CLI started the host (`Event::started_since`), never by a
+  file's time.
+- `counterexamples` and `id`: the counterexample a run saved, with the `id=` the library wrote.
+  That id is trusted, never worked out again from a property that may have been renamed;
+  `id::compute` gives decision 52's id for a file that has none.
+- `corpus`: each property's directory, its entries in the library's order, their hashes, and the
+  domains' fingerprint that marks one stale.
+- `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape.
+
+Within v1 the events and the manifest only gain fields, so the readers ignore a field they don't
+know, and an event with a reason they don't know is `Event::Other`. The tests are stricter:
+`tests/schemas.rs` keeps a copy of each schema, checked against the pinned contract's SHA-256,
+closes every object in it, and reads every fixture through the crate and back to the same JSON.
+`tests/java.rs` reads files the Java library wrote.
 
 ## The contract
 

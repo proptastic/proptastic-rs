@@ -1,0 +1,4 @@
+proptastic.corpus/v1
+choices=199/4294967295
+domain=330fb861e6e2ca6c
+input=x = 100
