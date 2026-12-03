@@ -1,0 +1,742 @@
+//! `example`: a counterexample kept as an `.example(…)` in the property's code, only when a person
+//! says so (decisions 51, 54 and 55).
+//!
+//! - Bare, it lists what's waiting: each counterexample saved, and each proposal.
+//! - `example ID` pins it: the failure's pin line and `.via("proptastic: ID")`, on a line of its
+//!   own in the chain ([`proptastic_pin`]), then the property alone with `--replay`, so a line that
+//!   doesn't compile is taken out again (`pin-not-compiling`). It says whether the example still
+//!   fails or passes, and deletes the counterexample and any proposal.
+//! - `--propose --reason=WHY` records it in `.proptastic/proposals.yaml`, committed, with all it
+//!   takes to pin it after a clean, for a person to `--accept`: an agent's way.
+//! - `--remove` takes back a proposal, or the line proptastic pinned, if it hasn't changed;
+//!   `--prune` drops counterexamples and proposals whose property has gone or whose line changed.
+//!
+//! With `CI` set, pinning and accepting are refused (`ci-refused`): CI doesn't edit source.
+//! Every action prints how to undo it.
+
+use std::path::{Path, PathBuf};
+
+use proptastic_files::counterexamples::{self, Counterexample};
+use proptastic_files::events::{self, Event, Failed};
+use proptastic_files::manifest::At;
+use proptastic_files::proposals::{self, Proposal};
+use proptastic_files::time::Instant;
+use proptastic_hosts::process::{self, Output, Variable};
+use proptastic_hosts::{Module, quoted};
+use tastic_output::{glyphs, paint};
+
+use crate::failure::{Code, Failure};
+use crate::line::Line;
+use crate::project::{Project, Words};
+use crate::select::{self, Known};
+use crate::{Answer, Environment, explain, run};
+
+/// What `example` was asked, and where.
+pub struct Asked<'a> {
+    pub line: &'a Line,
+    pub words: &'a Words,
+    pub project: &'a Project,
+    pub environment: &'a Environment,
+    /// Whether the answer is in colour.
+    pub color: bool,
+}
+
+/// Does what `asked` says: lists, pins, proposes, accepts, removes or prunes.
+pub fn example(asked: &Asked<'_>) -> Result<Answer, Failure> {
+    let host = run::host(asked.project, asked.environment, false)?;
+    let known = run::known(&host.registered())?;
+    let waiting = Waiting::read(&known, &asked.project.dir)?;
+    let Some(id) = asked.words.id.as_deref() else {
+        if asked.line.flag("prune") {
+            return prune(&known, &waiting, asked);
+        }
+        return Ok(done(listed(&waiting, asked)));
+    };
+    let line = asked.line;
+    if line.flag("remove") {
+        return remove(id, &known, &waiting, asked);
+    }
+    if line.flag("propose") {
+        let reason = line.value("reason").unwrap_or_default();
+        return propose(id, reason, &waiting, asked);
+    }
+    refused_in_ci(id, asked)?;
+    let pending = if line.flag("accept") {
+        let proposal = waiting
+            .proposals
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| not_proposed(id, &waiting, asked))?;
+        Pending::proposed(proposal, &known)?
+    } else {
+        let saved = waiting
+            .saved(id)
+            .ok_or_else(|| unknown_id(id, &waiting, asked))?;
+        Pending::saved(saved)?
+    };
+    pin(&pending, &waiting, asked)
+}
+
+fn done(stdout: String) -> Answer {
+    Answer {
+        stdout,
+        stderr: String::new(),
+        exit: 0,
+    }
+}
+
+/// What's waiting for a person: each counterexample saved for a property the manifests have, with
+/// its last event, and each proposal.
+struct Waiting<'a> {
+    saved: Vec<Saved<'a>>,
+    /// Counterexample files no property the manifests have is saved under.
+    orphans: Vec<PathBuf>,
+    proposals: Vec<Proposal>,
+}
+
+/// A counterexample saved, its property, and the failure that saved it.
+struct Saved<'a> {
+    known: &'a Known,
+    counterexample: Counterexample,
+    id: String,
+    failed: Option<Failed>,
+}
+
+/// The property in `module` whose counterexample's file is `file`.
+fn owner<'a>(known: &'a [Known], module: &Module, file: &Path) -> Option<&'a Known> {
+    known.iter().find(|(theirs, property)| {
+        theirs == module && counterexamples::file(&module.files, &property.id) == file
+    })
+}
+
+impl<'a> Waiting<'a> {
+    fn read(known: &'a [Known], project: &Path) -> Result<Waiting<'a>, Failure> {
+        let mut saved = Vec::new();
+        let mut orphans = Vec::new();
+        let mut modules: Vec<&Module> = known.iter().map(|(module, _)| module).collect();
+        modules.dedup();
+        for module in modules {
+            let read = counterexamples::read_all(&module.files).map_err(disk)?;
+            for counterexample in read.counterexamples {
+                match owner(known, module, &counterexample.file) {
+                    Some(owner) => saved.push(Saved::of(owner, counterexample)?),
+                    None => orphans.push(counterexample.file),
+                }
+            }
+        }
+        let proposals = proposals::read(project).map_err(disk)?;
+        Ok(Waiting {
+            saved,
+            orphans,
+            proposals,
+        })
+    }
+
+    fn saved(&self, id: &str) -> Option<&Saved<'a>> {
+        self.saved.iter().find(|saved| saved.id == id)
+    }
+
+    /// Every id there is, saved or proposed.
+    fn ids(&self) -> Vec<&str> {
+        let saved = self.saved.iter().map(|saved| saved.id.as_str());
+        saved
+            .chain(self.proposals.iter().map(|p| p.id.as_str()))
+            .collect()
+    }
+}
+
+impl<'a> Saved<'a> {
+    fn of(known: &'a Known, counterexample: Counterexample) -> Result<Saved<'a>, Failure> {
+        let (module, property) = known;
+        let id = counterexample.id_or_computed(&property.id);
+        let failed = match events::read(&module.files, &property.id).map_err(disk)? {
+            Some(Event::Failed(failed)) if failed.id.as_deref() == Some(id.as_str()) => {
+                Some(*failed)
+            }
+            _ => None,
+        };
+        Ok(Saved {
+            known,
+            counterexample,
+            id,
+            failed,
+        })
+    }
+}
+
+fn disk(error: proptastic_files::Error) -> Failure {
+    Code::Disk.with(format!(
+        "couldn't read {}: {}",
+        error.file.display(),
+        error.problem
+    ))
+}
+
+/// What's waiting, listed: the counterexamples, then the proposals, then what to run.
+fn listed(waiting: &Waiting<'_>, asked: &Asked<'_>) -> String {
+    let color = asked.color;
+    let dir = dir_word(asked.words);
+    if waiting.saved.is_empty() && waiting.proposals.is_empty() {
+        return "nothing is waiting: no counterexample is saved, and no example is proposed.\n"
+            .to_string();
+    }
+    let mut out = String::new();
+    if !waiting.saved.is_empty() {
+        out.push_str(&heading(" Counterexamples ", color));
+        for saved in &waiting.saved {
+            let (input, pin) = saved.failed.as_ref().map_or(("", ""), |failed| {
+                (
+                    failed.counterexample.text.as_str(),
+                    failed.pin.as_deref().unwrap_or(""),
+                )
+            });
+            out.push_str(&format!(
+                "  {}  {}  {}\n",
+                paint::paint(color, paint::CYAN, &saved.id),
+                paint::paint(color, paint::BOLD, &select::header(&saved.known.1)),
+                one_line(input)
+            ));
+            if !pin.is_empty() {
+                out.push_str(&format!("             pin it: {pin}\n"));
+            }
+        }
+        out.push('\n');
+    }
+    if !waiting.proposals.is_empty() {
+        out.push_str(&heading(" Proposed ", color));
+        for proposal in &waiting.proposals {
+            out.push_str(&format!(
+                "  {}  {}  {}\n             reason: {}\n",
+                paint::paint(color, paint::CYAN, &proposal.id),
+                paint::paint(color, paint::BOLD, &header_of(&proposal.property)),
+                one_line(&proposal.counterexample),
+                proposal.reason
+            ));
+        }
+        out.push('\n');
+    }
+    let next = match (waiting.saved.first(), waiting.proposals.first()) {
+        (_, Some(proposal)) => format!("proptastic example {} --accept{dir}", proposal.id),
+        (Some(saved), None) => format!(
+            "proptastic example {}{dir} · or propose: proptastic example {} --propose \
+             --reason=\"<why>\"{dir}",
+            saved.id, saved.id
+        ),
+        (None, None) => String::new(),
+    };
+    out.push_str(&format!(
+        " {} {next}\n",
+        paint::paint(color, paint::BLUE, "Next:")
+    ));
+    out
+}
+
+fn heading(name: &str, color: bool) -> String {
+    let rule = glyphs::RULE.repeat(72 - name.chars().count());
+    format!(
+        "{}\n\n",
+        paint::paint(color, paint::BOLD, &format!("{name}{rule}"))
+    )
+}
+
+/// A counterexample's text on one line: a stateful test's steps joined by ` · `.
+fn one_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The name a failure's header gives the property whose exact id is `id`:
+/// `com.example.SortTest#sortKeepsSize()` is `SortTest#sortKeepsSize`.
+fn header_of(id: &str) -> String {
+    let (class, method) = id.split_once('#').unwrap_or((id, ""));
+    let class = class.rsplit(['.', '$']).next().unwrap_or(class);
+    let method = method.split('(').next().unwrap_or(method);
+    format!("{class}#{method}")
+}
+
+/// The directory as typed, after a command it prints: nothing for `.`.
+fn dir_word(words: &Words) -> String {
+    if words.dir == "." {
+        String::new()
+    } else {
+        format!(" {}", quoted(&words.dir))
+    }
+}
+
+/// What a pin needs: the property, where its `forAll` is, the code on that line when it was
+/// found, the pin line and the counterexample, and where it came from.
+struct Pending<'a> {
+    id: String,
+    known: &'a Known,
+    at: At,
+    /// The line at `at` as it was saved, for a proposal; `None` for a counterexample pinned now.
+    code: Option<String>,
+    pin: String,
+    counterexample: String,
+}
+
+impl<'a> Pending<'a> {
+    fn saved(saved: &Saved<'a>) -> Result<Pending<'a>, Failure> {
+        let property = &saved.known.1;
+        let failed = saved.failed.as_ref();
+        let Some(pin) = failed.and_then(|failed| failed.pin.clone()) else {
+            return Err(no_pin_line(&saved.id, property.id.as_str()));
+        };
+        let Some(at) = property.at.clone() else {
+            return Err(where_unknown(&saved.id, &pin));
+        };
+        Ok(Pending {
+            id: saved.id.clone(),
+            known: saved.known,
+            at,
+            code: None,
+            pin,
+            counterexample: failed
+                .map(|f| f.counterexample.text.clone())
+                .unwrap_or_default(),
+        })
+    }
+
+    fn proposed(proposal: &Proposal, known: &'a [Known]) -> Result<Pending<'a>, Failure> {
+        let Some(owner) = known.iter().find(|(_, p)| p.id == proposal.property) else {
+            return Err(Code::PinRefused.with(format!(
+                "{} was proposed for {}, which the manifests no longer have: it's gone or \
+                 renamed, so proptastic changed nothing. Paste this line into its chain \
+                 yourself, then take the proposal back:\n  {}\n  proptastic example {} --remove",
+                proposal.id,
+                proposal.property,
+                proptastic_pin::pinned(&proposal.pin, &proposal.id),
+                proposal.id
+            )));
+        };
+        let Some(at) = proposal.at.clone() else {
+            return Err(where_unknown(&proposal.id, &proposal.pin));
+        };
+        Ok(Pending {
+            id: proposal.id.clone(),
+            known: owner,
+            at,
+            code: Some(proposal.code.clone()),
+            pin: proposal.pin.clone(),
+            counterexample: proposal.counterexample.clone(),
+        })
+    }
+
+    fn line_to_paste(&self) -> String {
+        proptastic_pin::pinned(&self.pin, &self.id)
+    }
+}
+
+/// With `CI` set, pinning and accepting are refused: CI doesn't edit source.
+fn refused_in_ci(id: &str, asked: &Asked<'_>) -> Result<(), Failure> {
+    if asked.environment.get("CI").is_none() {
+        return Ok(());
+    }
+    let dir = dir_word(asked.words);
+    Err(Code::CiRefused.with(format!(
+        "CI is set, and CI doesn't edit source, so {id} wasn't pinned: pin it on your machine. \
+         To propose it for a person to accept instead:\n  proptastic example {id} --propose \
+         --reason=\"<why>\"{dir}"
+    )))
+}
+
+/// Pins `pending` in its source, checks it with `--replay`, and clears what's waiting for it.
+fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Result<Answer, Failure> {
+    let (module, property) = pending.known;
+    let Some(file) = explain::source(&module.dir, &pending.at.path) else {
+        return Err(refused(
+            pending,
+            &format!("{} isn't there now", pending.at.path),
+        ));
+    };
+    let shown = shown(&file, &asked.environment.cwd);
+    let before = std::fs::read_to_string(&file)
+        .map_err(|error| Code::Disk.with(format!("couldn't read {shown}: {error}")))?;
+    let line = usize::try_from(pending.at.line).unwrap_or(0);
+    let now = before.lines().nth(line.saturating_sub(1)).map(str::trim);
+    if let Some(code) = &pending.code
+        && now != Some(code.trim())
+    {
+        return Err(refused(
+            pending,
+            &format!(
+                "line {line} of {shown} isn't what was proposed now, {}",
+                quoted_code(code)
+            ),
+        ));
+    }
+    let pinned = proptastic_pin::insert(&before, line, &pending.pin, &pending.id)
+        .map_err(|why| refused(pending, &format!("in {shown}:{line}, {}", why.said())))?;
+    write(&file, &pinned.text, &shown)?;
+    let checked = checked(pending.known, asked)?;
+    let Some(verdict) = checked.verdict else {
+        write(&file, &before, &shown)?;
+        return Err(not_compiling(pending, &shown, &checked));
+    };
+    cleared(pending, waiting, &asked.project.dir)?;
+    let place = format!("{shown}:{}", pinned.line);
+    let dir = dir_word(asked.words);
+    Ok(done(format!(
+        "pinned {} in {}, {}:\n  {}\n{verdict}\n\nTo take it out again:\n  proptastic example {} \
+         --remove{dir}\n",
+        paint::paint(asked.color, paint::CYAN, &pending.id),
+        paint::paint(asked.color, paint::CYAN, &place),
+        select::header(property),
+        pinned.inserted.trim_start(),
+        pending.id
+    )))
+}
+
+fn quoted_code(code: &str) -> String {
+    format!("which was `{}`", code.trim())
+}
+
+/// A pin refused: the chain isn't one proptastic edits, or its code changed. It prints the line
+/// to paste.
+fn refused(pending: &Pending<'_>, why: &str) -> Failure {
+    Code::PinRefused.with(format!(
+        "{} wasn't pinned, as {why}: proptastic changed nothing. Paste this line into the chain \
+         of {} yourself:\n  {}",
+        pending.id,
+        select::header(&pending.known.1),
+        pending.line_to_paste()
+    ))
+}
+
+fn no_pin_line(id: &str, property: &str) -> Failure {
+    Code::PinRefused.with(format!(
+        "{id} has no pin line to insert: the failure of {} that saved it printed none, as its \
+         input has no source form, or its event is from another run. Run it again to see its \
+         failure:\n  proptastic run --only={}",
+        header_of(property),
+        quoted(property)
+    ))
+}
+
+fn where_unknown(id: &str, pin: &str) -> Failure {
+    Code::PinRefused.with(format!(
+        "{id} wasn't pinned, as the manifest doesn't say where its forAll is: proptastic changed \
+         nothing. Paste this line into its chain yourself:\n  {}",
+        proptastic_pin::pinned(pin, id)
+    ))
+}
+
+fn write(file: &Path, text: &str, shown: &str) -> Result<(), Failure> {
+    std::fs::write(file, text)
+        .map_err(|error| Code::Disk.with(format!("couldn't write {shown}: {error}")))
+}
+
+/// What running the property alone with `--replay` said: how the example did, `None` when it
+/// wrote no event, as when the line didn't compile; and the build's last lines.
+struct Checked {
+    verdict: Option<String>,
+    ran: String,
+    tail: Vec<String>,
+}
+
+/// Runs `known` alone, replaying its examples only, and reads how the example did.
+fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
+    let (module, property) = known;
+    let host = run::host(asked.project, asked.environment, true)?;
+    let invocation = host.only(&[(module, property)], &[], &[]);
+    let ran = invocation.shown(&asked.environment.cwd);
+    let start = Instant::from_system(std::time::SystemTime::now())
+        .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
+    let set = |name: &str, value: &str| Variable::Set(name.to_string(), value.to_string());
+    let variables = [
+        set("PROPTASTIC_COMMANDS", "proptastic"),
+        set("PROPTASTIC_TRIES", "0"),
+    ];
+    let output = process::run(&invocation, &variables, Output::Kept)
+        .map_err(|error| Code::Other.with(format!("couldn't run {ran}: {error}")))?;
+    let event = events::read(&module.files, &property.id)
+        .map_err(disk)?
+        .filter(|event| event.started_since(start));
+    let verdict = match event {
+        Some(Event::Passed(_)) => Some(format!(
+            "and {ran} passes with it: the fix is in, and it stays checked first every run."
+        )),
+        Some(Event::Failed(_)) => Some(format!(
+            "and {ran} still fails on it, as saved: fix the code, and it's checked first every \
+             run until then."
+        )),
+        _ if output.passed() => Some(format!(
+            "and {ran} passed, though it wrote no event for the property: check it ran."
+        )),
+        _ => None,
+    };
+    Ok(Checked {
+        verdict,
+        ran,
+        tail: output.tail,
+    })
+}
+
+fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failure {
+    let tail = if checked.tail.is_empty() {
+        String::new()
+    } else {
+        let lines: Vec<String> = checked
+            .tail
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| format!("  {line}"))
+            .collect();
+        format!(" Its last lines:\n{}\n", lines.join("\n"))
+    };
+    Code::PinNotCompiling.with(format!(
+        "the line pinning {} in {shown} didn't compile, or the build failed before the property \
+         ran, so it was taken out again.{tail}To see why, pin it yourself and run:\n  {}\n  {}",
+        pending.id,
+        pending.line_to_paste(),
+        checked.ran
+    ))
+}
+
+/// Once pinned, the counterexample and any proposal for it are done with.
+fn cleared(pending: &Pending<'_>, waiting: &Waiting<'_>, project: &Path) -> Result<(), Failure> {
+    if let Some(saved) = waiting.saved(&pending.id) {
+        std::fs::remove_file(&saved.counterexample.file).ok();
+    }
+    let kept: Vec<Proposal> = waiting
+        .proposals
+        .iter()
+        .filter(|p| p.id != pending.id)
+        .cloned()
+        .collect();
+    if kept.len() != waiting.proposals.len() {
+        save_proposals(project, &kept)?;
+    }
+    Ok(())
+}
+
+fn save_proposals(project: &Path, kept: &[Proposal]) -> Result<(), Failure> {
+    let file = project.join(proposals::FILE);
+    let written = match proposals::write(kept) {
+        Some(text) => file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&file, text)),
+        None => std::fs::remove_file(&file).or_else(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => Ok(()),
+            _ => Err(error),
+        }),
+    };
+    written.map_err(|error| Code::Disk.with(format!("couldn't write {}: {error}", proposals::FILE)))
+}
+
+/// Records `id` in the proposals, for a person to accept, with all it takes to pin it after a
+/// clean.
+fn propose(
+    id: &str,
+    reason: &str,
+    waiting: &Waiting<'_>,
+    asked: &Asked<'_>,
+) -> Result<Answer, Failure> {
+    let saved = waiting
+        .saved(id)
+        .ok_or_else(|| unknown_id(id, waiting, asked))?;
+    let pending = Pending::saved(saved)?;
+    let (module, property) = saved.known;
+    let code = explain::source(&module.dir, &pending.at.path)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|text| {
+            let line = usize::try_from(pending.at.line).ok()?;
+            text.lines()
+                .nth(line.checked_sub(1)?)
+                .map(|code| code.trim().to_string())
+        })
+        .unwrap_or_default();
+    let failed = saved.failed.as_ref();
+    let searched = failed.is_some_and(|f| f.rendered.contains("of a search"));
+    let proposal = Proposal {
+        id: id.to_string(),
+        property: property.id.clone(),
+        at: Some(pending.at.clone()),
+        code,
+        pin: pending.pin.clone(),
+        counterexample: pending.counterexample.clone(),
+        found: if searched { "fuzz" } else { "run" }.to_string(),
+        when: failed.map(|f| f.stamp.started.clone()).unwrap_or_default(),
+        seed: failed
+            .and_then(|f| f.seed.clone())
+            .unwrap_or_else(|| saved.counterexample.seed_text()),
+        reason: reason.to_string(),
+    };
+    let mut kept: Vec<Proposal> = waiting
+        .proposals
+        .iter()
+        .filter(|p| p.id != id)
+        .cloned()
+        .collect();
+    kept.push(proposal);
+    save_proposals(&asked.project.dir, &kept)?;
+    let dir = dir_word(asked.words);
+    Ok(done(format!(
+        "proposed {id} for {}, in {}:\n  {}\nfor a person to accept, once the pull request is \
+         reviewed:\n  proptastic example {id} --accept{dir}\nTo take it back:\n  proptastic \
+         example {id} --remove{dir}\n",
+        select::header(property),
+        proposals::FILE,
+        pending.line_to_paste()
+    )))
+}
+
+/// Takes back the proposal `id`, or the line proptastic pinned for it, if it hasn't changed.
+fn remove(
+    id: &str,
+    known: &[Known],
+    waiting: &Waiting<'_>,
+    asked: &Asked<'_>,
+) -> Result<Answer, Failure> {
+    if waiting.proposals.iter().any(|p| p.id == id) {
+        let kept: Vec<Proposal> = waiting
+            .proposals
+            .iter()
+            .filter(|p| p.id != id)
+            .cloned()
+            .collect();
+        save_proposals(&asked.project.dir, &kept)?;
+        return Ok(done(format!(
+            "took back the proposal {id}, from {}. To propose it again, while its counterexample \
+             is saved:\n  proptastic example {id} --propose --reason=\"<why>\"{}\n",
+            proposals::FILE,
+            dir_word(asked.words)
+        )));
+    }
+    let mut changed = None;
+    for file in sources(known) {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let shown = shown(&file, &asked.environment.cwd);
+        match proptastic_pin::remove(&text, id) {
+            Some((rest, found)) => {
+                write(&file, &rest, &shown)?;
+                return Ok(done(format!(
+                    "took out the line pinning {id}, {shown}:{}:\n  {}\nTo put it back, \
+                     paste it into the chain again.\n",
+                    found.line,
+                    found.text.trim()
+                )));
+            }
+            None if proptastic_pin::mentions(&text, id) => changed = Some(shown),
+            None => {}
+        }
+    }
+    Err(match changed {
+        Some(shown) => Code::NotThere.with(format!(
+            "the line pinning {id} in {shown} has changed since proptastic pinned it, so it \
+             wasn't taken out: take it out yourself, the line with .via(\"proptastic: {id}\")."
+        )),
+        None => Code::NotThere.with(format!(
+            "there's no proposal {id}, and no line pinning it in the properties' sources. To see \
+             what's waiting:\n  proptastic example{}",
+            dir_word(asked.words)
+        )),
+    })
+}
+
+/// Each source file a property the manifests have is in, once.
+fn sources(known: &[Known]) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = known
+        .iter()
+        .filter_map(|(module, property)| explain::source(&module.dir, &property.at.as_ref()?.path))
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Drops the counterexamples whose property has gone, and the proposals whose property has gone
+/// or whose line changed.
+fn prune(known: &[Known], waiting: &Waiting<'_>, asked: &Asked<'_>) -> Result<Answer, Failure> {
+    for orphan in &waiting.orphans {
+        std::fs::remove_file(orphan).ok();
+    }
+    let holds = |proposal: &Proposal| {
+        let Some((module, _)) = known.iter().find(|(_, p)| p.id == proposal.property) else {
+            return false;
+        };
+        let Some(at) = &proposal.at else {
+            return true;
+        };
+        let line = usize::try_from(at.line).unwrap_or(0);
+        explain::source(&module.dir, &at.path)
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|text| text.lines().nth(line.checked_sub(1)?).map(str::to_string))
+            .is_some_and(|code| code.trim() == proposal.code.trim())
+    };
+    let (kept, dropped): (Vec<Proposal>, Vec<Proposal>) =
+        waiting.proposals.iter().cloned().partition(holds);
+    if !dropped.is_empty() {
+        save_proposals(&asked.project.dir, &kept)?;
+    }
+    let ids: Vec<&str> = dropped.iter().map(|p| p.id.as_str()).collect();
+    let mut said = format!(
+        "pruned {} whose property has gone",
+        counted(waiting.orphans.len(), "counterexample", "counterexamples")
+    );
+    said.push_str(&format!(
+        ", and {} whose property has gone or whose line changed",
+        counted(dropped.len(), "proposal", "proposals")
+    ));
+    if !ids.is_empty() {
+        said.push_str(&format!(": {}", select::listed(ids.into_iter())));
+    }
+    Ok(done(format!(
+        "{said}. A prune has no undo: a run saves a counterexample again when its property \
+         fails.\n"
+    )))
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    let noun = if count == 1 { one } else { many };
+    format!("{} {noun}", crate::summary::thousands(count as u64))
+}
+
+/// `id` names no counterexample saved: the ids there are.
+fn unknown_id(id: &str, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Failure {
+    let ids = waiting.ids();
+    let known = if ids.is_empty() {
+        "No counterexample is saved now: a run saves one when a property fails.".to_string()
+    } else {
+        format!("The ids waiting: {}.", select::listed(ids.into_iter()))
+    };
+    Code::UnknownId.with(format!(
+        "no counterexample saved has the id {id}. {known} To see what's waiting:\n  proptastic \
+         example{}",
+        dir_word(asked.words)
+    ))
+}
+
+/// `--accept` names an id that isn't proposed.
+fn not_proposed(id: &str, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Failure {
+    let dir = dir_word(asked.words);
+    match waiting.saved(id) {
+        Some(_) => Code::NotProposed.with(format!(
+            "{id} isn't proposed: it's a counterexample saved, which a person pins as it is. To \
+             pin it:\n  proptastic example {id}{dir}"
+        )),
+        None => Code::NotProposed.with(format!(
+            "{id} isn't proposed, so there's nothing to accept. To see what's waiting:\n  \
+             proptastic example{dir}"
+        )),
+    }
+}
+
+/// `path` as typed from `here`: relative when it's within `here`, else whole.
+fn shown(path: &Path, here: &Path) -> String {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let here = std::fs::canonicalize(here).unwrap_or_else(|_| here.to_path_buf());
+    path.strip_prefix(&here).map_or_else(
+        |_| path.display().to_string(),
+        |inside| inside.display().to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 proptastic-files = { path = "../proptastic-files" }
 proptastic-hosts = { path = "../proptastic-hosts" }
+proptastic-pin = { path = "../proptastic-pin" }
 tastic-cli.workspace = true
 tastic-output.workspace = true
 serde_json = "1"

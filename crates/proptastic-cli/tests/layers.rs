@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The layers, top first; a crate may use those in the layers below its own.
 const LAYERS: &[&[&str]] = &[
     &["proptastic-cli"],
-    &["proptastic-hosts"],
+    &["proptastic-hosts", "proptastic-pin"],
     &["proptastic-files"],
 ];
 
