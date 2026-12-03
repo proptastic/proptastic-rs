@@ -236,6 +236,10 @@ impl Host for Gradle {
         "Gradle"
     }
 
+    fn files(&self) -> PathBuf {
+        crate::files_of(&self.scope, self.files.as_deref(), FILES)
+    }
+
     fn registered(&self) -> Vec<Module> {
         crate::registered(&self.scope, self.files.as_deref(), &|dir| self.module(dir))
     }

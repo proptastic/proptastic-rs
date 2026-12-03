@@ -184,7 +184,12 @@ fn not_taken(command: &str, option: &CliOption, line: &[String]) -> Failure {
 /// value of the form it takes.
 fn checked(option: &CliOption, line: &[String], at: usize, value: &str) -> Result<(), Failure> {
     let name = option.name;
-    if !option.choices.is_empty() && !option.choices.contains(&value) {
+    // A report's kind may have a path after it, `json:out/report.json`.
+    let choice = match name {
+        "report" => value.split_once(':').map_or(value, |(kind, _)| kind),
+        _ => value,
+    };
+    if !option.choices.is_empty() && !option.choices.contains(&choice) {
         return Err(Code::OptionValue.with(mistyped::choice::<Proptastic>(option, line, at, value)));
     }
     if value.trim().is_empty() {

@@ -21,6 +21,7 @@ pub mod formats;
 pub mod line;
 pub mod overridden;
 pub mod project;
+pub mod reports;
 pub mod run;
 pub mod select;
 pub mod summary;

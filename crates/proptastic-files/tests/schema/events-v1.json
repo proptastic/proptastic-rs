@@ -412,6 +412,11 @@
           "items": { "type": "string" },
           "description": "What else the person should know, as the human formats' `!` lines say it: a class that calls `forAll` and that the host doesn't run, as Surefire doesn't run a `*Properties` class by default."
         },
+        "reports": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The reports the run wrote (decision 76), each file as typed from where the CLI was run; empty with `--report=none`. Absent from a CLI before decision 76."
+        },
         "durationMs": { "$ref": "#/$defs/durationMs" },
         "exitCode": {
           "type": "integer",

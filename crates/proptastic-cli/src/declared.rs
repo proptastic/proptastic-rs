@@ -322,6 +322,19 @@ const OPTIONS: &[CliOption] = &[
         example: "proptastic corpus --merge=ci-corpus",
     },
     CliOption {
+        name: "report",
+        value: "KIND[:PATH]",
+        kind: Kind::Repeated,
+        group: "Output",
+        choices: &["json", "html", "sarif", "none"],
+        help: "proptastic's own report of the run, beside the build's test report: json, html \
+               or sarif, each into report/ in proptastic's directory unless a path follows the \
+               kind, or none; json when not given",
+        commands: &["run", "fuzz"],
+        environment: "",
+        example: "--report=json",
+    },
+    CliOption {
         name: "format",
         value: "FORMAT",
         kind: Kind::Value,

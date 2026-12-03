@@ -21,7 +21,7 @@ proptastic run --replay
 proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong.
 
@@ -36,7 +36,7 @@ proptastic fuzz --for=30m
 proptastic fuzz --for=2h --only=sortKeepsSize
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
 **Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
 
@@ -225,6 +225,15 @@ proptastic example --prune
 
 ```sh
 proptastic corpus --merge=ci-corpus
+```
+
+### `--report`
+
+`--report=KIND[:PATH]`, for [`fuzz`](#fuzz), [`run`](#run). proptastic's own report of the run, beside the build's test report: json, html or sarif, each into report/ in proptastic's directory unless a path follows the kind, or none; json when not given. One of `json`, `html`, `sarif`, `none`.
+
+```sh
+proptastic fuzz --report=json
+proptastic run --report=json
 ```
 
 ### `--format`

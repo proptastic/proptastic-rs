@@ -35,6 +35,15 @@ pub struct Report {
     /// The properties a later run registered, by the manifest's ids: added since the manifest
     /// was written, in a class run whole as its source changed.
     pub added: Vec<String>,
+    /// When the CLI started the build, as the events write a moment.
+    pub started: String,
+    /// Each property's event this run, as the library wrote it, by the manifest's id.
+    pub events: std::collections::BTreeMap<String, String>,
+    /// The reports asked for, proptastic's directory of the project they go in by default, and
+    /// the files written, as typed from where the CLI runs (decision 76).
+    pub asked_reports: Vec<crate::reports::Asked>,
+    pub files: std::path::PathBuf,
+    pub reports: Vec<String>,
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
@@ -185,7 +194,10 @@ fn facts(report: &Report, style: Style) -> String {
     } else {
         format!("{} ({})", counts.join(" · "), thousands(total as u64))
     };
-    let facts = [("Properties", properties), ("Ran", report.ran.clone())];
+    let mut facts = vec![("Properties", properties), ("Ran", report.ran.clone())];
+    if !report.reports.is_empty() {
+        facts.push(("Reports", report.reports.join(" · ")));
+    }
     let width = facts.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
     facts
         .iter()
