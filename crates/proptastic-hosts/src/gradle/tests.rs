@@ -39,6 +39,7 @@ fn property(class: &str, method: &str) -> Property {
         budget: None,
         profile: Profile::Local,
         at: None,
+        task: None,
     }
 }
 
@@ -213,4 +214,148 @@ fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
     );
     std::fs::remove_dir_all(single).ok();
     std::fs::remove_dir_all(several).ok();
+}
+
+#[test]
+fn the_projects_are_read_from_what_the_init_script_prints() {
+    let stdout = "> Configure\nproptastic-project\t:\t/work\t\n\
+                  proptastic-project\t:app\t/work/applications/app\ttest\n\
+                  proptastic-project\t:core\t/work/core\tdocsTest,test\nBUILD SUCCESSFUL\n";
+    let read = projects(stdout);
+    assert_eq!(read.len(), 3);
+    assert_eq!(read[0].tests, Vec::<String>::new());
+    assert_eq!(read[1].dir, PathBuf::from("/work/applications/app"));
+    assert_eq!(read[2].tests, vec!["docsTest", "test"]);
+}
+
+/// A stand-in wrapper that answers the projects' query as Gradle's init script would, for a build
+/// whose `:app` is in `applications/app` and whose `:core` has `docsTest`.
+#[cfg(unix)]
+fn answering(dir: &Path) {
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *-I*) \
+         printf 'proptastic-project\\t:\\t{0}\\t\\n'; \
+         printf 'proptastic-project\\t:app\\t{0}/applications/app\\ttest\\n'; \
+         printf 'proptastic-project\\t:core\\t{0}/core\\tdocsTest,test\\n';; esac\n",
+        dir.display()
+    );
+    std::fs::write(dir.join("gradlew"), script).unwrap();
+    make_executable(&dir.join("gradlew"));
+}
+
+#[test]
+#[cfg(unix)]
+fn gradle_says_the_paths_and_a_first_run_runs_every_test_task() {
+    let dir = tree(&[
+        ("settings.gradle.kts", "include(\"core\", \"app\")"),
+        ("applications/app/build/proptastic/properties.json", "{}"),
+        ("core/build/proptastic/properties.json", "{}"),
+    ]);
+    answering(&dir);
+    let mut gradle = Gradle::at(&dir, None, None).unwrap();
+    assert_eq!(
+        gradle.module(&dir.join("applications/app")).path,
+        ":applications:app"
+    );
+    assert_eq!(gradle.everything(&[]).args, vec!["test", "--rerun"]);
+    gradle.ask();
+    assert_eq!(gradle.projects.as_ref().map(Vec::len), Some(3));
+    let paths: Vec<String> = gradle.registered().into_iter().map(|m| m.path).collect();
+    assert_eq!(paths, vec![":app", ":core"]);
+    assert_eq!(
+        gradle.everything(&[]).args,
+        vec!["test", "--rerun", "docsTest", "--rerun"]
+    );
+    let app = Gradle::at(&dir.join("applications/app"), None, None).map(|mut app| {
+        app.ask();
+        app.test_tasks()
+    });
+    assert_eq!(app, Some(vec!["test".to_string()]));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_build_that_cant_say_its_projects_keeps_its_directories_paths() {
+    let dir = tree(&[
+        ("settings.gradle.kts", "include(\"core\")"),
+        ("gradlew", ""),
+    ]);
+    std::fs::write(dir.join("gradlew"), "#!/bin/sh\nexit 1\n").unwrap();
+    make_executable(&dir.join("gradlew"));
+    let mut gradle = Gradle::at(&dir, None, None).unwrap();
+    gradle.ask();
+    assert_eq!(gradle.projects, None);
+    assert_eq!(gradle.module(&dir.join("core")).path, ":core");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn each_property_runs_under_the_task_that_ran_it() {
+    let dir = tree(&[
+        ("settings.gradle.kts", "include(\"core\")"),
+        ("gradlew", ""),
+    ]);
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    let core = gradle.module(&dir.join("core"));
+    let unit = property("core.SortTest", "holds");
+    let mut docs = property("core.DocsProperties", "docsHold");
+    docs.task = Some("docsTest".into());
+    let mut more = property("core.SortTest", "sorts");
+    more.task = Some("test".into());
+    let run = gradle.only(&[(&core, &unit), (&core, &docs), (&core, &more)], &[]);
+    assert_eq!(
+        run.args.join(" "),
+        ":core:test --rerun --tests core.SortTest.holds --tests core.SortTest.sorts \
+         :core:docsTest --rerun --tests core.DocsProperties.docsHold"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_gradle_older_than_7_6_reruns_every_task() {
+    let dir = tree(&[
+        ("settings.gradle", ""),
+        ("gradlew", ""),
+        (
+            "gradle/wrapper/gradle-wrapper.properties",
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-7.3-all.zip\n",
+        ),
+    ]);
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    assert_eq!(gradle.version, Some((7, 3)));
+    assert!(!gradle.reruns());
+    let root = gradle.module(&dir);
+    let sort = property("SortTest", "holds");
+    assert_eq!(
+        gradle.only(&[(&root, &sort)], &[]).args,
+        vec!["test", "--tests", "SortTest.holds", "--rerun-tasks"]
+    );
+    assert_eq!(gradle.everything(&[]).args, vec!["test", "--rerun-tasks"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_version_is_read_as_gradle_writes_it() {
+    assert_eq!(version("7.6"), Some((7, 6)));
+    assert_eq!(version("8.10.2-bin.zip"), Some((8, 10)));
+    assert_eq!(version("9.1.0-rc-1-bin.zip"), Some((9, 1)));
+    assert_eq!(version("9-bin.zip"), Some((9, 0)));
+    assert_eq!(version("x"), None);
+}
+
+#[test]
+#[cfg(unix)]
+fn gradle_on_the_path_says_its_version() {
+    let dir = tree(&[("build.gradle", ""), ("bin/gradle", "")]);
+    std::fs::write(
+        dir.join("bin/gradle"),
+        "#!/bin/sh\necho\necho ------------\necho Gradle 7.5.1\n",
+    )
+    .unwrap();
+    make_executable(&dir.join("bin/gradle"));
+    let path = dir.join("bin").display().to_string();
+    let gradle = Gradle::at(&dir, Some(&path), None).unwrap();
+    assert_eq!(gradle.version, Some((7, 5)));
+    std::fs::remove_dir_all(dir).ok();
 }

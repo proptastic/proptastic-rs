@@ -19,6 +19,7 @@ fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
             path: path.into(),
             line,
         }),
+        task: None,
     }
 }
 

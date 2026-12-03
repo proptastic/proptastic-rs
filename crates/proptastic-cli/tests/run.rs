@@ -16,6 +16,7 @@ use std::process::{Command, Output};
 
 /// The stand-in for the build's wrapper: what a real run wrote, as if it ran now, to `FILES`.
 const WRAPPER: &str = r#"#!/bin/sh
+case "$*" in *-I*) exit 1;; esac
 printf '%s\n' "$@" > host-args.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_EVENTS:-unset}" \
   "${PROPTASTIC_TRIES:-}" > host-env.txt
@@ -167,7 +168,10 @@ fn the_quickstart_runs_as_the_docs_show() {
         ["proptastic", "", "unset", ""]
     );
     let stderr = text(&first.stderr);
-    assert!(stderr.starts_with("proptastic: running ./gradlew test --rerun\n> Task :test\n"));
+    assert!(stderr.starts_with(
+        "proptastic: asking Gradle for the build's projects and test tasks\nproptastic: running \
+         ./gradlew test --rerun\n> Task :test\n"
+    ));
     assert!(stderr.ends_with("BUILD FAILED\n"), "{stderr}");
 
     let rerun = [
@@ -564,5 +568,70 @@ fn the_builds_own_setting_beating_an_option_is_said_as_the_docs_show() {
     assert_eq!(finished["overridden"][0]["option"], "--replay");
     assert_eq!(finished["overridden"][0]["ran"], "1000");
     assert_eq!(finished["overridden"][0]["by"], "build");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A stand-in for a build of two modules, `:core` with `test` and `docsTest`, and `:app` in
+/// `applications/app`: it answers the projects' query as Gradle's init script does, and otherwise
+/// writes each module's files from a real run of that build, as if it ran now.
+const MULTI: &str = r#"#!/bin/sh
+here=$(pwd -P)
+case "$*" in *-I*)
+  printf 'proptastic-project\t:\t%s\t\n' "$here"
+  printf 'proptastic-project\t:app\t%s/applications/app\ttest\n' "$here"
+  printf 'proptastic-project\t:core\t%s/core\tdocsTest,test\n' "$here"
+  exit 0;;
+esac
+printf '%s\n' "$@" > host-args.txt
+for module in core applications/app; do
+  mkdir -p "$module/build"
+  cp -R "$FAKE_RUN/$module/proptastic" "$module/build/"
+  for event in "$module"/build/proptastic/events/*.json; do
+    sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" > "$event.new"
+    mv "$event.new" "$event"
+  done
+done
+"#;
+
+/// A build whose module isn't where its path says, `:app` in `applications/app`, and whose `:core`
+/// has a `docsTest` task: each property runs under the task that ran it, by its project's real
+/// path, as a real run of that build did.
+#[test]
+fn each_property_runs_under_its_task_by_its_projects_real_path() {
+    let dir = built(
+        "multi",
+        "settings.gradle.kts",
+        "include(\"core\", \"app\")\nproject(\":app\").projectDir = file(\"applications/app\")\n",
+        "gradlew",
+        "build/proptastic",
+    );
+    std::fs::write(dir.join("gradlew"), MULTI).unwrap();
+    let run = fixtures().join("gradle-multi");
+    for module in ["core", "applications/app"] {
+        let files = dir.join(module).join("build/proptastic");
+        std::fs::create_dir_all(&files).unwrap();
+        let manifest = run.join(module).join("proptastic/properties.json");
+        std::fs::copy(manifest, files.join("properties.json")).unwrap();
+    }
+    let said = proptastic(&dir, &["run", "--format=full"], Some("gradle-multi"), &[]);
+    assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
+    documented("gradle-multi", &text(&said.stdout));
+    assert_eq!(
+        lines(dir.join("host-args.txt")),
+        [
+            ":app:test",
+            "--rerun",
+            "--tests",
+            "app.AppTest.appHolds",
+            ":core:docsTest",
+            "--rerun",
+            "--tests",
+            "core.DocsProperties.docsHold",
+            ":core:test",
+            "--rerun",
+            "--tests",
+            "core.SortTest.holds"
+        ]
+    );
     std::fs::remove_dir_all(dir).ok();
 }

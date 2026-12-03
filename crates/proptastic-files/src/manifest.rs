@@ -48,6 +48,11 @@ pub struct Property {
     pub profile: Profile,
     /// Where its `forAll` is called; `None` where the edition can't tell.
     pub at: Option<At>,
+    /// The host's task that ran it, as the CLI runs it again (decision 75): a Gradle test task's
+    /// name, `test` or `docsTest`; Maven's `test` under Surefire, `verify` under Failsafe. `None`
+    /// where the edition can't tell, or in a manifest written before the library said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// Which edition wrote a file.

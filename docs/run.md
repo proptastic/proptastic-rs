@@ -281,9 +281,29 @@ go to the build as they are: `proptastic run -- --offline`.
 Both can be given more than once. A name or line that matches nothing is an error, with the close
 name or the lines that have a `forAll`: it never runs nothing and calls that a pass.
 
-In a Gradle build of several modules, each module's test task runs only its own properties:
-`./gradlew :core:test --rerun --tests … :app:test --rerun --tests …`. Maven's `-Dtest` goes to
-every module, and each runs the properties it has.
+In a Gradle build of several modules, each module's test task runs only its own properties,
+under the task that ran each one, by the project's path as Gradle says it. A first run asks Gradle
+for the build's projects and their test tasks, and runs every test task, so a property under
+`docsTest` is registered too; later runs ask again only for a build of several modules, where a
+project's directory needn't be its path. Captured on a build whose `:app` is in
+`applications/app` and whose `:core` has a `docsTest` task:
+
+<!-- output: gradle-multi -->
+```text
+ ✓ AppTest#appHolds         100 tries · seed 0xfb7d5a12a419770
+ ✓ DocsProperties#docsHold  100 tries · seed 0x6663af3789be3096
+ ✓ SortTest#holds           100 tries · seed 0x6523936d5df12694
+
+ Properties  ✓ 3 passed (3)
+        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds
+```
+
+Maven's `-Dtest` goes to every module, and each runs the properties it has.
+
+Gradle older than 7.6 has no `--rerun`, so `run` passes `--rerun-tasks` instead, read from the
+wrapper's `gradle-wrapper.properties` (or `gradle --version` without one). It runs every task
+again, compiling included, which is slower, but the tests run: checked on Gradle 7.3, where
+`--rerun` stops the build with `Unknown command-line option '--rerun'`.
 
 ## How it exits
 
