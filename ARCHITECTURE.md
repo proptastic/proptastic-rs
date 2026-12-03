@@ -5,14 +5,14 @@ How proptastic's CLI is built, for people working on it. [README.md](README.md) 
 ## The workspace
 
 A Cargo workspace, so the CLI's parts are crates that can't reach into each other. Today it holds
-two; the plan adds the rest as their slices land, each with what it alone knows.
+four; the plan adds the rest as their slices land, each with what it alone knows.
 
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
-| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, per language | `example` |
+| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | `fuzz` |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; nothing reaches up.
@@ -56,6 +56,12 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
   followed model from the event's `outcomes`. It runs the property alone only when there's no last
   run of it, and exits 0 whatever it finds.
+- `example.rs` keeps a counterexample as an `.example(…)` when a person says so: bare, what's
+  waiting; with an id, the pin line from the failure's event, put in by `proptastic-pin`, then the
+  property alone with `--replay`, the line taken out again when the build fails before it runs
+  (`pin-not-compiling`); `--propose` into `.proptastic/proposals.yaml` with all it takes to pin
+  after a clean, `--accept`, `--remove` and `--prune`. With `CI` set it pins nothing
+  (`ci-refused`).
 
 ## The hosts
 

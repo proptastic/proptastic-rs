@@ -577,6 +577,7 @@ dependencies = [
  "jsonschema",
  "proptastic-files",
  "proptastic-hosts",
+ "proptastic-pin",
  "regex",
  "serde_json",
  "sha2",
@@ -600,6 +601,10 @@ version = "0.1.0"
 dependencies = [
  "proptastic-files",
 ]
+
+[[package]]
+name = "proptastic-pin"
+version = "0.1.0"
 
 [[package]]
 name = "quote"

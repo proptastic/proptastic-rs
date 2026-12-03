@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use tastic_cli::commands::Declaring;
 
 pub mod declared;
+pub mod example;
 pub mod explain;
 pub mod failure;
 pub mod formats;
@@ -155,6 +156,13 @@ fn command(
             },
             explain::Said { format, color },
         ),
+        "example" => example::example(&example::Asked {
+            line,
+            words: &words,
+            project: &project,
+            environment,
+            color,
+        }),
         _ => Err(not_built(line)),
     };
     answered.map_err(|failure| (failure, Some("java")))

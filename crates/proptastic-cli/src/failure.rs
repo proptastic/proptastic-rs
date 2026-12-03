@@ -22,6 +22,7 @@ pub enum Code {
     NeedsId,
     ExtraWords,
     Environment,
+    UnknownId,
     NoDirectory,
     NoProject,
     Disk,
@@ -33,6 +34,11 @@ pub enum Code {
     NoPropertyAt,
     UnknownOutcome,
     HostFailed,
+    NotProposed,
+    NotThere,
+    PinRefused,
+    PinNotCompiling,
+    CiRefused,
 }
 
 impl Code {
@@ -46,6 +52,7 @@ impl Code {
         Code::NeedsId,
         Code::ExtraWords,
         Code::Environment,
+        Code::UnknownId,
         Code::NoDirectory,
         Code::NoProject,
         Code::Disk,
@@ -57,6 +64,11 @@ impl Code {
         Code::NoPropertyAt,
         Code::UnknownOutcome,
         Code::HostFailed,
+        Code::NotProposed,
+        Code::NotThere,
+        Code::PinRefused,
+        Code::PinNotCompiling,
+        Code::CiRefused,
     ];
 
     /// As the event and the errors page write it: `no-project`.
@@ -69,6 +81,7 @@ impl Code {
             Code::NeedsId => "needs-id",
             Code::ExtraWords => "extra-words",
             Code::Environment => "environment",
+            Code::UnknownId => "unknown-id",
             Code::NoDirectory => "no-directory",
             Code::NoProject => "no-project",
             Code::Disk => "disk",
@@ -80,15 +93,26 @@ impl Code {
             Code::NoPropertyAt => "no-property-at",
             Code::UnknownOutcome => "unknown-outcome",
             Code::HostFailed => "host-failed",
+            Code::NotProposed => "not-proposed",
+            Code::NotThere => "not-there",
+            Code::PinRefused => "pin-refused",
+            Code::PinNotCompiling => "pin-not-compiling",
+            Code::CiRefused => "ci-refused",
         }
     }
 
     /// The status a failure with this code exits with: 4 for proptastic's own bug, 3 for a build
-    /// that failed before any property did, 2 for every other code it raises so far.
+    /// that failed before any property did, 1 for `example`'s refusals that did nothing, 2 for
+    /// every other code it raises so far.
     pub fn exit(self) -> u8 {
         match self {
             Code::Internal => 4,
             Code::HostFailed => 3,
+            Code::NotProposed
+            | Code::NotThere
+            | Code::PinRefused
+            | Code::PinNotCompiling
+            | Code::CiRefused => 1,
             _ => 2,
         }
     }
@@ -219,11 +243,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bug_in_proptastic_exits_4_and_only_a_failed_build_3() {
+    fn only_a_bug_in_proptastic_exits_4_a_failed_build_3_and_a_refusal_1() {
         for code in Code::ALL {
             let exit = match code {
                 Code::Internal => 4,
                 Code::HostFailed => 3,
+                Code::NotProposed
+                | Code::NotThere
+                | Code::PinRefused
+                | Code::PinNotCompiling
+                | Code::CiRefused => 1,
                 _ => 2,
             };
             assert_eq!(code.exit(), exit, "{}", code.name());

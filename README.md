@@ -16,8 +16,9 @@ code only when a person says so. It ships with proptastic for Java 1.0.
 each command's help are written from them, a mistyped line gets the family's errors (with a
 `run-failed` event under `--format=agent` or `jsonl`), and a directory is routed to its edition by
 its build files. `proptastic run` runs a Gradle or Maven build's properties, as
-[docs/run.md](docs/run.md) shows, and `proptastic explain` says what a run knows of each, as
-[docs/explain.md](docs/explain.md) shows; the other commands say their own work isn't built yet. Nothing
+[docs/run.md](docs/run.md) shows, `proptastic explain` says what a run knows of each, as [docs/explain.md](docs/explain.md) shows,
+and `proptastic example` keeps a counterexample as an `.example(…)`, as
+[docs/example.md](docs/example.md) shows; the other commands say their own work isn't built yet. Nothing
 here is released or promised.
 
 ## What it will do
