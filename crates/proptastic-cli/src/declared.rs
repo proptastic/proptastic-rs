@@ -16,10 +16,10 @@ impl Declaring for Proptastic {
     /// says.
     const DOCS: &'static str =
         "https://github.com/proptastic/proptastic/blob/main/docs/src/content/docs/";
-    /// A saved failure's id: `c` and eight hex digits.
+    /// A counterexample's id: `c` and eight hex digits.
     const EXAMPLE_ID: &'static str = "c4f1a2b9e";
-    const TAKES_ID_KEY: &'static str = "takesFailureId";
-    /// `example --prune` drops every stale failure and proposal, so its example names none.
+    const TAKES_ID_KEY: &'static str = "takesCounterexampleId";
+    /// `example --prune` drops every stale counterexample and proposal, so its example names none.
     const WITHOUT_ID: &'static [&'static str] = &["prune"];
     const COMMANDS: &'static [Command] = COMMANDS;
     const OPTIONS: &'static [CliOption] = OPTIONS;
@@ -71,8 +71,9 @@ const COMMANDS: &[Command] = &[
                  says a property passed.",
         exits: "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a \
                 mistake in the command, the environment or a file, or a build proptastic couldn't \
-                read; 3 when a pinned example or saved failure failed before the search began; 4 \
-                when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.",
+                read; 3 when a pinned example or saved counterexample failed before the search \
+                began; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the \
+                corpus is kept.",
         takes_id: false,
         examples: &[
             "proptastic fuzz --for=30m",
@@ -85,8 +86,9 @@ const COMMANDS: &[Command] = &[
         synopsis: "proptastic explain [PROPERTY [OUTCOME]] [DIR]",
         summary: "Everything known of one property, or of one of its outcomes, from the last \
                   run; with none, every property known",
-        detail: "It reads the manifest, the events, a saved failure, the proposals and the \
-                 corpus, and runs the property once only when there's no last run for it.",
+        detail: "It reads the manifest, the events, a saved counterexample, the proposals \
+                 and the corpus, and runs the property once only when there's no last run \
+                 for it.",
         exits: "0 whatever it finds: it explains, it doesn't judge; 2 when there's no such \
                 property or outcome, or no project; 4 when proptastic itself went wrong.",
         takes_id: false,
@@ -221,8 +223,8 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Flag,
         group: "Settings",
         choices: &[],
-        help: "No new tries: the pinned examples, the saved failure and the corpus only. Sets \
-               PROPTASTIC_TRIES=0",
+        help: "No new tries: the pinned examples, the saved counterexample and the corpus only. \
+               Sets PROPTASTIC_TRIES=0",
         commands: &["run"],
         environment: "",
         example: "proptastic run --replay",
@@ -301,7 +303,7 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Flag,
         group: "Examples and the corpus",
         choices: &[],
-        help: "Example: drop the saved failures and proposals whose property has gone or whose \
+        help: "Example: drop the counterexamples and proposals whose property has gone or whose \
                line changed; corpus: drop orphans, hold each property to its cap, and keep a \
                minimal cover",
         commands: &["example", "corpus"],
@@ -419,7 +421,8 @@ const EXIT_CODES: &[Entry] = &[
     Entry {
         name: "3",
         meaning: "The build, or a test that isn't a property, failed before any property ran; \
-                  for fuzz, a pinned example or saved failure failed before the search began",
+                  for fuzz, a pinned example or saved counterexample failed before the search \
+                  began",
         detail: "",
     },
     Entry {

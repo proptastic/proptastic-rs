@@ -11,7 +11,7 @@ one; the plan adds the rest as their slices land, each with what it alone knows.
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven for 1.0 | `run` |
-| `proptastic-files` | Readers and writers for what the library leaves: the manifest, the events, saved failures, corpus entries, `.proptastic/proposals.yaml` | With `run` |
+| `proptastic-files` | Readers and writers for what the library leaves: the manifest, the events, counterexamples, corpus entries, `.proptastic/proposals.yaml` | With `run` |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, per language | `example` |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | `fuzz` |
 
