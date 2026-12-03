@@ -242,11 +242,19 @@ fn a_build_that_fails_before_any_property_is_host_failed() {
     let said = proptastic(&dir, &["run", "--format=jsonl"], None, &broken);
     assert_eq!(said.status.code(), Some(3));
     let stderr = text(&said.stderr);
+    // The build's two streams are read at once, so their lines may come in either order.
+    let (head, tail) = stderr.split_once("Its last lines:\n").unwrap();
     assert_eq!(
-        stderr,
-        "proptastic: the build failed before any property ran.\nIt exited with 1. Its last \
-         lines:\n  > Task :test\n  BUILD FAILED\nTo see why, run it as proptastic did:\n  \
-         ./gradlew test --rerun\n"
+        head,
+        "proptastic: the build failed before any property ran.\nIt exited with 1. "
+    );
+    let (quoted, after) = tail.split_once("To see why").unwrap();
+    let mut quoted: Vec<&str> = quoted.lines().collect();
+    quoted.sort_unstable();
+    assert_eq!(quoted, ["  > Task :test", "  BUILD FAILED"]);
+    assert_eq!(
+        after,
+        ", run it as proptastic did:\n  ./gradlew test --rerun\n"
     );
     let events = json_lines(&said.stdout);
     assert_eq!(events[0]["reason"], "run-started");
