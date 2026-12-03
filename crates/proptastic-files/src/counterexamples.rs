@@ -68,20 +68,33 @@ pub fn read(dir: &Path, property: &str) -> Result<Option<Counterexample>, Error>
         .map_err(|problem| Error::new(&file, problem))
 }
 
+/// What [`read_all`] found: the counterexamples read, and each file it refused, which counts as
+/// none saved, its problem said for a warning that names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub counterexamples: Vec<Counterexample>,
+    pub refused: Vec<Error>,
+}
+
 /// Every counterexample saved in proptastic's directory `dir`, in order of their files' names. A
 /// file's name doesn't say its property's exact id, so the manifest's ids find theirs by
-/// [`file`].
-pub fn read_all(dir: &Path) -> Result<Vec<Counterexample>, Error> {
+/// [`file`]. A file it can't read, or refuses, is skipped and kept in [`Saved::refused`]: the
+/// contract treats a refused file as none saved, so one file never hides the rest. Only a
+/// directory it can't list is an error.
+pub fn read_all(dir: &Path) -> Result<Saved, Error> {
     let saved = dir.join(DIR);
     let files = crate::files_in(&saved, "txt")?;
-    files
-        .iter()
-        .map(|file| {
-            let text = std::fs::read_to_string(file)
-                .map_err(|error| Error::new(file, error.to_string()))?;
-            parse(&text, file).map_err(|problem| Error::new(file, problem))
-        })
-        .collect()
+    let mut found = Saved::default();
+    for file in &files {
+        let parsed = std::fs::read_to_string(file)
+            .map_err(|error| error.to_string())
+            .and_then(|text| parse(&text, file));
+        match parsed {
+            Ok(counterexample) => found.counterexamples.push(counterexample),
+            Err(problem) => found.refused.push(Error::new(file, problem)),
+        }
+    }
+    Ok(found)
 }
 
 /// A counterexample file's text; `file` is where it was read from. A line feed ends each line,
@@ -217,7 +230,7 @@ mod tests {
     #[test]
     fn counterexamples_are_read_from_their_files() {
         let dir = std::env::temp_dir().join(format!("proptastic-saved-{}", std::process::id()));
-        assert_eq!(read_all(&dir).unwrap(), vec![]);
+        assert_eq!(read_all(&dir).unwrap(), Saved::default());
         assert_eq!(read(&dir, "a.B#c()").unwrap(), None);
         let file = file(&dir, "a.B#c()");
         assert_eq!(file, dir.join("counterexamples/a.B_c__.txt"));
@@ -225,9 +238,22 @@ mod tests {
         std::fs::write(&file, "seed=1\nchoices=1/1\n").unwrap();
         std::fs::write(dir.join("counterexamples/a.lock"), "").unwrap();
         assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap().file, file);
-        assert_eq!(read_all(&dir).unwrap().len(), 1);
-        std::fs::write(dir.join("counterexamples/broken.txt"), "seed=1\n").unwrap();
-        assert!(read_all(&dir).is_err());
+        assert_eq!(read_all(&dir).unwrap().counterexamples.len(), 1);
+        let broken = dir.join("counterexamples/broken.txt");
+        std::fs::write(&broken, "seed=1\n").unwrap();
+        let found = read_all(&dir).unwrap();
+        assert_eq!(found.counterexamples.len(), 1);
+        assert_eq!(found.refused.len(), 1);
+        assert_eq!(found.refused[0].file, broken);
+        assert_eq!(
+            found.refused[0].to_string(),
+            format!(
+                "{}: isn't a counterexample: it needs a seed= and a choices= line",
+                broken.display()
+            )
+        );
+        std::fs::write(dir.join("counterexamples/not-text.txt"), [0xff, 0xfe]).unwrap();
+        assert_eq!(read_all(&dir).unwrap().refused.len(), 2);
         std::fs::write(&file, "").unwrap();
         assert!(read(&dir, "a.B#c()").is_err());
         std::fs::remove_dir_all(&dir).unwrap();

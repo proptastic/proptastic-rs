@@ -75,7 +75,8 @@ fn a_found_counterexample_has_one_id_in_its_file_and_its_event() {
         assert!(failed.rerun.unwrap().starts_with("proptastic run --only='"));
     }
     let all = counterexamples::read_all(&dir()).unwrap();
-    assert_eq!(all.len(), 2);
+    assert_eq!(all.counterexamples.len(), 2);
+    assert_eq!(all.refused, vec![]);
     assert_eq!(
         counterexamples::read(&dir(), "com.example.SortProperties#sortKeepsSize()").unwrap(),
         None

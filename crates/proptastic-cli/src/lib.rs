@@ -3,13 +3,15 @@
 //! tests, searching for longer with Ctrl-C handled, and pinning a counterexample as an
 //! `.example(…)` when a person says so.
 //!
-//! This is its front door: the five commands declared ([`declared`]), the line read as they say
+//! Its front door: the five commands declared ([`declared`]), the line read as they say
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
-//! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]). Each
-//! command's own work comes in the slices after this one; until then a command that reaches its
-//! project says so, and what to run instead.
+//! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
+//! `run` runs a Gradle build's properties ([`run`]), the ones it chose ([`select`]), and
+//! summarises them ([`summary`]). Each other command's own work comes in the slices after this
+//! one; until then a command that reaches its project says so, and what to run instead.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use tastic_cli::commands::Declaring;
 
@@ -17,6 +19,9 @@ pub mod declared;
 pub mod failure;
 pub mod line;
 pub mod project;
+pub mod run;
+pub mod select;
+pub mod summary;
 
 pub use declared::Proptastic;
 use failure::{Code, Failure};
@@ -31,27 +36,37 @@ pub struct Answer {
     pub exit: u8,
 }
 
-/// The environment a command reads, apart from the line: its variables.
+/// The environment a command reads, apart from the line: its variables, where it was typed, and
+/// whether its answer goes to a terminal.
 #[derive(Debug, Default)]
 pub struct Environment {
     variables: BTreeMap<String, String>,
+    /// The directory it was typed in, from which a command it prints is written.
+    pub cwd: PathBuf,
+    /// Whether stdout is a terminal.
+    pub terminal: bool,
 }
 
 impl Environment {
     /// The process's own.
     pub fn of_process() -> Environment {
+        use std::io::IsTerminal as _;
         Environment {
             variables: std::env::vars().collect(),
+            cwd: std::env::current_dir().unwrap_or_default(),
+            terminal: std::io::stdout().is_terminal(),
         }
     }
 
-    /// Just these, for a test.
+    /// Just these, for a test, typed in the process's directory, not at a terminal.
     pub fn with(variables: &[(&str, &str)]) -> Environment {
         Environment {
             variables: variables
                 .iter()
                 .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
                 .collect(),
+            cwd: std::env::current_dir().unwrap_or_default(),
+            terminal: false,
         }
     }
 
@@ -111,7 +126,37 @@ fn command(
     let words = project::words(line).map_err(|failure| (failure, None))?;
     let project = project::find(&words.dir, line.value("edition"), args)
         .map_err(|failure| (failure, None))?;
+    if line.command.name == "run" && project.host == Host::Gradle {
+        let said = run::Said {
+            format: format_asked(args, environment).unwrap_or(if environment.terminal {
+                "full"
+            } else {
+                "concise"
+            }),
+            color: colored(line, environment),
+        };
+        return run::gradle(line, &project, environment, args, said)
+            .map_err(|failure| (failure, Some("java")));
+    }
     Err((not_built(line, &project), Some("java")))
+}
+
+/// Whether proptastic's own answer is in colour: as `--color` or `PROPTASTIC_COLOR` says, else
+/// with `FORCE_COLOR`, else on a terminal that isn't `dumb` without `NO_COLOR`.
+fn colored(line: &Line, environment: &Environment) -> bool {
+    let asked = line
+        .value("color")
+        .or_else(|| environment.get("PROPTASTIC_COLOR"));
+    match asked {
+        Some("always") => true,
+        Some("never") => false,
+        _ => {
+            environment.get("FORCE_COLOR").is_some()
+                || (environment.terminal
+                    && environment.get("NO_COLOR").is_none()
+                    && environment.get("TERM") != Some("dumb"))
+        }
+    }
 }
 
 /// The variables `line`'s command reads, checked before anything runs: a value proptastic can't
@@ -149,8 +194,8 @@ fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
     Ok(())
 }
 
-/// A command whose own work isn't built yet, said honestly: what it will do, and for `run`, the
-/// build's own command, which runs the properties today.
+/// A command whose own work isn't built yet, said honestly: what it will do, and for `run` on
+/// Maven, the build's own command, which runs the properties today.
 fn not_built(line: &Line, project: &Project) -> Failure {
     let name = line.command.name;
     let lead = format!(

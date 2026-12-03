@@ -47,9 +47,9 @@ fn the_version_and_the_help_are_on_stdout() {
 }
 
 #[test]
-fn run_in_a_java_project_says_its_not_built_and_what_runs_the_properties_today() {
-    let dir = project("gradle", &["settings.gradle.kts", "gradlew"]);
-    let shown = dir.display().to_string();
+fn run_on_maven_says_its_not_built_and_what_runs_the_properties_today() {
+    let maven = project("maven", &["pom.xml"]);
+    let shown = maven.display().to_string();
     let said = proptastic(&["run", &shown, "--seed=0x5eed"], &[]);
     assert_eq!(said.status.code(), Some(2));
     assert_eq!(text(&said.stdout), "");
@@ -58,17 +58,21 @@ fn run_in_a_java_project_says_its_not_built_and_what_runs_the_properties_today()
         format!(
             "proptastic: proptastic run isn't built yet: it comes with proptastic for Java 1.0, \
              and this proptastic only reads the command line. Until then, run the properties as \
-             the build runs its tests, in {shown}:\n  ./gradlew test\n"
+             the build runs its tests, in {shown}:\n  mvn test\n"
         )
     );
-    let maven = project("maven", &["pom.xml"]);
-    let said = proptastic(&["run", &maven.display().to_string()], &[]);
-    assert!(text(&said.stderr).ends_with(":\n  mvn test\n"));
-    let explain = proptastic(&["explain", &shown], &[("PROPTASTIC_FORMAT", "jsonl")]);
+    std::fs::write(maven.join("mvnw"), "").unwrap();
+    let said = proptastic(&["run", &shown], &[]);
+    assert!(text(&said.stderr).ends_with(":\n  ./mvnw test\n"));
+    let gradle = project("gradle", &["settings.gradle.kts", "gradlew"]);
+    let explain = proptastic(
+        &["explain", &gradle.display().to_string()],
+        &[("PROPTASTIC_FORMAT", "jsonl")],
+    );
     let event: serde_json::Value = serde_json::from_str(text(&explain.stdout).trim()).unwrap();
     assert_eq!(event["code"], "other");
     assert_eq!(event["edition"], "java");
-    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(gradle).ok();
     std::fs::remove_dir_all(maven).ok();
 }
 

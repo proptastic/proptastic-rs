@@ -29,6 +29,9 @@ pub enum Code {
     Internal,
     EditionNotReleased,
     WhichEdition,
+    UnknownProperty,
+    NoPropertyAt,
+    HostFailed,
 }
 
 impl Code {
@@ -49,6 +52,9 @@ impl Code {
         Code::Internal,
         Code::EditionNotReleased,
         Code::WhichEdition,
+        Code::UnknownProperty,
+        Code::NoPropertyAt,
+        Code::HostFailed,
     ];
 
     /// As the event and the errors page write it: `no-project`.
@@ -68,14 +74,18 @@ impl Code {
             Code::Internal => "internal",
             Code::EditionNotReleased => "edition-not-released",
             Code::WhichEdition => "which-edition",
+            Code::UnknownProperty => "unknown-property",
+            Code::NoPropertyAt => "no-property-at",
+            Code::HostFailed => "host-failed",
         }
     }
 
-    /// The status a failure with this code exits with: 4 for proptastic's own bug, 2 for every
-    /// other code it raises so far.
+    /// The status a failure with this code exits with: 4 for proptastic's own bug, 3 for a build
+    /// that failed before any property did, 2 for every other code it raises so far.
     pub fn exit(self) -> u8 {
         match self {
             Code::Internal => 4,
+            Code::HostFailed => 3,
             _ => 2,
         }
     }
@@ -206,9 +216,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bug_in_proptastic_exits_4() {
+    fn only_a_bug_in_proptastic_exits_4_and_only_a_failed_build_3() {
         for code in Code::ALL {
-            let exit = if *code == Code::Internal { 4 } else { 2 };
+            let exit = match code {
+                Code::Internal => 4,
+                Code::HostFailed => 3,
+                _ => 2,
+            };
             assert_eq!(code.exit(), exit, "{}", code.name());
         }
     }

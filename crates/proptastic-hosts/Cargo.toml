@@ -1,0 +1,17 @@
+[package]
+name = "proptastic-hosts"
+description = "How proptastic's CLI runs a project's tests on its build tool: the command, the properties it selects, the settings it passes, and the exit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+# Not on crates.io until Brian says so: releases go to GitHub.
+publish = false
+
+[dependencies]
+proptastic-files = { path = "../proptastic-files" }
+
+[lints]
+workspace = true

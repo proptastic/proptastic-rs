@@ -1,0 +1,260 @@
+//! Which properties a run runs: every one the manifests have, or those `--only` and `--at` name,
+//! each by its exact id in its host's form (decision 50). `--only` also takes the name a failure's
+//! header prints, `SortTest#sortKeepsSize`, or the method's name alone, when exactly one property
+//! has it; `--at` takes the line its `forAll` is on. A name or line that matches nothing is an
+//! error with the one close name or the lines that have one, never a run of nothing that passes.
+
+use proptastic_files::manifest::Property;
+use proptastic_hosts::{Module, quoted};
+use tastic_output::similar;
+
+use crate::failure::{Code, Failure};
+
+/// A property the manifests have, and the module whose manifest it's in.
+pub type Known = (Module, Property);
+
+/// The properties `only` and `at` name among `known`, in the order they're named, each once;
+/// every one of `known` when neither names any. `args` is the line as typed, to write it again.
+pub fn chosen<'a>(
+    known: &'a [Known],
+    only: &[&str],
+    at: &[&str],
+    args: &[String],
+) -> Result<Vec<&'a Known>, Failure> {
+    if only.is_empty() && at.is_empty() {
+        return Ok(known.iter().collect());
+    }
+    if known.is_empty() {
+        return Err(none_registered(only, at, args));
+    }
+    let mut chosen: Vec<&Known> = Vec::new();
+    for name in only {
+        for found in named(known, name, args)? {
+            if !chosen.iter().any(|had| std::ptr::eq(*had, found)) {
+                chosen.push(found);
+            }
+        }
+    }
+    for line in at {
+        for found in at_line(known, line, args)? {
+            if !chosen.iter().any(|had| std::ptr::eq(*had, found)) {
+                chosen.push(found);
+            }
+        }
+    }
+    Ok(chosen)
+}
+
+/// The name a failure's header gives `property`: its class's own name and its method,
+/// `SortTest#sortKeepsSize`.
+pub fn header(property: &Property) -> String {
+    let class = property
+        .class
+        .rsplit(['.', '$'])
+        .next()
+        .unwrap_or(&property.class);
+    format!("{class}#{}", property.method)
+}
+
+/// The properties `name` names: by exact id, else by its header's name or its method's.
+fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a Known>, Failure> {
+    let exact: Vec<&Known> = known.iter().filter(|(_, p)| p.id == name).collect();
+    if !exact.is_empty() {
+        return Ok(exact);
+    }
+    let called: Vec<&Known> = known
+        .iter()
+        .filter(|(_, p)| header(p) == name || p.method == name)
+        .collect();
+    match called.as_slice() {
+        [] => Err(unknown(known, name, args)),
+        [one] => Ok(vec![*one]),
+        several => Err(several_called(several, name, args)),
+    }
+}
+
+/// No property is called `name`: the one close name, as typed in the line again; else the ids.
+fn unknown(known: &[Known], name: &str, args: &[String]) -> Failure {
+    let names: Vec<String> = known
+        .iter()
+        .flat_map(|(_, p)| [p.id.clone(), header(p), p.method.clone()])
+        .collect();
+    let close = similar::closest(name, names.iter().map(String::as_str));
+    let said = format!("there's no property {name}.");
+    match close.and_then(|close| again(args, name, close).map(|line| (close, line))) {
+        Some((close, line)) => {
+            Code::UnknownProperty.with(format!("{said} There's one called {close}.\n{line}"))
+        }
+        None => Code::UnknownProperty.with(format!(
+            "{said} The properties proptastic knows here: {}.",
+            listed(known.iter().map(|(_, p)| p.id.as_str()))
+        )),
+    }
+}
+
+/// `name` is more than one property's: each, and the line again with the first's id.
+fn several_called(several: &[&Known], name: &str, args: &[String]) -> Failure {
+    let ids: Vec<&str> = several.iter().map(|(_, p)| p.id.as_str()).collect();
+    let said = format!(
+        "{name} is the name of {} properties: {}. Name one by its id",
+        ids.len(),
+        listed(ids.iter().copied())
+    );
+    match ids.first().and_then(|first| again(args, name, first)) {
+        Some(line) => Code::UnknownProperty.with(format!("{said}:\n{line}")),
+        None => Code::UnknownProperty.with(format!("{said}.")),
+    }
+}
+
+/// The properties whose `forAll` is on the line `typed`, `PATH:LINE`: a path ending in the one
+/// the manifest has, `src/test/java/com/example/SortTest.java` for `com/example/SortTest.java`.
+fn at_line<'a>(
+    known: &'a [Known],
+    typed: &str,
+    args: &[String],
+) -> Result<Vec<&'a Known>, Failure> {
+    let (path, line) = place(typed);
+    let in_file: Vec<&Known> = known
+        .iter()
+        .filter(|(_, p)| p.at.as_ref().is_some_and(|at| same_file(&path, &at.path)))
+        .collect();
+    let on_line: Vec<&Known> = in_file
+        .iter()
+        .copied()
+        .filter(|(_, p)| p.at.as_ref().is_some_and(|at| at.line == line))
+        .collect();
+    if on_line.is_empty() {
+        return Err(no_property_at(known, &in_file, typed, args));
+    }
+    Ok(on_line)
+}
+
+/// No `forAll` on `line` of `path`: the lines of that file that have one, and the line again with
+/// the nearest; or, when the file has none, the files that do.
+fn no_property_at(known: &[Known], in_file: &[&Known], typed: &str, args: &[String]) -> Failure {
+    let (path, line) = place(typed);
+    let mut lines: Vec<u32> = in_file
+        .iter()
+        .filter_map(|(_, p)| p.at.as_ref().map(|at| at.line))
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let Some(nearest) = lines.iter().copied().min_by_key(|had| had.abs_diff(line)) else {
+        let mut files: Vec<&str> = known
+            .iter()
+            .filter_map(|(_, p)| p.at.as_ref().map(|at| at.path.as_str()))
+            .collect();
+        files.sort_unstable();
+        files.dedup();
+        let had = if files.is_empty() {
+            "No property here says where its forAll is.".to_string()
+        } else {
+            format!("The files with one: {}.", listed(files.into_iter()))
+        };
+        return Code::NoPropertyAt.with(format!("no property's forAll is in {path}. {had}"));
+    };
+    let said = format!("no property's forAll is on line {line} of {path}.");
+    let there = match lines.as_slice() {
+        [one] => format!("There's one on line {one}"),
+        many => format!(
+            "There are forAll calls on lines {}",
+            listed(
+                many.iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str)
+            )
+        ),
+    };
+    let instead = format!(
+        "{}:{nearest}",
+        typed.rsplit_once(':').map_or(typed, |(p, _)| p)
+    );
+    match again(args, typed, &instead) {
+        Some(again) => Code::NoPropertyAt.with(format!("{said} {there}:\n{again}")),
+        None => Code::NoPropertyAt.with(format!("{said} {there}.")),
+    }
+}
+
+/// Whether `typed` and the manifest's `path` are one file: one ends with the other, on a
+/// directory's boundary, as `src/test/java/com/example/SortTest.java` and `SortTest.java` both
+/// name `com/example/SortTest.java`.
+fn same_file(typed: &str, path: &str) -> bool {
+    let within = |long: &str, short: &str| long == short || long.ends_with(&format!("/{short}"));
+    within(typed, path) || within(path, typed)
+}
+
+/// `PATH:LINE`'s path, with `/` between its directories, and its line.
+fn place(typed: &str) -> (String, u32) {
+    let (path, line) = typed.rsplit_once(':').unwrap_or((typed, ""));
+    (path.replace('\\', "/"), line.parse().unwrap_or(0))
+}
+
+/// `--only` or `--at` before any manifest: proptastic learns the properties on a first run.
+fn none_registered(only: &[&str], at: &[&str], args: &[String]) -> Failure {
+    let named = only.first().or(at.first()).copied().unwrap_or_default();
+    let mut bare: Vec<String> = Vec::new();
+    let mut skip = false;
+    for arg in args {
+        let option = arg.starts_with("--only") || arg.starts_with("--at");
+        if skip || option {
+            skip = option && !arg.contains('=');
+            continue;
+        }
+        bare.push(word(arg));
+    }
+    Code::UnknownProperty.with(format!(
+        "there's no property {named} yet: proptastic learns which tests are properties on a \
+         first run, which runs every test. To run them all, and register them:\n  proptastic {}",
+        bare.join(" ")
+    ))
+}
+
+/// The line `args` again, the word `typed` given as `instead`, either a word of its own or after
+/// an option's `=`; each word quoted for a shell where it needs it. `None` when it isn't there.
+fn again(args: &[String], typed: &str, instead: &str) -> Option<String> {
+    let at = args.iter().position(|arg| {
+        arg == typed || arg.split_once('=').is_some_and(|(_, value)| value == typed)
+    })?;
+    let words: Vec<String> = args
+        .iter()
+        .enumerate()
+        .map(|(index, arg)| match arg.split_once('=') {
+            _ if index != at => word(arg),
+            Some((option, _)) if arg != typed => format!("{option}={}", quoted(instead)),
+            _ => quoted(instead),
+        })
+        .collect();
+    Some(format!("  proptastic {}", words.join(" ")))
+}
+
+/// `arg` as a shell reads it as typed: an option's value quoted after its `=`, `--only='A#b()'`,
+/// as a failure's rerun line has it; else the word.
+fn word(arg: &str) -> String {
+    match arg.split_once('=') {
+        Some((option, value)) if option.starts_with("--") => format!("{option}={}", quoted(value)),
+        _ => quoted(arg),
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`; past ten, the first ten and how many more.
+fn listed<'a>(items: impl Iterator<Item = &'a str>) -> String {
+    let items: Vec<&str> = items.collect();
+    let (shown, more) = if items.len() > 10 {
+        (&items[..10], items.len() - 10)
+    } else {
+        (&items[..], 0)
+    };
+    let mut text = match shown.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => shown.join(""),
+    };
+    if more > 0 {
+        text = format!("{}, and {more} more", shown.join(", "));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests;
