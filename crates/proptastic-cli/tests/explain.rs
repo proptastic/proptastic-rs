@@ -215,8 +215,9 @@ fn a_failure_says_its_counterexample_and_what_to_run_to_keep_it() {
 #[test]
 fn a_property_with_no_last_run_runs_once_alone() {
     let dir = project("unrun");
-    let event =
-        dir.join("build/proptastic/events/calendar.CalendarTest#everyMonthHasAtLeast28Days__.json");
+    let event = dir.join(
+        "build/proptastic/events/calendar.CalendarTest_everyMonthHasAtLeast28Days__-54d4a378.json",
+    );
     std::fs::remove_file(&event).unwrap();
     let fake = fixture().join("files");
     let card = proptastic(

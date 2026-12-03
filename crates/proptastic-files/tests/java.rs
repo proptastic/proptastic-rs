@@ -3,7 +3,9 @@
 //! own, made at proptastic 292e4a4 by `tests/fixtures/java/SortProperties.java`, run by Gradle
 //! with `PROPTASTIC_COMMANDS=proptastic` and `PROPTASTIC_CORPUS_RECORD=true`: one property
 //! passes, one passes on its examples alone, one fails on a pinned example, and two find a
-//! counterexample, one of them keeping its corpus under its own `.id`.
+//! counterexample, one of them keeping its corpus under its own `.id`. Each file and folder named
+//! after a property was renamed, its contents as they were, to the name the library gives it since
+//! the contract's decision 90 ([`proptastic_files::name`]).
 
 use std::path::PathBuf;
 

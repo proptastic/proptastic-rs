@@ -1,7 +1,7 @@
 //! The events, `proptastic.events/v1`: each property's last event, one JSON line, in
-//! `events/<property>.json` in proptastic's directory, replaced by the next run's. The library
-//! writes `property-passed` and `property-failed`; the CLI writes `run-failed` as the last line of
-//! its output, which is read here too, for the tests and for a tool reading the CLI.
+//! `events/<name>.json` in proptastic's directory ([`crate::name`]), replaced by the next run's.
+//! The library writes `property-passed` and `property-failed`; the CLI writes `run-failed` as the
+//! last line of its output, which is read here too, for the tests and for a tool reading the CLI.
 //!
 //! Each of the library's events is stamped with its run, 16 hex digits the test process draws
 //! once, and when the property started. An event is the CLI's run's when it started at or after
@@ -252,8 +252,8 @@ impl Event {
 
 /// The event's file of the property whose exact id is `property`, in proptastic's directory `dir`.
 pub fn file(dir: &Path, property: &str) -> PathBuf {
-    let name = crate::file_name(property, &['.', '_', '#', '-']);
-    dir.join(DIR).join(format!("{name}.json"))
+    dir.join(DIR)
+        .join(format!("{}.json", crate::name(property)))
 }
 
 /// The last event of the property whose exact id is `property`, `None` when it has none.
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(read_all(&dir).unwrap(), vec![]);
         assert_eq!(read(&dir, "a.B#c()").unwrap(), None);
         let file = file(&dir, "a.B#c()");
-        assert_eq!(file, dir.join("events/a.B#c__.json"));
+        assert_eq!(file, dir.join("events/a.B_c__-934498b3.json"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, format!("{PASSED}\n")).unwrap();
         std::fs::write(dir.join("events/notes.txt"), "not an event").unwrap();

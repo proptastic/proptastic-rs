@@ -220,10 +220,12 @@ fn the_fixtures_reach_every_field_the_schema_has() {
 #[test]
 fn closing_the_schema_turns_away_a_field_or_reason_it_doesnt_know() {
     let validator = validator("events");
-    let mut extra = json(&java().join("events/com.example.SortProperties#sortKeepsSize__.json"));
+    let mut extra =
+        json(&java().join("events/com.example.SortProperties_sortKeepsSize__-f666ef52.json"));
     extra["howSure"]["later"] = Value::Bool(true);
     assert!(!errors(&validator, &extra).is_empty());
-    let mut extra = json(&java().join("events/com.example.SortProperties#sortKeepsSize__.json"));
+    let mut extra =
+        json(&java().join("events/com.example.SortProperties_sortKeepsSize__-f666ef52.json"));
     extra["later"] = Value::Bool(true);
     assert!(!errors(&validator, &extra).is_empty());
     let later = here().join("tests/fixtures/unknown/a-later-reason.json");

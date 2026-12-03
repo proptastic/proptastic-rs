@@ -1,6 +1,7 @@
-//! The counterexamples, `counterexamples/<property>.txt` in proptastic's directory: the one a
-//! property's last run saved, replayed first next time, and deleted once the property passes or
-//! the example is pinned. The library writes one file a property:
+//! The counterexamples, `counterexamples/<name>.txt` in proptastic's directory, the name the
+//! property's [`crate::name`]: the one a property's last run saved, replayed first next time, and
+//! deleted once the property passes or the example is pinned. The library writes one file a
+//! property:
 //!
 //! ```text
 //! id=c4f1a2b9e
@@ -52,8 +53,7 @@ impl Counterexample {
 /// The counterexample's file of the property whose exact id is `property`, in proptastic's
 /// directory `dir`.
 pub fn file(dir: &Path, property: &str) -> PathBuf {
-    let name = crate::file_name(property, &['.', '_', '-']);
-    dir.join(DIR).join(format!("{name}.txt"))
+    dir.join(DIR).join(format!("{}.txt", crate::name(property)))
 }
 
 /// The counterexample saved for the property whose exact id is `property`, `None` when there's
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(read_all(&dir).unwrap(), Saved::default());
         assert_eq!(read(&dir, "a.B#c()").unwrap(), None);
         let file = file(&dir, "a.B#c()");
-        assert_eq!(file, dir.join("counterexamples/a.B_c__.txt"));
+        assert_eq!(file, dir.join("counterexamples/a.B_c__-934498b3.txt"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "seed=1\nchoices=1/1\n").unwrap();
         std::fs::write(dir.join("counterexamples/a.lock"), "").unwrap();

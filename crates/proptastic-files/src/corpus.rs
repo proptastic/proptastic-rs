@@ -69,9 +69,10 @@ impl Entry {
     }
 }
 
-/// The directory of the property whose corpus key is `key`, under the corpus `root`.
+/// The directory of the property whose corpus key is `key`, under the corpus `root`: its
+/// [`crate::name`], safe on every system and no other key's.
 pub fn dir(root: &Path, key: &str) -> PathBuf {
-    root.join(crate::file_name(key, &['.', '_', '#', '-']))
+    root.join(crate::name(key))
 }
 
 /// The fingerprint of domains of `shape`, as the manifest's `domains` gives it: the first 16 hex
@@ -210,7 +211,7 @@ mod tests {
     fn a_directory_is_named_by_its_key() {
         assert_eq!(
             dir(Path::new("c"), "com.example.A#b(int)"),
-            Path::new("c/com.example.A#b_int_")
+            Path::new("c/com.example.A_b_int_-5561a283")
         );
     }
 
