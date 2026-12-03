@@ -62,6 +62,11 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   (`pin-not-compiling`); `--propose` into `.proptastic/proposals.yaml` with all it takes to pin
   after a clean, `--accept`, `--remove` and `--prune`. With `CI` set it pins nothing
   (`ci-refused`).
+- `corpus.rs` shows each property's inputs kept, the stale ones and the orphans with their likely
+  cause; `--merge` copies another corpus's entries in by name; `--prune` drops the orphans, runs
+  the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
+  those that still decode and drops the rest, keeps a minimal cover from mutastic's record
+  (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries.
 
 ## The hosts
 

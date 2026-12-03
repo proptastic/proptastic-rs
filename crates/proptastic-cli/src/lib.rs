@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use tastic_cli::commands::Declaring;
 
+pub mod corpus;
 pub mod declared;
 pub mod example;
 pub mod explain;
@@ -161,6 +162,14 @@ fn command(
             words: &words,
             project: &project,
             environment,
+            color,
+        }),
+        "corpus" => corpus::corpus(&corpus::Asked {
+            line,
+            words: &words,
+            project: &project,
+            environment,
+            args,
             color,
         }),
         _ => Err(not_built(line)),

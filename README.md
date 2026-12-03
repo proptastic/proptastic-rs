@@ -17,8 +17,9 @@ each command's help are written from them, a mistyped line gets the family's err
 `run-failed` event under `--format=agent` or `jsonl`), and a directory is routed to its edition by
 its build files. `proptastic run` runs a Gradle or Maven build's properties, as
 [docs/run.md](docs/run.md) shows, `proptastic explain` says what a run knows of each, as [docs/explain.md](docs/explain.md) shows,
-and `proptastic example` keeps a counterexample as an `.example(…)`, as
-[docs/example.md](docs/example.md) shows; the other commands say their own work isn't built yet. Nothing
+`proptastic example` keeps a counterexample as an `.example(…)`, as
+[docs/example.md](docs/example.md) shows, and `proptastic corpus` shows, merges and prunes the
+inputs kept, as [docs/corpus.md](docs/corpus.md) shows; `fuzz` says its own work isn't built yet. Nothing
 here is released or promised.
 
 ## What it will do
