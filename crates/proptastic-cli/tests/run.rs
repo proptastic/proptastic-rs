@@ -92,6 +92,14 @@ fn proptastic(dir: &Path, args: &[&str], run: Option<&str>, env: &[(&str, &str)]
     command.output().unwrap()
 }
 
+/// Each line of `stdout` as JSON.
+fn json_lines(stdout: &[u8]) -> Vec<serde_json::Value> {
+    text(stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -112,6 +120,7 @@ fn documented(name: &str, now: &str) {
     let marker = format!("<!-- output: {name} -->\n```text\n");
     let start = text.find(&marker).unwrap_or_else(|| panic!("no {marker}")) + marker.len();
     let end = start + text[start..].find("```\n").unwrap();
+    let now = &masked(now);
     if &text[start..end] == now {
         return;
     }
@@ -121,6 +130,20 @@ fn documented(name: &str, now: &str) {
         "docs/run.md's {name} isn't what proptastic run prints now (just docs-output):\n{now}"
     );
     std::fs::write(&page, format!("{}{now}{}", &text[..start], &text[end..])).unwrap();
+}
+
+/// `text` with the agent fence's random token as `0badc0de`, so a page can show it.
+fn masked(text: &str) -> String {
+    let mut out = text.to_string();
+    for marker in ["<<proptastic-data ", "<<end proptastic-data "] {
+        let mut from = 0;
+        while let Some(at) = out[from..].find(marker) {
+            let token = from + at + marker.len();
+            out.replace_range(token..token + 8, "0badc0de");
+            from = token;
+        }
+    }
+    out
 }
 
 /// The quickstart's three runs, as the docs show them: the first registers the property and
@@ -187,9 +210,20 @@ fn concise_leaves_out_the_passes_and_jsonl_prints_the_events() {
     );
     assert_eq!(jsonl.status.code(), Some(0));
     assert_eq!(text(&jsonl.stderr), "", "the build's output is kept back");
-    let event: serde_json::Value = serde_json::from_str(text(&jsonl.stdout).trim()).unwrap();
-    assert_eq!(event["reason"], "property-passed");
-    assert_eq!(event["started"], "2999-01-01T00:00:00.000Z");
+    let events = json_lines(&jsonl.stdout);
+    let reasons: Vec<&str> = events
+        .iter()
+        .map(|e| e["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(reasons, ["run-started", "property-passed", "run-finished"]);
+    assert_eq!(
+        events[0]["command"],
+        "./gradlew test --rerun --tests SortTest.sortKeepsSize"
+    );
+    assert_eq!(events[0]["host"], "gradle");
+    assert_eq!(events[1]["started"], "2999-01-01T00:00:00.000Z");
+    assert_eq!(events[2]["passed"], 1);
+    assert_eq!(events[2]["exitCode"], 0);
     let colored = proptastic(
         &dir,
         &["run", "--color=always"],
@@ -214,7 +248,10 @@ fn a_build_that_fails_before_any_property_is_host_failed() {
          lines:\n  > Task :test\n  BUILD FAILED\nTo see why, run it as proptastic did:\n  \
          ./gradlew test --rerun\n"
     );
-    let event: serde_json::Value = serde_json::from_str(text(&said.stdout).trim()).unwrap();
+    let events = json_lines(&said.stdout);
+    assert_eq!(events[0]["reason"], "run-started");
+    assert!(events[0]["chosen"].is_null(), "a first run runs every test");
+    let event = events.last().unwrap();
     assert_eq!(event["code"], "host-failed");
     assert_eq!(event["exitCode"], 3);
     assert_eq!(event["help"][0]["command"], "./gradlew test --rerun");
@@ -424,7 +461,25 @@ fn a_class_surefire_doesnt_include_is_named_with_its_include() {
         Some("sample-maven/only"),
         &[],
     );
-    assert!(text(&warned.stderr).starts_with("proptastic: Surefire didn't run Checks"));
+    let finished = json_lines(&warned.stdout).pop().unwrap();
+    assert!(
+        finished["warnings"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("Surefire didn't run Checks"),
+        "{finished}"
+    );
+    let agent = proptastic(
+        &dir,
+        &["run", "--format=agent"],
+        Some("sample-maven/only"),
+        &[],
+    );
+    assert!(
+        text(&agent.stdout).contains("\nnote: Surefire didn't run Checks"),
+        "{}",
+        text(&agent.stdout)
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -442,5 +497,64 @@ fn a_maven_build_with_no_wrapper_and_no_maven_is_said() {
         "{}",
         text(&said.stderr)
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The sample-maven's first run, as a coding agent reads it: the verdict, the rules, and the
+/// failure fenced as data with what to run.
+#[test]
+fn an_agent_reads_the_sample_mavens_first_run_as_the_docs_show() {
+    let dir = maven("agent", "<project/>\n");
+    let failing = [("FAKE_EXIT", "1"), ("FAKE_SAYS", "FAILURE")];
+    let said = proptastic(
+        &dir,
+        &["run", "--format=agent"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    assert_eq!(said.status.code(), Some(1), "{}", text(&said.stderr));
+    assert_eq!(text(&said.stderr), "", "the build's output is kept back");
+    documented("maven-agent", &text(&said.stdout));
+    let by_variable = proptastic(
+        &dir,
+        &["run"],
+        Some("sample-maven/first"),
+        &[("PROPTASTIC_AGENT", "1"), ("FAKE_EXIT", "1")],
+    );
+    assert!(text(&by_variable.stdout).starts_with("proptastic: FAIL · 1 failed, 4 passed"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A pom whose Surefire sets `proptastic.tries=1000` beats `--tries=50`, and the run says so, from
+/// a real run's manifest.
+#[test]
+fn the_builds_own_setting_beating_an_option_is_said_as_the_docs_show() {
+    let dir = maven("override", "<project/>\n");
+    let files = dir.join("target/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    let manifest = fixtures().join("sample-maven/override/properties.json");
+    std::fs::copy(manifest, files.join("properties.json")).unwrap();
+    let asked = [
+        "run",
+        "--only=reversesTwice",
+        "--only=sortsAsTheJdkDoes",
+        "--tries=50",
+        "--format=full",
+    ];
+    let said = proptastic(&dir, &asked, Some("sample-maven/override"), &[]);
+    assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
+    documented("maven-override", &text(&said.stdout));
+    assert_eq!(lines(dir.join("host-env.txt"))[3], "50");
+    let jsonl = proptastic(
+        &dir,
+        &["run", "--only=reversesTwice", "--replay", "--format=jsonl"],
+        Some("sample-maven/override"),
+        &[],
+    );
+    let finished = json_lines(&jsonl.stdout).pop().unwrap();
+    assert_eq!(finished["overridden"][0]["setting"], "tries");
+    assert_eq!(finished["overridden"][0]["option"], "--replay");
+    assert_eq!(finished["overridden"][0]["ran"], "1000");
+    assert_eq!(finished["overridden"][0]["by"], "build");
     std::fs::remove_dir_all(dir).ok();
 }

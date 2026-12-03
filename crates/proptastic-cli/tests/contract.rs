@@ -543,3 +543,119 @@ fn each_choices_example_is_read_and_written_back_and_each_refused_text_refused()
         assert_eq!(corpus::entry("refused", &entry), None, "{given:?}");
     }
 }
+
+/// A Maven build whose stand-in wrapper writes what `sample-maven`'s first real run wrote, as if it
+/// ran now, and fails as that run did: its directory.
+#[cfg(unix)]
+fn replayed(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("proptastic-formats-{}-{name}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let run = repository().join("crates/proptastic-cli/tests/fixtures/sample-maven/first");
+    let wrapper = format!(
+        "#!/bin/sh\nmkdir -p target/proptastic\ncp -R '{}'/. target/proptastic/\n\
+         for e in target/proptastic/events/*.json; do\n  \
+         sed 's/\"started\":\"[^\"]*\"/\"started\":\"2999-01-01T00:00:00.000Z\"/' \"$e\" > \"$e.new\"\n  \
+         mv \"$e.new\" \"$e\"\ndone\nexit 1\n",
+        run.display()
+    );
+    written(&dir.join("pom.xml"), "<project/>\n");
+    written(&dir.join("mvnw"), &wrapper);
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// `run --format=agent` on the sample's first run, line by line, as `output.agent`'s head, an
+/// entry for each failure and its tail say; and a pass as `passed` says, without rules or fence.
+#[test]
+#[cfg(unix)]
+fn the_agent_format_is_the_contracts() {
+    let agent = &contract()["output"]["agent"];
+    let dir = replayed("agent");
+    let args = vec![
+        "run".to_string(),
+        dir.display().to_string(),
+        "--format=agent".to_string(),
+    ];
+    let run = proptastic(&args, &[]);
+    assert_eq!(run.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    let lines: Vec<&str> = stdout.lines().collect();
+    let mut at = follows(&lines, 0, &agent["head"], &stdout);
+    let mut entries = 0;
+    while lines.get(at).is_some_and(|line| line.is_empty()) {
+        at = follows(&lines, at, &agent["entry"], &stdout);
+        entries += 1;
+    }
+    at = follows(&lines, at, &agent["tail"], &stdout);
+    assert_eq!(at, lines.len(), "nothing after the fence: {stdout}");
+    assert_eq!(entries, 1, "one failure, one entry: {stdout}");
+    let head: Vec<&str> = agent["passed"]["head"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(text)
+        .collect();
+    let passed: Vec<Value> = agent["head"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|part| head.contains(&text(&part["name"])))
+        .cloned()
+        .collect();
+    let pass = "proptastic: PASS · 0 failed, 1 passed of 1 property\nran: ./mvnw test\n";
+    let pass_lines: Vec<&str> = pass.lines().collect();
+    assert_eq!(follows(&pass_lines, 0, &Value::Array(passed), pass), 2);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Every line `run --format=jsonl` writes is an event of the schema, `run-started` first and
+/// `run-finished` last.
+#[test]
+#[cfg(unix)]
+fn every_line_of_jsonl_is_an_event_the_schema_describes() {
+    let dir = replayed("jsonl");
+    let args = vec![
+        "run".to_string(),
+        dir.display().to_string(),
+        "--format=jsonl".to_string(),
+    ];
+    let run = proptastic(&args, &[]);
+    assert_eq!(run.status.code(), Some(1));
+    let events = events_schema();
+    let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    let reasons: Vec<String> = stdout
+        .lines()
+        .map(|line| {
+            let event: Value = serde_json::from_str(line).unwrap();
+            let wrong: Vec<String> = events.iter_errors(&event).map(|e| e.to_string()).collect();
+            assert!(wrong.is_empty(), "{event}: {wrong:#?}");
+            text(&event["reason"]).to_string()
+        })
+        .collect();
+    assert_eq!(reasons.first().map(String::as_str), Some("run-started"));
+    assert_eq!(reasons.last().map(String::as_str), Some("run-finished"));
+    assert_eq!(reasons.len(), 7, "{stdout}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The lines of `lines` from `at` that `parts` describe, each a pattern with how often it repeats
+/// (`?`, `*`, `+`, or once): where the next line after them is.
+fn follows(lines: &[&str], mut at: usize, parts: &Value, all: &str) -> usize {
+    for part in parts.as_array().unwrap() {
+        let pattern = Regex::new(text(&part["pattern"])).unwrap();
+        let name = text(&part["name"]);
+        let (least, most) = match part["repeat"].as_str() {
+            Some("?") => (0, 1),
+            Some("*") => (0, usize::MAX),
+            Some("+") => (1, usize::MAX),
+            _ => (1, 1),
+        };
+        let mut seen = 0;
+        while seen < most && lines.get(at).is_some_and(|line| pattern.is_match(line)) {
+            at += 1;
+            seen += 1;
+        }
+        assert!(seen >= least, "{name} at line {}: {all}", at + 1);
+    }
+    at
+}

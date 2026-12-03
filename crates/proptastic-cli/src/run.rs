@@ -18,7 +18,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use proptastic_files::events::{self, Event};
-use proptastic_files::manifest;
+use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
@@ -31,6 +31,7 @@ use crate::project::{self, Project};
 use crate::select::{self, Known};
 use crate::summary::{self, Report, Style};
 use crate::{Answer, Environment};
+use crate::{formats, overridden};
 
 /// How the run's answer is written: `--format`'s, and whether it's in colour.
 #[derive(Debug, Clone, Copy)]
@@ -61,6 +62,7 @@ pub fn run(
         environment,
         args,
         said,
+        project,
     };
     match project.host {
         project::Host::Gradle => {
@@ -87,6 +89,7 @@ struct Asked<'a> {
     environment: &'a Environment,
     args: &'a [String],
     said: Said<'a>,
+    project: &'a Project,
 }
 
 /// Runs the properties `asked` chooses on `host`; `warned` says what's worth a warning of the
@@ -101,6 +104,7 @@ fn hosted(
         environment,
         args,
         said,
+        ..
     } = *asked;
     let variables = variables(line)?;
     let known = known(&host.registered())?;
@@ -125,6 +129,7 @@ fn hosted(
         let _ = writeln!(std::io::stderr(), "proptastic: running {shown}");
         Output::Shown
     };
+    let began = std::time::Instant::now();
     let start = Instant::from_system(SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
     let ran = process::run(&invocation, &variables, output)
@@ -134,14 +139,18 @@ fn hosted(
         registered: first.then_some(after.len()),
         ran: shown,
         warnings: warned(&after),
+        project: asked.project.dir.display().to_string(),
+        host: host.name().to_lowercase(),
+        chosen: chosen.iter().map(|(_, p)| p.id.clone()).collect(),
+        duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
         ..Report::default()
     };
-    if first {
-        let found = found(&after.iter().collect::<Vec<_>>(), start)?;
-        return answered(&found, &ran, report, said);
-    }
-    let found = found(&chosen, start)?;
-    answered(&found, &ran, report, said)
+    let found = if first {
+        found(&after.iter().collect::<Vec<_>>(), start)?
+    } else {
+        found(&chosen, start)?
+    };
+    answered(&found, &after, &ran, report, *asked)
 }
 
 /// The properties each registered module's manifest has, with the module.
@@ -190,45 +199,61 @@ fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Fai
 /// no property did.
 fn answered(
     found: &[Found<'_>],
+    after: &[Known],
     ran: &Ran,
     mut report: Report,
-    said: Said<'_>,
+    asked: Asked<'_>,
 ) -> Result<Answer, Failure> {
-    let mut lines = String::new();
+    let said = asked.said;
     for found in found {
         let id = found.known.1.id.clone();
         match &found.event {
             Some((Event::Passed(passed), line)) => {
                 report.passed.push((id, (**passed).clone()));
-                lines.push_str(&format!("{line}\n"));
+                report.lines.push(line.clone());
             }
             Some((Event::Failed(failed), line)) => {
                 report.failed.push((id, (**failed).clone()));
-                lines.push_str(&format!("{line}\n"));
+                report.lines.push(line.clone());
             }
             _ => report.missing.push(id),
         }
     }
-    let stdout = if said.streams() {
-        use std::io::Write as _;
-        for warning in &report.warnings {
-            let _ = writeln!(std::io::stderr(), "proptastic: {warning}");
-        }
-        lines
-    } else {
-        let style = Style {
-            color: said.color,
-            concise: said.format == "concise",
-        };
-        summary::render(&report, style)
-    };
+    let ran_with: Vec<&Property> = after
+        .iter()
+        .map(|(_, property)| property)
+        .filter(|property| {
+            let id = &property.id;
+            report.passed.iter().any(|(had, _)| had == id)
+                || report.failed.iter().any(|(had, _)| had == id)
+        })
+        .collect();
+    report.overridden = overridden::overridden(asked.line, &ran_with);
     if report.failed.is_empty() && !ran.passed() {
-        return Ok(host_failed(&report, ran, stdout, said));
+        return Ok(host_failed(&report, ran, said));
     }
     if report.passed.is_empty() && report.failed.is_empty() {
         return Err(nothing_ran(&report));
     }
     let exit = u8::from(!report.failed.is_empty());
+    let stdout = match said.format {
+        "jsonl" => formats::jsonl(&report, exit),
+        "agent" => {
+            let data: String = report
+                .failed
+                .iter()
+                .map(|(_, f)| f.rendered.as_str())
+                .collect();
+            formats::agent(&report, &formats::token(&data))
+        }
+        _ => summary::render(
+            &report,
+            Style {
+                color: said.color,
+                concise: said.format == "concise",
+            },
+        ),
+    };
     Ok(Answer {
         stdout,
         stderr: String::new(),
@@ -238,7 +263,7 @@ fn answered(
 
 /// The build failed and no property did: what's known, the build's last lines when they were
 /// kept, and the command to see it all, exit 3.
-fn host_failed(report: &Report, ran: &Ran, stdout: String, said: Said<'_>) -> Answer {
+fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
     let headline = if report.passed.is_empty() {
         "the build failed before any property ran.".to_string()
     } else {
@@ -260,10 +285,23 @@ fn host_failed(report: &Report, ran: &Ran, stdout: String, said: Said<'_>) -> An
         "{headline}\n{exited}{tail}\nTo see why, run it as proptastic did:\n  {}",
         report.ran
     ));
-    let stdout = if said.streams() {
-        format!("{stdout}{}\n", failure.event(Some("java")))
-    } else {
-        stdout
+    let event = failure.event(Some("java"));
+    let stdout = match said.format {
+        "jsonl" => {
+            let mut lines = format!("{}\n", formats::started(report));
+            for line in &report.lines {
+                lines.push_str(&format!("{line}\n"));
+            }
+            format!("{lines}{event}\n")
+        }
+        "agent" => format!("{event}\n"),
+        _ => summary::render(
+            report,
+            Style {
+                color: said.color,
+                concise: said.format == "concise",
+            },
+        ),
     };
     Answer {
         stdout,
