@@ -172,6 +172,15 @@ mod tests {
     }
 
     #[test]
+    fn the_tail_is_read_to_the_end_of_the_output() {
+        // A process the build starts in the background can write after the build has exited:
+        // the output ends when the last writer closes it, and the tail waits for that.
+        let ran = run(&sh("(sleep 1; echo last) & exit 0"), &[], Output::Kept).unwrap();
+        assert!(ran.passed());
+        assert_eq!(ran.tail, vec!["last".to_string()]);
+    }
+
+    #[test]
     fn the_variables_are_set_and_taken_away() {
         let variables = [
             Variable::Set("PROPTASTIC_COMMANDS".into(), "proptastic".into()),

@@ -222,9 +222,6 @@ baseline:
   - id: m827f911f
     at: 'option_quoted, line 190'
     change: '`value.is_empty()` is always false'
-  - id: m1ce83510
-    at: 'process::kept, line 115'
-    change: '`let _ = reader.join();` is removed'
   - id: m6b7472a3
     at: 'process::kept, line 113'
     change: '`?` becomes `.unwrap()`'
