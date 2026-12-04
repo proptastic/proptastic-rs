@@ -79,6 +79,9 @@ pub struct Passed {
     pub budget: Option<String>,
     /// What `classify` counted: each label, and the tries it held on.
     pub statistics: BTreeMap<String, u64>,
+    /// The sizes the counted tries drew (decision 100), by each sized draw's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<BTreeMap<String, Sizes>>,
     /// Each `target` label's best score, `""` for a score with no label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub targets: Option<BTreeMap<String, f64>>,
@@ -92,6 +95,14 @@ pub struct Passed {
     /// Each of the model's outcomes, or a spec's actions, with what the tries reached.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcomes: Option<Vec<Outcome>>,
+}
+
+/// The 50th, 90th and 99th percentiles, by nearest rank, of a sized draw's sizes (decision 100).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sizes {
+    pub p50: u64,
+    pub p90: u64,
+    pub p99: u64,
 }
 
 /// What the `how sure:` line is worked from (decision 41).
@@ -181,6 +192,8 @@ pub struct Failed {
     pub location: Option<At>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub statistics: Option<BTreeMap<String, u64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<BTreeMap<String, Sizes>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
     /// proptastic's report, as the failure prints it after the check's message.
