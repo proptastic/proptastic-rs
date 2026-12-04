@@ -262,7 +262,8 @@ jobs:
             Get-Content scripts\install.ps1 -Raw | Invoke-Expression
             throw 'install.ps1 installed something with no release to install'
           } catch {
-            if ("$_" -notlike "*no release of proptastic's command yet; build from a clone with ``just install``*") { throw }
+            # Contains, not -like: a backtick escapes in a wildcard pattern.
+            if (-not "$_".Contains("no release of proptastic's command yet; build from a clone with ``just install``")) { throw }
             "refused: $_"
           }
           if (Test-Path $env:PROPTASTIC_HOME) { throw 'install.ps1 left a folder behind' }
