@@ -1,0 +1,290 @@
+# The mutants this project missed when its baseline was taken, written by `mutastic baseline`.
+# Commit it. A miss that isn't here is new: the gate holds only new misses. As tests
+# catch these, `mutastic baseline --prune` drops them; it never takes in new misses.
+operators: defaults
+baseline:
+  - id: m4b066753
+    at: 'Invocation::shown, line 171'
+    change: '`program.is_absolute()` is always true'
+  - id: m79989c3b
+    at: 'changed, line 74'
+    change: 'returns `Vec::new()` instead'
+  - id: m9d7b878a
+    at: 'from, line 202'
+    change: 'returns `String::new()` instead'
+  - id: mcf83c0dd
+    at: 'from, line 202'
+    change: '`inside.as_os_str().is_empty()` is always false'
+  - id: m4299859c
+    at: 'gradle::<Gradle as Host>::files, line 267'
+    change: 'returns `PathBuf::new()` instead'
+  - id: ma56f7e54
+    at: 'gradle::<Gradle as Host>::name, line 263'
+    change: 'returns `""` instead'
+  - id: m1385977c
+    at: 'gradle::<Gradle as Host>::only, line 305'
+    change: '`filters.contains(&filter)` is always false'
+  - id: m14d5df88
+    at: 'gradle::<Gradle as Host>::test_runtime, line 251'
+    change: '`self.version.is_none_or(|version| version >= NO_CACHE)` is always true'
+  - id: m426edcff
+    at: 'gradle::<Gradle as Host>::test_runtime, line 254'
+    change: '`args.extend(["-I", script_arg.as_str(), target.as_str()]);` is removed'
+  - id: m43fa2293
+    at: 'gradle::<Gradle as Host>::test_runtime, line 251'
+    change: '`version >= NO_CACHE` is always false'
+  - id: m5c18460b
+    at: 'gradle::<Gradle as Host>::test_runtime, line 251'
+    change: '`self.version.is_none_or(|version| version >= NO_CACHE)` is always false'
+  - id: mc4f4db4a
+    at: 'gradle::<Gradle as Host>::test_runtime, line 251'
+    change: '`>=` becomes `>`'
+  - id: md1f41c53
+    at: 'gradle::<Gradle as Host>::test_runtime, line 244'
+    change: '`?` becomes `.unwrap()`'
+  - id: md75c7aad
+    at: 'gradle::<Gradle as Host>::test_runtime, line 251'
+    change: '`version >= NO_CACHE` is always true'
+  - id: md8d36018
+    at: 'gradle::<Gradle as Host>::test_runtime, line 243'
+    change: '`std::fs::write(&script, crate::runtime::RUNTIME) .map_err(|error| format!("couldn''t write {}: {error}", script.display()))?;` is removed'
+  - id: mdd2faa8f
+    at: 'gradle::<Gradle as Host>::test_runtime, line 258'
+    change: '`?` becomes `.unwrap()`'
+  - id: med4b171d
+    at: 'gradle::<Gradle as Host>::test_runtime, line 252'
+    change: '`args.push("--no-configuration-cache");` is removed'
+  - id: mff094e42
+    at: 'gradle::<Gradle as Host>::test_runtime, line 256'
+    change: '`std::fs::remove_file(&script).ok();` is removed'
+  - id: m0a0c0b61
+    at: 'gradle::Gradle::query, line 135'
+    change: '`command.args(rest).arg("-q");` is removed'
+  - id: m0a3bb215
+    at: 'gradle::Gradle::query, line 136'
+    change: '`self.version.is_none_or(|version| version >= NO_CACHE)` is always true'
+  - id: m1abd8709
+    at: 'gradle::Gradle::query, line 136'
+    change: '`version >= NO_CACHE` is always false'
+  - id: m275e8ef0
+    at: 'gradle::Gradle::query, line 136'
+    change: '`>=` becomes `>`'
+  - id: m3b513457
+    at: 'gradle::Gradle::query, line 132'
+    change: '`std::fs::write(&script, PROJECTS).ok()?;` is removed'
+  - id: m570458f6
+    at: 'gradle::Gradle::query, line 147'
+    change: '`std::fs::remove_file(&script).ok();` is removed'
+  - id: m7c720625
+    at: 'gradle::Gradle::query, line 132'
+    change: '`?` becomes `.unwrap()`'
+  - id: ma7df37a0
+    at: 'gradle::Gradle::query, line 136'
+    change: '`self.version.is_none_or(|version| version >= NO_CACHE)` is always false'
+  - id: mc69792b1
+    at: 'gradle::Gradle::query, line 136'
+    change: '`version >= NO_CACHE` is always true'
+  - id: mcf3cd875
+    at: 'gradle::Gradle::query, line 137'
+    change: '`command.arg("--no-configuration-cache");` is removed'
+  - id: mfaac2d27
+    at: 'gradle::Gradle::query, line 133'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0a1200ce
+    at: 'gradle::Gradle::reruns, line 119'
+    change: '`>=` becomes `>`'
+  - id: mb8b34b1f
+    at: 'gradle::Gradle::reruns, line 119'
+    change: '`version >= RERUN` is always false'
+  - id: m019a27b3
+    at: 'gradle::projects, line 327'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0a3ebde5
+    at: 'gradle::projects, line 326'
+    change: '`?` becomes `.unwrap()`'
+  - id: m07f3c6e1
+    at: 'gradle::same, line 344'
+    change: '`||` becomes `&&`'
+  - id: m142d9d7f
+    at: 'gradle::same, line 347'
+    change: '`a == b` is always false'
+  - id: mc8222495
+    at: 'gradle::same, line 343'
+    change: '`a == b` is always false'
+  - id: mf1750995
+    at: 'gradle::version, line 387'
+    change: '`?` becomes `.unwrap()`'
+  - id: m89a4ed49
+    at: 'gradle::wrapped, line 367'
+    change: '`?` becomes `.unwrap()`'
+  - id: m96dfefef
+    at: 'gradle::wrapped, line 365'
+    change: '`?` becomes `.unwrap()`'
+  - id: mac5b7579
+    at: 'gradle::wrapped, line 366'
+    change: '`?` becomes `.unwrap()`'
+  - id: mfa1de897
+    at: 'gradle::wrapped, line 360'
+    change: '`?` becomes `.unwrap()`'
+  - id: m56780526
+    at: 'look, line 255'
+    change: '`depth == DEPTH` is always false'
+  - id: mae27a1b6
+    at: 'maven::<Maven as Host>::files, line 184'
+    change: 'returns `PathBuf::new()` instead'
+  - id: m65b67275
+    at: 'maven::Maven::at, line 72'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m3d9c4930
+    at: 'maven::Maven::not_included, line 119'
+    change: '`self.failsafe` is always true'
+  - id: m4eba23b2
+    at: 'maven::Maven::not_included, line 119'
+    change: '`self.failsafe` is always false'
+  - id: m8205cb16
+    at: 'maven::Maven::not_included, line 120'
+    change: '`includes.extend(FAILSAFE.iter().map(|s| (*s).to_string()));` is removed'
+  - id: m8736448e
+    at: 'maven::Maven::not_included, line 132'
+    change: '`classes.dedup();` is removed'
+  - id: mc8e59e66
+    at: 'maven::filter, line 271'
+    change: '`methods.is_empty()` is always false'
+  - id: m6289a399
+    at: 'maven::glob, line 360'
+    change: '`pattern.contains(''/'')` is always false'
+  - id: md47c9999
+    at: 'maven::included, line 344'
+    change: '`.skip(1)` is left out'
+  - id: m9c772f17
+    at: 'maven::java_files, line 318'
+    change: '`ending == "java"` is always true'
+  - id: m8b1c5bf1
+    at: 'maven::matches, line 373'
+    change: 'returns `true` instead'
+  - id: m31743cbd
+    at: 'maven::sources, line 300'
+    change: '`<` becomes `<=`'
+  - id: m47390ff9
+    at: 'maven::sources, line 300'
+    change: '`depth < 6` is always true'
+  - id: m614b5e81
+    at: 'maven::sources, line 297'
+    change: '`tests.is_dir()` is always true'
+  - id: m2f4e4c4d
+    at: 'maven::wild, line 400'
+    change: '`n == name.len()` is always true'
+  - id: m3043fdce
+    at: 'maven::wild, line 396'
+    change: '`let Some(known) = table.get(&(p, n))` is always false'
+  - id: m8f3969e6
+    at: 'maven::wild, line 397'
+    change: 'returns `true` instead'
+  - id: m8ff2925a
+    at: 'maven::wild, line 408'
+    change: '`table.insert((p, n), result);` is removed'
+  - id: mad69e2be
+    at: 'maven::wild, line 405'
+    change: '`<` becomes `<=`'
+  - id: mc85e8ebf
+    at: 'maven::wild, line 405'
+    change: '`n < name.len()` is always true'
+  - id: mdd405491
+    at: 'maven::wild, line 403'
+    change: '`<` becomes `<=`'
+  - id: mdd77ded5
+    at: 'maven::wild, line 397'
+    change: 'returns `false` instead'
+  - id: mfebcd4ec
+    at: 'maven::wild, line 405'
+    change: '`&&` becomes `||`'
+  - id: m1175e585
+    at: 'maven::within, line 286'
+    change: '`<` becomes `<=`'
+  - id: m4ad1d40a
+    at: 'maven::within, line 286'
+    change: '`depth < 6` is always true'
+  - id: m8f3e0434
+    at: 'maven::within, line 288'
+    change: '`within(&sub, depth + 1, poms);` is removed'
+  - id: m9a24aac7
+    at: 'maven::within, line 286'
+    change: '`depth < 6` is always false'
+  - id: m0c04b1aa
+    at: 'on_path, line 344'
+    change: '`&&` becomes `||`'
+  - id: m3988dbbb
+    at: 'on_path, line 332'
+    change: '`cfg!(windows)` is always false'
+  - id: m13b2c52b
+    at: 'option_quoted, line 190'
+    change: '`quoted(option) == option` is always true'
+  - id: m827f911f
+    at: 'option_quoted, line 190'
+    change: '`value.is_empty()` is always false'
+  - id: m1ce83510
+    at: 'process::kept, line 115'
+    change: '`let _ = reader.join();` is removed'
+  - id: m6b7472a3
+    at: 'process::kept, line 113'
+    change: '`?` becomes `.unwrap()`'
+  - id: md18d4e69
+    at: 'process::kept, line 94'
+    change: '`?` becomes `.unwrap()`'
+  - id: m4e1d7380
+    at: 'program_of, line 310'
+    change: '`cfg!(windows)` is always false'
+  - id: ma14405fd
+    at: 'registered, line 245'
+    change: '`found.sort_by(|a, b| a.dir.cmp(&b.dir));` is removed'
+  - id: m5846d6ad
+    at: 'runtime::TestRuntime::jdk, line 42'
+    change: '`?` becomes `.unwrap()`'
+  - id: m5d4b9ec1
+    at: 'runtime::TestRuntime::jdk, line 38'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf81ee8c0
+    at: 'runtime::TestRuntime::jdk, line 39'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0eb25f91
+    at: 'runtime::TestRuntime::proptastic, line 27'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb04e51a2
+    at: 'runtime::TestRuntime::proptastic, line 27'
+    change: '`?` becomes `.unwrap()`'
+  - id: mcb913b31
+    at: 'runtime::TestRuntime::proptastic, line 28'
+    change: '`?` becomes `.unwrap()`'
+  - id: maf025e89
+    at: 'runtime::asked, line 135'
+    change: '`.filter(|line| !line.trim().is_empty())` is left out'
+  - id: mba3699d9
+    at: 'runtime::default_java, line 108'
+    change: '`cfg!(windows)` is always false'
+  - id: m3ebd2faf
+    at: 'runtime::feature, line 50'
+    change: '`?` becomes `.unwrap()`'
+  - id: me8d9214d
+    at: 'runtime::feature, line 52'
+    change: '`?` becomes `.unwrap()`'
+  - id: m2b840c6e
+    at: 'runtime::from_lines, line 82'
+    change: '`?` becomes `.unwrap()`'
+  - id: m54ecb1ea
+    at: 'runtime::from_lines, line 82'
+    change: '`?` becomes `.unwrap()`'
+  - id: m87649f7e
+    at: 'runtime::from_lines, line 85'
+    change: '`?` becomes `.unwrap()`'
+  - id: mdd8c5b93
+    at: 'runtime::from_lines, line 86'
+    change: '`?` becomes `.unwrap()`'
+  - id: m710628cb
+    at: 'sources, line 104'
+    change: '`entries.sort();` is removed'
+  - id: mda37faf6
+    at: 'sources, line 119'
+    change: '`?` becomes `.unwrap()`'
+  - id: mebb8de26
+    at: 'sources, line 113'
+    change: '`>` becomes `>=`'

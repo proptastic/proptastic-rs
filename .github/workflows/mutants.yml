@@ -1,0 +1,140 @@
+# mutastic on proptastic's own code: the tool we sell proptastic with, run on ourselves. Every
+# crate keeps a baseline of the mutants its tests missed when it was taken, in
+# crates/<crate>/.mutastic/baseline.yaml, and the gate is that no miss is new:
+#
+# - A pull request, or a merge queue entry, mutates only the lines it changed, in every crate, and
+#   fails on a miss that isn't in that crate's baseline (`--since` with `--fail-on-new`). A change
+#   with no mutant on its lines builds nothing and passes.
+# - main, and every night, runs every mutant of each crate: no new miss, and the score at or above
+#   the crate's floor, the score it had when the floor was set. A floor is never lowered; raise it
+#   as tests catch more. Its report is kept as an artifact.
+#
+# A new miss is fixed with a test, or for a case that can't happen, `mutastic ignore` with a reason.
+# The baseline is never rewritten to take one in. As tests catch its mutants, a whole run says how
+# many, and `mutastic baseline crates/<crate> --prune` drops them. A new crate takes its baseline
+# (`mutastic baseline crates/<crate>`) and a floor here in the pull request that adds it.
+#
+# mutastic is installed by its installer, at the version below: move it forward on purpose, as a
+# newer mutastic may find what an older one didn't. Its build of a crate, in target/mutastic/, is
+# cached between runs, as mutastic's CI guide says, so a run builds only what changed. Actions are
+# pinned to a commit: a tag can be moved.
+name: Mutants
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The merge queue: each pull request merged with main and those ahead of it, before it lands.
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  MUTASTIC_NATIVE_VERSION: 1.5.0
+
+# A pull request's new push cancels the run for its last one, which no one will read. Every other
+# run has a group of its own, so a run of the merge queue or main is never cancelled, nor kept
+# waiting behind another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The lines a pull request or a merge queue entry changed, in every crate.
+  mutants:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history back to where the change left main, which --since diffs against.
+          fetch-depth: 0
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - run: |
+          curl -fsSL https://mutastic.io/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # main's newest build of the CLI's crate, which builds the others too; a pull request may
+      # read main's cache, and only main's runs save one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/mutastic/
+          key: mutastic-proptastic-cli-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            mutastic-proptastic-cli-${{ hashFiles('Cargo.lock') }}-
+            mutastic-proptastic-cli-
+      # Every crate, each judged on its own baseline, so one crate's new miss doesn't hide another's.
+      - run: |
+          failed=0
+          for crate in crates/*/; do
+            mutastic run "$crate" --since="$BASE" --fail-on-new || failed=1
+          done
+          exit "$failed"
+        env:
+          BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+
+  # Every mutant of one crate, on main and every night.
+  whole:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    name: whole (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The score each crate had when its floor was set, rounded down: raise it, never lower it.
+          - crate: proptastic-cli
+            floor: 74
+          - crate: proptastic-files
+            floor: 91
+          - crate: proptastic-hosts
+            floor: 75
+          - crate: proptastic-pin
+            floor: 93
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - run: |
+          curl -fsSL https://mutastic.io/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # A cache entry can't be replaced, so each run saves its own and the next restores the newest.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/mutastic/
+          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-
+            mutastic-${{ matrix.crate }}-
+      # No new miss. --fail-on-new sets the threshold aside, so the run's events, with its score,
+      # go to a file for the floor below.
+      - run: mutastic run "crates/${{ matrix.crate }}" --fail-on-new --format=jsonl > events.jsonl
+      - name: Score floor
+        if: success() || failure()
+        run: sh scripts/score-floor.sh events.jsonl "${{ matrix.floor }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: mutation-report-${{ matrix.crate }}-${{ github.run_attempt }}
+          path: |
+            events.jsonl
+            target/mutastic/mutation.*
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: success() || failure()
+        with:
+          path: target/mutastic/
+          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}

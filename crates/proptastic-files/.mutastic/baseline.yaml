@@ -1,0 +1,101 @@
+# The mutants this project missed when its baseline was taken, written by `mutastic baseline`.
+# Commit it. A miss that isn't here is new: the gate holds only new misses. As tests
+# catch these, `mutastic baseline --prune` drops them; it never takes in new misses.
+operators: defaults
+baseline:
+  - id: m1550e965
+    at: 'corpus::entry, line 146'
+    change: '`strip_suffix` becomes `strip_prefix`'
+  - id: m9411c92e
+    at: 'corpus::read, line 112'
+    change: '`dirs.sort();` is removed'
+  - id: m337f55a0
+    at: 'corpus::read_kept, line 121'
+    change: '`?` becomes `.unwrap()`'
+  - id: ma23ba81a
+    at: 'corpus::read_kept, line 125'
+    change: '`hash == "property"` is always false'
+  - id: mf765cc69
+    at: 'corpus::read_kept, line 119'
+    change: '`?` becomes `.unwrap()`'
+  - id: m70bb59bc
+    at: 'counterexamples::parse, line 109'
+    change: '`strip_suffix` becomes `strip_prefix`'
+  - id: m8836ae31
+    at: 'counterexamples::read, line 63'
+    change: '`?` becomes `.unwrap()`'
+  - id: maa690fe9
+    at: 'events::read, line 262'
+    change: '`?` becomes `.unwrap()`'
+  - id: m3bd27478
+    at: 'events::read_all, line 279'
+    change: '`?` becomes `.unwrap()`'
+  - id: md6f0ad9f
+    at: 'files_in, line 85'
+    change: '`files.sort();` is removed'
+  - id: mab7f97c8
+    at: 'is_device, line 141'
+    change: '`all` becomes `any`'
+  - id: mff326607
+    at: 'manifest::read, line 107'
+    change: '`?` becomes `.unwrap()`'
+  - id: me48caaf3
+    at: 'proposals::parse, line 137'
+    change: '`?` becomes `.unwrap()`'
+  - id: m5c7b99e2
+    at: 'proposals::read, line 119'
+    change: '`?` becomes `.unwrap()`'
+  - id: m005340e2
+    at: 'proposals::unquoted, line 218'
+    change: '`value.len() >= 2` is always true'
+  - id: m02ed127a
+    at: 'proposals::unquoted, line 218'
+    change: '`value.ends_with(''"'')` is always true'
+  - id: m14d27bce
+    at: 'proposals::unquoted, line 215'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m211765d8
+    at: 'proposals::unquoted, line 218'
+    change: '`>=` becomes `>`'
+  - id: m23d2ffb3
+    at: 'proposals::unquoted, line 215'
+    change: '`value.starts_with(''\'''')` is always true'
+  - id: m26f33064
+    at: 'proposals::unquoted, line 218'
+    change: '`&&` becomes `||`'
+  - id: m2756094a
+    at: 'proposals::unquoted, line 215'
+    change: '`value.len() >= 2` is always true'
+  - id: m29a13329
+    at: 'proposals::unquoted, line 218'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m3a61fb81
+    at: 'proposals::unquoted, line 215'
+    change: '`&&` becomes `||`'
+  - id: m3ab6810d
+    at: 'proposals::unquoted, line 218'
+    change: '`&&` becomes `||`'
+  - id: m7241b556
+    at: 'proposals::unquoted, line 215'
+    change: '`>=` becomes `>`'
+  - id: mb552c3a3
+    at: 'proposals::unquoted, line 218'
+    change: '`ends_with` becomes `starts_with`'
+  - id: mee9b9984
+    at: 'proposals::unquoted, line 218'
+    change: '`value.starts_with(''"'')` is always true'
+  - id: m432c78a1
+    at: 'time::Instant::parse, line 15'
+    change: '`?` becomes `.unwrap()`'
+  - id: m1f6e6aae
+    at: 'time::Instant::to_system, line 61'
+    change: '`>=` becomes `>`'
+  - id: m37ee3b62
+    at: 'time::civil_from_days, line 97'
+    change: '`+` becomes `-`'
+  - id: m1f83675e
+    at: 'time::fields, line 78'
+    change: '`?` becomes `.unwrap()`'
+  - id: m147d3bd6
+    at: 'time::millis_of, line 84'
+    change: '`fraction.bytes().all(|b| b.is_ascii_digit())` is always true'

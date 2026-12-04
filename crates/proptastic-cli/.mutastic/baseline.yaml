@@ -1,0 +1,1379 @@
+# The mutants this project missed when its baseline was taken, written by `mutastic baseline`.
+# Commit it. A miss that isn't here is new: the gate holds only new misses. As tests
+# catch these, `mutastic baseline --prune` drops them; it never takes in new misses.
+operators: defaults
+baseline:
+  - id: m029cc4d5
+    at: 'checked, line 230'
+    change: '`line.command.name == "fuzz"` is always true'
+  - id: m3d5c06ca
+    at: 'checked, line 230'
+    change: '`&&` becomes `||`'
+  - id: m5e43ff18
+    at: 'checked, line 246'
+    change: '`line.command.name == "fuzz"` is always true'
+  - id: mb2bda457
+    at: 'checked, line 227'
+    change: '`line.value("color").is_none()` is always true'
+  - id: mb5bc0bd4
+    at: 'checked, line 230'
+    change: '`line.value("progress").is_none()` is always true'
+  - id: m984692e4
+    at: 'command, line 137'
+    change: '`environment.terminal` is always false'
+  - id: me413802d
+    at: 'corpus::Held<''a>::read, line 105'
+    change: '`?` becomes `.unwrap()`'
+  - id: m5c4ef20d
+    at: 'corpus::capped, line 693'
+    change: '`read.entries .sort_by_key(|entry| !cover.contains(&entry.hash));` is removed'
+  - id: m701204e3
+    at: 'corpus::capped, line 692'
+    change: '`let Some(cover) = covers.get(&read.dir)` is always false'
+  - id: ma0a9d691
+    at: 'corpus::capped, line 689'
+    change: '`<=` becomes `<`'
+  - id: mb1a63dc0
+    at: 'corpus::capped, line 697'
+    change: '`?` becomes `.unwrap()`'
+  - id: m275d9445
+    at: 'corpus::copied, line 455'
+    change: '`?` becomes `.unwrap()`'
+  - id: m4a08b4b3
+    at: 'corpus::copied, line 445'
+    change: '`target.join(corpus::DESCRIPTION).is_file()` is always false'
+  - id: m5c9914c2
+    at: 'corpus::copied, line 445'
+    change: '`description.is_file()` is always false'
+  - id: m62bf315f
+    at: 'corpus::copied, line 445'
+    change: '`&&` becomes `||`'
+  - id: m9587de4a
+    at: 'corpus::copied, line 446'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc3afb4ea
+    at: 'corpus::copied, line 445'
+    change: '`description.is_file()` is always true'
+  - id: mc495f4ef
+    at: 'corpus::copied, line 445'
+    change: '`target.join(corpus::DESCRIPTION).is_file()` is always true'
+  - id: md1d16157
+    at: 'corpus::copied, line 446'
+    change: '`write(&description, &target.join(corpus::DESCRIPTION))?;` is removed'
+  - id: m5dcdbaeb
+    at: 'corpus::corpus, line 56'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb6d9ca9d
+    at: 'corpus::corpus, line 66'
+    change: '`?` becomes `.unwrap()`'
+  - id: md001eeec
+    at: 'corpus::corpus, line 65'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf91d8d10
+    at: 'corpus::corpus, line 55'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf5b7b6f1
+    at: 'corpus::cover, line 616'
+    change: '`.filter(|(hash, _)| !chosen.contains(*hash))` is left out'
+  - id: mff9cf23a
+    at: 'corpus::cover, line 619'
+    change: '`.filter(|m| left.contains(m))` is left out'
+  - id: mb7cb236f
+    at: 'corpus::covered, line 666'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf354e660
+    at: 'corpus::covered, line 669'
+    change: '`covers.insert(read.dir.clone(), cover);` is removed'
+  - id: m6cd83172
+    at: 'corpus::dir_word, line 364'
+    change: '`words.dir == "."` is always true'
+  - id: m8a58d122
+    at: 'corpus::dir_word, line 367'
+    change: 'returns `String::new()` instead'
+  - id: m3c5ca8e2
+    at: 'corpus::facts, line 340'
+    change: '`stale > 0` is always true'
+  - id: m51946031
+    at: 'corpus::facts, line 334'
+    change: '`with == 1` is always true'
+  - id: m9a64d5ee
+    at: 'corpus::facts, line 344'
+    change: '`held.orphans.len() == 1` is always false'
+  - id: mbfbef3a1
+    at: 'corpus::facts, line 340'
+    change: '`>` becomes `>=`'
+  - id: me589373c
+    at: 'corpus::facts, line 343'
+    change: '`held.orphans.is_empty()` is always false'
+  - id: m38b7b4c8
+    at: 'corpus::merge, line 413'
+    change: '`?` becomes `.unwrap()`'
+  - id: mae1b70da
+    at: 'corpus::merge, line 420'
+    change: '`into.len() == 1` is always false'
+  - id: mce2de58d
+    at: 'corpus::merge, line 399'
+    change: '`?` becomes `.unwrap()`'
+  - id: md30e79b6
+    at: 'corpus::merge, line 411'
+    change: '`ours.dir.file_name() == Some(name.as_os_str())` is always false'
+  - id: m0163169f
+    at: 'corpus::orphans, line 304'
+    change: '`>` becomes `>=`'
+  - id: m398e1816
+    at: 'corpus::orphans, line 304'
+    change: '`causes.len() > 1` is always true'
+  - id: m3aebc52b
+    at: 'corpus::owner, line 140'
+    change: '`root_of(module, environment) == root` is always true'
+  - id: m5dde5844
+    at: 'corpus::prune, line 487'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6da1ce2e
+    at: 'corpus::prune, line 484'
+    change: '`?` becomes `.unwrap()`'
+  - id: m83777495
+    at: 'corpus::prune, line 469'
+    change: '`?` becomes `.unwrap()`'
+  - id: mbe5abb66
+    at: 'corpus::prune, line 467'
+    change: '`std::fs::remove_dir_all(&orphan.dir).map_err(|error| { Code::Disk.with(format!("couldn''t delete {}: {error}", orphan.dir.display())) })?;` is removed'
+  - id: me9abb8e4
+    at: 'corpus::prune, line 471'
+    change: '`held.orphans.is_empty()` is always false'
+  - id: m4b32785e
+    at: 'corpus::rekeyed, line 508'
+    change: '`?` becomes `.unwrap()`'
+  - id: m62a8bcc1
+    at: 'corpus::rekeyed, line 515'
+    change: '`?` becomes `.unwrap()`'
+  - id: m740117fd
+    at: 'corpus::rekeyed, line 523'
+    change: '`?` becomes `.unwrap()`'
+  - id: md1a8257a
+    at: 'corpus::rekeyed, line 503'
+    change: '`.filter(|known| chosen.iter().any(|c| std::ptr::eq(*c, *known)))` is left out'
+  - id: mf337adb0
+    at: 'corpus::rekeyed, line 512'
+    change: '`before == 0` is always false'
+  - id: m454f7e01
+    at: 'corpus::rekeying, line 544'
+    change: '`?` becomes `.unwrap()`'
+  - id: m8ddac50f
+    at: 'corpus::rekeying, line 566'
+    change: '`?` becomes `.unwrap()`'
+  - id: m131ea29a
+    at: 'corpus::remove, line 576'
+    change: '`?` becomes `.unwrap()`'
+  - id: m36e5a163
+    at: 'corpus::remove, line 578'
+    change: '`kept.entries .retain(|entry| !gone.iter().any(|g| g.hash == entry.hash));` is removed'
+  - id: m3b6ec426
+    at: 'corpus::remove, line 579'
+    change: '`g.hash == entry.hash` is always false'
+  - id: mbf7ea482
+    at: 'corpus::remove, line 579'
+    change: '`any` becomes `all`'
+  - id: m5330b3bf
+    at: 'corpus::roots, line 167'
+    change: '`roots.sort();` is removed'
+  - id: m18f8c1a2
+    at: 'corpus::shown, line 222'
+    change: '`held.orphans.is_empty()` is always false'
+  - id: m6f4db16d
+    at: 'corpus::shown_path, line 377'
+    change: '`?` becomes `.unwrap()`'
+  - id: m8e6bdfa7
+    at: 'corpus::shown_path, line 376'
+    change: '`?` becomes `.unwrap()`'
+  - id: m30667039
+    at: 'example::Saved<''a>::of, line 153'
+    change: '`failed.id.as_deref() == Some(id.as_str())` is always true'
+  - id: md5591bf3
+    at: 'example::Saved<''a>::of, line 152'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0824749d
+    at: 'example::Waiting<''a>::read, line 119'
+    change: '`?` becomes `.unwrap()`'
+  - id: m1ccc57f9
+    at: 'example::Waiting<''a>::read, line 127'
+    change: '`?` becomes `.unwrap()`'
+  - id: m7c8528e9
+    at: 'example::Waiting<''a>::read, line 122'
+    change: '`?` becomes `.unwrap()`'
+  - id: m30a88701
+    at: 'example::checked, line 456'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6b8889be
+    at: 'example::checked, line 454'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc290ccb9
+    at: 'example::checked, line 447'
+    change: '`?` becomes `.unwrap()`'
+  - id: meae0fdb2
+    at: 'example::checked, line 443'
+    change: '`?` becomes `.unwrap()`'
+  - id: m317c26e5
+    at: 'example::cleared, line 511'
+    change: '`?` becomes `.unwrap()`'
+  - id: m7c0a729b
+    at: 'example::cleared, line 510'
+    change: '`kept.len() != waiting.proposals.len()` is always true'
+  - id: mdfbdaabf
+    at: 'example::cleared, line 507'
+    change: '`p.id != pending.id` is always false'
+  - id: m59856276
+    at: 'example::dir_word, line 265'
+    change: 'returns `String::new()` instead'
+  - id: ma027689d
+    at: 'example::dir_word, line 262'
+    change: '`words.dir == "."` is always true'
+  - id: m05b55206
+    at: 'example::example, line 70'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6100f71a
+    at: 'example::example, line 47'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc2375791
+    at: 'example::example, line 68'
+    change: '`p.id == id` is always true'
+  - id: mc5d25b7b
+    at: 'example::example, line 48'
+    change: '`?` becomes `.unwrap()`'
+  - id: mefee8ad1
+    at: 'example::example, line 46'
+    change: '`?` becomes `.unwrap()`'
+  - id: m68420fbd
+    at: 'example::listed, line 184'
+    change: '`waiting.saved.is_empty()` is always false'
+  - id: m747ad7e0
+    at: 'example::listed, line 179'
+    change: '`waiting.proposals.is_empty()` is always true'
+  - id: m819fea33
+    at: 'example::listed, line 216'
+    change: '`out.push(''\n'');` is removed'
+  - id: m84f32c51
+    at: 'example::listed, line 199'
+    change: '`pin.is_empty()` is always false'
+  - id: mcbd6f947
+    at: 'example::listed, line 208'
+    change: '`out.push_str(&format!( "  {}  {}  {}\n             reason: {}\n", paint::paint(color, paint::CYAN, &proposal.id), paint::paint(color, paint::BOLD, &header_of(&proposal.property)), one_line(&proposal.counterexample), proposal.reason ));` is removed'
+  - id: m856d0a42
+    at: 'example::not_compiling, line 479'
+    change: '`checked.tail.is_empty()` is always false'
+  - id: mbc3d3f53
+    at: 'example::not_compiling, line 485'
+    change: '`.filter(|line| !line.trim().is_empty())` is left out'
+  - id: medc3b564
+    at: 'example::owner, line 108'
+    change: '`theirs == module` is always true'
+  - id: m0a47e604
+    at: 'example::pin, line 373'
+    change: '`?` becomes `.unwrap()`'
+  - id: m70df089c
+    at: 'example::pin, line 376'
+    change: '`?` becomes `.unwrap()`'
+  - id: m78136d6a
+    at: 'example::pin, line 374'
+    change: '`?` becomes `.unwrap()`'
+  - id: m84df0f90
+    at: 'example::pin, line 379'
+    change: '`?` becomes `.unwrap()`'
+  - id: mfdb1c2e0
+    at: 'example::pin, line 357'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0b4075ff
+    at: 'example::propose, line 572'
+    change: '`p.id != id` is always true'
+  - id: m0f7c4a69
+    at: 'example::propose, line 572'
+    change: '`p.id != id` is always false'
+  - id: m2fd6de5e
+    at: 'example::propose, line 562'
+    change: '`searched` is always false'
+  - id: m3ff57b2d
+    at: 'example::propose, line 547'
+    change: '`?` becomes `.unwrap()`'
+  - id: m43f00f95
+    at: 'example::propose, line 542'
+    change: '`?` becomes `.unwrap()`'
+  - id: m61a02484
+    at: 'example::propose, line 576'
+    change: '`?` becomes `.unwrap()`'
+  - id: m8366e963
+    at: 'example::propose, line 549'
+    change: '`?` becomes `.unwrap()`'
+  - id: m8bfa40cb
+    at: 'example::propose, line 541'
+    change: '`?` becomes `.unwrap()`'
+  - id: mfd0ea597
+    at: 'example::propose, line 572'
+    change: '`.filter(|p| p.id != id)` is left out'
+  - id: m09cba883
+    at: 'example::prune, line 675'
+    change: '`dropped.is_empty()` is always true'
+  - id: m7bedab0c
+    at: 'example::prune, line 675'
+    change: '`dropped.is_empty()` is always false'
+  - id: m99436c16
+    at: 'example::prune, line 670'
+    change: '`?` becomes `.unwrap()`'
+  - id: m9f9ce0ea
+    at: 'example::prune, line 687'
+    change: '`ids.is_empty()` is always false'
+  - id: ma9dc4512
+    at: 'example::prune, line 676'
+    change: '`?` becomes `.unwrap()`'
+  - id: md700da40
+    at: 'example::prune, line 676'
+    change: '`save_proposals(&asked.project.dir, &kept)?;` is removed'
+  - id: m41a19edc
+    at: 'example::remove, line 602'
+    change: '`?` becomes `.unwrap()`'
+  - id: m44ee90f6
+    at: 'example::remove, line 599'
+    change: '`.filter(|p| p.id != id)` is left out'
+  - id: m46299731
+    at: 'example::remove, line 599'
+    change: '`p.id != id` is always true'
+  - id: m56f75e8c
+    at: 'example::remove, line 595'
+    change: '`p.id == id` is always false'
+  - id: m6387f78a
+    at: 'example::remove, line 599'
+    change: '`p.id != id` is always false'
+  - id: m70b26d68
+    at: 'example::remove, line 618'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc4e5b728
+    at: 'example::remove, line 602'
+    change: '`save_proposals(&asked.project.dir, &kept)?;` is removed'
+  - id: mcfc73eaa
+    at: 'example::remove, line 595'
+    change: '`waiting.proposals.iter().any(|p| p.id == id)` is always false'
+  - id: mf818decc
+    at: 'example::remove, line 595'
+    change: '`p.id == id` is always true'
+  - id: ma0a5c34c
+    at: 'example::save_proposals, line 528'
+    change: 'returns `Ok(())` instead'
+  - id: m15a9d88c
+    at: 'example::sources, line 650'
+    change: '`files.dedup();` is removed'
+  - id: m1d70fa75
+    at: 'example::sources, line 647'
+    change: '`?` becomes `.unwrap()`'
+  - id: me08b1e1c
+    at: 'example::sources, line 649'
+    change: '`files.sort();` is removed'
+  - id: m1c16c58e
+    at: 'explain::Found<''a>::of, line 105'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf2efdcbf
+    at: 'explain::Found<''a>::of, line 110'
+    change: '`?` becomes `.unwrap()`'
+  - id: m401f2bff
+    at: 'explain::dim_label, line 600'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m0224d85e
+    at: 'explain::explain, line 48'
+    change: '`?` becomes `.unwrap()`'
+  - id: m2d385f9a
+    at: 'explain::explain, line 62'
+    change: '`index > 0` is always false'
+  - id: m323db341
+    at: 'explain::explain, line 62'
+    change: '`said.format != "jsonl"` is always false'
+  - id: m605f1e77
+    at: 'explain::explain, line 49'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6df7b924
+    at: 'explain::explain, line 60'
+    change: '`?` becomes `.unwrap()`'
+  - id: m72b63e66
+    at: 'explain::explain, line 63'
+    change: '`out.push(''\n'');` is removed'
+  - id: m7dfee985
+    at: 'explain::explain, line 58'
+    change: '`?` becomes `.unwrap()`'
+  - id: ma5d5223f
+    at: 'explain::explain, line 62'
+    change: '`said.format != "jsonl"` is always true'
+  - id: m5a99beb1
+    at: 'explain::failed_facts, line 528'
+    change: '`failed.flaky` is always false'
+  - id: mbb7c44da
+    at: 'explain::failed_facts, line 529'
+    change: '`run.push("flaky: it passed when run again".to_string());` is removed'
+  - id: mf2d7f24f
+    at: 'explain::failed_facts, line 522'
+    change: '`tries == 1` is always false'
+  - id: mcb0b4a27
+    at: 'explain::failed_said, line 311'
+    change: 'returns `String::new()` instead'
+  - id: mdaf85e57
+    at: 'explain::failed_said, line 313'
+    change: 'returns `String::new()` instead'
+  - id: m87818876
+    at: 'explain::how_sure, line 479'
+    change: 'returns `Vec::new()` instead'
+  - id: ma62cdfe7
+    at: 'explain::how_sure, line 476'
+    change: 'returns `Vec::new()` instead'
+  - id: mbbb0bb8d
+    at: 'explain::inputs, line 411'
+    change: '`count == 1` is always false'
+  - id: mce3a6f92
+    at: 'explain::located, line 350'
+    change: 'returns `String::new()` instead'
+  - id: mf0dad8ec
+    at: 'explain::located, line 344'
+    change: 'returns `String::new()` instead'
+  - id: m09bd926a
+    at: 'explain::module_said, line 669'
+    change: '`found.module.path.is_empty()` is always false'
+  - id: m360cbbb2
+    at: 'explain::module_said, line 669'
+    change: '`found.module.path.is_empty()` is always true'
+  - id: m6abcc305
+    at: 'explain::module_said, line 672'
+    change: 'returns `String::new()` instead'
+  - id: mc8e97a99
+    at: 'explain::module_said, line 669'
+    change: '`found.module.path == ":"` is always true'
+  - id: m52db6eb0
+    at: 'explain::next, line 620'
+    change: '`passed.outcomes.is_some()` is always true'
+  - id: m472c455d
+    at: 'explain::outcome_share, line 489'
+    change: 'returns `String::new()` instead'
+  - id: m130ca449
+    at: 'explain::passed_facts, line 420'
+    change: '`run.push(format!("{} discarded", thousands(passed.discarded)));` is removed'
+  - id: m268d8927
+    at: 'explain::passed_facts, line 439'
+    change: '`model.proved.is_empty()` is always true'
+  - id: m33948f2b
+    at: 'explain::passed_facts, line 440'
+    change: '`said.push_str(&format!(" · proved {}", model.proved.join(", ")));` is removed'
+  - id: m62ba7791
+    at: 'explain::passed_facts, line 419'
+    change: '`passed.discarded > 0` is always false'
+  - id: mc4a336b3
+    at: 'explain::passed_facts, line 423'
+    change: '`run.push(format!("{} from the corpus", thousands(passed.corpus)));` is removed'
+  - id: mdc390a0d
+    at: 'explain::passed_facts, line 422'
+    change: '`passed.corpus > 0` is always false'
+  - id: mfff05342
+    at: 'explain::passed_said, line 305'
+    change: '`passed.tries == 1` is always false'
+  - id: m43195d70
+    at: 'explain::ran_once, line 216'
+    change: '`?` becomes `.unwrap()`'
+  - id: m88da0cf9
+    at: 'explain::ran_once, line 200'
+    change: '`?` becomes `.unwrap()`'
+  - id: m0aa5b060
+    at: 'explain::share, line 509'
+    change: '`percent >= 10.0` is always false'
+  - id: m116088e8
+    at: 'explain::share, line 509'
+    change: '`||` becomes `&&`'
+  - id: m21baeb44
+    at: 'explain::share, line 509'
+    change: '`percent == 0.0` is always false'
+  - id: md3d97c52
+    at: 'explain::share, line 509'
+    change: '`>=` becomes `>`'
+  - id: m79f88d58
+    at: 'explain::source, line 190'
+    change: '`sets.sort_by_key(|set| (set.ends_with("main"), set.clone()));` is removed'
+  - id: m0d810479
+    at: 'explain::verdict, line 282'
+    change: 'returns `String::new()` instead'
+  - id: m25fd4f04
+    at: 'format_asked, line 264'
+    change: '`..` becomes `..=`'
+  - id: m5ce5afe6
+    at: 'format_asked, line 267'
+    change: '`.rev()` is left out'
+  - id: mcce161da
+    at: 'format_asked, line 263'
+    change: '`arg == "--"` is always false'
+  - id: mb1c28452
+    at: 'formats::agent, line 76'
+    change: '`total == 1` is always false'
+  - id: m056fe3c6
+    at: 'formats::notes, line 121'
+    change: '`>` becomes `>=`'
+  - id: m6457057c
+    at: 'formats::notes, line 121'
+    change: '`*count > 0` is always true'
+  - id: m7f748dcd
+    at: 'formats::notes, line 122'
+    change: '`count == 1` is always false'
+  - id: mc5bfdd59
+    at: 'formats::notes, line 118'
+    change: '`report.added.is_empty()` is always true'
+  - id: mc7eb5782
+    at: 'formats::notes, line 119'
+    change: '`notes.push(crate::summary::added(&report.added));` is removed'
+  - id: m00bce091
+    at: 'formats::token, line 184'
+    change: '`wrapping_add` becomes `wrapping_sub`'
+  - id: m64cfe3bb
+    at: 'formats::token, line 187'
+    change: '`wrapping_mul` becomes `wrapping_div`'
+  - id: m827e8c52
+    at: 'formats::token, line 184'
+    change: '`state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);` is removed'
+  - id: maaf8e65b
+    at: 'formats::token, line 186'
+    change: '`z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);` is removed'
+  - id: maddafa48
+    at: 'formats::token, line 187'
+    change: '`z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);` is removed'
+  - id: mb71d8338
+    at: 'formats::token, line 189'
+    change: '`data.contains(&token)` is always false'
+  - id: mdddb9621
+    at: 'formats::token, line 186'
+    change: '`wrapping_mul` becomes `wrapping_div`'
+  - id: m8aaf2e5d
+    at: 'fuzz::dir_word, line 255'
+    change: 'returns `String::new()` instead'
+  - id: mcaec15c5
+    at: 'fuzz::dir_word, line 252'
+    change: '`words.dir == "."` is always true'
+  - id: m21f424ee
+    at: 'fuzz::fixed_seed, line 227'
+    change: '`p.seeded != Seeded::Chain` is always true'
+  - id: mc780ecd6
+    at: 'fuzz::fixed_seed, line 227'
+    change: '`.filter(|(_, p)| p.seeded != Seeded::Chain)` is left out'
+  - id: m07511acb
+    at: 'fuzz::fuzz, line 104'
+    change: '`?` becomes `.unwrap()`'
+  - id: mbf02739b
+    at: 'fuzz::fuzz, line 113'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc93f6953
+    at: 'fuzz::fuzz, line 116'
+    change: '`?` becomes `.unwrap()`'
+  - id: mcd7b5a39
+    at: 'fuzz::fuzz, line 124'
+    change: '`tastic_terminal::catch_interrupts(false);` is removed'
+  - id: mfa672abf
+    at: 'fuzz::fuzz, line 105'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6d8b35c0
+    at: 'fuzz::guided::Worker::halt, line 253'
+    change: '`let _ = self.child.wait();` is removed'
+  - id: m8b121d0c
+    at: 'fuzz::guided::Worker::send, line 247'
+    change: '`&&` becomes `||`'
+  - id: m1f8b16fd
+    at: 'fuzz::guided::Worker::start, line 188'
+    change: '`std::fs::create_dir_all(&log).ok();` is removed'
+  - id: m65ca099d
+    at: 'fuzz::guided::Worker::start, line 186'
+    change: '`?` becomes `.unwrap()`'
+  - id: m65ea130a
+    at: 'fuzz::guided::Worker::start, line 236'
+    change: '`worker.halt();` is removed'
+  - id: m795e058d
+    at: 'fuzz::guided::Worker::start, line 206'
+    change: '`?` becomes `.unwrap()`'
+  - id: m9fcdce7a
+    at: 'fuzz::guided::Worker::start, line 230'
+    change: '`worker.halt();` is removed'
+  - id: m1da806ba
+    at: 'fuzz::guided::answered, line 519'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6dcb9d6b
+    at: 'fuzz::guided::answered, line 538'
+    change: '`shared.stop.store(true, Ordering::Relaxed);` is removed'
+  - id: mcf430183
+    at: 'fuzz::guided::answered, line 537'
+    change: '`stop` is always false'
+  - id: m2a7cd181
+    at: 'fuzz::guided::ended, line 614'
+    change: 'returns `true` instead'
+  - id: m902415c8
+    at: 'fuzz::guided::ended, line 601'
+    change: '`shared.stop.store(true, Ordering::Relaxed);` is removed'
+  - id: m9f7acc57
+    at: 'fuzz::guided::ended, line 604'
+    change: '`searched.crashes.push(file);` is removed'
+  - id: mb7155d85
+    at: 'fuzz::guided::ended, line 600'
+    change: '`searched.found.get_or_insert((job.id.clone(), None));` is removed'
+  - id: mec51812c
+    at: 'fuzz::guided::ended, line 593'
+    change: 'returns `true` instead'
+  - id: mee76a477
+    at: 'fuzz::guided::found, line 575'
+    change: '`**id != "-"` is always true'
+  - id: m224bba6a
+    at: 'fuzz::guided::group, line 86'
+    change: '`?` becomes `.unwrap()`'
+  - id: m3a5009a0
+    at: 'fuzz::guided::group, line 113'
+    change: '`?` becomes `.unwrap()`'
+  - id: m7c37d765
+    at: 'fuzz::guided::group, line 89'
+    change: '`<` becomes `<=`'
+  - id: m8a448b18
+    at: 'fuzz::guided::group, line 82'
+    change: '`?` becomes `.unwrap()`'
+  - id: mbb983ed5
+    at: 'fuzz::guided::group, line 113'
+    change: '`?` becomes `.unwrap()`'
+  - id: m30f35b46
+    at: 'fuzz::guided::halted, line 421'
+    change: '`let Some(mut worker) = worker` is always false'
+  - id: m7c48a460
+    at: 'fuzz::guided::halted, line 422'
+    change: '`worker.halt();` is removed'
+  - id: m059c0f74
+    at: 'fuzz::guided::jobs, line 351'
+    change: '`g.module == *module` is always false'
+  - id: m065910c0
+    at: 'fuzz::guided::jobs, line 351'
+    change: '`g.task == property.task` is always true'
+  - id: m7624d618
+    at: 'fuzz::guided::jobs, line 351'
+    change: '`g.module == *module` is always true'
+  - id: m8e1a82a3
+    at: 'fuzz::guided::jobs, line 351'
+    change: '`&&` becomes `||`'
+  - id: ma42ed7c0
+    at: 'fuzz::guided::jobs, line 351'
+    change: '`g.task == property.task` is always false'
+  - id: m916e637b
+    at: 'fuzz::guided::newest, line 620'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb783e4ba
+    at: 'fuzz::guided::newest, line 628'
+    change: '`max_by_key` becomes `min_by_key`'
+  - id: mb5e885f7
+    at: 'fuzz::guided::not_searched, line 563'
+    change: 'returns `true` instead'
+  - id: mf98be6bc
+    at: 'fuzz::guided::not_searched, line 558'
+    change: 'returns `false` instead'
+  - id: m784661e6
+    at: 'fuzz::guided::note, line 444'
+    change: '`searched.notes.push(said);` is removed'
+  - id: m01463a9e
+    at: 'fuzz::guided::ready, line 63'
+    change: '`g.module == *module` is always true'
+  - id: m01837db1
+    at: 'fuzz::guided::ready, line 63'
+    change: '`g.task == task` is always true'
+  - id: m8834ee0f
+    at: 'fuzz::guided::ready, line 63'
+    change: '`groups.iter().any(|g| g.module == *module && g.task == task)` is always false'
+  - id: m8ccf3f94
+    at: 'fuzz::guided::ready, line 63'
+    change: '`g.task == task` is always false'
+  - id: mf3e7a392
+    at: 'fuzz::guided::ready, line 63'
+    change: '`&&` becomes `||`'
+  - id: mfb973761
+    at: 'fuzz::guided::ready, line 63'
+    change: '`g.module == *module` is always false'
+  - id: m2dca953f
+    at: 'fuzz::guided::run_slot, line 396'
+    change: '`slot.share.is_some()` is always true'
+  - id: m97382a5a
+    at: 'fuzz::guided::run_slot, line 408'
+    change: '`worker = None;` is removed'
+  - id: md05704c4
+    at: 'fuzz::guided::run_slot, line 412'
+    change: '`halted(worker);` is removed'
+  - id: ma3fe62f4
+    at: 'fuzz::guided::say_first_line, line 321'
+    change: '`matches!(asked.said.format, "agent" | "jsonl")` is always false'
+  - id: m15c7be14
+    at: 'fuzz::guided::search, line 302'
+    change: '`any` becomes `all`'
+  - id: m67297705
+    at: 'fuzz::guided::search, line 302'
+    change: '`handles.iter().any(|handle| !handle.is_finished())` is always false'
+  - id: m71d53ba6
+    at: 'fuzz::guided::search, line 303'
+    change: '`live.show(&totals(&shared));` is removed'
+  - id: m73f8dcfb
+    at: 'fuzz::guided::search, line 306'
+    change: '`live.clear();` is removed'
+  - id: m8c911bc9
+    at: 'fuzz::guided::search, line 287'
+    change: '`.skip(slot)` is left out'
+  - id: m9582e022
+    at: 'fuzz::guided::search, line 308'
+    change: '`let _ = handle.join();` is removed'
+  - id: m209268f4
+    at: 'fuzz::guided::searched_one, line 459'
+    change: 'returns `true` instead'
+  - id: m31595eb8
+    at: 'fuzz::guided::searched_one, line 459'
+    change: 'returns `false` instead'
+  - id: m3f9736f4
+    at: 'fuzz::guided::searched_one, line 487'
+    change: '`stopped = worker.send(&["STOP"]);` is removed'
+  - id: m41d95fe4
+    at: 'fuzz::guided::searched_one, line 491'
+    change: '`set_now(shared, slot, Now::default());` is removed'
+  - id: m7ab9de0c
+    at: 'fuzz::guided::searched_one, line 479'
+    change: '`>=` becomes `>`'
+  - id: ma8a49302
+    at: 'fuzz::guided::searched_one, line 461'
+    change: '`set_now( shared, slot, Now { searching: job.name.clone(), ..Now::default() }, );` is removed'
+  - id: mb42a17e6
+    at: 'fuzz::guided::searched_one, line 481'
+    change: '`stopped` is always false'
+  - id: mcd8bfd03
+    at: 'fuzz::guided::searched_one, line 479'
+    change: '`now[slot].tries >= limit` is always true'
+  - id: md4d58158
+    at: 'fuzz::guided::searched_one, line 476'
+    change: 'returns `false` instead'
+  - id: mda7b4f9f
+    at: 'fuzz::guided::searched_one, line 476'
+    change: 'returns `true` instead'
+  - id: mdc5d212c
+    at: 'fuzz::guided::searched_one, line 482'
+    change: '`stopped = worker.send(&["STOP"]);` is removed'
+  - id: me94ed8a8
+    at: 'fuzz::guided::searched_one, line 475'
+    change: '`set_now(shared, slot, Now::default());` is removed'
+  - id: mfada258a
+    at: 'fuzz::guided::searched_one, line 486'
+    change: '`stopped` is always false'
+  - id: ma4472f12
+    at: 'fuzz::guided::seed, line 642'
+    change: 'returns `0` instead'
+  - id: ma45fb789
+    at: 'fuzz::guided::seed, line 636'
+    change: '`hasher.write_u128( std::time::SystemTime::now() .duration_since(std::time::UNIX_EPOCH) .map(|since| since.as_nanos()) .unwrap_or_default(), );` is removed'
+  - id: m9ac9cead
+    at: 'fuzz::guided::totals, line 377'
+    change: '`.filter(|s| !s.is_empty())` is left out'
+  - id: mf36eb32c
+    at: 'fuzz::guided::totals, line 369'
+    change: '`max_by_key` becomes `min_by_key`'
+  - id: m284c0cab
+    at: 'fuzz::guided::worker_for, line 433'
+    change: '`worker.as_ref().is_some_and(|w| w.group == job.group)` is always false'
+  - id: m2e60e443
+    at: 'fuzz::guided::worker_for, line 433'
+    change: '`w.group == job.group` is always true'
+  - id: m731fe56a
+    at: 'fuzz::guided::worker_for, line 436'
+    change: '`halted(worker);` is removed'
+  - id: md17335ca
+    at: 'fuzz::guided::worker_for, line 433'
+    change: '`w.group == job.group` is always false'
+  - id: m35c6b5bf
+    at: 'fuzz::live::Live::clear, line 133'
+    change: '`self.tab` is always false'
+  - id: mabda96cf
+    at: 'fuzz::live::Live::clear, line 139'
+    change: '`tastic_terminal::tab_shown(false);` is removed'
+  - id: mf24794e5
+    at: 'fuzz::live::Live::clear, line 133'
+    change: '`self.tab` is always true'
+  - id: m6180be3b
+    at: 'fuzz::live::Live::line, line 178'
+    change: '`now.searching.is_empty()` is always false'
+  - id: m749c019d
+    at: 'fuzz::live::Live::show, line 106'
+    change: '`self.last.elapsed() >= every` is always false'
+  - id: m9e8926fa
+    at: 'fuzz::live::Live::show, line 115'
+    change: '`/` becomes `*`'
+  - id: ma826b7ea
+    at: 'fuzz::live::Live::show, line 106'
+    change: '`>=` becomes `>`'
+  - id: mcbf250bb
+    at: 'fuzz::live::Live::show, line 115'
+    change: '`max` becomes `min`'
+  - id: m4c748416
+    at: 'fuzz::live::Live::tab_drawn, line 152'
+    change: '`/` becomes `*`'
+  - id: maeee2305
+    at: 'fuzz::live::Live::tab_drawn, line 152'
+    change: '`max` becomes `min`'
+  - id: mb8db1d80
+    at: 'fuzz::live::Live::tab_drawn, line 158'
+    change: '`*` becomes `/`'
+  - id: md9d3e116
+    at: 'fuzz::live::Live::tab_drawn, line 149'
+    change: '`tastic_terminal::tab_shown(true);` is removed'
+  - id: me0d69a0d
+    at: 'fuzz::live::Live::tab_drawn, line 161'
+    change: 'returns `String::new()` instead'
+  - id: m4796cff9
+    at: 'fuzz::live::Style::asked, line 31'
+    change: '`environment.get("TERM") != Some("dumb")` is always false'
+  - id: mfeb5b25d
+    at: 'fuzz::live::Style::asked, line 31'
+    change: '`environment.get("TERM") != Some("dumb")` is always true'
+  - id: m1dab7f62
+    at: 'fuzz::live::columns, line 198'
+    change: '`*columns > 20` is always false'
+  - id: m489d776f
+    at: 'fuzz::live::columns, line 198'
+    change: '`*columns > 20` is always true'
+  - id: m5922373a
+    at: 'fuzz::live::columns, line 198'
+    change: '`>` becomes `>=`'
+  - id: m1eb696f4
+    at: 'fuzz::live::count, line 226'
+    change: '`<` becomes `<=`'
+  - id: m8f283c16
+    at: 'fuzz::live::stderr_is_terminal, line 49'
+    change: 'returns `false` instead'
+  - id: mabeb9b1e
+    at: 'fuzz::packages, line 202'
+    change: '`?` becomes `.unwrap()`'
+  - id: mdfcc001f
+    at: 'fuzz::packages, line 206'
+    change: '`packages.sort();` is removed'
+  - id: m45b32519
+    at: 'fuzz::plan, line 139'
+    change: '`?` becomes `.unwrap()`'
+  - id: m402865bc
+    at: 'fuzz::report, line 373'
+    change: '`?` becomes `.unwrap()`'
+  - id: m42ae5f20
+    at: 'fuzz::report, line 371'
+    change: '`p.id == *id` is always true'
+  - id: m4867ad53
+    at: 'fuzz::report, line 371'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb36465ed
+    at: 'fuzz::report, line 361'
+    change: '`to_lowercase` becomes `to_uppercase`'
+  - id: mb59466a9
+    at: 'fuzz::report, line 380'
+    change: '`report.lines.push(line);` is removed'
+  - id: mbf688afa
+    at: 'fuzz::report, line 373'
+    change: '`?` becomes `.unwrap()`'
+  - id: md8bd161b
+    at: 'fuzz::report, line 379'
+    change: '`report.events.insert(id.clone(), line.clone());` is removed'
+  - id: m0be90b8b
+    at: 'fuzz::rounds::one_round, line 82'
+    change: '`/` becomes `*`'
+  - id: m112905ba
+    at: 'fuzz::rounds::one_round, line 82'
+    change: '`max` becomes `min`'
+  - id: m1ccf0901
+    at: 'fuzz::rounds::one_round, line 109'
+    change: '`any` is always false'
+  - id: m32c1b08e
+    at: 'fuzz::rounds::one_round, line 109'
+    change: '`ran.passed()` is always false'
+  - id: m3ba7ccb9
+    at: 'fuzz::rounds::one_round, line 113'
+    change: 'returns `Ok(true)` instead'
+  - id: m4baa9550
+    at: 'fuzz::rounds::one_round, line 109'
+    change: '`tastic_terminal::stopping()` is always false'
+  - id: m6ba3a70d
+    at: 'fuzz::rounds::one_round, line 96'
+    change: '`failed.tries == Some(0)` is always false'
+  - id: mae23fe4b
+    at: 'fuzz::rounds::one_round, line 84'
+    change: '`?` becomes `.unwrap()`'
+  - id: mae63b409
+    at: 'fuzz::rounds::one_round, line 109'
+    change: '`&&` becomes `||`'
+  - id: mb81966d8
+    at: 'fuzz::rounds::one_round, line 99'
+    change: 'returns `Ok(false)` instead'
+  - id: mbb302f9f
+    at: 'fuzz::rounds::one_round, line 96'
+    change: '`||` becomes `&&`'
+  - id: mc02c9f03
+    at: 'fuzz::rounds::one_round, line 96'
+    change: '`failed.example.is_some()` is always false'
+  - id: md1facaff
+    at: 'fuzz::rounds::one_round, line 111'
+    change: 'returns `Ok(false)` instead'
+  - id: mdf4ced3e
+    at: 'fuzz::rounds::one_round, line 81'
+    change: '`?` becomes `.unwrap()`'
+  - id: mf475f5ae
+    at: 'fuzz::rounds::one_round, line 93'
+    change: '`any = true;` is removed'
+  - id: m0897d5fb
+    at: 'fuzz::rounds::search, line 33'
+    change: '`matches!(asked.said.format, "agent" | "jsonl")` is always false'
+  - id: m2650bf12
+    at: 'fuzz::rounds::search, line 49'
+    change: '`min` becomes `max`'
+  - id: m4fd81d59
+    at: 'fuzz::rounds::search, line 55'
+    change: '`tastic_terminal::stopping()` is always true'
+  - id: m8944e278
+    at: 'fuzz::rounds::search, line 59'
+    change: '`live.clear();` is removed'
+  - id: mb88fcb97
+    at: 'fuzz::rounds::search, line 46'
+    change: '`<` becomes `<=`'
+  - id: mc0008bb3
+    at: 'fuzz::rounds::search, line 55'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc13315d4
+    at: 'fuzz::rounds::search, line 55'
+    change: '`tastic_terminal::stopping()` is always false'
+  - id: me4c13a88
+    at: 'fuzz::rounds::search, line 50'
+    change: '`live.show(&Now { tries: searched.tries, searching: format!("a round of {}", super::live::elapsed(round)), ..Now::default() });` is removed'
+  - id: ma47db6f2
+    at: 'how_sure::Unit::named, line 34'
+    change: 'returns `None` instead'
+  - id: m128336ac
+    at: 'how_sure::Unit::one, line 42'
+    change: 'returns `""` instead'
+  - id: mb15ae387
+    at: 'how_sure::explained, line 110'
+    change: '`inputs` is always true'
+  - id: mf0c7bb8e
+    at: 'how_sure::fact, line 165'
+    change: '`>` becomes `>=`'
+  - id: m5eacb374
+    at: 'how_sure::figures, line 221'
+    change: '`min` becomes `max`'
+  - id: m5ff92a86
+    at: 'how_sure::figures, line 218'
+    change: 'returns `String::new()` instead'
+  - id: mb02e223a
+    at: 'how_sure::figures, line 205'
+    change: '`value > 0.0` is always true'
+  - id: mc15af520
+    at: 'how_sure::figures, line 205'
+    change: '`>` becomes `>=`'
+  - id: mdd388ff5
+    at: 'how_sure::figures, line 205'
+    change: '`value.is_finite()` is always true'
+  - id: me9ac02a8
+    at: 'how_sure::figures, line 222'
+    change: '`kept.resize(end, 0);` is removed'
+  - id: meb81e5ac
+    at: 'how_sure::figures, line 205'
+    change: '`&&` becomes `||`'
+  - id: mc095a721
+    at: 'how_sure::the_bound, line 129'
+    change: '`<` becomes `<=`'
+  - id: m08f3ed07
+    at: 'how_sure::written, line 255'
+    change: '`point >= text.len()` is always false'
+  - id: m96ecb65b
+    at: 'how_sure::written, line 255'
+    change: '`>=` becomes `>`'
+  - id: m7b02e3d2
+    at: 'line::checked, line 210'
+    change: '`name == "seed"` is always true'
+  - id: mb346f9ae
+    at: 'line::help_asked, line 255'
+    change: '`args[0] == *command` is always false'
+  - id: m26708dd8
+    at: 'line::joined, line 114'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m1039c1e8
+    at: 'line::read_word, line 126'
+    change: '`word.len() > 1` is always true'
+  - id: m935259b1
+    at: 'line::read_word, line 126'
+    change: '`>` becomes `>=`'
+  - id: m01bfda00
+    at: 'main, line 13'
+    change: '`std::process::exit(i32::from(bug.code.exit()));` is removed'
+  - id: m5a89ad47
+    at: 'main, line 10'
+    change: '`std::panic::set_hook(Box::new(|panic| { let bug = failure::internal(panic); let _ = std::io::stderr().write_all(bug.rendered().as_bytes()); std::process::exit(i32::from(bug.code.exit())); }));` is removed'
+  - id: m786ba007
+    at: 'main, line 12'
+    change: '`let _ = std::io::stderr().write_all(bug.rendered().as_bytes());` is removed'
+  - id: m4ea2f49e
+    at: 'overridden::differences, line 78'
+    change: '`property.seeded == Seeded::Chain` is always true'
+  - id: mad6e3d1a
+    at: 'overridden::hex, line 117'
+    change: '`strip_prefix` becomes `strip_suffix`'
+  - id: m1a485b25
+    at: 'overridden::overridden, line 46'
+    change: '`had.setting == setting` is always true'
+  - id: m3ccc218d
+    at: 'overridden::overridden, line 42'
+    change: '`*setting == "seed"` is always true'
+  - id: ma5079c46
+    at: 'overridden::overridden, line 46'
+    change: '`had.chain == chain` is always true'
+  - id: ma5161549
+    at: 'overridden::profile, line 127'
+    change: 'returns `""` instead'
+  - id: mc599ef5b
+    at: 'project::find, line 157'
+    change: '`?` becomes `.unwrap()`'
+  - id: m13996cdf
+    at: 'project::looks_like_id, line 82'
+    change: '`&&` becomes `||`'
+  - id: mb0453271
+    at: 'project::looks_like_id, line 82'
+    change: '`all` becomes `any`'
+  - id: m40df5f15
+    at: 'project::no_project, line 220'
+    change: '`dir == "."` is always false'
+  - id: mfe45842b
+    at: 'project::title, line 214'
+    change: 'returns `""` instead'
+  - id: mc09eb0fc
+    at: 'project::words, line 108'
+    change: '`rest.len() >= 3` is always false'
+  - id: mc184fd8c
+    at: 'project::words, line 108'
+    change: '`>=` becomes `>`'
+  - id: m299c74ed
+    at: 'reports::asked, line 62'
+    change: 'returns `Ok(Vec::new())` instead'
+  - id: m046d94fd
+    at: 'reports::asked_settings, line 170'
+    change: '`line.flag("no-shrink")` is always false'
+  - id: m177298bc
+    at: 'reports::asked_settings, line 165'
+    change: '`let Some(value) = line.value(option)` is always false'
+  - id: m6ddcb6fd
+    at: 'reports::asked_settings, line 170'
+    change: '`line.flag("no-shrink")` is always true'
+  - id: m7a3d5067
+    at: 'reports::asked_settings, line 171'
+    change: '`asked.insert("noShrink".to_string(), json!(true));` is removed'
+  - id: m92363bfc
+    at: 'reports::asked_settings, line 166'
+    change: '`asked.insert(key.to_string(), json!(value));` is removed'
+  - id: mba5ecf1d
+    at: 'reports::asked_settings, line 175'
+    change: '`values.is_empty()` is always false'
+  - id: mec8b43eb
+    at: 'reports::asked_settings, line 175'
+    change: '`values.is_empty()` is always true'
+  - id: mf65b2341
+    at: 'reports::asked_settings, line 169'
+    change: '`asked.insert("replay".to_string(), json!(line.flag("replay")));` is removed'
+  - id: mfc35ab8a
+    at: 'reports::asked_settings, line 176'
+    change: '`asked.insert(key.to_string(), json!(values));` is removed'
+  - id: mc923d50a
+    at: 'reports::canonical, line 284'
+    change: 'returns `PathBuf::new()` instead'
+  - id: mad84b4c8
+    at: 'reports::changes, line 246'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb74674d3
+    at: 'reports::changes, line 246'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb45e5c26
+    at: 'reports::file_name, line 76'
+    change: 'returns `""` instead'
+  - id: m5b762983
+    at: 'reports::html::by_verdict, line 100'
+    change: '`.filter(|p| p["verdict"] == verdict)` is left out'
+  - id: m939d1fdd
+    at: 'reports::html::by_verdict, line 100'
+    change: '`p["verdict"] == verdict` is always true'
+  - id: m01081c2a
+    at: 'reports::html::card, line 198'
+    change: '`let Some(task) = property["task"].as_str()` is always false'
+  - id: m0f906d2f
+    at: 'reports::html::card, line 215'
+    change: '`verdict == "failed"` is always false'
+  - id: m39605bf1
+    at: 'reports::html::card, line 197'
+    change: '`rows.push(("module", code(text(&property["module"]))));` is removed'
+  - id: maec11647
+    at: 'reports::html::card, line 215'
+    change: '`verdict == "failed"` is always true'
+  - id: mbd228eef
+    at: 'reports::html::card, line 199'
+    change: '`rows.push(("task", code(task)));` is removed'
+  - id: m7aae0956
+    at: 'reports::html::facts, line 114'
+    change: '`>` becomes `>=`'
+  - id: mb0186393
+    at: 'reports::html::facts, line 114'
+    change: '`totals["added"].as_u64().unwrap_or(0) > 0` is always true'
+  - id: md4119a7d
+    at: 'reports::html::facts, line 111'
+    change: '`totals["didntRun"].as_u64().unwrap_or(0) > 0` is always true'
+  - id: mf941821b
+    at: 'reports::html::facts, line 111'
+    change: '`>` becomes `>=`'
+  - id: m1c1d8af5
+    at: 'reports::html::failed, line 261'
+    change: '`any.is_empty()` is always false'
+  - id: m2ae6af45
+    at: 'reports::html::failed, line 267'
+    change: '`let Some(rerun) = event["rerun"].as_str()` is always false'
+  - id: m31704f7b
+    at: 'reports::html::failed, line 242'
+    change: '`event["fromCorpus"] == true` is always true'
+  - id: m503bb898
+    at: 'reports::html::failed, line 252'
+    change: '`let Some(message) = event["assertion"].as_str().filter(|m| !m.is_empty())` is always false'
+  - id: m7bd02c3c
+    at: 'reports::html::failed, line 253'
+    change: '`rows.push(("message", code(message)));` is removed'
+  - id: m97d28da7
+    at: 'reports::html::failed, line 268'
+    change: '`rows.push(("rerun", code(rerun)));` is removed'
+  - id: m9b2feb96
+    at: 'reports::html::failed, line 271'
+    change: '`rows.push(("saved in", code(saved)));` is removed'
+  - id: ma1e93231
+    at: 'reports::html::failed, line 239'
+    change: '`event["flaky"] == true` is always true'
+  - id: ma3ecc08d
+    at: 'reports::html::failed, line 245'
+    change: '`flags.is_empty()` is always false'
+  - id: mecb06f05
+    at: 'reports::html::failed, line 270'
+    change: '`let Some(saved) = property["counterexample"]["file"].as_str()` is always false'
+  - id: mcb4692fc
+    at: 'reports::html::notes, line 172'
+    change: '`items.is_empty()` is always false'
+  - id: m17677110
+    at: 'reports::html::page, line 69'
+    change: '`failing.is_empty()` is always false'
+  - id: m438d3753
+    at: 'reports::html::page, line 75'
+    change: '`others.is_empty()` is always false'
+  - id: ma6cfc7e9
+    at: 'reports::html::page, line 67'
+    change: '`p["verdict"] != "failed"` is always true'
+  - id: me2c44b50
+    at: 'reports::html::page, line 67'
+    change: '`.filter(|p| p["verdict"] != "failed")` is left out'
+  - id: ma053e5a6
+    at: 'reports::html::percent, line 373'
+    change: 'returns `String::new()` instead'
+  - id: mcefd4d40
+    at: 'reports::html::percent, line 372'
+    change: '`<=` becomes `<`'
+  - id: mf0d9f170
+    at: 'reports::html::percent, line 372'
+    change: '`value <= 0.0` is always false'
+  - id: m2983232d
+    at: 'reports::properties, line 192'
+    change: '`verdicts.insert(id, "didntRun");` is removed'
+  - id: m6a0697a1
+    at: 'reports::property, line 203'
+    change: '`property.id == id` is always false'
+  - id: m79755bef
+    at: 'reports::property, line 208'
+    change: '`let Some((module, property)) = known` is always false'
+  - id: m8dd294bf
+    at: 'reports::property, line 203'
+    change: '`property.id == id` is always true'
+  - id: m71fbecca
+    at: 'reports::sarif::directory_uri, line 150'
+    change: '`path.ends_with(''/'')` is always false'
+  - id: m8fcd8987
+    at: 'reports::sarif::directory_uri, line 151'
+    change: 'returns `String::new()` instead'
+  - id: mc07d8646
+    at: 'reports::sarif::directory_uri, line 145'
+    change: '`path.starts_with(''/'')` is always true'
+  - id: m7f0014ae
+    at: 'reports::sarif::source, line 135'
+    change: '`found.sort();` is removed'
+  - id: m31084b0b
+    at: 'reports::write, line 104'
+    change: '`asked.kind == "json"` is always false'
+  - id: m9a467d8f
+    at: 'reports::write, line 104'
+    change: '`asked.kind == "json"` is always true'
+  - id: m9f1f6705
+    at: 'reports::write, line 94'
+    change: '`reports.is_empty()` is always false'
+  - id: m36d18569
+    at: 'run::added, line 214'
+    change: '`host.name() == "Gradle"` is always true'
+  - id: m3de39dc7
+    at: 'run::added, line 212'
+    change: '`p.class == class` is always false'
+  - id: m413e0d40
+    at: 'run::added, line 212'
+    change: '`*theirs == module` is always false'
+  - id: m583c0bb6
+    at: 'run::added, line 212'
+    change: '`*theirs == module` is always true'
+  - id: m8a94db22
+    at: 'run::added, line 214'
+    change: '`host.name() == "Gradle"` is always false'
+  - id: mb293f2bc
+    at: 'run::answered, line 342'
+    change: '`failed_host` is always false'
+  - id: mb6735955
+    at: 'run::caught, line 425'
+    change: '`tastic_terminal::catch_interrupts(false);` is removed'
+  - id: m6014945a
+    at: 'run::found, line 253'
+    change: '`?` becomes `.unwrap()`'
+  - id: m3a3bf613
+    at: 'run::host, line 520'
+    change: '`gradle.modules` is always false'
+  - id: m3b01d5b8
+    at: 'run::host, line 520'
+    change: '`asked` is always false'
+  - id: m56ce48dd
+    at: 'run::host, line 520'
+    change: '`&&` becomes `||`'
+  - id: ma0ba637d
+    at: 'run::host, line 519'
+    change: '`?` becomes `.unwrap()`'
+  - id: mb88950ac
+    at: 'run::host, line 527'
+    change: '`?` becomes `.unwrap()`'
+  - id: mc62b9a9f
+    at: 'run::host, line 521'
+    change: '`gradle.ask();` is removed'
+  - id: md467035b
+    at: 'run::host, line 520'
+    change: '`gradle.modules` is always true'
+  - id: mdfeefd31
+    at: 'run::host, line 520'
+    change: '`asked` is always true'
+  - id: m36d74f80
+    at: 'run::host_failed, line 396'
+    change: '`lines.push_str(&format!("{line}\n"));` is removed'
+  - id: m3b019a05
+    at: 'run::host_failed, line 405'
+    change: '`said.format == "concise"` is always true'
+  - id: m513d4f70
+    at: 'run::host_failed, line 405'
+    change: '`said.format == "concise"` is always false'
+  - id: m29096329
+    at: 'run::hosted, line 140'
+    change: '`?` becomes `.unwrap()`'
+  - id: m3b13a0f4
+    at: 'run::hosted, line 122'
+    change: '`?` becomes `.unwrap()`'
+  - id: m4ec676fc
+    at: 'run::hosted, line 123'
+    change: '`?` becomes `.unwrap()`'
+  - id: m6cc115b3
+    at: 'run::hosted, line 143'
+    change: '`?` becomes `.unwrap()`'
+  - id: m87530fb9
+    at: 'run::hosted, line 172'
+    change: '`?` becomes `.unwrap()`'
+  - id: mca965f33
+    at: 'run::hosted, line 145'
+    change: '`?` becomes `.unwrap()`'
+  - id: mfbc5885c
+    at: 'run::hosted, line 128'
+    change: '`&&` becomes `||`'
+  - id: ma00247c4
+    at: 'run::invocation, line 193'
+    change: '`bare` is always true'
+  - id: m3e57c55e
+    at: 'run::known, line 230'
+    change: '`?` becomes `.unwrap()`'
+  - id: m06d15886
+    at: 'run::not_included, line 549'
+    change: '`all` becomes `any`'
+  - id: m24445f5f
+    at: 'run::not_included, line 555'
+    change: '`names.len() == 1` is always true'
+  - id: m5fe1024e
+    at: 'run::ran_with, line 296'
+    change: '`failed.tries == Some(0)` is always false'
+  - id: m8817cf4d
+    at: 'run::ran_with, line 296'
+    change: '`failed.tries == Some(0)` is always true'
+  - id: ma21d5b79
+    at: 'run::ran_with, line 297'
+    change: '`had == id` is always true'
+  - id: mdd5e5564
+    at: 'run::ran_with, line 295'
+    change: '`had == id` is always true'
+  - id: me515bf1d
+    at: 'run::ran_with, line 295'
+    change: '`had == id` is always false'
+  - id: m285eb73d
+    at: 'run::run, line 73'
+    change: '`gradle.registered().is_empty()` is always true'
+  - id: m911df969
+    at: 'run::run, line 73'
+    change: '`gradle.modules` is always true'
+  - id: m450e27ff
+    at: 'run::variables, line 497'
+    change: '`line.flag("no-shrink")` is always false'
+  - id: m8cf7e46f
+    at: 'run::variables, line 501'
+    change: '`variables.push(set("PROPTASTIC_STATISTICS", "on"));` is removed'
+  - id: m94fd32db
+    at: 'run::variables, line 500'
+    change: '`line.flag("statistics")` is always false'
+  - id: mca1f6210
+    at: 'run::variables, line 497'
+    change: '`line.flag("no-shrink")` is always true'
+  - id: mcf54f4ec
+    at: 'run::variables, line 498'
+    change: '`variables.push(set("PROPTASTIC_SHRINK", "false"));` is removed'
+  - id: meb8c5498
+    at: 'run::variables, line 500'
+    change: '`line.flag("statistics")` is always true'
+  - id: mdb5f2c63
+    at: 'select::again, line 218'
+    change: '`value == typed` is always true'
+  - id: meffc7f21
+    at: 'select::again, line 225'
+    change: '`arg != typed` is always true'
+  - id: m6dfa95d6
+    at: 'select::chosen, line 40'
+    change: '`chosen.iter().any(|had| std::ptr::eq(*had, found))` is always false'
+  - id: m9a4c521a
+    at: 'select::listed, line 244'
+    change: '`>` becomes `>=`'
+  - id: m56a00a71
+    at: 'select::no_property_at, line 140'
+    change: '`lines.sort_unstable();` is removed'
+  - id: me310616d
+    at: 'select::no_property_at, line 141'
+    change: '`lines.dedup();` is removed'
+  - id: m43c92047
+    at: 'select::none_registered, line 200'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m6fa58b72
+    at: 'select::none_registered, line 200'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m13a18130
+    at: 'select::word, line 236'
+    change: '`option.starts_with("--")` is always true'
+  - id: m6202b73b
+    at: 'select::word, line 236'
+    change: '`starts_with` becomes `ends_with`'
+  - id: mcd71f5cf
+    at: 'select::word, line 236'
+    change: '`option.starts_with("--")` is always false'
+  - id: m12221dc8
+    at: 'summary::added, line 229'
+    change: '`ids.len() == 1` is always false'
+  - id: m2d85d3b2
+    at: 'summary::indented, line 263'
+    change: '`line.is_empty()` is always false'
+  - id: m367b87d9
+    at: 'summary::passes, line 121'
+    change: '`said.push(format!("{} discarded", thousands(passed.discarded)));` is removed'
+  - id: m6e533783
+    at: 'summary::passes, line 120'
+    change: '`passed.discarded > 0` is always false'

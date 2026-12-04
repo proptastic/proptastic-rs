@@ -1,0 +1,23 @@
+# The mutants this project missed when its baseline was taken, written by `mutastic baseline`.
+# Commit it. A miss that isn't here is new: the gate holds only new misses. As tests
+# catch these, `mutastic baseline --prune` drops them; it never takes in new misses.
+operators: defaults
+baseline:
+  - id: m2fcb7f09
+    at: 'chain_end, line 109'
+    change: '`chained(line)` is always true'
+  - id: m430ef10d
+    at: 'chain_end, line 113'
+    change: '`starts_with` becomes `ends_with`'
+  - id: m18f03cae
+    at: 'closing, line 134'
+    change: '`let Some(open) = quote` is always false'
+  - id: m19cf6b39
+    at: 'find, line 177'
+    change: '`?` becomes `.unwrap()`'
+  - id: mad19a85d
+    at: 'mentions, line 188'
+    change: 'returns `true` instead'
+  - id: m0ce8be73
+    at: 'remove, line 203'
+    change: '`source.ends_with(''\n'')` is always true'
