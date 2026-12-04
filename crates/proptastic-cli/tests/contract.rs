@@ -501,6 +501,21 @@ fn each_golden_id_is_the_one_a_saved_counterexample_gets() {
     }
 }
 
+/// The `.gitignore` the CLI writes when it makes `.proptastic/` is the contract's `gitignore`
+/// store's, byte for byte, as the Java library's is (decision 97).
+#[test]
+fn the_folders_gitignore_is_the_contracts() {
+    let contract = contract();
+    let stores = contract["stores"].as_array().unwrap();
+    let store = stores
+        .iter()
+        .find(|store| text(&store["store"]) == "gitignore")
+        .unwrap();
+    let path = format!("{}/.gitignore", proptastic_cli::folder::NAME);
+    assert_eq!(text(&store["path"]), path);
+    assert_eq!(text(&store["text"]), proptastic_cli::folder::GITIGNORE);
+}
+
 /// Each golden name is the one the CLI finds every file or folder named after its property by
 /// (decision 90): a counterexample's file, an event's, and a corpus's folder. The CLI never names a
 /// search's kept inputs' folder, which fuzz's worker keeps, but the contract lists it with the rest.
