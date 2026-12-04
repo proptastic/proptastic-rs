@@ -16,8 +16,10 @@ fresh seed each, and its first line says it isn't coverage-guided, and why.
 It never says a property passed: a search that finds nothing says what it searched.
 
 Each output below was captured from a real search of a header reader (Gradle, JDK 25) that
-divides by a version byte only the magic bytes `CA FE BA BE` reach, and `tests/fuzz.rs` holds the
-command to it, replaying what that search said and left.
+divides by a count of blocks only the magic bytes `CA FE BA BE` reach: proptastic's own
+[`codec.HeaderReader`](https://github.com/proptastic/proptastic/tree/main/agent/src/test/java/codec),
+which its docs' fuzzing page searches too. `tests/fuzz.rs` holds the command to it, replaying what
+that search's worker said and left.
 
 ## A counterexample
 
@@ -30,16 +32,16 @@ proptastic fuzz --for=20s --only=anyBytesReadAsAHeaderOrNone
  Found ─────────────────────────────────────────────────────────────────
 
   ✗ HeaderTest#anyBytesReadAsAHeaderOrNone  counterexample c657fb13a
-    anyBytesReadAsAHeaderOrNone failed after 148,747 tries of a search (seed 0x3f0be5cdd0f2282c)
+    anyBytesReadAsAHeaderOrNone failed after 3,112 tries of a search (seed 0xcd66f10181a3a6e4)
       shrunk counterexample: bytes = HexFormat.of().parseHex("cafebabe0000")
                      pin it: .example(HexFormat.of().parseHex("cafebabe0000"))
-                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0x3f0be5cdd0f2282c
+                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4
 
  Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>"
 
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 148,747 tries · 5 of 41 branches in codec · found c657fb13a
+searched 1.0s · 3,112 tries · found c657fb13a
 ```
 
 ## Nothing found
@@ -50,7 +52,7 @@ proptastic fuzz --for=4s
 
 <!-- output: nothing -->
 ```text
-searched 1.0s · 384,470 tries · 5 of 41 branches in codec · nothing found
+searched 1.0s · 83,645 tries · 11 of 43 branches in codec · nothing found
 ```
 
 ## Stopping it
@@ -64,7 +66,7 @@ proptastic fuzz --only=aShortHeaderIsNone
 
 <!-- output: ctrl-c -->
 ```text
-searched 1.0s · 500 tries · 6 of 41 branches in codec · stopped with Ctrl-C, nothing found
+searched 1.0s · 30,123 tries · 3 of 43 branches in codec · stopped with Ctrl-C, nothing found
 ```
 
 ## Host rounds
