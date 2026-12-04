@@ -437,7 +437,7 @@ fn merge(dir: &str, held: &Held<'_>, asked: &Asked<'_>) -> Result<Answer, Failur
 /// were new, and how many were there already.
 fn copied(kept: &Kept, target: &Path) -> Result<(usize, usize), Failure> {
     let write = |from: &Path, to: &Path| {
-        std::fs::create_dir_all(target)
+        crate::folder::create_dir_all(target)
             .and_then(|()| std::fs::copy(from, to).map(|_| ()))
             .map_err(|error| Code::Disk.with(format!("couldn't write {}: {error}", to.display())))
     };

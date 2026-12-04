@@ -21,6 +21,7 @@ pub mod declared;
 pub mod example;
 pub mod explain;
 pub mod failure;
+pub mod folder;
 pub mod formats;
 pub mod fuzz;
 pub mod how_sure;

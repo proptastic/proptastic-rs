@@ -518,7 +518,7 @@ fn save_proposals(project: &Path, kept: &[Proposal]) -> Result<(), Failure> {
     let written = match proposals::write(kept) {
         Some(text) => file
             .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_or(Ok(()), crate::folder::create_dir_all)
             .and_then(|()| std::fs::write(&file, text)),
         None => std::fs::remove_file(&file).or_else(|error| match error.kind() {
             std::io::ErrorKind::NotFound => Ok(()),
