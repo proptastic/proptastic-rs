@@ -45,45 +45,6 @@ baseline:
   - id: m5c7b99e2
     at: 'proposals::read, line 119'
     change: '`?` becomes `.unwrap()`'
-  - id: m005340e2
-    at: 'proposals::unquoted, line 218'
-    change: '`value.len() >= 2` is always true'
-  - id: m02ed127a
-    at: 'proposals::unquoted, line 218'
-    change: '`value.ends_with(''"'')` is always true'
-  - id: m14d27bce
-    at: 'proposals::unquoted, line 215'
-    change: '`starts_with` becomes `ends_with`'
-  - id: m211765d8
-    at: 'proposals::unquoted, line 218'
-    change: '`>=` becomes `>`'
-  - id: m23d2ffb3
-    at: 'proposals::unquoted, line 215'
-    change: '`value.starts_with(''\'''')` is always true'
-  - id: m26f33064
-    at: 'proposals::unquoted, line 218'
-    change: '`&&` becomes `||`'
-  - id: m2756094a
-    at: 'proposals::unquoted, line 215'
-    change: '`value.len() >= 2` is always true'
-  - id: m29a13329
-    at: 'proposals::unquoted, line 218'
-    change: '`starts_with` becomes `ends_with`'
-  - id: m3a61fb81
-    at: 'proposals::unquoted, line 215'
-    change: '`&&` becomes `||`'
-  - id: m3ab6810d
-    at: 'proposals::unquoted, line 218'
-    change: '`&&` becomes `||`'
-  - id: m7241b556
-    at: 'proposals::unquoted, line 215'
-    change: '`>=` becomes `>`'
-  - id: mb552c3a3
-    at: 'proposals::unquoted, line 218'
-    change: '`ends_with` becomes `starts_with`'
-  - id: mee9b9984
-    at: 'proposals::unquoted, line 218'
-    change: '`value.starts_with(''"'')` is always true'
   - id: m432c78a1
     at: 'time::Instant::parse, line 15'
     change: '`?` becomes `.unwrap()`'

@@ -97,7 +97,7 @@ jobs:
           - crate: proptastic-cli
             floor: 74
           - crate: proptastic-files
-            floor: 91
+            floor: 95
           - crate: proptastic-hosts
             floor: 75
           - crate: proptastic-pin
