@@ -1,6 +1,7 @@
 //! `proptastic fuzz` end to end, on what a real coverage-guided search of a Gradle build left: a
-//! header reader that divides by a version only the magic bytes `CA FE BA BE` reach
-//! (`tests/fixtures/magic`). The build's wrapper is a stand-in that says the tests' JVM and class
+//! header reader that divides by a count of blocks only the magic bytes `CA FE BA BE` reach,
+//! proptastic's `codec.HeaderReader` (`tests/fixtures/magic`), and each line its worker said. The
+//! build's wrapper is a stand-in that says the tests' JVM and class
 //! path, and runs host rounds by writing the events a real run wrote; the JVM is a stand-in worker
 //! that speaks protocol 1 as `FAKE_WORKER` says. What `fuzz` prints is held to `docs/fuzz.md`:
 //! `PROPTASTIC_DOCS_WRITE=1` writes it again.
@@ -48,8 +49,14 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
   case "$command" in
     FUZZ)
       printf '%s %s %s\n' "$id" "$test" "$millis" >> fuzzed.txt
-      printf 'STARTED\t%s\t9\n' "$id"
-      printf 'PROGRESS\t100\t90\t3\t7\t5\t41\n'
+      printf 'STARTED\t%s\t0\n' "$id"
+      # what a real worker said: a search that ends inside a second says no PROGRESS
+      case "$FAKE_WORKER:$test" in
+        found:*) ;;
+        stop:*) printf 'PROGRESS\t25087\t25087\t1\t3\t3\t43\n';;
+        *aShortHeaderIsNone) printf 'PROGRESS\t22447\t22447\t2\t5\t5\t37\n';;
+        *) printf 'PROGRESS\t17263\t17263\t6\t20\t11\t43\n';;
+      esac
       case "$FAKE_WORKER" in
         found)
           mkdir -p "$dir/events" "$dir/counterexamples"
@@ -58,7 +65,7 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
               > "$dir/events/$(basename "$event")"
           done
           cp "$FAKE_FILES"/counterexamples/* "$dir/counterexamples/"
-          printf 'FOUND\tc657fb13a\t148747\n';;
+          printf 'FOUND\tc657fb13a\t3112\n';;
         hang) mkdir -p "$dir/fuzz"; echo "202/255 254/255" > "$dir/fuzz/hang-1a2b3c4d"; exit 3;;
         crash) mkdir -p "$dir/fuzz"; echo "1/255" > "$dir/fuzz/crash-9f8e7d6c"; exit 1;;
         before) printf 'ERROR\t%s failed before its search: / by zero\n' "$test";;
@@ -66,9 +73,12 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
         unstarted) printf 'UNSTARTED\tno test %s\n' "$test";;
         broken) printf 'ERROR\tthe search broke: java.lang.OutOfMemoryError\n';;
         stop) ;;
-        *) printf 'SEARCHED\t192235\t190000\t12\t5\t41\n';;
+        *) case "$test" in
+             *aShortHeaderIsNone) printf 'SEARCHED\t53318\t53318\t2\t5\t37\n';;
+             *) printf 'SEARCHED\t30327\t30327\t6\t11\t43\n';;
+           esac;;
       esac;;
-    STOP) printf 'SEARCHED\t500\t400\t2\t6\t41\n';;
+    STOP) printf 'SEARCHED\t30123\t30123\t1\t3\t43\n';;
     HALT) exit 0;;
   esac
 done
@@ -199,8 +209,9 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
         serde_json::from_str(&lines(dir.join("build/proptastic/report/report.json"))).unwrap();
     assert_eq!(report["command"], "fuzz");
     assert_eq!(report["fuzz"]["guided"], true);
-    assert_eq!(report["fuzz"]["tries"], 148_747);
-    assert_eq!(report["fuzz"]["branchesReached"], 5);
+    assert_eq!(report["fuzz"]["tries"], 3_112);
+    // it found the bytes inside its first second, before the worker said any PROGRESS
+    assert_eq!(report["fuzz"]["branchesReached"], 0);
     assert_eq!(report["properties"][0]["verdict"], "failed");
 }
 
@@ -233,7 +244,7 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
         &[("FAKE_WORKER", "searched")],
     );
     assert!(
-        stdout(&two).contains("384,470 tries · 5 of 41 branches in codec, codec/io"),
+        stdout(&two).contains("83,645 tries · 11 of 43 branches in codec, codec/io"),
         "{}",
         stdout(&two)
     );
@@ -256,8 +267,9 @@ fn tries_stop_a_search_early() {
     );
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
     assert!(
-        steady(&stdout(&stopped))
-            .ends_with("searched 1.0s · 500 tries · 6 of 41 branches in codec · nothing found\n"),
+        steady(&stdout(&stopped)).ends_with(
+            "searched 1.0s · 30,123 tries · 3 of 43 branches in codec · nothing found\n"
+        ),
         "{}",
         stdout(&stopped)
     );
@@ -331,7 +343,7 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
     assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
     assert!(stdout(&found).contains("counterexample c657fb13a"));
     assert!(
-        steady(&stdout(&found)).ends_with("searched 1.0s · 148,747 tries · found c657fb13a\n"),
+        steady(&stdout(&found)).ends_with("searched 1.0s · 3,112 tries · found c657fb13a\n"),
         "{}",
         stdout(&found)
     );
@@ -491,7 +503,7 @@ fn ctrl_c_stops_the_search_which_says_what_it_searched() {
     documented("ctrl-c", &stdout(&stopped));
     assert!(
         steady(&stdout(&stopped))
-            .ends_with("searched 1.0s · 500 tries · 6 of 41 branches in codec · stopped with Ctrl-C, nothing found\n"),
+            .ends_with("searched 1.0s · 30,123 tries · 3 of 43 branches in codec · stopped with Ctrl-C, nothing found\n"),
         "{}",
         stdout(&stopped)
     );
