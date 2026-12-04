@@ -1,0 +1,310 @@
+# The `proptastic` command for each system, on a version tag (`v0.1.0`), published as a GitHub
+# release, as mutastic-rs's release.yml publishes mutastic's. Each system is
+# `proptastic-<version>-<os>-<arch>.tar.gz` (`macos`, `linux` or `windows`; `arm64` or `x86_64`), or
+# `.zip` on Windows, holding `proptastic-<version>-<os>-<arch>/` with `proptastic` (`.exe` on
+# Windows), the licence and the README; and `SHA256SUMS` lists them all. `scripts/install.sh` and
+# `scripts/install.ps1` install from that layout. Before the release is made, both installers
+# install the archives as a person would, from a folder laid out as the release is, on every system
+# with a runner, and refuse one whose checksum is wrong; the installed command must run. Each binary
+# is built with cargo-auditable on the toolchain rust-toolchain.toml pins, and on a tag every
+# archive is attested. Linux builds are static (musl), and Windows builds link the C runtime
+# statically, so nothing else needs installing.
+#
+# Run by hand, or on a pull request that changes this workflow or an installer, it builds and checks
+# everything the same way and keeps the archives as the run's artifacts, with no release. Tags on
+# this repository are the owner's alone (the "release tags" ruleset), so the tag is the approval.
+# Nothing goes to crates.io. Actions are pinned to a commit: a tag can be moved.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/install.sh
+      - scripts/install.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# A pull request's new push cancels the run for its last one. A tag's run is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The version the archives are named for, Cargo's, which a tag must match; and the toolchain
+  # rust-toolchain.toml pins. On a tag, its section of CHANGELOG.md, the release's notes, must be
+  # there too: without either, stop here rather than after the builds.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      toolchain: ${{ steps.version.outputs.toolchain }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "the tag is $GITHUB_REF_NAME, but Cargo.toml's version is $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - name: The notes, from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}"
+
+  build:
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, asset: macos-arm64, os: macos-latest }
+          - { target: x86_64-apple-darwin, asset: macos-x86_64, os: macos-latest }
+          - { target: x86_64-unknown-linux-musl, asset: linux-x86_64, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, asset: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, asset: windows-x86_64, os: windows-latest }
+          # Cross-compiled with the MSVC Arm64 tools the runner has.
+          - { target: aarch64-pc-windows-msvc, asset: windows-arm64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ needs.version.outputs.toolchain }}
+          targets: ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # Each binary carries its dependency list, so `cargo audit bin` can check what it was built
+      # from.
+      - run: cargo install cargo-auditable --version 0.7.7 --locked
+      - run: cargo auditable build --release --locked -p proptastic-cli --target ${{ matrix.target }}
+        env:
+          # Windows: the C runtime in the executable, so it runs without the Visual C++
+          # redistributable installed.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+      - name: Package
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          built="target/${{ matrix.target }}/release"
+          name="proptastic-$VERSION-${{ matrix.asset }}"
+          mkdir "$name"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "$built/proptastic.exe" LICENSE README.md "$name/"
+            7z a -tzip "$name.zip" "$name"
+          else
+            cp "$built/proptastic" LICENSE README.md "$name/"
+            tar -czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            proptastic-*.tar.gz
+            proptastic-*.zip
+          if-no-files-found: error
+
+  # `SHA256SUMS`, on a tag or not, so the installers are checked against it before a release. On a
+  # tag, every archive it lists is attested: GitHub's signed record that this workflow built it at
+  # the tag's commit, which `gh attestation verify` checks.
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The attestations: an OIDC token to sign them with, and leave to keep them in the repository.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: archives
+          merge-multiple: true
+      - name: Checksums
+        working-directory: archives
+        run: sha256sum proptastic-*.tar.gz proptastic-*.zip > SHA256SUMS && cat SHA256SUMS
+      - name: Attest the archives
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: archives/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SHA256SUMS
+          path: archives/SHA256SUMS
+          if-no-files-found: error
+
+  # The macOS and Linux builds as a person gets them: install.sh, from the archives laid out as a
+  # release is, refusing a bad checksum, then the installed command. Every Unix system but Intel
+  # macOS, which has no runner of its own here: its archive is built and summed, not run.
+  install-unix:
+    needs: [version, checksums]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    env:
+      PROPTASTIC_NATIVE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: releases/download/v${{ needs.version.outputs.version }}
+          merge-multiple: true
+      - name: Install with install.sh
+        env:
+          PROPTASTIC_HOME: ${{ runner.temp }}/home
+          PROPTASTIC_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          PROPTASTIC_NATIVE_RELEASES="file://$GITHUB_WORKSPACE/releases" sh scripts/install.sh
+          test "$("$PROPTASTIC_BIN_DIR/proptastic" --version)" = "proptastic $PROPTASTIC_NATIVE_VERSION"
+          "$PROPTASTIC_BIN_DIR/proptastic" --help > /dev/null
+      - name: Refuse a bad checksum
+        env:
+          PROPTASTIC_HOME: ${{ runner.temp }}/tampered-home
+          PROPTASTIC_BIN_DIR: ${{ runner.temp }}/tampered-bin
+        run: |
+          cp -R releases "$RUNNER_TEMP/tampered"
+          sums="$RUNNER_TEMP/tampered/download/v$PROPTASTIC_NATIVE_VERSION/SHA256SUMS"
+          sed -E 's/^[0-9a-f]{8}/00000000/' "$sums" > "$sums.new" && mv "$sums.new" "$sums"
+          if PROPTASTIC_NATIVE_RELEASES="file://$RUNNER_TEMP/tampered" sh scripts/install.sh; then
+            echo "install.sh installed a download that doesn't match its checksum" >&2
+            exit 1
+          fi
+          if [ -e "$PROPTASTIC_BIN_DIR/proptastic" ]; then
+            echo "install.sh left a command behind" >&2
+            exit 1
+          fi
+
+  # The Windows builds as a person gets them: Windows PowerShell 5.1 installs as `irm ... | iex`
+  # runs it, PowerShell 7 too, and Git Bash runs install.sh, each into a place of its own, from the
+  # archives laid out as a release is; then the installed command.
+  install-windows:
+    needs: [version, checksums]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    env:
+      PROPTASTIC_NATIVE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: releases/download/v${{ needs.version.outputs.version }}
+          merge-multiple: true
+      - name: Install with install.ps1
+        shell: powershell
+        env:
+          PROPTASTIC_NATIVE_RELEASES: ${{ github.workspace }}\releases
+        run: Get-Content scripts\install.ps1 -Raw | Invoke-Expression
+      - name: It's on the user PATH
+        shell: pwsh
+        run: |
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $bin = "$env:USERPROFILE\.proptastic\bin"
+          if (($userPath -split ';') -notcontains $bin) { throw "the user PATH lacks ${bin}: $userPath" }
+          Add-Content $env:GITHUB_PATH $bin
+      - name: Install with install.ps1 in PowerShell 7, and refuse a bad checksum
+        shell: pwsh
+        env:
+          PROPTASTIC_HOME: ${{ runner.temp }}\pwsh-home
+        run: |
+          $env:PROPTASTIC_NATIVE_RELEASES = "$env:GITHUB_WORKSPACE\releases"
+          Get-Content scripts\install.ps1 -Raw | Invoke-Expression
+          & "$env:PROPTASTIC_HOME\bin\proptastic.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "proptastic --version exited $LASTEXITCODE" }
+
+          $tampered = "$env:RUNNER_TEMP\tampered"
+          Copy-Item -Recurse releases $tampered
+          $sums = "$tampered\download\v$env:PROPTASTIC_NATIVE_VERSION\SHA256SUMS"
+          (Get-Content $sums) -replace '^[0-9a-f]{8}', '00000000' | Set-Content $sums
+          $env:PROPTASTIC_NATIVE_RELEASES = $tampered
+          $env:PROPTASTIC_HOME = "$env:RUNNER_TEMP\tampered-home"
+          try {
+            Get-Content scripts\install.ps1 -Raw | Invoke-Expression
+            $refused = $false
+          } catch {
+            "refused: $_"
+            $refused = $true
+          }
+          if (-not $refused) { throw 'install.ps1 installed a download that doesn''t match its checksum' }
+          if (Test-Path "$env:PROPTASTIC_HOME\bin\proptastic.exe") { throw 'install.ps1 left a command behind' }
+      # While proptastic-rs has no release, GitHub's `latest` is the empty list of releases: the
+      # installer says to build from a clone, and installs nothing. install.sh's tests check the
+      # same on a server of their own.
+      - name: Before the first release, install.ps1 says so
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROPTASTIC_HOME: ${{ runner.temp }}\none-home
+        run: |
+          gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) { 'proptastic-rs has a release: nothing to check'; exit 0 }
+          Remove-Item Env:PROPTASTIC_NATIVE_VERSION
+          try {
+            Get-Content scripts\install.ps1 -Raw | Invoke-Expression
+            throw 'install.ps1 installed something with no release to install'
+          } catch {
+            if ("$_" -notlike "*no release of proptastic's command yet; build from a clone with ``just install``*") { throw }
+            "refused: $_"
+          }
+          if (Test-Path $env:PROPTASTIC_HOME) { throw 'install.ps1 left a folder behind' }
+      - name: Install with install.sh in Git Bash
+        shell: bash
+        env:
+          PROPTASTIC_HOME: ${{ runner.temp }}/sh-home
+          PROPTASTIC_BIN_DIR: ${{ runner.temp }}/sh-bin
+        run: |
+          PROPTASTIC_NATIVE_RELEASES="file:///$(cygpath -m "$GITHUB_WORKSPACE")/releases" sh scripts/install.sh
+          "$PROPTASTIC_BIN_DIR/proptastic" --version
+      - name: The installed command runs
+        shell: pwsh
+        run: |
+          $version = proptastic --version
+          if ($version -ne "proptastic $env:PROPTASTIC_NATIVE_VERSION") { throw "proptastic --version said $version" }
+
+  # The release, on a tag only, once every installer has installed its archives: the notes are the
+  # version's section of CHANGELOG.md, and the assets the archives and SHA256SUMS.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [install-unix, install-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/changelog.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: archives
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            archives/proptastic-*.tar.gz archives/proptastic-*.zip archives/SHA256SUMS
