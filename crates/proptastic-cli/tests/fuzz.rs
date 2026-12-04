@@ -58,7 +58,7 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
               > "$dir/events/$(basename "$event")"
           done
           cp "$FAKE_FILES"/counterexamples/* "$dir/counterexamples/"
-          printf 'FOUND\tc93dee444\t3702\n';;
+          printf 'FOUND\tc657fb13a\t148747\n';;
         hang) mkdir -p "$dir/fuzz"; echo "202/255 254/255" > "$dir/fuzz/hang-1a2b3c4d"; exit 3;;
         crash) mkdir -p "$dir/fuzz"; echo "1/255" > "$dir/fuzz/crash-9f8e7d6c"; exit 1;;
         before) printf 'ERROR\t%s failed before its search: / by zero\n' "$test";;
@@ -199,7 +199,7 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
         serde_json::from_str(&lines(dir.join("build/proptastic/report/report.json"))).unwrap();
     assert_eq!(report["command"], "fuzz");
     assert_eq!(report["fuzz"]["guided"], true);
-    assert_eq!(report["fuzz"]["tries"], 3702);
+    assert_eq!(report["fuzz"]["tries"], 148_747);
     assert_eq!(report["fuzz"]["branchesReached"], 5);
     assert_eq!(report["properties"][0]["verdict"], "failed");
 }
@@ -329,9 +329,9 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
         &[("FAKE_RUN", fixture().join("files/events").to_str().unwrap())],
     );
     assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
-    assert!(stdout(&found).contains("counterexample c93dee444"));
+    assert!(stdout(&found).contains("counterexample c657fb13a"));
     assert!(
-        steady(&stdout(&found)).ends_with("searched 1.0s · 3,702 tries · found c93dee444\n"),
+        steady(&stdout(&found)).ends_with("searched 1.0s · 148,747 tries · found c657fb13a\n"),
         "{}",
         stdout(&found)
     );

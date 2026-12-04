@@ -29,17 +29,17 @@ proptastic fuzz --for=20s --only=anyBytesReadAsAHeaderOrNone
 ```text
  Found ─────────────────────────────────────────────────────────────────
 
-  ✗ HeaderTest#anyBytesReadAsAHeaderOrNone  counterexample c93dee444
-    anyBytesReadAsAHeaderOrNone failed after 3,702 tries of a search (seed 0xfd2d4d6aa748afa4)
-      shrunk counterexample: bytes = [202, 254, 186, 190, 0, 0]
-                     pin it: .example(List.of(202, 254, 186, 190, 0, 0))
-                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xfd2d4d6aa748afa4
+  ✗ HeaderTest#anyBytesReadAsAHeaderOrNone  counterexample c657fb13a
+    anyBytesReadAsAHeaderOrNone failed after 148,747 tries of a search (seed 0x3f0be5cdd0f2282c)
+      shrunk counterexample: bytes = HexFormat.of().parseHex("cafebabe0000")
+                     pin it: .example(HexFormat.of().parseHex("cafebabe0000"))
+                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0x3f0be5cdd0f2282c
 
- Next: proptastic example c93dee444 · or propose: proptastic example c93dee444 --propose --reason="<why>"
+ Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>"
 
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 3,702 tries · 5 of 41 branches in codec · found c93dee444
+searched 1.0s · 148,747 tries · 5 of 41 branches in codec · found c657fb13a
 ```
 
 ## Nothing found
@@ -80,5 +80,5 @@ proptastic fuzz --for=20s --only=aShortHeaderIsNone
  ! host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 45.6M tries · nothing found
+searched 1.0s · 40.8M tries · nothing found
 ```
