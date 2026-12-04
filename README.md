@@ -1,57 +1,110 @@
-# proptastic-rs
+# proptastic's command line
 
-A Java team can already run proptastic: its properties sit in plain `@Test` methods, and
-`./gradlew test` or `mvn test` runs them. Three jobs are still left to the person:
+*Say what must hold for every input, and proptastic finds the input where it doesn't.*
 
-- making settings reach the tests (the seed, the tries, the profile), which goes wrong silently on
-  Gradle when it calls the test task up to date;
-- searching for a long time, with a live display and Ctrl-C handled;
-- turning a counterexample into a pinned `.example(…)`, with a person deciding.
+[![CI](https://github.com/proptastic/proptastic-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/proptastic/proptastic-rs/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-docs.proptastic.io-blue)](https://docs.proptastic.io/)
+[![Licence](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
 
-`proptastic`, the command this repository builds, does those three jobs, and `explain` says what a
-run knows. It drives the project's own build, reads the files the library writes, and changes the
-code only when a person says so. It ships with proptastic for Java 1.0.
+Your properties already run: they sit in plain `@Test` methods, and `./gradlew test` or
+`mvn test` runs them. What the build leaves to you is everything around them. Change the seed
+and Gradle calls the test task up to date, so the setting never reaches a test and nothing says
+so. A long search needs a live display and a clean stop on Ctrl-C. A counterexample worth keeping
+has to be copied into the code by hand.
 
-**It isn't finished.** The front door is: every command and option is declared, `--help` and
-each command's help are written from them, a mistyped line gets the family's errors (with a
-`run-failed` event under `--format=agent` or `jsonl`), and a directory is routed to its edition by
-its build files. `proptastic run` runs a Gradle or Maven build's properties, as
-[docs/run.md](docs/run.md) shows, `proptastic explain` says what a run knows of each, as [docs/explain.md](docs/explain.md) shows,
-`proptastic example` keeps a counterexample as an `.example(…)`, as
-[docs/example.md](docs/example.md) shows, and `proptastic corpus` shows, merges and prunes the
-inputs kept, as [docs/corpus.md](docs/corpus.md) shows, and `proptastic fuzz` searches for longer,
-coverage-guided where its worker runs, as [docs/fuzz.md](docs/fuzz.md) shows. Nothing
-here is released or promised.
+`proptastic`, the command this repository builds, does those jobs. It runs your properties
+through your project's own build, searches for longer when you ask it to, says what a run knows of
+each property, and keeps a counterexample as a test once you say so. It changes your code only
+then.
 
-## What it will do
+**[Documentation](https://docs.proptastic.io/)** ·
+[Commands](https://docs.proptastic.io/reference/run/) ·
+[Searching longer](https://docs.proptastic.io/guides/searching-longer/) ·
+[Keeping an example](https://docs.proptastic.io/guides/keeping-an-example/) ·
+[Java library](https://github.com/proptastic/proptastic)
 
-| Command | Job |
+## What it does
+
+| Command | What it's for |
 |---|---|
-| `proptastic run` | Runs the properties through the build's own test runner, with the settings asked for, and summarises them |
-| `proptastic fuzz --for=30m` | Searches for a counterexample within a time budget, corpus first; coverage-guided where its worker runs, else rounds of the build |
-| `proptastic example ID` | Pins a saved counterexample as an `.example(…)`, or proposes it for a person to accept |
-| `proptastic explain PROPERTY` | Says everything the last run knows of a property |
-| `proptastic corpus` | Shows, merges and prunes the inputs kept |
+| [`proptastic run`](https://docs.proptastic.io/reference/run/) | Runs the properties through the build's own test runner, with the settings asked for, and sums up what each found |
+| [`proptastic fuzz`](https://docs.proptastic.io/reference/fuzz/) | Searches for a counterexample for as long as you allow, starting from the inputs kept before |
+| [`proptastic explain`](https://docs.proptastic.io/reference/explain/) | Says everything the last run knows of a property |
+| [`proptastic example`](https://docs.proptastic.io/reference/example/) | Keeps a saved counterexample as an `.example(…)` in the property's code, or proposes it for a person to accept |
+| [`proptastic corpus`](https://docs.proptastic.io/reference/corpus/) | Shows, merges and prunes the inputs kept for each property |
 
-## Building it
+Every command reads as [mutastic](https://github.com/mutastic/mutastic-rs)'s do: the same help
+layout, the same errors, and output for people, coding agents and tools.
+
+## One library, one command
+
+proptastic is a library your tests call, with an edition for each language, and this command,
+which runs any of them.
+
+- **The Java library**, for Java and Kotlin, is
+  [proptastic/proptastic](https://github.com/proptastic/proptastic). It's what this command runs
+  today, under Gradle or Maven.
+- **The Rust library** is being built to the same contract. It will be the crate `proptastic`,
+  which you add with `cargo add proptastic --dev`; the command's own crate is `proptastic-cli`, so
+  that name stays the library's.
+- **The Swift library** is planned.
+
+This command is written in Rust, but it isn't the Rust library. It picks the edition a project
+uses from its build files, so the same `proptastic run` works in each. In a Cargo or Swift project
+today, it says that edition isn't released yet. [Editions](https://docs.proptastic.io/editions/)
+says how far along each one is.
+
+## Install
+
+It isn't released yet: it ships with the Java library's first release, and nothing is on
+crates.io, where the names are reserved. Until then, build it from a clone. You need the Rust
+toolchain [rust-toolchain.toml](rust-toolchain.toml) pins, which rustup installs on first use, and
+[just](https://just.systems):
 
 ```sh
-just setup        # once per clone: the commit message hook
-just check        # the format, every lint as an error, and the tests
-just run --help   # build proptastic and run it
+git clone https://github.com/proptastic/proptastic-rs.git
+cd proptastic-rs
+just install
 ```
 
-You need the Rust toolchain [rust-toolchain.toml](rust-toolchain.toml) pins (rustup installs it on
-first use) and [just](https://just.systems) 1.59.0 or later. [CONTRIBUTING.md](CONTRIBUTING.md) says
-how a change is made, [AGENTS.md](AGENTS.md) the conventions the code is held to, and
-[ARCHITECTURE.md](ARCHITECTURE.md) how it's built.
+That puts `proptastic` in Cargo's `bin` directory. Your project needs the Java library too: its
+[Install](https://docs.proptastic.io/getting-started/install/) page says how.
 
-## The family
+## Quick start
 
-proptastic is a sibling of [mutastic](https://github.com/mutastic/mutastic-rs), and reads as it
-does: the same help layout, errors, formats and verbs. The shared command line comes from
-mutastic-rs's `tastic-*` crates, taken from git at a commit. The library and its contract are in
-[proptastic/proptastic](https://github.com/proptastic/proptastic).
+In a Gradle or Maven project with properties:
+
+```sh
+proptastic run
+```
+
+The first run runs every test, as no build can tell a property from a plain test, and the library
+writes down which ones were properties; from then on, `proptastic run` runs only those. When one
+fails, the `Next:` line is the command that runs it alone, from the same seed. Then:
+
+```sh
+proptastic explain                  # what the last run knows of each property
+proptastic example                  # the counterexamples waiting to be kept
+proptastic fuzz --for=30m           # search for longer
+```
+
+[proptastic run](https://docs.proptastic.io/reference/run/) and the pages beside it have every
+option, and the output of a real run.
+
+## Status
+
+`run`, `fuzz`, `explain`, `example` and `corpus` work on Gradle and Maven projects. Nothing here
+is released or promised yet: the changes waiting for the first release are in
+[changes/](changes/).
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). In short, the
+build's commands are [just](https://just.systems) recipes (`just --list`), and `just check` runs
+the format, every lint as an error, and the tests; [AGENTS.md](AGENTS.md) has the conventions the
+code is held to, and [ARCHITECTURE.md](ARCHITECTURE.md) how it's built. The shared command line
+comes from mutastic-rs's `tastic-*` crates, and the contract every edition is checked against
+from the Java library's repository.
 
 ## Licence
 
