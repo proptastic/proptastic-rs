@@ -68,6 +68,19 @@
       "description": "What `classify` counted: each label, and the tries it held on.",
       "additionalProperties": { "type": "integer", "minimum": 0 }
     },
+    "sizes": {
+      "type": "object",
+      "description": "The sizes the counted tries drew (decision 100): each sized draw by its name, or each kind of sized value inside one, `strings in xs`, and the 50th, 90th and 99th percentiles, by nearest rank, of every such value's size; absent when no sized value was drawn.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["p50", "p90", "p99"],
+        "properties": {
+          "p50": { "type": "integer", "minimum": 0 },
+          "p90": { "type": "integer", "minimum": 0 },
+          "p99": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "durationMs": {
       "type": "integer",
       "minimum": 0,
@@ -144,6 +157,7 @@
           "description": "The time budget, as said (`2s`), when it ran out before the tries did; absent otherwise."
         },
         "statistics": { "$ref": "#/$defs/statistics" },
+        "sizes": { "$ref": "#/$defs/sizes" },
         "targets": {
           "type": "object",
           "additionalProperties": { "type": "number" },
@@ -292,6 +306,7 @@
           "description": "Where the check failed, in the test's own source, or `null` where that isn't known."
         },
         "statistics": { "$ref": "#/$defs/statistics" },
+        "sizes": { "$ref": "#/$defs/sizes" },
         "durationMs": { "$ref": "#/$defs/durationMs" },
         "rendered": {
           "type": "string",
