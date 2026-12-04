@@ -257,6 +257,8 @@ jobs:
         run: |
           gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) { 'proptastic-rs has a release: nothing to check'; exit 0 }
+          # gh's 404, which would otherwise be the step's exit status.
+          $global:LASTEXITCODE = 0
           Remove-Item Env:PROPTASTIC_NATIVE_VERSION
           try {
             Get-Content scripts\install.ps1 -Raw | Invoke-Expression
