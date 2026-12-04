@@ -26,11 +26,12 @@ fuzz/
 ///
 /// When `dir` can't be made; a `.gitignore` that can't be written is no error.
 pub fn create_dir_all(dir: &Path) -> io::Result<()> {
-    if let Some(home) = home(dir).filter(|home| !home.is_dir()) {
-        std::fs::create_dir_all(&home)?;
+    let made = home(dir).filter(|home| !home.is_dir());
+    std::fs::create_dir_all(dir)?;
+    if let Some(home) = made {
         ignore_fuzz(&home);
     }
-    std::fs::create_dir_all(dir)
+    Ok(())
 }
 
 /// `dir`, or the nearest folder above it, named `.proptastic`.
@@ -91,6 +92,15 @@ mod tests {
         ignore_fuzz(&home);
         let kept = std::fs::read_to_string(home.join(".gitignore")).unwrap();
         assert_eq!(kept, "corpus/\n");
+    }
+
+    #[test]
+    fn a_folder_that_cant_be_made_is_an_error_and_writes_nothing() {
+        let project = project();
+        std::fs::write(project.join("taken"), "a file, not a folder").unwrap();
+        let under = project.join("taken/.proptastic/corpus");
+        assert!(create_dir_all(&under).is_err());
+        assert!(!project.join("taken/.proptastic/.gitignore").exists());
     }
 
     #[test]
