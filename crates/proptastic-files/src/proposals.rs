@@ -389,6 +389,20 @@ proposals:
     }
 
     #[test]
+    fn a_quote_is_a_quoted_scalars_only_at_both_ends() {
+        assert_eq!(unquoted("''"), Ok(String::new()));
+        assert_eq!(unquoted("\"\""), Ok(String::new()));
+        assert_eq!(unquoted("a'"), Ok("a'".to_string()));
+        assert_eq!(unquoted("a\""), Ok("a\"".to_string()));
+        assert_eq!(unquoted("'"), Err("`'` has no closing quote".to_string()));
+        assert_eq!(unquoted("\""), Err("`\"` has no closing quote".to_string()));
+        assert_eq!(
+            unquoted("\"a"),
+            Err("`\"a` has no closing quote".to_string())
+        );
+    }
+
+    #[test]
     fn a_tab_is_an_escape_and_no_file_is_no_proposals() {
         assert_eq!(
             parse("- id: c\n  property: p\n  reason: \"a\\tb\"\n").unwrap()[0].reason,
