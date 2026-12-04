@@ -1,5 +1,7 @@
 # proptastic's command line
 
+<img src=".github/pom.webp" alt="Pom, proptastic's pomegranate mascot, looking determined" width="150" align="right">
+
 *Say what must hold for every input, and proptastic finds the input where it doesn't.*
 
 [![CI](https://github.com/proptastic/proptastic-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/proptastic/proptastic-rs/actions/workflows/ci.yml)
