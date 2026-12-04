@@ -56,9 +56,27 @@ says how far along each one is.
 
 ## Install
 
-It isn't released yet: it ships with the Java library's first release, and nothing is on
-crates.io, where the names are reserved. Until then, build it from a clone. You need the Rust
-toolchain [rust-toolchain.toml](rust-toolchain.toml) pins, which rustup installs on first use, and
+From the first release, on macOS or Linux, the installer puts the latest release in
+`~/.proptastic` and links `proptastic` into `~/.local/bin`:
+
+```sh
+curl -fsSL https://proptastic.io/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://proptastic.io/install.ps1 | iex
+```
+
+Each checks the download against the release's `SHA256SUMS`. Run it again to update; remove the
+two directories to uninstall. [Install](https://docs.proptastic.io/getting-started/install/) has
+the details, and your project needs the Java library too, which that page also covers.
+
+It isn't released yet: it ships with the Java library's first release, and until then the
+installer says so and installs nothing. Nothing is on crates.io, where the names are reserved.
+Until then, build it from a clone. You need the Rust toolchain
+[rust-toolchain.toml](rust-toolchain.toml) pins, which rustup installs on first use, and
 [just](https://just.systems):
 
 ```sh
@@ -67,8 +85,7 @@ cd proptastic-rs
 just install
 ```
 
-That puts `proptastic` in Cargo's `bin` directory. Your project needs the Java library too: its
-[Install](https://docs.proptastic.io/getting-started/install/) page says how.
+That puts `proptastic` in Cargo's `bin` directory.
 
 ## Quick start
 
