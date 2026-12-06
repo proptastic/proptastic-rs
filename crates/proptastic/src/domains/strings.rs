@@ -4,6 +4,7 @@
 //! characters that still fail.
 
 mod characters;
+mod matching;
 
 use super::sizes::{MORE, Size, Sizing};
 use crate::spans::Label;
@@ -11,6 +12,7 @@ use crate::{Domain, Source};
 use characters::{CodePoints, Letters};
 
 pub(crate) use characters::{BOUND, EVERYDAY, char_at};
+pub use matching::Matching;
 
 /// Whitespace, as [`non_blank`](Strings::non_blank) knows it: Unicode's White_Space characters
 /// and the four separators below the space, U+001C to U+001F, so a string of none but these is
@@ -175,6 +177,31 @@ impl Strings {
             single_line: true,
             ..self.spec
         })
+    }
+
+    /// Strings `regex` matches in full, in the `regex` crate's syntax:
+    /// `strings().matching(r"[A-Z]{3}-\d{4}")`. Each alternative is as likely as another, the
+    /// first the simplest; a repeat is its least and about 7 more, unless it says its most; each
+    /// character is as likely as another its class holds, the simplest first, so a counterexample
+    /// shrinks to the first alternative, the fewest repeats and the plainest characters:
+    /// `"AAA-0000"` here. A class that holds most of Unicode, such as `.` or `[^"]`, leans as
+    /// `strings()` does; `\d`, `\w` and `\s` are Unicode's, as the crate reads them. Every draw is
+    /// checked with the `regex` crate.
+    ///
+    /// A part that limits a match without drawing a character is refused, naming it: a lookaround,
+    /// a back reference, a boundary such as `\b`, a flag, a class intersection, a Unicode property,
+    /// an anchor other than `^` at the start and `$` at the end, or a quantifier on a quantifier.
+    /// The regex sets the length and the characters, so it takes no bounds or alphabet of its own
+    /// (decision 42).
+    #[track_caller]
+    pub fn matching(self, regex: &str) -> Matching {
+        if self != strings() {
+            panic!(
+                "proptastic: matching() sets a string's length and characters itself: call it on \
+                 strings() alone."
+            );
+        }
+        Matching::new(regex)
     }
 
     /// The chance of one more character past the least: about 7 more, or what the average needs.
