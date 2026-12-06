@@ -130,7 +130,7 @@ fn a_broken_invariant_shrinks_to_the_fewest_steps_and_pins_them() {
          #[step_builder]"
     );
     assert!(
-        lines[3].starts_with("     failed at: crates/proptastic/src/steps/tests.rs:"),
+        lines[3].starts_with(&format!("     failed at: {}:", file!())),
         "{report}"
     );
 }
