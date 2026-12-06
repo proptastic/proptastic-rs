@@ -18,6 +18,8 @@ publish = false
 proptastic-files = { path = "../proptastic-files" }
 
 [dev-dependencies]
+# What the library writes is held to the contract's schemas, as the readers are.
+jsonschema = { version = "0.30", default-features = false }
 serde_json = "1"
 
 [lints]

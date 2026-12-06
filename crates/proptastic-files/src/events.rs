@@ -7,6 +7,8 @@
 //! once, and when the property started. An event is the CLI's run's when it started at or after
 //! the CLI started the host ([`Event::started_since`]), never by a file's time (decision 61).
 //!
+//! The Rust library writes its events with [`write`], each as [`Event::line`] gives it.
+//!
 //! Within v1 events only gain fields and reasons: a field this doesn't know is ignored, and an
 //! event with a reason it doesn't know is [`Event::Other`], as the schema asks of a reader.
 
@@ -15,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::manifest::{At, Edition, Profile};
@@ -263,6 +265,70 @@ impl Event {
     }
 }
 
+impl Event {
+    /// The event as one JSON line, `schema` and `reason` first, as the library writes it. A failure
+    /// on an input it found writes `pin`, `rerun` and `location` as `null` when it has none, as the
+    /// schema asks of that kind of failure.
+    pub fn line(&self) -> String {
+        let written = match self {
+            Event::Passed(passed) => serde_json::to_string(&Line::of("property-passed", passed)),
+            Event::Failed(failed) => serde_json::to_string(&Line {
+                nulls: nulls(failed),
+                ..Line::of("property-failed", failed)
+            }),
+            Event::RunFailed(failed) => serde_json::to_string(&Line::of("run-failed", failed)),
+            Event::Other { reason } => serde_json::to_string(&Line::of(reason, &Map::new())),
+        };
+        // serde_json fails only on a map whose keys aren't text, and every map here is keyed by
+        // text.
+        written.unwrap_or_default()
+    }
+}
+
+/// An event's line: the schema and the reason, then the event's own fields, then any it writes as
+/// `null`.
+#[derive(Serialize)]
+struct Line<'a, T> {
+    schema: &'static str,
+    reason: &'a str,
+    #[serde(flatten)]
+    event: &'a T,
+    #[serde(flatten)]
+    nulls: Map<String, Value>,
+}
+
+impl<'a, T> Line<'a, T> {
+    fn of(reason: &'a str, event: &'a T) -> Self {
+        Self {
+            schema: SCHEMA,
+            reason,
+            event,
+            nulls: Map::new(),
+        }
+    }
+}
+
+/// The fields a failure on an input it found has as `null`: its pin, rerun and location lines,
+/// where it has none.
+fn nulls(failed: &Failed) -> Map<String, Value> {
+    let absent = [
+        ("pin", failed.pin.is_none()),
+        ("rerun", failed.rerun.is_none()),
+        ("location", failed.location.is_none()),
+    ];
+    absent
+        .into_iter()
+        .filter(|(_, absent)| failed.id.is_some() && *absent)
+        .map(|(field, _)| (field.to_string(), Value::Null))
+        .collect()
+}
+
+/// Writes `event` as the last event of the property whose exact id is `property`, in proptastic's
+/// directory `dir`, over the one before.
+pub fn write(dir: &Path, property: &str, event: &Event) -> Result<(), Error> {
+    crate::replace(&file(dir, property), &format!("{}\n", event.line()))
+}
+
 /// The event's file of the property whose exact id is `property`, in proptastic's directory `dir`.
 pub fn file(dir: &Path, property: &str) -> PathBuf {
     dir.join(DIR)
@@ -380,6 +446,79 @@ mod tests {
             said(&PASSED.replace("\"tries\":100,", ""))
                 .starts_with("isn't a property-passed event proptastic can read: ")
         );
+    }
+
+    #[test]
+    fn an_event_is_written_as_it_is_read() {
+        for line in [
+            PASSED.to_string(),
+            PASSED.replace("property-passed", "property-later"),
+        ] {
+            let event = parse(&line).unwrap();
+            let written = event.line();
+            assert!(
+                written.starts_with("{\"schema\":\"proptastic.events/v1\",\"reason\":\"property-"),
+                "{written}"
+            );
+            assert_eq!(parse(&written).unwrap(), event);
+        }
+        let failed = r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"a::b","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":1,"shrunk":false,"flaky":false,"counterexample":{"text":"","values":[]},"assertion":null,"rendered":"b failed"}"#;
+        let ran_failed = r#"{"schema":"proptastic.events/v1","reason":"run-failed","code":"unknown-option","message":"m","help":[],"exitCode":2,"rendered":"r"}"#;
+        for line in [failed, ran_failed] {
+            let event = parse(line).unwrap();
+            assert_eq!(parse(&event.line()).unwrap(), event);
+        }
+        assert_eq!(
+            Event::Other {
+                reason: "later".into()
+            }
+            .line(),
+            r#"{"schema":"proptastic.events/v1","reason":"later"}"#
+        );
+    }
+
+    #[test]
+    fn a_failure_found_writes_its_missing_lines_as_null() {
+        let example = r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"a::b","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":1,"shrunk":false,"flaky":false,"counterexample":{"text":"","values":[]},"assertion":null,"rendered":"b failed"}"#;
+        let Event::Failed(mut failed) = parse(example).unwrap() else {
+            panic!("a failure");
+        };
+        let fields = |failed: &Failed| -> Value {
+            serde_json::from_str(&Event::Failed(Box::new(failed.clone())).line()).unwrap()
+        };
+        assert!(fields(&failed).get("pin").is_none());
+        failed.id = Some("c12345678".into());
+        let written = fields(&failed);
+        for field in ["pin", "rerun", "location"] {
+            assert_eq!(written[field], Value::Null, "{field}");
+        }
+        failed.pin = Some(".example(1)".into());
+        failed.rerun = Some("cargo test".into());
+        failed.location = Some(At {
+            path: "a.rs".into(),
+            line: 1,
+        });
+        let written = fields(&failed);
+        assert_eq!(written["pin"], ".example(1)");
+        assert_eq!(written["rerun"], "cargo test");
+        assert_eq!(written["location"]["line"], 1);
+    }
+
+    #[test]
+    fn an_event_written_replaces_the_one_before() {
+        let dir = std::env::temp_dir().join(format!("proptastic-writing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let passed = parse(PASSED).unwrap();
+        write(&dir, "a::b", &passed).unwrap();
+        write(&dir, "a::b", &passed).unwrap();
+        let text = std::fs::read_to_string(file(&dir, "a::b")).unwrap();
+        assert_eq!(text, format!("{}\n", passed.line()));
+        assert_eq!(read(&dir, "a::b").unwrap(), Some(passed.clone()));
+        assert_eq!(std::fs::read_dir(dir.join(DIR)).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, "a file where the directory should be").unwrap();
+        assert!(write(&dir, "a::b", &passed).is_err());
+        std::fs::remove_file(&dir).unwrap();
     }
 
     #[test]
