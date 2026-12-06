@@ -12,3 +12,8 @@ proptastic = { path = "../../crates/proptastic" }
 
 [lints]
 workspace = true
+
+# A test with its own `main`, which libtest doesn't run: With your test framework's custom harness.
+[[test]]
+name = "harness"
+harness = false

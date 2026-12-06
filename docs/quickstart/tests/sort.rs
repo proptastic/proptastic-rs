@@ -52,11 +52,30 @@ mod support;
 
 #[test]
 fn the_failures_are_the_quickstarts() {
+    use support::Failing;
     support::failures(
         "quickstart",
         &[
-            ("first", "sort_keeps_size", "0x5eed"),
-            ("pinned", "pinned::sort_keeps_size", "0x5eed"),
+            Failing {
+                name: "first",
+                test: "sort_keeps_size",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "pinned",
+                test: "pinned::sort_keeps_size",
+                seed: "0x5eed",
+                under: &[],
+            },
+            // What nextest sets for this binary, the package then the test target's name,
+            // which the rerun line runs it by.
+            Failing {
+                name: "nextest",
+                test: "sort_keeps_size",
+                seed: "0x5eed",
+                under: &[("NEXTEST_BINARY_ID", "sort::sort")],
+            },
         ],
     );
 }
