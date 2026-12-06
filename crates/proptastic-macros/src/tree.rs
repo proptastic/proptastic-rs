@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(written(unadorned(&trees)), "held:u8");
         assert_eq!(written(unadorned(&lexed("pub u8"))), "u8");
         assert_eq!(written(unadorned(&lexed("# u8"))), "#u8");
-        assert_eq!(written(unadorned(&lexed("x [y] u8"))), "x[y] u8");
+        assert_eq!(written(unadorned(&lexed("x [y] u8"))), "x[y]u8");
         assert_eq!(written(unadorned(&lexed("u8"))), "u8");
     }
 
