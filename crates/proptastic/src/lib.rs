@@ -73,6 +73,7 @@ mod place;
 mod property;
 mod report;
 mod run;
+mod search;
 mod settings;
 mod shares;
 mod shrink;

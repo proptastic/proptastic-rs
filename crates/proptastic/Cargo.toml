@@ -18,6 +18,16 @@ publish = false
 proptastic-files = { path = "../proptastic-files" }
 # `#[derive(SourceForm)]`, re-exported: users depend on this crate alone.
 proptastic-macros = { path = "../proptastic-macros" }
+# The coverage-guided search reads the counters and comparisons of sanitizer coverage through it
+# (RL20), and a test binary has its callbacks through this dependency, so an instrumented build of
+# it links.
+proptastic-probes = { path = "../proptastic-probes" }
+
+# The end-to-end search builds a crate with sanitizer coverage and is that build's
+# RUSTC_WORKSPACE_WRAPPER itself, as the probes' end-to-end test is: it needs its own `main`.
+[[test]]
+name = "searched"
+harness = false
 
 [dev-dependencies]
 # What the library writes is held to the contract's schemas, as the readers are.

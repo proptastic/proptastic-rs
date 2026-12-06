@@ -577,6 +577,7 @@ dependencies = [
  "jsonschema",
  "proptastic-files",
  "proptastic-macros",
+ "proptastic-probes",
  "serde_json",
 ]
 

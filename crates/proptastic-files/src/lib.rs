@@ -7,7 +7,8 @@
 //! - the counterexamples, `counterexamples/<name>.txt`, what a run saved to replay
 //!   ([`counterexamples`]), each with its id ([`id`]);
 //! - the corpus, `.proptastic/corpus/<name>/`, inputs worth trying first ([`corpus`]);
-//! - the proposals, `.proptastic/proposals.yaml`, examples waiting for a person ([`proposals`]).
+//! - the proposals, `.proptastic/proposals.yaml`, examples waiting for a person ([`proposals`]);
+//! - the inputs a coverage-guided search kept, `.proptastic/fuzz/<name>/` ([`fuzz`]).
 //!
 //! `<name>` is the property's [`name`], made from its id, or its corpus key, by the one rule every
 //! edition keeps. The first three are in proptastic's directory in the build's output (`build/proptastic` under
@@ -35,6 +36,7 @@ pub mod counterexamples;
 pub mod escaping;
 pub mod events;
 pub mod folder;
+pub mod fuzz;
 pub mod id;
 mod lock;
 pub mod manifest;

@@ -88,6 +88,19 @@ pub(crate) struct Settings {
     pub corpus_matrix: Option<PathBuf>,
     /// How wide a failure's lines may be before its facts stack: `COLUMNS`, else 100.
     pub width: usize,
+    /// The search `fuzz` armed in this process, if it armed one (R15).
+    pub fuzz: Option<Arming>,
+}
+
+/// How `fuzz` arms one property in a test binary for a coverage-guided search (decision 69, R15):
+/// through the environment of the process it starts, as there's no worker in it to call. Not a
+/// setting a person sets: `fuzz` sets these on the one process it runs a property's test in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Arming {
+    /// `PROPTASTIC_FUZZ`: the property's id, as the manifest has it; only its check searches.
+    pub property: String,
+    /// `PROPTASTIC_FUZZ_SEED`: the seed of the search's changes, a fresh one unless said.
+    pub seed: Option<u64>,
 }
 
 impl Settings {
@@ -146,6 +159,7 @@ impl Settings {
             mutant: said.text("PROPTASTIC_MUTANT"),
             corpus_matrix: said.path("PROPTASTIC_CORPUS_MATRIX"),
             width: crate::report::width(lookup("COLUMNS").as_deref()),
+            fuzz: said.arming()?,
         })
     }
 
@@ -285,9 +299,22 @@ impl Said<'_> {
     }
 
     fn seed(&self) -> Result<Option<u64>, String> {
-        self.text("PROPTASTIC_SEED")
-            .map(|value| parse_seed(&value).ok_or_else(|| bad_seed(&value)))
+        self.seed_of("PROPTASTIC_SEED")
+    }
+
+    fn seed_of(&self, name: &str) -> Result<Option<u64>, String> {
+        self.text(name)
+            .map(|value| parse_seed(&value).ok_or_else(|| bad_seed(name, &value)))
             .transpose()
+    }
+
+    /// The search `PROPTASTIC_FUZZ` arms, with its seed.
+    fn arming(&self) -> Result<Option<Arming>, String> {
+        let seed = self.seed_of("PROPTASTIC_FUZZ_SEED")?;
+        Ok(self.text("PROPTASTIC_FUZZ").map(|property| Arming {
+            property: property.trim().to_string(),
+            seed,
+        }))
     }
 }
 
@@ -344,7 +371,7 @@ pub(crate) fn parse_seed(said: &str) -> Option<u64> {
 
 /// What a bad seed's error says: what was given, why it isn't a seed, and the line to use; for a
 /// bare number, its hex form too, in case it was meant as decimal.
-fn bad_seed(said: &str) -> String {
+fn bad_seed(name: &str, said: &str) -> String {
     let hex = (1..=16).contains(&said.len()) && said.bytes().all(|b| b.is_ascii_hexdigit());
     let fix = if hex {
         format!("0x{}", said.to_ascii_lowercase())
@@ -352,8 +379,8 @@ fn bad_seed(said: &str) -> String {
         "0x5eed".to_string()
     };
     let mut out = format!(
-        "proptastic: PROPTASTIC_SEED is {said}, which isn't a seed. Seeds are 0x and hex digits, \
-         as failures print them.\n  PROPTASTIC_SEED={fix}"
+        "proptastic: {name} is {said}, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  {name}={fix}"
     );
     let decimal = said.len() <= 19 && said.bytes().all(|b| b.is_ascii_digit());
     if let Some(number) = decimal.then(|| said.parse::<u64>().ok()).flatten() {

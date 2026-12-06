@@ -49,6 +49,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         mutant: None,
         corpus_matrix: None,
         width: 100,
+        fuzz: None,
     };
     assert_eq!(settings, defaults);
 }
@@ -81,6 +82,8 @@ fn a_blank_setting_counts_as_not_set() {
         "PROPTASTIC_LOG",
         "PROPTASTIC_MUTANT",
         "PROPTASTIC_CORPUS_MATRIX",
+        "PROPTASTIC_FUZZ",
+        "PROPTASTIC_FUZZ_SEED",
     ];
     for blank in ["", " ", "\t \n"] {
         let variables: Vec<(&str, &str)> = names.iter().map(|name| (*name, blank)).collect();
@@ -145,8 +148,35 @@ fn every_setting_is_read_from_its_variable() {
         mutant: Some("m855c8e3c".into()),
         corpus_matrix: Some("matrix.tsv".into()),
         width: 120,
+        fuzz: None,
     };
     assert_eq!(settings, expected);
+}
+
+#[test]
+fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is() {
+    let armed = set(&[("PROPTASTIC_FUZZ", " bank::transfers keeps_the_total ")]);
+    let arming = Arming {
+        property: "bank::transfers keeps_the_total".into(),
+        seed: None,
+    };
+    assert_eq!(armed.fuzz, Some(arming));
+    let seeded = set(&[
+        ("PROPTASTIC_FUZZ", "bank account::tests::sort"),
+        ("PROPTASTIC_FUZZ_SEED", "0xF00D"),
+    ]);
+    let arming = Arming {
+        property: "bank account::tests::sort".into(),
+        seed: Some(0xf00d),
+    };
+    assert_eq!(seeded.fuzz, Some(arming));
+    // A seed with nothing armed arms nothing.
+    assert_eq!(set(&[("PROPTASTIC_FUZZ_SEED", "0x1")]).fuzz, None);
+    assert_eq!(
+        error(&[("PROPTASTIC_FUZZ", "a"), ("PROPTASTIC_FUZZ_SEED", "12")]),
+        "proptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed. Seeds are 0x and hex digits, \
+         as failures print them.\n  PROPTASTIC_FUZZ_SEED=0x12\n  (or 0xc, if 12 was decimal)"
+    );
 }
 
 #[test]

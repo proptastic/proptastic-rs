@@ -307,6 +307,9 @@ pub(crate) fn header(name: &str, found: &Found) -> String {
         )
     } else if found.saved {
         format!("{name} failed on its saved counterexample (seed {seed:#x})")
+    } else if found.searched {
+        let tries = counted(found.tries, "try", "tries");
+        format!("{name} failed after {tries} of a search (seed {seed:#x})")
     } else {
         let tries = counted(found.tries, "try", "tries");
         format!("{name} failed after {tries} (seed {seed:#x})")

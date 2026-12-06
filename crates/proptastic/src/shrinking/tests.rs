@@ -40,6 +40,7 @@ fn shrinks<T, R: CheckResult>(
         shrink_steps: 0,
         shrunk: false,
         flaky: false,
+        searched: false,
     };
     let found = shrunk(found, shrinking, domain, check);
     Seen {

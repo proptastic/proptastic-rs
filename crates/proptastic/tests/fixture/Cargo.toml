@@ -1,0 +1,19 @@
+# A crate under test for the library's end-to-end search test, `tests/searched.rs`, which builds
+# it with sanitizer coverage and arms a search in its test binary as `fuzz` will. A workspace of
+# its own, so it's built only there; proptastic is a path dependency outside it, so it isn't
+# instrumented, as a user's dependency on it isn't.
+[package]
+name = "search-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Only `tests/header.rs` is built, as fuzz builds only the target that holds the property.
+[lib]
+test = false
+doctest = false
+
+[dev-dependencies]
+proptastic = { path = "../.." }
+
+[workspace]
