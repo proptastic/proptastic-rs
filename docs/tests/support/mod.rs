@@ -440,3 +440,49 @@ fn stale(dir: &Path, kept: &BTreeSet<String>, page: &str) {
         }
     }
 }
+
+/// Whether `lake` is on the PATH; when it isn't, that `PROPTASTIC_TEST_LEAN=required` doesn't ask
+/// for it.
+fn lake_installed() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = std::env::split_paths(&path).any(|dir| dir.join("lake").is_file());
+    let required =
+        std::env::var_os("PROPTASTIC_TEST_LEAN").is_some_and(|value| value == "required");
+    assert!(
+        installed || !required,
+        "PROPTASTIC_TEST_LEAN=required, and there's no lake on the PATH"
+    );
+    installed
+}
+
+/// `models/lean`, copied where Lake may write, under `name`, and built there: the models'
+/// directory a page's runs are given, as `PROPTASTIC_MODELS`; none where `lake` isn't installed.
+pub fn lean_models(name: &str) -> Option<&'static str> {
+    if !lake_installed() {
+        return None;
+    }
+    let models = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-models"));
+    let project = models.join("lean");
+    let _ = std::fs::remove_dir_all(&models);
+    std::fs::create_dir_all(&project).unwrap();
+    for entry in std::fs::read_dir(docs().join("models/lean")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, project.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let output = Command::new("lake")
+        .arg("build")
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "lake build failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(Box::leak(
+        models.to_string_lossy().into_owned().into_boxed_str(),
+    ))
+}
