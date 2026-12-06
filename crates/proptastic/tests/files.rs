@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use proptastic::{Domain, Source, for_all, target};
+use proptastic::{Domain, Source, Steps, for_all, steps, target};
 use proptastic_files::counterexamples;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest;
@@ -72,6 +72,29 @@ fn fails() {
 #[ignore = "run by a failing example leaves an event the schema takes, in a child process"]
 fn fails_on_an_example() {
     for_all(Digits).example(4).check(|digit| assert!(digit < 3));
+}
+
+/// A counter's steps: up by a digit, and never past 20.
+#[cfg(test)]
+fn counting() -> Steps<u64> {
+    steps(|| 0_u64)
+        .step("up", Digits, |count: &mut u64, digit| *count += digit)
+        .invariant("at most 20", |count| *count <= 20)
+}
+
+#[test]
+#[ignore = "run by stateful tests leave events the schema takes, in a child process"]
+fn steps_pass() {
+    for_all(counting().when(|count| *count < 10))
+        .seed(1)
+        .tries(5)
+        .check();
+}
+
+#[test]
+#[ignore = "run by stateful tests leave events the schema takes, in a child process"]
+fn steps_fail() {
+    for_all(counting()).seed(1).check();
 }
 
 /// The schema `name` in the copy `proptastic-files` checks against the pinned contract, closed:
@@ -147,6 +170,22 @@ fn a_pass_and_a_failure_leave_files_the_schemas_take() {
         panic!("a pass");
     };
     assert!(passed.targets.unwrap().contains_key("digit"));
+}
+
+#[test]
+fn stateful_tests_leave_events_the_schema_takes() {
+    let dir = scratch("steps");
+    let out = [("PROPTASTIC_DIR", dir.to_str().unwrap())];
+    assert!(ran("steps_pass", &out));
+    assert!(!ran("steps_fail", &out));
+    let events = validator("events");
+    for name in ["steps_pass", "steps_fail"] {
+        valid(&events, &events::file(&dir, &id(name)));
+    }
+    let Some(Event::Passed(passed)) = events::read(&dir, &id("steps_pass")).unwrap() else {
+        panic!("a pass");
+    };
+    assert_eq!(passed.how_sure.unwrap().unit, "runs");
 }
 
 #[test]

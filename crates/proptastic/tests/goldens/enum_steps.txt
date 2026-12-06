@@ -1,0 +1,7 @@
+invariant "money is conserved" broke after step 1: Banking::Withdraw { from: "alice", amount: 1 }
+
+enum_steps failed after 1 try (seed 0x5eed)
+  shrunk steps: 1. Banking::Withdraw { from: "alice", amount: 1 }
+        pin it: .example([Banking::Withdraw { from: "alice".to_string(), amount: 1_i64 }])
+     failed at: crates/proptastic/tests/report/stateful.rs:174:6
+         saved: $DIR/events/proptastic__report_stateful__enum_steps-a8a4966a.json

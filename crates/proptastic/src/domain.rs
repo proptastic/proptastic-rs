@@ -226,6 +226,11 @@ ranges!(
 );
 ranges!(Doubles, f64, f32);
 
+/// Nothing to draw, as for a stateful test's step that takes no arguments: `()`, from no choices.
+impl Domain<()> for () {
+    fn draw(&self, _source: &mut Source) {}
+}
+
 /// Several draws, in order: `for_all((a, b))` hands `check` a tuple `(x, y)`.
 macro_rules! tuples {
     ($(($($domain:ident $value:ident $index:tt),+)),*) => {$(

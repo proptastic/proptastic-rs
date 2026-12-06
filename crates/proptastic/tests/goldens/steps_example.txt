@@ -1,0 +1,10 @@
+invariant "money is conserved" broke after step 2: withdraw("bob", 6)
+
+steps_example failed on example 1 of 1 (via "issue 7")
+  steps:
+    1. deposit("bob", 5)
+    2. withdraw("bob", 6)
+  failed at:
+    crates/proptastic/tests/report/stateful.rs:76:10
+  saved:
+    $DIR/events/proptastic__report_stateful__steps_example-c245f652.json

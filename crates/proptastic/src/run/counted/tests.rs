@@ -588,4 +588,7 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
         run.pass_line(&made(10, 0, None), &digits).as_deref(),
         Some("p passed 10 tries · this draws 10 values: .exhaustively() checks them all")
     );
+    // A stateful test's runs are never hinted to run exhaustively, as Java's aren't.
+    let stateful = run_of(&settings(&dir, &[]).unwrap()).stateful(true);
+    assert_eq!(stateful.pass_line(&made(10, 0, None), &digits), None);
 }

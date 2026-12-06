@@ -4,8 +4,8 @@
 use super::{Shrinker, without};
 use crate::spans::Label;
 
-/// What a gathered item is: an element or an entry, as the spans say.
-const ITEMS: [Label; 2] = [Label::Element, Label::Entry];
+/// What a gathered item is: an element, an entry or a step, as the spans say.
+const ITEMS: [Label; 3] = [Label::Element, Label::Entry, Label::Step];
 
 /// The choices an item is: from its flag, if it has one, to its last.
 #[derive(Debug, Clone, Copy)]
@@ -41,8 +41,9 @@ impl Shrinker<'_, '_> {
         progress
     }
 
-    /// The item the choice at `from` is part of: the innermost element or entry that holds it, as
-    /// the draws' spans say. Where no span says, as for choices written by hand, the choice and its
+    /// The item the choice at `from` is part of: the innermost element, entry or step that holds
+    /// it, as the draws' spans say, however many choices sit between its flag and this one, such as
+    /// a step's pick. Where no span says, as for choices written by hand, the choice and its
     /// flag, the choice of bound 1 before it past any of bound 0; none if no flag is there.
     fn item_of(&self, from: usize) -> Option<Item> {
         let spans = &self.current.spans;

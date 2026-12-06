@@ -11,6 +11,8 @@ use std::fmt::{self, Debug, Display};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
+use crate::steps::Trace;
+
 /// What `assume` and a domain that can't draw unwind with: a try the property isn't about, not a
 /// failure, and what rejected it, as a give-up message names it: `assume`, `a filter`.
 struct Rejected(&'static str);
@@ -67,11 +69,14 @@ pub(crate) enum Outcome {
     Failed(Failure),
 }
 
-/// What a failing try said: the assertion's message, and where it panicked, if it did.
+/// What a failing try said: the assertion's message, where it panicked, if it did, and, for a
+/// stateful test, the steps it took ([`crate::steps`]), whose last failed or after which an
+/// invariant broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub message: String,
     pub at: Option<Place>,
+    pub steps: Option<Box<Trace>>,
 }
 
 impl Failure {
@@ -80,9 +85,34 @@ impl Failure {
         Self {
             message: message.into(),
             at: None,
+            steps: None,
         }
     }
+
+    /// What leads the failure's panic: its message, then, for a step's own failure, the line that
+    /// names the step, `step 3 failed: withdraw("alice", 1)` (decision 32).
+    pub(crate) fn lead(&self) -> String {
+        // A message that says nothing leaves a blank line, which the panic's text trims.
+        match self.step_line() {
+            Some(line) => format!("{}\n{line}", self.message),
+            None => self.message.clone(),
+        }
+    }
+
+    /// What the event's `assertion` says: for a step's own failure the line that names the step,
+    /// as Java's says it; else the message.
+    pub(crate) fn assertion(&self) -> String {
+        self.step_line().unwrap_or_else(|| self.message.clone())
+    }
+
+    fn step_line(&self) -> Option<String> {
+        self.steps.as_deref().and_then(Trace::line)
+    }
 }
+
+/// What a stateful test's run unwinds with when it fails: the failure, its steps with it, which a
+/// panic's message alone couldn't carry.
+pub(crate) struct Traced(pub Failure);
 
 /// Where a panic was raised: its file as cargo passed it to rustc, its line and its column.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,12 +153,18 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Result<T, Outcome> {
     let result = panic::catch_unwind(AssertUnwindSafe(run));
     INSIDE_A_TRY.with(|inside| inside.set(outer));
     let at = PANICKED_AT.with(RefCell::take);
-    result.map_err(|payload| match payload.downcast_ref::<Rejected>() {
-        Some(Rejected(by)) => Outcome::Discarded(by),
-        None => Outcome::Failed(Failure {
-            message: message(payload.as_ref()),
-            at,
-        }),
+    result.map_err(|payload| {
+        if let Some(Rejected(by)) = payload.downcast_ref::<Rejected>() {
+            return Outcome::Discarded(by);
+        }
+        match payload.downcast::<Traced>() {
+            Ok(traced) => Outcome::Failed(traced.0),
+            Err(payload) => Outcome::Failed(Failure {
+                message: message(payload.as_ref()),
+                at,
+                steps: None,
+            }),
+        }
     })
 }
 
@@ -224,6 +260,7 @@ mod tests {
         let failure = Failure {
             message: "sums".into(),
             at: Some(at),
+            steps: None,
         };
         assert_eq!(outcome, Outcome::Failed(failure));
         // The place is taken with the failure, so the next try starts with none.

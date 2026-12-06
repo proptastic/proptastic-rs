@@ -28,6 +28,12 @@ pub(crate) enum Label {
     Variant,
     /// An optional value: its flag and the value, if any.
     Optional,
+    /// A stateful test's steps, from the first flag to the one that ends them.
+    Steps,
+    /// One step: its flag, its pick and its arguments.
+    Step,
+    /// A step's arguments.
+    Argument,
     /// A filter: every value it drew.
     Filter,
     /// One value a filter drew, kept or not.
@@ -49,6 +55,9 @@ impl Label {
             Label::Field => "field",
             Label::Variant => "variant",
             Label::Optional => "optional",
+            Label::Steps => "steps",
+            Label::Step => "step",
+            Label::Argument => "argument",
             Label::Filter => "filter",
             Label::Attempt => "attempt",
         }
@@ -248,6 +257,9 @@ mod tests {
             Label::Field,
             Label::Variant,
             Label::Optional,
+            Label::Steps,
+            Label::Step,
+            Label::Argument,
             Label::Filter,
             Label::Attempt,
         ]
@@ -256,7 +268,8 @@ mod tests {
         .collect();
         assert_eq!(
             words.join(" "),
-            "draw list set map element entry record field variant optional filter attempt"
+            "draw list set map element entry record field variant optional steps step argument filter \
+             attempt"
         );
     }
 }

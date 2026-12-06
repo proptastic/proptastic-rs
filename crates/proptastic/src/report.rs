@@ -30,6 +30,7 @@ use crate::form::Form;
 use crate::found::Found;
 use crate::run::counted;
 use crate::source_form::SourceForm;
+use crate::steps::Trace;
 
 /// The width a line may reach unless `COLUMNS` says otherwise.
 pub(crate) const WIDTH_BY_DEFAULT: usize = 100;
@@ -67,13 +68,31 @@ impl Fact {
     }
 }
 
+/// What the run can show of a value it checked: any [`SourceForm`], and a stateful test's run of
+/// steps, which isn't one, so that `for_all(steps)` has a `.check()` of its own.
+pub(crate) trait Shows {
+    /// The value as a failure shows it, drawn from `several` draws when its domain is a tuple.
+    fn showing(&self, several: bool) -> Shown;
+}
+
+impl<T: SourceForm> Shows for T {
+    fn showing(&self, several: bool) -> Shown {
+        Shown::of(self, several)
+    }
+}
+
 /// The input as a failure shows it: each draw for people, the whole as source, the types in it
-/// whose source doesn't name their fields, and the draws that fail whatever their value.
+/// whose source doesn't name their fields, and the draws that fail whatever their value; or a
+/// stateful test's steps, with what their pin notes.
 pub(crate) struct Shown {
     draws: Vec<Form>,
     source: Option<Form>,
     unnamed: Vec<String>,
     fails_for_any: Vec<String>,
+    /// Whether these are a stateful test's steps.
+    steps: bool,
+    /// What the pin line notes after it, if anything.
+    pin_note: Option<&'static str>,
 }
 
 impl Shown {
@@ -91,16 +110,36 @@ impl Shown {
             source: value.source_form(),
             unnamed,
             fails_for_any: Vec::new(),
+            steps: false,
+            pin_note: None,
         }
     }
 
     /// An input that couldn't be drawn again from its `choices`: shown as them, with no source.
     pub(crate) fn undrawn(choices: &str) -> Self {
+        Self::described(format!("choices {choices}"))
+    }
+
+    /// An input shown as `text` alone, with no source.
+    pub(crate) fn described(text: String) -> Self {
         Self {
-            draws: vec![Form::text(format!("choices {choices}"))],
+            draws: vec![Form::text(text)],
             source: None,
             unnamed: Vec::new(),
             fails_for_any: Vec::new(),
+            steps: false,
+            pin_note: None,
+        }
+    }
+
+    /// A stateful test's steps as its run took them: numbered, a line each, and pinned as the
+    /// run that replays them (decision 32).
+    pub(crate) fn steps(trace: &Trace) -> Self {
+        Self {
+            source: trace.source(),
+            steps: true,
+            pin_note: trace.note(),
+            ..Self::described(trace.text())
         }
     }
 
@@ -195,10 +234,11 @@ impl Said<'_> {
     /// is far narrower than that, so it stays flat.
     pub(crate) fn facts(&self, saved: Option<&Path>, width: usize) -> Vec<Fact> {
         let width = width - 4;
-        let key = if self.shrunk {
-            "shrunk counterexample"
-        } else {
-            "counterexample"
+        let key = match (self.shown.steps, self.shrunk) {
+            (false, true) => "shrunk counterexample",
+            (false, false) => "counterexample",
+            (true, true) => "shrunk steps",
+            (true, false) => "steps",
         };
         let mut facts = vec![Fact {
             note: self.shown.note(),
@@ -211,11 +251,7 @@ impl Said<'_> {
             ));
         }
         if let Some(seed) = self.seed {
-            let pin = self
-                .shown
-                .pin(width)
-                .unwrap_or_else(|| format!(".seed({seed:#x})  // no source form for this input"));
-            facts.push(Fact::new("pin it", pin));
+            facts.push(self.pin(seed, width));
         }
         if let Some(at) = self.at {
             facts.push(Fact::new("failed at", at.to_string()));
@@ -224,6 +260,21 @@ impl Said<'_> {
             facts.push(Fact::new("saved", saved.display().to_string()));
         }
         facts
+    }
+
+    /// The pin line's fact: the pin, noting where typed pins come from for steps named by their
+    /// names; or the seed when there's no source form.
+    fn pin(&self, seed: u64, width: usize) -> Fact {
+        match self.shown.pin(width) {
+            Some(pin) => Fact {
+                note: self.shown.pin_note.unwrap_or_default().to_string(),
+                ..Fact::new("pin it", pin)
+            },
+            None => Fact::new(
+                "pin it",
+                format!(".seed({seed:#x})  // no source form for this input"),
+            ),
+        }
     }
 }
 

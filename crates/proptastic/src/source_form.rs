@@ -151,6 +151,11 @@ impl SourceForm for () {
     fn shown(&self) -> Form {
         Form::text("()")
     }
+
+    /// No draws: a step that takes nothing shows as `reset()`.
+    fn draws(&self) -> Vec<&dyn SourceForm> {
+        Vec::new()
+    }
 }
 
 impl SourceForm for char {
