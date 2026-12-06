@@ -609,3 +609,15 @@ fn an_input_that_won_t_draw_again_is_shown_as_its_choices() {
     );
     assert_eq!(failed(&dir).pin, None);
 }
+
+#[test]
+fn an_event_that_can_t_be_written_isn_t_said_to_be_saved() {
+    let dir = scratch();
+    std::fs::create_dir_all(&dir).unwrap();
+    // proptastic's directory is a file, so nothing can be written under it.
+    std::fs::write(dir.join("out"), "").unwrap();
+    let (_, ended) = checked(&dir, &[], |digit| digit >= 3);
+    let failure = ended.unwrap_err();
+    assert!(failure.contains("\n       failed at: "), "{failure}");
+    assert!(!failure.contains("saved:"), "{failure}");
+}

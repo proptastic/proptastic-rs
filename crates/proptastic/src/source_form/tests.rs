@@ -152,6 +152,7 @@ fn people_order_numbers_by_their_value_and_the_rest_by_character() {
     assert_eq!(natural("7", "7"), std::cmp::Ordering::Equal);
     assert_eq!(natural("7a", "7"), std::cmp::Ordering::Greater);
     assert_eq!(natural("a", "1"), std::cmp::Ordering::Greater);
+    assert_eq!(natural("1", "a"), std::cmp::Ordering::Less);
     assert_eq!(digits("007x"), ("7", "x"));
     assert_eq!(digits("12"), ("12", ""));
 }
@@ -182,8 +183,8 @@ struct Opaque;
 
 impl SourceForm for Opaque {}
 
-/// A value with no source form that a hash set can hold.
-#[derive(Debug, PartialEq, Eq, Hash)]
+/// A value with no source form that a set can hold.
+#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct Unhashed;
 
 impl SourceForm for Unhashed {}
@@ -199,6 +200,9 @@ fn one_part_with_no_source_form_leaves_the_whole_without() {
     assert_eq!(HashMap::from([(1_u8, Opaque)]).source_form(), None);
     assert_eq!(HashMap::from([(Unhashed, 1_u8)]).source_form(), None);
     assert_eq!(HashSet::from([Unhashed]).source_form(), None);
+    assert_eq!(BTreeSet::from([Unhashed]).source_form(), None);
+    assert_eq!(BTreeMap::from([(Unhashed, 1_u8)]).source_form(), None);
+    assert_eq!(BTreeMap::from([(1_u8, Unhashed)]).source_form(), None);
     assert_eq!(source(Vec::<Opaque>::new()), "vec![]");
 }
 
@@ -256,11 +260,10 @@ fn the_types_whose_source_doesn_t_name_their_fields_are_listed_once_in_order() {
     );
     assert_eq!(unnamed(&BTreeSet::from([Point(0, 0)])), ["Point(i64, i64)"]);
     assert_eq!(unnamed(&HashSet::from([Point(0, 0)])), ["Point(i64, i64)"]);
-    let maps = (
-        BTreeMap::from([(Point(0, 0), Side::Limit(1))]),
-        HashMap::from([(Side::Limit(1), Point(0, 0))]),
-    );
-    assert_eq!(unnamed(&maps), ["Point(i64, i64)", "Side::Limit(u32)"]);
+    let tree = BTreeMap::from([(Point(0, 0), Side::Limit(1))]);
+    assert_eq!(unnamed(&tree), ["Point(i64, i64)", "Side::Limit(u32)"]);
+    let hashed = HashMap::from([(Side::Limit(1), Point(0, 0))]);
+    assert_eq!(unnamed(&hashed), ["Side::Limit(u32)", "Point(i64, i64)"]);
     assert_eq!(unnamed(&None::<Point>), Vec::<String>::new());
     assert_eq!(unnamed(&1_u8), Vec::<String>::new());
 }

@@ -7,7 +7,7 @@
 //!   shrunk counterexample: [0, 0]
 //!                  pin it: .example(vec![0_i32, 0_i32])
 //!               failed at: tests/sort.rs:19:9
-//!                   saved: target/proptastic/events/sort.sort_keeps_size.json
+//!                   saved: target/proptastic/events/sort_keeps_size-1a2b3c4d.json
 //! ```
 //!
 //! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; the pin line,
@@ -166,19 +166,11 @@ pub(crate) struct Said<'a> {
 }
 
 impl Said<'_> {
-    /// The facts, `saved` naming the event's file when it was written, laid out flat, or stacked
-    /// when they pass `width`.
+    /// The facts, `saved` naming the event's file when it was written, each value broken to fit
+    /// four spaces in from `width`, as it is when the facts stack. A value that doesn't stack them
+    /// is far narrower than that, so it stays flat.
     pub(crate) fn facts(&self, saved: Option<&Path>, width: usize) -> Vec<Fact> {
-        let flat = self.laid_out(saved, usize::MAX);
-        if stacks(&flat, width) {
-            self.laid_out(saved, width - 4)
-        } else {
-            flat
-        }
-    }
-
-    /// The facts with the values broken to fit `width`.
-    fn laid_out(&self, saved: Option<&Path>, width: usize) -> Vec<Fact> {
+        let width = width - 4;
         let key = if self.shrunk {
             "shrunk counterexample"
         } else {

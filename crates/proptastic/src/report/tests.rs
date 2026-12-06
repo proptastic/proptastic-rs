@@ -251,6 +251,22 @@ fn several_draws_are_shown_apart_and_listed_apart() {
     assert_eq!(whole.text(usize::MAX), "(1, \"a\")");
 }
 
+/// A value whose own words, as it shows them, take two lines.
+#[derive(Debug)]
+struct Lines;
+
+impl SourceForm for Lines {
+    fn shown(&self) -> Form {
+        Form::text("one\ntwo")
+    }
+}
+
+#[test]
+fn a_draw_on_several_lines_puts_each_draw_on_its_own() {
+    let shown = Shown::of(&(Lines, 1_u8), true);
+    assert_eq!(shown.text(100), "one\ntwo,\n1");
+}
+
 #[test]
 fn an_input_that_won_t_draw_again_is_shown_as_its_choices() {
     let shown = Shown::undrawn("3/9 1/1");
