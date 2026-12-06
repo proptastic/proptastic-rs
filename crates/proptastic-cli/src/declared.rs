@@ -175,6 +175,19 @@ const OPTIONS: &[CliOption] = &[
         example: "--edition=java",
     },
     CliOption {
+        name: "host",
+        value: "HOST",
+        kind: Kind::Value,
+        group: "Which properties",
+        choices: &["gradle", "maven", "cargo", "nextest"],
+        help: "Which host runs the tests, one of the edition's, where proptastic would choose \
+               another: cargo where nextest is installed, so a Rust project's doctests run, or \
+               maven beside a Gradle build",
+        commands: &["run", "fuzz"],
+        environment: "",
+        example: "--host=cargo",
+    },
+    CliOption {
         name: "profile",
         value: "PROFILE",
         kind: Kind::Value,

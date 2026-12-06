@@ -21,7 +21,7 @@ proptastic run --replay
 proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
 
@@ -36,7 +36,7 @@ proptastic fuzz --for=30m
 proptastic fuzz --for=2h --only=sortKeepsSize
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
 **Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
 
@@ -119,6 +119,15 @@ proptastic example c4f1a2b9e --edition=java
 proptastic explain --edition=java
 proptastic fuzz --edition=java
 proptastic run --edition=java
+```
+
+### `--host`
+
+`--host=HOST`, for [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build. One of `gradle`, `maven`, `cargo`, `nextest`.
+
+```sh
+proptastic fuzz --host=cargo
+proptastic run --host=cargo
 ```
 
 ### `--profile`

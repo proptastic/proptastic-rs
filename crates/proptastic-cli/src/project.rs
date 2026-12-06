@@ -3,6 +3,8 @@
 //! (decisions 48 and 121). Java's build is Gradle's or Maven's. Rust's is cargo's, whose workspace
 //! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. A Swift
 //! build is refused until its edition's CLI support is released, `edition-not-released`.
+//! `--host` chooses the host, and with it the edition, where the build files would choose
+//! another: Maven beside a Gradle build, or cargo where nextest is installed (decision 125).
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +29,43 @@ const GRADLE: &[&str] = &[
     "settings.gradle",
 ];
 const MAVEN: &[&str] = &["pom.xml"];
+
+/// Each host `--host` names, with its edition and the build files it runs (decision 125).
+static HOSTED: &[(&str, Builds)] = &[
+    (
+        "gradle",
+        Builds {
+            edition: "java",
+            files: GRADLE,
+            dirs: &[],
+        },
+    ),
+    (
+        "maven",
+        Builds {
+            edition: "java",
+            files: MAVEN,
+            dirs: &[],
+        },
+    ),
+    (
+        "cargo",
+        Builds {
+            edition: "rust",
+            files: CARGO,
+            dirs: &[],
+        },
+    ),
+    (
+        "nextest",
+        Builds {
+            edition: "rust",
+            files: CARGO,
+            dirs: &[],
+        },
+    ),
+];
+const CARGO: &[&str] = &["Cargo.toml"];
 
 /// Each edition's builds, as the family's routing reads them.
 const EDITIONS: &[Builds] = &[
@@ -79,6 +118,8 @@ pub enum Host {
 pub struct Project {
     pub dir: PathBuf,
     pub host: Host,
+    /// Whether nextest runs a Rust project's tests, as [`on_nextest`] says.
+    pub nextest: bool,
 }
 
 impl Project {
@@ -161,12 +202,13 @@ fn example_needs(line: &Line, id: Option<&str>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The project `dir`, typed in `args`, is in, and its edition: `--edition`, if given, else its
-/// own build's edition or the nearest one above it. A Rust project is read by the `cargo` on
-/// `path`, the PATH's value.
+/// The project `dir`, typed in `args`, is in, and its edition: `--host`'s, or `--edition`, if
+/// given, else its own build's edition or the nearest one above it. A Rust project is read by the
+/// `cargo` on `path`, the PATH's value.
 pub fn find(
     dir: &str,
     edition: Option<&str>,
+    host: Option<&str>,
     args: &[String],
     path: Option<&str>,
 ) -> Result<Project, Failure> {
@@ -176,12 +218,16 @@ pub fn find(
     }
     let here = std::fs::canonicalize(given)
         .map_err(|error| Code::Disk.with(format!("couldn't read {dir}: {error}")))?;
-    let editions = among(edition)?;
+    let editions = match host {
+        Some(host) => hosted(host, edition, args)?,
+        None => among(edition)?,
+    };
     let route =
         routing::route(&here, editions).map_err(|raised| failure::from_family(raised, args))?;
     let Some(route) = route else {
-        return Err(match edition {
-            Some("rust") => no_rust_project(dir, args),
+        return Err(match (host, edition) {
+            (Some(host), _) => no_hosted_project(dir, host, args),
+            (None, Some("rust")) => no_rust_project(dir, args),
             _ => no_project(dir, &here, args),
         });
     };
@@ -197,7 +243,79 @@ pub fn find(
     Ok(Project {
         dir: route.project,
         host,
+        nextest: false,
     })
+}
+
+/// The builds `--host=<host>` runs, its edition's: refused, `option-value`, when `--edition`
+/// names another edition. A host it doesn't know routes as if none were named.
+fn hosted(
+    host: &str,
+    edition: Option<&str>,
+    args: &[String],
+) -> Result<&'static [Builds], Failure> {
+    // `--host`'s choices are read before this, so a host it doesn't know is never asked for.
+    let Some((_, builds)) = HOSTED.iter().find(|(name, _)| *name == host) else {
+        return among(edition);
+    };
+    match edition {
+        Some(named) if named != builds.edition => {
+            let line: Vec<String> = typed_without(args, "edition");
+            Err(Code::OptionValue.with(format!(
+                "--host={host} runs the {} edition's properties, and --edition={named} names {}'s: \
+                 say one of them.\n  {} {}",
+                title(builds.edition),
+                title(named),
+                Proptastic::TOOL,
+                line.join(" ")
+            )))
+        }
+        _ => Ok(std::slice::from_ref(builds)),
+    }
+}
+
+/// `args` without the option `name`, given as `--name=value` or `--name value`.
+fn typed_without(args: &[String], name: &str) -> Vec<String> {
+    let bare = format!("--{name}");
+    let mut kept = Vec::new();
+    let mut skip = false;
+    for arg in args {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        if *arg == bare {
+            skip = true;
+        } else if !arg.starts_with(&format!("{bare}=")) {
+            kept.push(proptastic_hosts::quoted(arg));
+        }
+    }
+    kept
+}
+
+/// Whether nextest runs `project`'s tests, `installed` saying whether `cargo nextest` runs here:
+/// where it's installed, unless `--host=cargo` says otherwise; `--host=nextest` where it isn't is
+/// refused, `option-value`, with the line on cargo (decision 125). Never for a Java project.
+pub fn on_nextest(
+    project: &Project,
+    host: Option<&str>,
+    installed: bool,
+    args: &[String],
+) -> Result<bool, Failure> {
+    if !matches!(project.host, Host::Cargo(_)) {
+        return Ok(false);
+    }
+    match host {
+        Some("cargo") => Ok(false),
+        Some("nextest") if !installed => {
+            let line = corrected_line(Proptastic::TOOL, args, "nextest", "cargo")
+                .map_or_else(String::new, |line| format!("\n{line}"));
+            Err(Code::OptionValue.with(format!(
+                "--host=nextest chooses nextest, and it isn't installed here: there's no \
+                 cargo-nextest in cargo's home or on the PATH. Install it, or run on cargo:{line}"
+            )))
+        }
+        _ => Ok(installed),
+    }
 }
 
 /// The editions whose builds `--edition` lets route the directory: the one it names, or every
@@ -291,6 +409,26 @@ fn no_rust_project(dir: &str, args: &[String]) -> Failure {
         "there's no Rust project {} for proptastic to run: --edition=rust looks for a Cargo.toml \
          there or above it.\nGo to your project, or name its directory:\n  {} {command} <project \
          directory> --edition=rust",
+        place(dir),
+        Proptastic::TOOL
+    ))
+}
+
+/// `--host=<host>`, and none of its build files in `dir` or above it.
+fn no_hosted_project(dir: &str, host: &str, args: &[String]) -> Failure {
+    let command = args.first().map_or("run", String::as_str);
+    let (kind, files) = match host {
+        "gradle" => (
+            "Gradle build",
+            "build.gradle(.kts) or settings.gradle(.kts)",
+        ),
+        "maven" => ("Maven build", "a pom.xml"),
+        _ => ("Rust project", "a Cargo.toml"),
+    };
+    Code::NoProject.with(format!(
+        "there's no {kind} {} for proptastic to run: --host={host} looks for {files} there or \
+         above it.\nGo to your project, or name its directory:\n  {} {command} <project \
+         directory> --host={host}",
         place(dir),
         Proptastic::TOOL
     ))
@@ -460,7 +598,13 @@ mod tests {
 
     /// `find` with no `--edition` and no line typed, by the cargo running these tests.
     fn found(dir: &Path) -> Result<Project, Failure> {
-        find(&dir.display().to_string(), None, &[], Some(&cargo_path()))
+        find(
+            &dir.display().to_string(),
+            None,
+            None,
+            &[],
+            Some(&cargo_path()),
+        )
     }
 
     /// The PATH's value, with the cargo running these tests first on it when cargo runs them: a
@@ -492,7 +636,8 @@ mod tests {
             found(&gradle.join("app/src")).unwrap(),
             Project {
                 dir: gradle.clone(),
-                host: Host::Gradle
+                host: Host::Gradle,
+                nextest: false
             }
         );
         let maven = tree(&["pom.xml"]);
@@ -500,7 +645,8 @@ mod tests {
             found(&maven).unwrap(),
             Project {
                 dir: maven.clone(),
-                host: Host::Maven
+                host: Host::Maven,
+                nextest: false
             }
         );
         std::fs::remove_dir_all(gradle).ok();
@@ -525,6 +671,10 @@ mod tests {
         assert_eq!(project.edition(), "rust");
         assert_eq!(workspace.root, dir.join("app"));
         assert!(workspace.proptastic);
+        let path = Some(cargo_path());
+        let app = dir.join("app").display().to_string();
+        let on_cargo = find(&app, None, Some("cargo"), &[], path.as_deref()).unwrap();
+        assert_eq!(on_cargo, project);
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -564,7 +714,7 @@ mod tests {
             "{}",
             broken.message
         );
-        let no_cargo = find(&dir, None, &[], None).unwrap_err();
+        let no_cargo = find(&dir, None, None, &[], None).unwrap_err();
         assert_eq!(no_cargo.code, Code::Other);
         assert_eq!(
             no_cargo.message,
@@ -599,7 +749,7 @@ mod tests {
         package(&both, "");
         let dir = both.display().to_string();
         let path = Some(cargo_path());
-        let error = find(&dir, None, &[], path.as_deref()).unwrap_err();
+        let error = find(&dir, None, None, &[], path.as_deref()).unwrap_err();
         assert_eq!(error.code, Code::WhichEdition);
         assert!(
             error
@@ -607,14 +757,15 @@ mod tests {
                 .ends_with("say which with --edition=java or --edition=rust")
         );
         assert_eq!(
-            find(&dir, Some("java"), &[], path.as_deref()).unwrap(),
+            find(&dir, Some("java"), None, &[], path.as_deref()).unwrap(),
             Project {
                 dir: both.clone(),
-                host: Host::Maven
+                host: Host::Maven,
+                nextest: false
             }
         );
         assert_eq!(
-            find(&dir, Some("rust"), &[], path.as_deref())
+            find(&dir, Some("rust"), None, &[], path.as_deref())
                 .unwrap_err()
                 .code,
             Code::NoLibrary
@@ -626,7 +777,7 @@ mod tests {
     fn no_build_or_no_directory_is_said_with_what_to_type() {
         let empty = tree(&["shop/"]);
         let dir = empty.display().to_string();
-        let error = find(&dir, None, &args(&format!("run {dir}")), None).unwrap_err();
+        let error = find(&dir, None, None, &args(&format!("run {dir}")), None).unwrap_err();
         assert_eq!(error.code, Code::NoProject);
         assert_eq!(
             error.message,
@@ -638,11 +789,11 @@ mod tests {
             )
         );
         assert_eq!(
-            find(&dir, Some("java"), &[], None).unwrap_err().code,
+            find(&dir, Some("java"), None, &[], None).unwrap_err().code,
             Code::NoProject
         );
         let typo = format!("{dir}/sohp");
-        let missing = find(&typo, None, &args(&format!("run {typo}")), None).unwrap_err();
+        let missing = find(&typo, None, None, &args(&format!("run {typo}")), None).unwrap_err();
         assert_eq!(missing.code, Code::NoDirectory);
         assert_eq!(
             missing.message,
@@ -657,7 +808,14 @@ mod tests {
     fn an_edition_named_reads_its_own_builds_alone() {
         let gradle = tree(&["settings.gradle.kts"]);
         let dir = gradle.display().to_string();
-        let rust = find(&dir, Some("rust"), &args(&format!("fuzz {dir}")), None).unwrap_err();
+        let rust = find(
+            &dir,
+            Some("rust"),
+            None,
+            &args(&format!("fuzz {dir}")),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(rust.code, Code::NoProject);
         assert_eq!(
             rust.message,
@@ -670,7 +828,7 @@ mod tests {
         let swift_only = tree(&["Package.swift"]);
         let swift_only_dir = swift_only.display().to_string();
         assert_eq!(
-            find(&swift_only_dir, Some("rust"), &[], None)
+            find(&swift_only_dir, Some("rust"), None, &[], None)
                 .unwrap_err()
                 .code,
             Code::NoProject
@@ -679,7 +837,7 @@ mod tests {
         let here = no_rust_project(".", &[]);
         assert!(here.message.starts_with("there's no Rust project here "));
         assert!(here.message.contains("\n  proptastic run <project"));
-        let swift = find(&dir, Some("swift"), &[], None).unwrap_err();
+        let swift = find(&dir, Some("swift"), None, &[], None).unwrap_err();
         assert_eq!(swift.code, Code::EditionNotReleased);
         assert_eq!(
             swift.message,
@@ -689,6 +847,138 @@ mod tests {
         );
         assert_eq!(title(""), "");
         std::fs::remove_dir_all(gradle).ok();
+    }
+
+    #[test]
+    fn a_host_chooses_its_own_build_beside_another() {
+        let both = tree(&["settings.gradle.kts", "pom.xml"]);
+        let dir = both.display().to_string();
+        let hosted = |host| find(&dir, None, Some(host), &[], None).map(|project| project.host);
+        assert_eq!(found(&both).unwrap().host, Host::Gradle);
+        assert_eq!(hosted("maven").unwrap(), Host::Maven);
+        assert_eq!(hosted("gradle").unwrap(), Host::Gradle);
+        assert_eq!(
+            find(&dir, Some("java"), Some("maven"), &[], None)
+                .unwrap()
+                .host,
+            Host::Maven
+        );
+        std::fs::remove_dir_all(both).ok();
+    }
+
+    #[test]
+    fn a_host_whose_build_isnt_there_says_what_it_looked_for() {
+        let gradle = tree(&["settings.gradle.kts"]);
+        let dir = gradle.display().to_string();
+        let typed = args(&format!("run {dir} --host=cargo"));
+        let cargo = find(&dir, None, Some("cargo"), &typed, None).unwrap_err();
+        assert_eq!(cargo.code, Code::NoProject);
+        assert_eq!(
+            cargo.message,
+            format!(
+                "there's no Rust project in {dir} for proptastic to run: --host=cargo looks for a \
+                 Cargo.toml there or above it.\nGo to your project, or name its directory:\n  \
+                 proptastic run <project directory> --host=cargo"
+            )
+        );
+        let maven = find(&dir, None, Some("maven"), &[], None).unwrap_err();
+        assert!(
+            maven.message.starts_with(&format!(
+                "there's no Maven build in {dir} for proptastic to run: --host=maven looks for a \
+                 pom.xml there or above it."
+            )),
+            "{}",
+            maven.message
+        );
+        std::fs::remove_dir_all(gradle).ok();
+        let pom = tree(&["pom.xml"]);
+        let gradle = no_hosted_project(".", "gradle", &[]);
+        assert!(
+            gradle.message.starts_with(
+                "there's no Gradle build here for proptastic to run: --host=gradle looks for \
+                 build.gradle(.kts) or settings.gradle(.kts) there or above it."
+            ),
+            "{}",
+            gradle.message
+        );
+        let pom_dir = pom.display().to_string();
+        assert_eq!(
+            find(&pom_dir, None, Some("nextest"), &[], None)
+                .unwrap_err()
+                .code,
+            Code::NoProject
+        );
+        std::fs::remove_dir_all(pom).ok();
+    }
+
+    #[test]
+    fn a_host_of_another_edition_than_the_one_named_is_refused_with_the_line() {
+        let gradle = tree(&["settings.gradle.kts"]);
+        let dir = gradle.display().to_string();
+        let typed = args(&format!("run {dir} --edition=java --host=cargo"));
+        let error = find(&dir, Some("java"), Some("cargo"), &typed, None).unwrap_err();
+        assert_eq!(error.code, Code::OptionValue);
+        assert_eq!(
+            error.message,
+            format!(
+                "--host=cargo runs the Rust edition's properties, and --edition=java names \
+                 Java's: say one of them.\n  proptastic run {dir} --host=cargo"
+            )
+        );
+        let spaced = args(&format!("run --edition rust {dir} --host=maven"));
+        let error = find(&dir, Some("rust"), Some("maven"), &spaced, None).unwrap_err();
+        assert!(
+            error.message.ends_with(&format!(
+                "names Rust's: say one of them.\n  proptastic run {dir} --host=maven"
+            )),
+            "{}",
+            error.message
+        );
+        std::fs::remove_dir_all(gradle).ok();
+    }
+
+    #[test]
+    fn a_host_proptastic_doesnt_know_routes_as_if_none_were_named() {
+        assert_eq!(hosted("ant", None, &[]).unwrap().len(), EDITIONS.len());
+        assert_eq!(hosted("ant", Some("rust"), &[]).unwrap()[0].edition, "rust");
+        assert_eq!(hosted("cargo", Some("rust"), &[]).unwrap()[0].files, CARGO);
+    }
+
+    #[test]
+    fn nextest_runs_a_rust_project_where_its_installed_unless_the_host_says() {
+        let workspace = Workspace {
+            root: PathBuf::from("/w"),
+            target: PathBuf::from("/w/target"),
+            proptastic: true,
+            packages: Vec::new(),
+        };
+        let rust = Project {
+            dir: PathBuf::from("/w"),
+            host: Host::Cargo(workspace),
+            nextest: false,
+        };
+        let java = Project {
+            dir: PathBuf::from("/j"),
+            host: Host::Gradle,
+            nextest: false,
+        };
+        let typed = args("run /w --host=nextest");
+        let on = |project, host, installed| on_nextest(project, host, installed, &typed);
+        assert_eq!(on(&rust, None, true).ok(), Some(true));
+        assert_eq!(on(&rust, None, false).ok(), Some(false));
+        assert_eq!(on(&rust, Some("cargo"), true).ok(), Some(false));
+        assert_eq!(on(&rust, Some("nextest"), true).ok(), Some(true));
+        assert_eq!(on(&java, None, true).ok(), Some(false));
+        let missing = on(&rust, Some("nextest"), false).unwrap_err();
+        assert_eq!(missing.code, Code::OptionValue);
+        assert_eq!(
+            missing.message,
+            "--host=nextest chooses nextest, and it isn't installed here: there's no \
+             cargo-nextest in cargo's home or on the PATH. Install it, or run on cargo:\n  \
+             proptastic run /w --host=cargo"
+        );
+        let untyped = on_nextest(&rust, Some("nextest"), false, &[]).unwrap_err();
+        assert!(untyped.message.ends_with("or run on cargo:"));
     }
 
     #[test]

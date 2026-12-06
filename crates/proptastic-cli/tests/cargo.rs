@@ -542,6 +542,55 @@ fn a_build_that_fails_runs_nothing_though_it_built_the_binary() {
 }
 
 #[test]
+fn host_cargo_runs_on_cargo_where_nextest_is_installed() {
+    let (dir, path) = transfers_built("host-cargo");
+    let nextest = dir.join("bin").join(NEXTEST);
+    std::fs::write(&nextest, "#!/bin/sh\nexit 0\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&nextest, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let on_cargo = proptastic(
+        &dir,
+        &["run", "--format=jsonl", "--host=cargo"],
+        &[("PATH", &path)],
+    );
+    answered(&on_cargo, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(
+        &ran,
+        "test --no-fail-fast -p bank --test transfers -- --exact keeps",
+    );
+    assert!(!ran.contains("nextest"), "{ran}");
+    std::fs::remove_file(dir.join("ran.txt")).unwrap();
+    let chosen = proptastic(&dir, &["run", "--format=jsonl"], &[("PATH", &path)]);
+    answered(&chosen, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(&ran, "nextest run --no-fail-fast --no-tests=warn");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn host_nextest_where_it_isnt_installed_is_said_with_the_line_on_cargo() {
+    let (dir, path) = transfers_built("host-nextest");
+    let missing = proptastic(
+        &dir,
+        &["run", "--format=agent", "--host=nextest"],
+        &[("PATH", &path)],
+    );
+    let event = &run_events(answered(&missing, 2).as_bytes())[0];
+    assert_eq!(event["code"], "option-value");
+    assert_eq!(event["edition"], "rust");
+    assert_eq!(
+        text(&missing.stderr),
+        "proptastic: --host=nextest chooses nextest, and it isn't installed here: there's no \
+         cargo-nextest in cargo's home or on the PATH. Install it, or run on cargo:\n  \
+         proptastic run --format=agent --host=cargo\n"
+    );
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("test"), "{ran}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn ctrl_c_while_cargo_builds_stops_the_run() {
     let (dir, path) = transfers_built("interrupted");
     let stopped = proptastic(
