@@ -10,7 +10,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle and Maven, and cargo's workspace for routing |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
@@ -53,8 +53,9 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `line.rs` reads the words after `proptastic` as the declarations say, with the family's close
   names for a mistyped command, option or value;
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
-  it to its edition: Java's builds run on Gradle or Maven, Rust's and Swift's wait for their
-  editions (`edition-not-released`);
+  it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
+  workspace, refused (`no-library`) when proptastic isn't in its graph, and waits for `run` on
+  cargo when it is; Swift's waits for its edition (`edition-not-released`);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs
@@ -105,7 +106,10 @@ whether a pom names Failsafe. It writes `test`, or `verify` with Failsafe, and f
 one `-Dtest` with each class's methods joined by `+` and the classes by commas (`+` doesn't join
 classes), `-Dit.test` for Failsafe's, and `-Dsurefire.failIfNoSpecifiedTests=false`. It also names
 the classes that call `forAll` that Surefire doesn't include, as a `*Properties` class isn't by
-default. `process` runs the command with the variables, its output on stderr as it comes, or kept
+default. `cargo`, so far, reads the workspace a Rust project is in with `cargo metadata`: its root,
+its target directory, and whether `proptastic` is in its dependency graph, by the members' own
+dependencies (`--no-deps`, which resolves nothing) and by the whole graph only when a member depends
+on another package that might bring it in. `process` runs the command with the variables, its output on stderr as it comes, or kept
 back with its last lines held for an error to quote, and says how it exited.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
