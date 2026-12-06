@@ -1,0 +1,148 @@
+//! [`Whole`], whole numbers in a range from one index: 0, 1, -1, 2, -2…, so a smaller choice is a
+//! simpler number.
+
+use crate::Source;
+
+/// How often a range's near end is drawn at random: as often as any choice is its largest.
+const NEAR_END: f64 = 1.0 / 16.0;
+
+/// Whole numbers in `[min, max]` from one index, each number by its key, an unsigned image of it
+/// that keeps its order: index 0 is the number nearest 0, then they go outwards, the positive one
+/// before the negative, 0, 1, -1, 2, -2…, until the nearer end, then on to the farther. So lowering
+/// the index simplifies the number, which is all shrinking needs (Java's `Whole`).
+///
+/// An index fits a 64-bit choice for a range of up to 2^64 numbers, and past it takes two: so
+/// every integer type from `i8` to `u128` draws by the one law. At random both ends are drawn
+/// often, where bugs live: the far end as every choice's largest is, and the near end as often.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Whole {
+    origin: u128,
+    near: u128,
+    span: u128,
+    upper: bool,
+}
+
+impl Whole {
+    /// The numbers from the key `min` to the key `max`, `min` at most `max`, where `zero` is 0's.
+    pub(crate) fn new(min: u128, max: u128, zero: u128) -> Self {
+        let origin = zero.clamp(min, max);
+        let up = max - origin;
+        let down = origin - min;
+        Self {
+            origin,
+            near: up.min(down),
+            span: up + down,
+            upper: up > down,
+        }
+    }
+
+    /// One number's key.
+    pub(crate) fn draw(&self, source: &mut Source) -> u128 {
+        self.at(source.wide(self.span, self.near_end(), NEAR_END))
+    }
+
+    /// The near end's index, where it isn't the origin: the last of the pairs either side of it.
+    fn near_end(&self) -> Option<u128> {
+        if self.near == 0 {
+            return None;
+        }
+        Some(if self.upper {
+            2 * self.near
+        } else {
+            2 * self.near - 1
+        })
+    }
+
+    /// The key at `index`: the origin, then a pair either side of it for each step out, the
+    /// positive first, until the near end; past it, on toward the far end.
+    fn at(&self, index: u128) -> u128 {
+        let paired = 2 * self.near;
+        if index <= paired {
+            let half = index / 2;
+            return if index % 2 == 1 {
+                self.origin + half + 1
+            } else {
+                self.origin - half
+            };
+        }
+        let rest = index - paired;
+        if self.upper {
+            self.origin + self.near + rest
+        } else {
+            self.origin - self.near - rest
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptastic_files::choices::Choices;
+
+    /// The keys of `-5..=3`, as `i8`'s would be: offset so that 0 is 100.
+    fn small() -> Whole {
+        Whole::new(95, 103, 100)
+    }
+
+    fn replayed(whole: &Whole, text: &str) -> (u128, String) {
+        let mut source = Source::replay(&Choices::parse(text).unwrap());
+        let key = whole.draw(&mut source);
+        (key, source.choices().text().to_string())
+    }
+
+    #[test]
+    fn indices_go_out_from_zero_the_positive_first_then_to_the_far_end() {
+        let whole = small();
+        let keys: Vec<u128> = (0..=8).map(|index| whole.at(index)).collect();
+        assert_eq!(keys, [100, 101, 99, 102, 98, 103, 97, 96, 95]);
+    }
+
+    #[test]
+    fn a_range_wider_below_than_above_ends_below() {
+        // -2..=6: up 6, down 2.
+        let whole = Whole::new(98, 106, 100);
+        let keys: Vec<u128> = (0..=8).map(|index| whole.at(index)).collect();
+        assert_eq!(keys, [100, 101, 99, 102, 98, 103, 104, 105, 106]);
+    }
+
+    #[test]
+    fn a_range_without_zero_starts_at_the_end_nearest_it() {
+        let above = Whole::new(110, 113, 100);
+        assert_eq!(
+            (0..=3).map(|i| above.at(i)).collect::<Vec<_>>(),
+            [110, 111, 112, 113]
+        );
+        let below = Whole::new(80, 83, 100);
+        assert_eq!(
+            (0..=3).map(|i| below.at(i)).collect::<Vec<_>>(),
+            [83, 82, 81, 80]
+        );
+    }
+
+    #[test]
+    fn its_bound_is_the_span_and_a_replay_reads_the_index() {
+        assert_eq!(replayed(&small(), "5/8"), (103, "5/8".into()));
+        assert_eq!(replayed(&small(), "12/8"), (95, "8/8".into()));
+    }
+
+    #[test]
+    fn the_near_end_is_the_last_of_the_pairs() {
+        assert_eq!(small().near_end(), Some(5));
+        assert_eq!(Whole::new(98, 106, 100).near_end(), Some(4));
+        assert_eq!(Whole::new(110, 113, 100).near_end(), None);
+        assert_eq!(Whole::new(80, 83, 100).near_end(), None);
+        assert_eq!(Whole::new(100, 100, 100).near_end(), None);
+    }
+
+    #[test]
+    fn at_random_both_ends_come_up_often() {
+        let whole = Whole::new(0, 2_000_000, 1_000_000);
+        let mut source = Source::random(17);
+        let draws: Vec<u128> = (0..4000).map(|_| whole.draw(&mut source)).collect();
+        let lows = draws.iter().filter(|&&key| key == 0).count();
+        let highs = draws.iter().filter(|&&key| key == 2_000_000).count();
+        // Each end about one try in 16, the far end a little less, as the near end comes first.
+        assert!((150..400).contains(&lows), "{lows}");
+        assert!((150..400).contains(&highs), "{highs}");
+    }
+}

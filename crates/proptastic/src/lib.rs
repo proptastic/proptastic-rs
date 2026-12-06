@@ -5,23 +5,27 @@
 //! `.check(…)`, which runs it there and then.
 //!
 //! ```
-//! use proptastic::{Domain, Source, for_all};
+//! use proptastic::{domain, elements, for_all, integers, lists};
 //!
-//! /// A digit, drawn as one choice up to 9.
-//! struct Digits;
-//!
-//! impl Domain<u64> for Digits {
-//!     fn draw(&self, source: &mut Source) -> u64 {
-//!         source.choice(9)
-//!     }
-//! }
+//! /// An order line: a product, and how many, drawn in the order written.
+//! let lines = domain(|source| {
+//!     let product = source.draw(elements(["tea", "cake"]));
+//!     let quantity = source.draw(1..=9_u32);
+//!     (product, quantity)
+//! });
 //!
 //! // A doctest runs where no test's name can be seen, so the property names itself.
-//! for_all((Digits, Digits))
-//!     .id("addition_commutes")
+//! for_all((lists(lines), integers::<u32>().at_most(100)))
+//!     .id("a_discount_never_raises_the_total")
 //!     .tries(50)
-//!     .check(|(a, b)| assert_eq!(a + b, b + a));
+//!     .check(|(order, discount)| {
+//!         let total: u32 = order.iter().map(|(_, quantity)| quantity).sum();
+//!         assert!(total.saturating_sub(discount) <= total);
+//!     });
 //! ```
+//!
+//! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
+//! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
 //! The environment steers a run, never the code's settings alone: `PROPTASTIC_SEED=0x…` replays
 //! one (a `.seed(…)` in the code wins over it), `PROPTASTIC_TRIES` sets every property's tries,
@@ -35,6 +39,7 @@
 
 mod attempt;
 mod domain;
+pub mod domains;
 mod files;
 mod identity;
 mod place;
@@ -44,7 +49,11 @@ mod settings;
 mod source;
 
 pub use attempt::{CheckResult, assume};
-pub use domain::Domain;
+pub use domain::{Domain, IntoDomain};
+pub use domains::{
+    at_least, at_most, booleans, domain, domain_of, doubles, elements, greater_than, integers,
+    less_than, lists, maps, one_of, optionals, sets, weighted,
+};
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
 pub use source::Source;

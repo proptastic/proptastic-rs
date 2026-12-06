@@ -7,20 +7,20 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::Location;
 
-use crate::Domain;
 use crate::attempt::CheckResult;
 use crate::identity::{Identity, checked_id};
 use crate::run::{Example, Run, Seeding};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
+use crate::{Domain, IntoDomain};
 
-/// Starts a property over a domain, or over a tuple of domains for several draws at once:
+/// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
 ///
 /// It keeps where it was called, the property's `at` in the files proptastic writes.
 #[track_caller]
-pub fn for_all<T, D: Domain<T>>(domain: D) -> Property<T, D> {
+pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
     Property {
-        domain,
+        domain: domain.into_domain(),
         examples: Vec::new(),
         tries: TRIES_BY_DEFAULT,
         seed: None,
@@ -135,7 +135,8 @@ impl<T, D: Domain<T>> Property<T, D> {
 
 /// The domains' shape, which the manifest's `domains` says and whose fingerprint marks corpus
 /// entries stale: the domain's type, so changing a property's domains changes it.
-// A domain will say its own shape, `integers(0..=9)`, once domains have parameters to say (RL2).
+// A domain will say its own shape, `integers(0..=9)`, once each can describe itself: its type
+// names the domains and their element types, not yet their bounds.
 fn shape<D>() -> String {
     std::any::type_name::<D>().to_string()
 }

@@ -1,6 +1,10 @@
-//! [`Domain`], what a property's inputs are drawn from, and several draws at once as a tuple.
+//! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map` and
+//! `.edges`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
+
+use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
+use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple};
 
 /// Draws values of `T` from a [`Source`]'s choices, laid out so that smaller choices draw simpler
 /// values: then shrinking the choices shrinks the input, whatever the domain.
@@ -10,11 +14,65 @@ use crate::Source;
 pub trait Domain<T> {
     /// One value, from the choices `source` hands out.
     fn draw(&self, source: &mut Source) -> T;
+
+    /// Each value passed through `f`: `integers::<u32>().at_most(9).map(|n| n * 2)`. It draws as
+    /// this domain does, so it shrinks as this domain does.
+    ///
+    /// A range stays an iterator, so `(1..=6).map(f)` is `Iterator::map`: write
+    /// `integers().at_least(1).at_most(6).map(f)`.
+    fn map<U, F: Fn(T) -> U>(self, f: F) -> Map<Self, F, T>
+    where
+        Self: Sized,
+    {
+        Map::new(self, f)
+    }
+
+    /// Only the values that pass `keep`. A try that can't find one within 100 draws is discarded,
+    /// as [`assume`](crate::assume) discards it, and counts toward giving up.
+    fn filter<P: Fn(&T) -> bool>(self, keep: P) -> Filter<Self, P>
+    where
+        Self: Sized,
+    {
+        Filter::new(self, keep)
+    }
+
+    /// A value from the domain that this one's value picks, for when one value decides another's
+    /// domain (decision 7): `integers::<usize>().at_most(9).flat_map(|n|
+    /// lists(booleans()).of_size(n))`.
+    fn flat_map<U, E: IntoDomain<U>, F: Fn(T) -> E>(self, f: F) -> FlatMap<Self, F, T>
+    where
+        Self: Sized,
+    {
+        FlatMap::new(self, f)
+    }
+
+    /// This domain, with `values` drawn as well, one try in 8: edge values of your own, such as
+    /// `integers::<i32>().at_least(1).at_most(3000).edges([1900, 2000, 2100])` for a leap-year
+    /// rule. The other tries draw from this domain as before. Each value is cloned as it's drawn.
+    #[track_caller]
+    fn edges(self, values: impl IntoIterator<Item = T>) -> Edges<Self, T>
+    where
+        Self: Sized,
+        T: Clone,
+    {
+        Edges::new(self, values.into_iter().collect())
+    }
+
+    /// How much this domain weighs in a [`one_of`](crate::one_of): 1, unless
+    /// [`weighted`](crate::weighted) says.
+    #[doc(hidden)]
+    fn weight(&self) -> u64 {
+        1
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
     fn draw(&self, source: &mut Source) -> T {
         (**self).draw(source)
+    }
+
+    fn weight(&self) -> u64 {
+        (**self).weight()
     }
 }
 
@@ -22,14 +80,105 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
     fn draw(&self, source: &mut Source) -> T {
         (**self).draw(source)
     }
+
+    fn weight(&self) -> u64 {
+        (**self).weight()
+    }
 }
+
+/// What goes where a domain goes: any [`Domain`]; a range, `1..=100` or `0..n`, with its Rust
+/// meaning (decision 10); or a tuple of them for several draws, `for_all((names, 1..=120))`, which
+/// hands its check `(name, age)` (R1, R3).
+///
+/// A range is this, not a [`Domain`], so it stays a plain iterator: `(0..n).map(f)` keeps its
+/// meaning in a test file that uses proptastic.
+pub trait IntoDomain<T> {
+    /// The domain it becomes.
+    type Domain: Domain<T>;
+
+    /// It, as a domain.
+    fn into_domain(self) -> Self::Domain;
+}
+
+impl<T, D: Domain<T>> IntoDomain<T> for D {
+    type Domain = D;
+
+    fn into_domain(self) -> D {
+        self
+    }
+}
+
+/// Each range of a number type becomes that type's domain, bounded by the range's ends.
+macro_rules! ranges {
+    ($domains:ident, $($number:ty),*) => {$(
+        impl IntoDomain<$number> for RangeInclusive<$number> {
+            type Domain = $domains<$number>;
+
+            #[track_caller]
+            fn into_domain(self) -> Self::Domain {
+                $domains::all().at_least(*self.start()).at_most(*self.end())
+            }
+        }
+
+        impl IntoDomain<$number> for Range<$number> {
+            type Domain = $domains<$number>;
+
+            #[track_caller]
+            fn into_domain(self) -> Self::Domain {
+                $domains::all().at_least(self.start).less_than(self.end)
+            }
+        }
+
+        impl IntoDomain<$number> for RangeFrom<$number> {
+            type Domain = $domains<$number>;
+
+            #[track_caller]
+            fn into_domain(self) -> Self::Domain {
+                $domains::all().at_least(self.start)
+            }
+        }
+
+        impl IntoDomain<$number> for RangeTo<$number> {
+            type Domain = $domains<$number>;
+
+            #[track_caller]
+            fn into_domain(self) -> Self::Domain {
+                $domains::all().less_than(self.end)
+            }
+        }
+
+        impl IntoDomain<$number> for RangeToInclusive<$number> {
+            type Domain = $domains<$number>;
+
+            #[track_caller]
+            fn into_domain(self) -> Self::Domain {
+                $domains::all().at_most(self.end)
+            }
+        }
+    )*};
+}
+
+ranges!(
+    Integers, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
+ranges!(Doubles, f64, f32);
 
 /// Several draws, in order: `for_all((a, b))` hands `check` a tuple `(x, y)`.
 macro_rules! tuples {
     ($(($($domain:ident $value:ident $index:tt),+)),*) => {$(
-        impl<$($value, $domain: Domain<$value>),+> Domain<($($value,)+)> for ($($domain,)+) {
+        impl<$($value, $domain: IntoDomain<$value>),+> IntoDomain<($($value,)+)>
+            for ($($domain,)+)
+        {
+            type Domain = Tuple<($($domain::Domain,)+)>;
+
+            fn into_domain(self) -> Self::Domain {
+                Tuple(($(self.$index.into_domain(),)+))
+            }
+        }
+
+        impl<$($value, $domain: Domain<$value>),+> Domain<($($value,)+)> for Tuple<($($domain,)+)> {
             fn draw(&self, source: &mut Source) -> ($($value,)+) {
-                ($(self.$index.draw(source),)+)
+                ($(self.0.$index.draw(source),)+)
             }
         }
     )*};
@@ -45,34 +194,4 @@ tuples!(
 );
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use proptastic_files::choices::Choices;
-
-    /// A digit, one choice up to 9.
-    struct Digit;
-
-    impl Domain<u64> for Digit {
-        fn draw(&self, source: &mut Source) -> u64 {
-            source.choice(9)
-        }
-    }
-
-    fn replayed<T>(domain: &impl Domain<T>, text: &str) -> T {
-        Source::replay(&Choices::parse(text).unwrap()).draw(domain)
-    }
-
-    #[test]
-    fn a_tuple_draws_each_part_in_order() {
-        assert_eq!(replayed(&(Digit,), "3"), (3,));
-        assert_eq!(replayed(&(Digit, Digit), "1 2"), (1, 2));
-        let six = (Digit, Digit, Digit, Digit, Digit, Digit);
-        assert_eq!(replayed(&six, "1 2 3 4 5 6"), (1, 2, 3, 4, 5, 6));
-    }
-
-    #[test]
-    fn a_domain_draws_by_reference_and_boxed() {
-        let boxed: Box<dyn Domain<u64>> = Box::new(Digit);
-        assert_eq!(replayed(&(&Digit, boxed), "7 8"), (7, 8));
-    }
-}
+mod tests;

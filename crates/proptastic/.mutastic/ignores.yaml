@@ -26,3 +26,21 @@ ignores:
     code: 'unwinds(cfg!(panic = "abort"))?;'
     reason: 'Differs only in a build with panic = abort, where the tests themselves can''t run: unwinds(true) is tested directly.'
     kind: unreachable
+  - id: mf613868a
+    at: 'source::Source::even_or, line 82'
+    change: '`<` becomes `<=`'
+    code: 'if random.unit() < p {'
+    reason: 'Differs only when the unit drawn equals p exactly, one chance in 2^53 for p = 1/8, and no test can draw it on purpose: as Source::flag''s own ignore says.'
+    kind: equivalent
+  - id: m8fb03f2f
+    at: 'source::wide_at_random, line 171'
+    change: '`<` becomes `<=`'
+    code: 'if random.unit() < p {'
+    reason: 'Differs only when the unit drawn equals p exactly, one chance in 2^53 for p = 1/16, and no test can draw it on purpose: as Source::flag''s own ignore says.'
+    kind: equivalent
+  - id: mbb3b6191
+    at: 'source::SplitMix64::wide_up_to, line 223'
+    change: '`<=` becomes `<`'
+    code: 'if bits & mask <= bound {'
+    reason: 'Differs only when the masked bits equal the bound exactly, one draw in 2^128 at most: it redraws one more pattern, and every other value stays as likely.'
+    kind: equivalent

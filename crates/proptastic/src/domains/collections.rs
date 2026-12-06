@@ -1,0 +1,146 @@
+//! `lists`, `sets`, `maps` and `optionals`: Rust's own `Vec`, `HashSet`, `HashMap` and `Option`.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
+use super::sizes::{MORE, Size, Sizing, sized};
+use crate::{Domain, IntoDomain, Source, assume};
+
+/// Lists of values drawn from `elements`, `Vec`s, shortest first: `lists(integers::<i32>())`,
+/// `lists(1..=6).of_size(at_most(5))`. Each element past the least is a choice of 1 then the
+/// element's own, and the list ends with a 0: `[0, 0]` from `integers::<i32>()` is
+/// `1/1 0/4294967295 1/1 0/4294967295 0/1`. So a counterexample shrinks by dropping elements.
+pub fn lists<T, D: IntoDomain<T>>(elements: D) -> Lists<D::Domain> {
+    Lists {
+        elements: elements.into_domain(),
+        sizing: Sizing::unbounded(),
+    }
+}
+
+/// Lists: made by [`lists`].
+#[derive(Debug, Clone)]
+pub struct Lists<D> {
+    elements: D,
+    sizing: Sizing,
+}
+
+impl<T, D: Domain<T>> Domain<Vec<T>> for Lists<D> {
+    fn draw(&self, source: &mut Source) -> Vec<T> {
+        let mut out = Vec::new();
+        while out.len() < self.sizing.least {
+            out.push(self.elements.draw(source));
+        }
+        while out.len() < self.sizing.most && source.flag(MORE) {
+            out.push(self.elements.draw(source));
+        }
+        out
+    }
+}
+
+/// Sets of distinct values drawn from `elements`, `HashSet`s, smallest first. A value drawn again
+/// is dropped; a set that can't reach its least size from the elements discards the try.
+pub fn sets<T: Eq + Hash, D: IntoDomain<T>>(elements: D) -> Sets<D::Domain> {
+    Sets {
+        elements: elements.into_domain(),
+        sizing: Sizing::unbounded(),
+    }
+}
+
+/// Sets: made by [`sets`].
+#[derive(Debug, Clone)]
+pub struct Sets<D> {
+    elements: D,
+    sizing: Sizing,
+}
+
+impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
+    fn draw(&self, source: &mut Source) -> HashSet<T> {
+        let mut out = HashSet::new();
+        let mut drawn = 0;
+        while out.len() < self.sizing.least {
+            give_up_past(drawn, self.sizing.least);
+            out.insert(self.elements.draw(source));
+            drawn += 1;
+        }
+        while out.len() < self.sizing.most && source.flag(MORE) {
+            out.insert(self.elements.draw(source));
+        }
+        out
+    }
+}
+
+/// Maps of distinct keys drawn from `keys`, each to a value from `values`, `HashMap`s, smallest
+/// first. Each entry draws its key, then its value; a key drawn again keeps its first value.
+pub fn maps<K: Eq + Hash, V, DK: IntoDomain<K>, DV: IntoDomain<V>>(
+    keys: DK,
+    values: DV,
+) -> Maps<DK::Domain, DV::Domain> {
+    Maps {
+        keys: keys.into_domain(),
+        values: values.into_domain(),
+        sizing: Sizing::unbounded(),
+    }
+}
+
+/// Maps: made by [`maps`].
+#[derive(Debug, Clone)]
+pub struct Maps<DK, DV> {
+    keys: DK,
+    values: DV,
+    sizing: Sizing,
+}
+
+impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Maps<DK, DV> {
+    fn draw(&self, source: &mut Source) -> HashMap<K, V> {
+        let mut out = HashMap::new();
+        let mut drawn = 0;
+        while out.len() < self.sizing.least {
+            give_up_past(drawn, self.sizing.least);
+            self.entry(source, &mut out);
+            drawn += 1;
+        }
+        while out.len() < self.sizing.most && source.flag(MORE) {
+            self.entry(source, &mut out);
+        }
+        out
+    }
+}
+
+impl<DK, DV> Maps<DK, DV> {
+    /// One entry: its key, then its value, kept unless the key is there already.
+    fn entry<K: Eq + Hash, V>(&self, source: &mut Source, out: &mut HashMap<K, V>)
+    where
+        DK: Domain<K>,
+        DV: Domain<V>,
+    {
+        let key = self.keys.draw(source);
+        let value = self.values.draw(source);
+        out.entry(key).or_insert(value);
+    }
+}
+
+sized!(Lists<D>, Sets<D>, Maps<DK, DV>);
+
+/// Discards the try once `drawn` values have failed to give `least` distinct ones (Java's 10 for
+/// each and 100 more).
+fn give_up_past(drawn: usize, least: usize) {
+    assume(drawn <= 10 * least + 100);
+}
+
+/// `None` first, then `Some` of a value from `values`, three tries in four.
+pub fn optionals<T, D: IntoDomain<T>>(values: D) -> Optionals<D::Domain> {
+    Optionals(values.into_domain())
+}
+
+/// Optional values: made by [`optionals`].
+#[derive(Debug, Clone)]
+pub struct Optionals<D>(D);
+
+impl<T, D: Domain<T>> Domain<Option<T>> for Optionals<D> {
+    fn draw(&self, source: &mut Source) -> Option<T> {
+        source.flag(0.75).then(|| self.0.draw(source))
+    }
+}
+
+#[cfg(test)]
+mod tests;

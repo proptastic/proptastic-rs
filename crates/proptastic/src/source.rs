@@ -7,7 +7,7 @@
 
 use proptastic_files::choices::{Choice, Choices};
 
-use crate::Domain;
+use crate::{Domain, IntoDomain};
 
 /// Where a try's choices come from.
 enum Origin {
@@ -47,9 +47,10 @@ impl Source {
         }
     }
 
-    /// One value from `domain`: what a domain made of others calls to draw each part.
-    pub fn draw<T>(&mut self, domain: &impl Domain<T>) -> T {
-        domain.draw(self)
+    /// One value from `domain`, or from a range or a tuple of domains: what a domain made of
+    /// others calls to draw each part, `source.draw(&names)` or `source.draw(1..=100)`.
+    pub fn draw<T>(&mut self, domain: impl IntoDomain<T>) -> T {
+        domain.into_domain().draw(self)
     }
 
     /// A choice in `0..=bound`. Drawn at random it is the bound one time in 16; else up to 3, up
@@ -71,6 +72,54 @@ impl Source {
             Origin::Replay { choices, next } => replayed(choices, next, bound),
         };
         self.record(value, bound)
+    }
+
+    /// A choice in `0..=bound` drawn as [`even`](Self::even) draws one, but at random one of
+    /// `likely`, each at most `bound`, with chance `p`: a range's ends, where bugs live.
+    pub(crate) fn even_or(&mut self, bound: u64, likely: &[u64], p: f64) -> u64 {
+        let value = match &mut self.origin {
+            Origin::Random(random) => {
+                if random.unit() < p {
+                    likely[random.up_to(likely.len() as u64 - 1) as usize]
+                } else {
+                    random.up_to(bound)
+                }
+            }
+            Origin::Replay { choices, next } => replayed(choices, next, bound),
+        };
+        self.record(value, bound)
+    }
+
+    /// A choice in `0..=bound`, `bound` as wide as it needs, kept as 64-bit choices, the most
+    /// significant first (decision 87). Each choice's bound is `bound`'s own 64 bits at that place
+    /// while every choice before it equals `bound`'s, else 2^64-1, so the choices' order is the
+    /// index's. At random the index is drawn whole, leaning as [`choice`](Self::choice) leans, and
+    /// is `near`, at most `bound`, with chance `p`.
+    pub(crate) fn wide(&mut self, bound: u128, near: Option<u128>, p: f64) -> u128 {
+        let count = if bound >> 64 == 0 { 1 } else { 2 };
+        // The limbs drawn, the most significant first, each clamped to its bound below.
+        let mut limbs = [0_u64; 2];
+        match &mut self.origin {
+            Origin::Random(random) => {
+                let drawn = wide_at_random(random, bound, near, p);
+                limbs = [(drawn >> 64) as u64, drawn as u64];
+            }
+            Origin::Replay { choices, next } => {
+                for limb in &mut limbs[2 - count..] {
+                    *limb = replayed(choices, next, u64::MAX);
+                }
+            }
+        }
+        let mut index = 0_u128;
+        let mut on_bound = true;
+        for (place, limb) in limbs[2 - count..].iter().enumerate() {
+            let most = (bound >> (64 * (count - 1 - place))) as u64;
+            let limb_bound = if on_bound { most } else { u64::MAX };
+            let limb = self.record((*limb).min(limb_bound), limb_bound);
+            on_bound &= limb == most;
+            index = (index << 64) + u128::from(limb);
+        }
+        index
     }
 
     /// A choice of 0 or 1, kept as `1/1` or `0/1`: drawn at random, true with chance `p`.
@@ -116,6 +165,25 @@ fn leaning(random: &mut SplitMix64, bound: u64) -> u64 {
     random.up_to(most.min(bound))
 }
 
+/// A wide index at random: `near` with chance `p`, else as [`leaning`] draws a single choice.
+fn wide_at_random(random: &mut SplitMix64, bound: u128, near: Option<u128>, p: f64) -> u128 {
+    if let Some(near) = near {
+        if random.unit() < p {
+            return near;
+        }
+    }
+    let bucket = random.next() % 16;
+    if bucket == 0 {
+        return bound;
+    }
+    let most = match bucket % 3 {
+        0 => 3,
+        1 => 255,
+        _ => u128::MAX,
+    };
+    random.wide_up_to(most.min(bound))
+}
+
 /// SplitMix64: each value the next of a 64-bit counter's walk, its bits spread by [`mixed`].
 pub(crate) struct SplitMix64(pub(crate) u64);
 
@@ -139,6 +207,21 @@ impl SplitMix64 {
             let product = u128::from(self.next()) * u128::from(span);
             if (product as u64) >= floor {
                 return (product >> 64) as u64;
+            }
+        }
+    }
+
+    /// Uniform in `0..=bound` for a bound of any width: past 64 bits, two values' bits cut to the
+    /// bound's width, redrawn while they're past it.
+    fn wide_up_to(&mut self, bound: u128) -> u128 {
+        if let Ok(narrow) = u64::try_from(bound) {
+            return u128::from(self.up_to(narrow));
+        }
+        let mask = u128::MAX >> bound.leading_zeros();
+        loop {
+            let bits = (u128::from(self.next()) << 64) | u128::from(self.next());
+            if bits & mask <= bound {
+                return bits & mask;
             }
         }
     }
