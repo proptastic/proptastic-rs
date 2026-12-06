@@ -41,6 +41,17 @@ fn a_collection_of_a_type_being_drawn_draws_a_quarter_as_many_each_level() {
 }
 
 #[test]
+fn a_type_being_drawn_further_out_counts_as_much_as_the_innermost() {
+    let overrides = HashMap::new();
+    let by_type = ByType::new(&overrides);
+    by_type.enter::<Tree>();
+    by_type.enter::<Tree>();
+    by_type.enter::<u8>();
+    let average = |p: f64| p / (1.0 - p);
+    assert!((average(by_type.more::<Tree>()) - 1.75).abs() < 1e-9);
+}
+
+#[test]
 fn an_option_of_a_type_being_drawn_is_too_deep_from_four_levels() {
     let too_deep = |levels| inside(levels, |by_type| by_type.too_deep::<Box<Tree>>());
     assert_eq!((too_deep(3), too_deep(4), too_deep(5)), (false, true, true));

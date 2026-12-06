@@ -118,11 +118,11 @@ impl<'a> ByType<'a> {
     /// being drawn, when each level deep draws a quarter as many on average, so a tree's expected
     /// size is finite: 7 at the top, then under 2, then under 1.
     pub(crate) fn more<T: Arbitrary>(&self) -> f64 {
-        let deep = self.deep.get();
-        if deep == 0 || !self.reaches_back(T::holds) {
+        if !self.reaches_back(T::holds) {
             return MORE;
         }
-        let level = deep.min(DEEP - 1) as i32;
+        // At the top, level 0, a quarter to the 0th power: as many as a list's, 7.
+        let level = self.deep.get().min(DEEP - 1) as i32;
         let average = MORE / (1.0 - MORE) / 4_f64.powi(level);
         average / (1.0 + average)
     }

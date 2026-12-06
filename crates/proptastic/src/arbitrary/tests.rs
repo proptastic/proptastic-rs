@@ -179,7 +179,48 @@ fn a_collection_draws_in_its_span_each_element_in_its_own() {
 }
 
 #[test]
+fn a_span_ends_where_its_draw_does() {
+    let (_, spans) = spanned(
+        any::<(Option<u8>, Result<u8, u8>, Vec<u8>, (u8,), u8)>(),
+        "1/1 1/255 0/1 1/255 0/1 1/255 1/255",
+    );
+    assert_eq!(
+        spans,
+        "record[0,7){field[0,2){optional[0,2)} field[2,4){variant[2,4)} \
+         field[4,5){list[4,5)} field[5,6){record[5,6){field[5,6)}} field[6,7)}"
+    );
+}
+
+#[test]
+fn a_type_drawn_beside_itself_starts_at_the_top_again() {
+    let ones = ["1/1"; 30].join(" ");
+    let next = |inner| Chain::Next(Box::new(inner));
+    let deepest = next(next(next(next(Chain::End))));
+    let (chains, _) = replayed(any::<[Chain; 2]>(), &ones);
+    assert_eq!(chains, [deepest, next(next(next(next(Chain::End))))]);
+    let (nodes, _) = replayed(any::<[Node; 2]>(), &ones);
+    let depth = |node: &Node| {
+        let mut depth = 0;
+        let mut at = node;
+        while let Some(next) = &at.next {
+            depth += 1;
+            at = next;
+        }
+        depth
+    };
+    assert_eq!((depth(&nodes[0]), depth(&nodes[1])), (4, 4));
+}
+
+#[test]
 fn a_collection_stops_at_a_hundred_elements() {
+    let distinct: Vec<String> = (0..150).map(|n| format!("1/1 {n}/255")).collect();
+    let distinct = distinct.join(" ");
+    assert_eq!(replayed(any::<HashSet<u8>>(), &distinct).0.len(), 100);
+    assert_eq!(replayed(any::<BTreeSet<u8>>(), &distinct).0.len(), 100);
+    let entries: Vec<String> = (0..150).map(|n| format!("1/1 {n}/255 0/1")).collect();
+    let entries = entries.join(" ");
+    assert_eq!(replayed(any::<HashMap<u8, bool>>(), &entries).0.len(), 100);
+    assert_eq!(replayed(any::<BTreeMap<u8, bool>>(), &entries).0.len(), 100);
     let ones = ["1/1 1/1"; 150].join(" ");
     let (list, _) = replayed(any::<Vec<bool>>(), &ones);
     assert_eq!(list.len(), 100);
@@ -421,6 +462,7 @@ fn a_type_s_name_drops_its_paths() {
     );
     assert_eq!(short("(u8, [x::Y; 2])"), "(u8, [Y; 2])");
     assert_eq!(short("a:b"), "a:b");
+    assert_eq!(short("my_shop::Line_2"), "Line_2");
 }
 
 #[test]
@@ -434,6 +476,14 @@ fn a_hand_written_arbitrary_holds_nothing_unless_it_says() {
     let mut parts = Parts::default();
     parts.holds::<Option<Cents>>();
     assert!(parts.reached(TypeId::of::<Cents>()));
+    let mut parts = Parts::default();
+    parts.holds::<(Result<Pair, Marker>, [Side; 2])>();
+    let reached = [
+        TypeId::of::<Pair>(),
+        TypeId::of::<Marker>(),
+        TypeId::of::<Side>(),
+    ];
+    assert!(reached.iter().all(|id| parts.reached(*id)));
     assert!(!parts.reached(TypeId::of::<u64>()));
     assert_eq!(replayed(any::<Cents>(), "4/9").0.0, 4);
 }
