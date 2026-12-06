@@ -57,6 +57,17 @@ impl Splittable {
         i64::from((self.next_int() & 15) + 1)
     }
 
+    /// `nextInt(1, 9)`: 1 to 8, the next value's low three bits and 1, as the span is a power of
+    /// two.
+    pub(crate) fn one_to_eight(&mut self) -> usize {
+        (self.next_int() & 7) as usize + 1
+    }
+
+    /// `nextDouble()`: the next 53 bits, as a fraction in `[0, 1)`.
+    pub(crate) fn next_double(&mut self) -> f64 {
+        (self.next_long() >> 11) as f64 * (1.0 / (1_u64 << 53) as f64)
+    }
+
     /// `nextLong(bound)`, `bound` above 0: as [`below`](Self::below), over 64 bits.
     pub(crate) fn long_below(&mut self, bound: i64) -> i64 {
         let most = bound - 1;
@@ -127,6 +138,22 @@ mod tests {
     fn one_to_sixteen_is_java_s_next_int_from_1_to_17() {
         let steps = [8, 9, 12, 2, 14, 2, 2, 16, 5, 14, 13, 13];
         assert_eq!(drawn(12, Splittable::one_to_sixteen), steps);
+    }
+
+    #[test]
+    fn one_to_eight_is_java_s_next_int_from_1_to_9() {
+        let spans = [8, 1, 4, 2, 6, 2, 2, 8, 5, 6, 5, 5];
+        assert_eq!(drawn(12, Splittable::one_to_eight), spans);
+    }
+
+    #[test]
+    fn a_double_is_the_top_53_bits_of_the_next_long_as_java_s_is() {
+        let doubles = [
+            0.038_848_734_697_185_194,
+            0.332_801_108_739_429_8,
+            0.364_681_856_378_138_2,
+        ];
+        assert_eq!(drawn(3, Splittable::next_double), doubles);
     }
 
     #[test]

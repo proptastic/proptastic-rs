@@ -117,7 +117,7 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
     steps.records = true;
     let said = |value: &T| Said {
         shown: value.shown(),
-        source: value.source_form(),
+        source: value.pinned(),
         by_name: false,
     };
     steps.kinds.push(Kind::new("step", domain, said, take, 0));
@@ -458,7 +458,7 @@ impl<S> Shows for Run<S> {
 pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
     let shown = arguments.draws().iter().map(|draw| draw.shown()).collect();
     let source = arguments
-        .source_form()
+        .pinned()
         .map(|arguments| Form::call("step(", vec![Form::text(quoted(name)), arguments], ")"));
     Said {
         shown: Form::call(format!("{name}("), shown, ")"),
@@ -479,7 +479,7 @@ pub(crate) fn built_said<A: SourceForm>(pin: &str, arguments: usize, drawn: &A) 
     let shown = each.iter().map(|argument| argument.shown()).collect();
     let source = each
         .iter()
-        .map(|argument| argument.source_form())
+        .map(|argument| argument.pinned())
         .collect::<Option<Vec<Form>>>()
         .map(|arguments| Form::call(format!("{pin}("), arguments, ")"));
     Said {

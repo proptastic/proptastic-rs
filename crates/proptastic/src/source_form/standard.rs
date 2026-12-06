@@ -1,6 +1,8 @@
 //! The source forms of the standard types `any::<T>()` draws that have no word of their own: `Rc`
-//! and `Arc`, a `Result`, an array, and the `NonZero` integers.
+//! and `Arc`, a `Result`, an array, and the `NonZero` integers; and the `IpAddr` that
+//! `internet::ip_addresses()` draws.
 
+use std::net::IpAddr;
 use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
     NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
@@ -16,7 +18,7 @@ macro_rules! pointers {
     ($($pointer:ident),*) => {$(
         impl<T: SourceForm> SourceForm for $pointer<T> {
             fn source_form(&self) -> Option<Form> {
-                let inner = (**self).source_form()?;
+                let inner = (**self).pinned()?;
                 Some(Form::call(concat!(stringify!($pointer), "::new("), vec![inner], ")"))
             }
 
@@ -37,8 +39,8 @@ pointers!(Rc, Arc);
 impl<T: SourceForm, E: SourceForm> SourceForm for Result<T, E> {
     fn source_form(&self) -> Option<Form> {
         Some(match self {
-            Ok(value) => Form::call("Ok(", vec![value.source_form()?], ")"),
-            Err(error) => Form::call("Err(", vec![error.source_form()?], ")"),
+            Ok(value) => Form::call("Ok(", vec![value.pinned()?], ")"),
+            Err(error) => Form::call("Err(", vec![error.pinned()?], ")"),
         })
     }
 
@@ -60,7 +62,7 @@ impl<T: SourceForm, E: SourceForm> SourceForm for Result<T, E> {
 /// `[1_u8, 2_u8]`, shown `[1, 2]`.
 impl<T: SourceForm, const N: usize> SourceForm for [T; N] {
     fn source_form(&self) -> Option<Form> {
-        let items = self.iter().map(T::source_form).collect::<Option<_>>()?;
+        let items = self.iter().map(T::pinned).collect::<Option<_>>()?;
         Some(Form::call("[", items, "]"))
     }
 
@@ -103,6 +105,18 @@ non_zero!(
     NonZeroU128,
     NonZeroUsize
 );
+
+/// `"127.0.0.1".parse::<IpAddr>().unwrap()`, shown as written, `127.0.0.1`: std has no literal
+/// for an address, and its text reads as the failure shows it.
+impl SourceForm for IpAddr {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("\"{self}\".parse::<IpAddr>().unwrap()")))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
 
 #[cfg(test)]
 mod tests;

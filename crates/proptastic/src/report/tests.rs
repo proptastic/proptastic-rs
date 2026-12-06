@@ -22,6 +22,7 @@ fn found(tries: u64) -> Found {
         shrink_steps: 0,
         shrunk: false,
         flaky: false,
+        searched: false,
     }
 }
 
