@@ -43,12 +43,15 @@ Checked on Linux, 5 Dec 2026. All 21 runs did what's below.
 
 1. **The thread is named on every libtest path, `--test-threads=1` included.** E2 needs no
    contract change for that.
-2. **The name is the test's whole path in its crate, not only the function's name.** The plan's
-   "the last part of the libtest thread name" would give two `fn sorts()` in different modules
-   the same stream and the same id. RL1 should key on the whole name, as libtest shows it and
-   `--exact` takes it. The binary isn't part of it. The same path can exist in the library's
-   tests and in an integration test, and RL9 settles that for files (`NEXTEST_BINARY_ID` names
-   the binary under nextest; under cargo, only `current_exe`'s name does, with its hash).
+2. **The name is the test's whole path in its crate (`nested::deeper::a_nested_test`).** The
+   contract's identity binding takes both parts from it: the random stream is keyed on the last
+   part, the function's name, as decision 12 keys every edition's on the name alone so that
+   mutastic's renamed copies draw the same inputs; the manifest's `id` is the whole path, and
+   `class` the path before the name. Two `fn sorts()` in different modules share a stream, as two
+   Java methods of one name in different classes do, and keep their own ids. The binary isn't part
+   of the name. The same path can exist in the library's tests and in an integration test, and RL9
+   settles that for files (`NEXTEST_BINARY_ID` names the binary under nextest; under cargo, only
+   `current_exe`'s name does, with its hash).
 3. **Doctests and `harness = false` say `main`.** That's no test's name, so the library must not
    key on it. `check` there needs `.id(…)`, and without one it should stop with an error that
    says so, never run on a stream keyed on `main`. A thread the property spawns is unnamed, so
