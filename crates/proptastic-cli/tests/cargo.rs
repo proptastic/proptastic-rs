@@ -25,7 +25,7 @@ fn target() -> PathBuf {
 }
 
 /// Whether a variable is the outer build's alone: its flags, from a coverage or a mutation run,
-/// and its target directory.
+/// its target directory, and `CI`.
 fn outer_build_only(name: &str) -> bool {
     [
         "RUSTFLAGS",
@@ -38,6 +38,8 @@ fn outer_build_only(name: &str) -> bool {
         "BANK_BROKEN",
         "NO_COLOR",
         "FORCE_COLOR",
+        // CI sets it, and `example` pins nothing under it: a case that means CI sets it itself.
+        "CI",
     ]
     .contains(&name)
         || name.starts_with("CARGO_LLVM_COV")
