@@ -1,0 +1,3 @@
+followed spec CheckThenExecute 1 on 100 runs (TLC: 67 states, 59 of 87 edges reached) · actions Check 158 · Execute 67 · left the model 0%
+  how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

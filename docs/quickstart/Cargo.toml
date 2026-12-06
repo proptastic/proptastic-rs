@@ -9,6 +9,7 @@ publish = false
 
 [dev-dependencies]
 proptastic = { path = "../../crates/proptastic" }
+serde_json = "1"
 
 [lints]
 workspace = true

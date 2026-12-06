@@ -1,0 +1,3 @@
+followed model Counter 0.1.0 on 100 tries (Lean; proved reset_clears) · outcomes untouched 10 · counting 40 · cleared 50
+  how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

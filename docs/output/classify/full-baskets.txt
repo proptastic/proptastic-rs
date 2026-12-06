@@ -1,0 +1,11 @@
+full_baskets_come_up covered too little in 800 tries (seed 0x5eed)
+  too rare: "twenty items or more" in 66 of 800 tries (8.25%), needs 20%
+     rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test classify -- --exact full_baskets_come_up
+  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own
+    or check one input you know every run: .example(…), in place of require
+
+  classify                tries
+  twenty items or more       66    8.3%  █▋
+
+  sizes          p50   p90   p99
+  the value        5    18    34
