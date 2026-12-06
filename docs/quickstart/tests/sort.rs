@@ -52,8 +52,8 @@ mod support;
 
 #[test]
 fn the_failures_are_the_quickstarts() {
-    use support::Failing;
-    support::failures(
+    use support::{Failing, OnNextest};
+    support::failures_and_on_nextest(
         "quickstart",
         &[
             Failing {
@@ -67,14 +67,6 @@ fn the_failures_are_the_quickstarts() {
                 test: "pinned::sort_keeps_size",
                 seed: "0x5eed",
                 under: &[],
-            },
-            // What nextest sets for this binary, the package then the test target's name,
-            // which the rerun line runs it by.
-            Failing {
-                name: "nextest",
-                test: "sort_keeps_size",
-                seed: "0x5eed",
-                under: &[("NEXTEST_BINARY_ID", "sort::sort")],
             },
             // proptastic.io shows it in a terminal's colours, and as a coding agent reads it.
             Failing {
@@ -90,5 +82,12 @@ fn the_failures_are_the_quickstarts() {
                 under: &[("PROPTASTIC_AGENT", "1")],
             },
         ],
+        // cargo-nextest itself, whose rerun line runs the test by its binary's id.
+        &[OnNextest {
+            name: "nextest",
+            package: "sort",
+            test: "sort_keeps_size",
+            seed: "0x5eed",
+        }],
     );
 }
