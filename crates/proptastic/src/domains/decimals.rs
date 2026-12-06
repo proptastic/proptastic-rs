@@ -1,0 +1,300 @@
+//! `decimals()`, behind the `rust_decimal` feature: the `rust_decimal` crate's exact `Decimal`s,
+//! from two choices, the places after the point and then the unscaled whole number at them
+//! (decision 82, E24). Drawn by type too, `any::<Decimal>()`, and written in a pin line as the
+//! text it parses from, so its places are kept.
+
+use rust_decimal::Decimal;
+
+use super::integers::Integers;
+use crate::arbitrary::{Arbitrary, ByType};
+use crate::form::Form;
+use crate::source_form::SourceForm;
+use crate::source_form::by_domain::writes_by_type;
+use crate::{Domain, Source, Writes, integers};
+
+/// How often a draw is an edge: the contract's `calendar.edgeShare`.
+const EDGE_SHARE: f64 = 0.2;
+
+/// The most places after the point unless `.places(n)` says.
+const PLACES: u32 = 10;
+
+/// The most places a `Decimal` holds.
+const MOST_PLACES: u32 = Decimal::MAX_SCALE;
+
+/// The kinds of edge, in the order a choice picks them: zero at the most places, a tie, the value
+/// at the most places, and the value at one place more.
+const EDGE_KINDS: u64 = 4;
+
+/// Exact decimals, the `rust_decimal` crate's [`Decimal`]s: `decimals().at_least(Decimal::ZERO)
+/// .places(2)` for an amount in cents. Each is drawn as its places after the point, from 0 to
+/// [`places`](Decimals::places)' most, 10 unless said, then its unscaled whole number in one 64-bit
+/// choice, from 0 outwards as integers are; so a counterexample shrinks toward fewer places, then
+/// toward zero, or the bound nearest it. About one try in five is an edge: zero at the most places,
+/// a tie halfway between two values, the drawn value's digits at the most places, or the drawn
+/// value at one place more, equal but written apart, as `1.0` and `1.00` are.
+///
+/// ```
+/// use proptastic::{decimals, for_all};
+/// use rust_decimal::Decimal;
+///
+/// for_all(decimals().at_least(Decimal::ZERO).places(2))
+///     .id("an_amount_has_at_most_two_places")
+///     .check(|amount| assert!(amount.scale() <= 2 && amount >= Decimal::ZERO));
+/// ```
+#[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
+pub fn decimals() -> Decimals {
+    Decimals::new("decimals()".to_string(), None, None, PLACES)
+}
+
+/// One end of a range of decimals: a value, and whether it's in the range.
+#[derive(Debug, Clone, Copy)]
+struct End {
+    value: Decimal,
+    inclusive: bool,
+}
+
+/// Decimals, the `rust_decimal` crate's [`Decimal`]: made by [`decimals`].
+#[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
+#[derive(Debug, Clone)]
+pub struct Decimals {
+    /// How the domain was written, `decimals().places(2)`, for an error to quote.
+    said: String,
+    low: Option<End>,
+    high: Option<End>,
+    places: u32,
+    /// The fewest places with a value in the range.
+    fewest: u32,
+    /// The unscaled values at each number of places from the fewest: a range with values at some
+    /// places has them at every place after, on a finer grid.
+    unscaled: Vec<Integers<i64>>,
+}
+
+impl Decimals {
+    #[track_caller]
+    fn new(said: String, low: Option<End>, high: Option<End>, places: u32) -> Self {
+        if places > MOST_PLACES {
+            panic!(
+                "proptastic: {said} draws more places than a Decimal holds: at most {MOST_PLACES}"
+            );
+        }
+        let at_each: Vec<Option<Integers<i64>>> = (0..=places)
+            .map(|scale| unscaled(&said, low, high, scale))
+            .collect();
+        let Some(fewest) = at_each.iter().position(Option::is_some) else {
+            panic!("proptastic: {said} has no values with at most {places} places");
+        };
+        Self {
+            said,
+            low,
+            high,
+            places,
+            fewest: fewest as u32,
+            unscaled: at_each.into_iter().flatten().collect(),
+        }
+    }
+
+    /// `value` or more.
+    #[track_caller]
+    pub fn at_least(self, value: Decimal) -> Self {
+        let low = End {
+            value,
+            inclusive: true,
+        };
+        Self::new(
+            self.word("at_least", value),
+            Some(low),
+            self.high,
+            self.places,
+        )
+    }
+
+    /// `value` or less.
+    #[track_caller]
+    pub fn at_most(self, value: Decimal) -> Self {
+        let high = End {
+            value,
+            inclusive: true,
+        };
+        Self::new(
+            self.word("at_most", value),
+            self.low,
+            Some(high),
+            self.places,
+        )
+    }
+
+    /// More than `value`.
+    #[track_caller]
+    pub fn greater_than(self, value: Decimal) -> Self {
+        let low = End {
+            value,
+            inclusive: false,
+        };
+        Self::new(
+            self.word("greater_than", value),
+            Some(low),
+            self.high,
+            self.places,
+        )
+    }
+
+    /// Less than `value`.
+    #[track_caller]
+    pub fn less_than(self, value: Decimal) -> Self {
+        let high = End {
+            value,
+            inclusive: false,
+        };
+        Self::new(
+            self.word("less_than", value),
+            self.low,
+            Some(high),
+            self.places,
+        )
+    }
+
+    /// At most `most` places after the point, `.places(2)` for cents; a `Decimal` holds 28.
+    #[track_caller]
+    pub fn places(self, most: u32) -> Self {
+        Self::new(
+            format!("{}.places({most})", self.said),
+            self.low,
+            self.high,
+            most,
+        )
+    }
+
+    /// How this domain is written with `word(value)` after it.
+    fn word(&self, word: &str, value: Decimal) -> String {
+        format!(
+            "{}.{word}(\"{value}\".parse::<Decimal>().unwrap())",
+            self.said
+        )
+    }
+
+    /// Whether `value` is within the bounds and the places, its unscaled value in 64 bits.
+    fn holds(&self, value: Decimal) -> bool {
+        let above = self
+            .low
+            .is_none_or(|low| value > low.value || (low.inclusive && value == low.value));
+        let below = self
+            .high
+            .is_none_or(|high| value < high.value || (high.inclusive && value == high.value));
+        value.scale() <= self.places && i64::try_from(value.mantissa()).is_ok() && above && below
+    }
+
+    /// The edge of kind `kind` made from `drawn`, or `drawn` where the domain can't hold it.
+    fn edge(&self, kind: u64, drawn: Decimal) -> Decimal {
+        let unscaled = drawn.mantissa();
+        let scale = drawn.scale();
+        let edge = match kind {
+            0 => Decimal::try_from_i128_with_scale(0, self.places),
+            1 => Decimal::try_from_i128_with_scale(unscaled * 10 + 5, scale + 1),
+            2 => Decimal::try_from_i128_with_scale(unscaled, self.places),
+            _ => Decimal::try_from_i128_with_scale(unscaled * 10, scale + 1),
+        };
+        edge.ok().filter(|&edge| self.holds(edge)).unwrap_or(drawn)
+    }
+}
+
+/// The unscaled values at `scale` the bounds allow, none when there are none. Refused when one
+/// needs more than 64 bits: a choice holds no more.
+#[track_caller]
+fn unscaled(said: &str, low: Option<End>, high: Option<End>, scale: u32) -> Option<Integers<i64>> {
+    let least = low.map_or(Some(i128::from(i64::MIN)), |low| scaled(low, scale, true));
+    let most = high.map_or(Some(i128::from(i64::MAX)), |high| {
+        scaled(high, scale, false)
+    });
+    if least.zip(most).is_some_and(|(least, most)| least > most) {
+        return None;
+    }
+    let (Some(least), Some(most)) = (
+        least.and_then(|least| i64::try_from(least).ok()),
+        most.and_then(|most| i64::try_from(most).ok()),
+    ) else {
+        panic!(
+            "proptastic: {said} needs an unscaled value past 64 bits at {scale} places, the most \
+             one choice holds: bound it within ±9,223,372,036,854,775,807 at that scale, or draw \
+             fewer places"
+        );
+    };
+    Some(integers::<i64>().at_least(least).at_most(most))
+}
+
+/// An end's value at `scale` as an unscaled whole number, rounded into the range; none past what
+/// 128 bits hold, which is past 64 bits too.
+fn scaled(end: End, scale: u32, lower: bool) -> Option<i128> {
+    let mantissa = end.value.mantissa();
+    let from = end.value.scale();
+    let (whole, exact) = if scale >= from {
+        let moved = 10_i128.checked_pow(scale - from)?.checked_mul(mantissa)?;
+        (moved, true)
+    } else {
+        let divisor = 10_i128.pow(from - scale);
+        let floor = mantissa.div_euclid(divisor);
+        let exact = mantissa.rem_euclid(divisor) == 0;
+        (if lower && !exact { floor + 1 } else { floor }, exact)
+    };
+    Some(match (exact && !end.inclusive, lower) {
+        (true, true) => whole + 1,
+        (true, false) => whole - 1,
+        _ => whole,
+    })
+}
+
+impl Domain<Decimal> for Decimals {
+    fn draw(&self, source: &mut Source) -> Decimal {
+        let mark = source.mark();
+        let edge = source.edge(EDGE_SHARE);
+        let kind = if edge { source.even(EDGE_KINDS - 1) } else { 0 };
+        let more = source.choice(u64::from(self.places - self.fewest)) as u32;
+        let unscaled = self.unscaled[more as usize].draw(source);
+        let drawn = Decimal::new(unscaled, self.fewest + more);
+        if !edge {
+            return drawn;
+        }
+        let value = self.edge(kind, drawn);
+        source.plainly(mark, self, &value, self.plain_choices(&value));
+        value
+    }
+
+    /// No edge, then the value's places and its unscaled value at them.
+    fn plain_choices(&self, value: &Decimal) -> Option<Vec<u64>> {
+        let scale = value.scale();
+        if !self.holds(*value) || scale < self.fewest {
+            return None;
+        }
+        let more = scale - self.fewest;
+        let unscaled = i64::try_from(value.mantissa()).ok()?;
+        let index = self.unscaled[more as usize].plain_choices(&unscaled)?;
+        Some([0, u64::from(more)].into_iter().chain(index).collect())
+    }
+}
+
+impl Writes<Decimal> for Decimals {
+    writes_by_type!(self, Decimal);
+}
+
+/// As [`decimals`] draws them.
+impl Arbitrary for Decimal {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        decimals().draw(source)
+    }
+}
+
+/// `"1.50".parse::<Decimal>().unwrap()`, shown as written, `1.50`: the text keeps its places, as
+/// a number literal can't.
+impl SourceForm for Decimal {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!(
+            "\"{self}\".parse::<Decimal>().unwrap()"
+        )))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;
