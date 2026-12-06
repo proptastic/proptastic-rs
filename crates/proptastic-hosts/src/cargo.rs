@@ -61,11 +61,13 @@ pub fn workspace(dir: &Path, path: Option<&str>) -> Result<Workspace, Unread> {
     })
 }
 
-/// What `cargo metadata` says of the workspace `dir` is in, with `extra` after its format.
+/// What `cargo metadata` says of the workspace `dir` is in, with `extra` after its format. Its
+/// error is quoted in proptastic's, so it comes without colour, whatever `CARGO_TERM_COLOR` says.
 fn metadata(cargo: &str, dir: &Path, extra: &[&str]) -> Result<Value, Unread> {
     let output = Command::new(cargo)
         .args(["metadata", "--format-version", "1"])
         .args(extra)
+        .env("CARGO_TERM_COLOR", "never")
         .current_dir(dir)
         .output()
         .map_err(|error| Unread::Failed(format!("couldn't run {cargo}: {error}")))?;
