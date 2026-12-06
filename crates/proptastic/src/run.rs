@@ -44,6 +44,7 @@ use crate::targeting::Targeting;
 use crate::{Domain, Source};
 
 mod counted;
+mod searched;
 
 /// At most this many discarded tries per try asked for before the property gives up.
 const DISCARDS_PER_TRY: u32 = 10;
@@ -364,6 +365,7 @@ impl Run {
                     shrink_steps: 0,
                     shrunk: false,
                     flaky: false,
+                    searched: false,
                 },
             ));
         }
@@ -577,6 +579,7 @@ impl Run {
                     shrink_steps: 0,
                     shrunk: false,
                     flaky: false,
+                    searched: false,
                 }));
             }
         }
@@ -592,6 +595,17 @@ impl Run {
         check: &mut impl FnMut(T) -> R,
         found: Found,
     ) -> String {
+        self.saved_found(domain, check, found).1
+    }
+
+    /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was
+    /// saved under, and the failure's message.
+    fn saved_found<T: Shows, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+        found: Found,
+    ) -> (String, String) {
         let found = shrunk(found, self.shrink, domain, check);
         let id = self.files.save(found.seed, &found.choices);
         // A stateful test's steps as the failing run took them, which name their own failure.
@@ -617,7 +631,8 @@ impl Run {
             statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
-        self.reported(&report, &verdict(&found), event)
+        let message = self.reported(&report, &verdict(&found), event);
+        (id, message)
     }
 
     /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
@@ -823,8 +838,21 @@ pub(crate) fn tried<T, R: CheckResult>(
     domain: &impl Domain<T>,
     check: &mut impl FnMut(T) -> R,
 ) -> Outcome {
+    checked(source, domain, check, &|| ())
+}
+
+/// One try, as [`tried`] makes it, calling `before` once the value is drawn, just before `check`.
+pub(crate) fn checked<T, R: CheckResult>(
+    source: &mut Source,
+    domain: &impl Domain<T>,
+    check: &mut impl FnMut(T) -> R,
+    before: &dyn Fn(),
+) -> Outcome {
     match caught(|| source.draw_in(Label::Draw, domain)) {
-        Ok(value) => attempt(|| check(value)),
+        Ok(value) => {
+            before();
+            attempt(|| check(value))
+        }
         Err(outcome) => outcome,
     }
 }

@@ -10,6 +10,8 @@
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
+
+use crate::search::armed::Arming;
 use std::time::Duration;
 
 /// Tries a property makes unless its `.tries(…)` or `PROPTASTIC_TRIES` says.
@@ -92,6 +94,9 @@ pub(crate) struct Settings {
     pub corpus_matrix: Option<PathBuf>,
     /// How wide a failure's lines may be before its facts stack: `COLUMNS`, else 100.
     pub width: usize,
+    /// The search `fuzz` armed in this process, if it armed one (R15): not a setting, so read
+    /// apart from them, by [`Arming::read`].
+    pub fuzz: Option<Arming>,
 }
 
 impl Settings {
@@ -99,7 +104,11 @@ impl Settings {
     pub(crate) fn from_env() -> Result<Self, Refused> {
         let lookup =
             |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into());
-        Self::checked(&lookup, std::io::stdout().is_terminal())
+        let settings = Self::checked(&lookup, std::io::stdout().is_terminal())?;
+        Ok(Self {
+            fuzz: Arming::read(&lookup)?,
+            ..settings
+        })
     }
 
     /// The settings `lookup` gives, a variable's name to its value, with no terminal; a bad seed's
@@ -165,6 +174,7 @@ impl Settings {
             mutant: said.text("PROPTASTIC_MUTANT"),
             corpus_matrix: said.path("PROPTASTIC_CORPUS_MATRIX"),
             width: crate::report::width(lookup("COLUMNS").as_deref()),
+            fuzz: None,
         })
     }
 

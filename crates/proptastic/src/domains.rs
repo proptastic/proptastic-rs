@@ -27,6 +27,7 @@ pub(crate) use strings::{BOUND as CHARACTER_BOUND, EVERYDAY, char_at};
 // What `any::<T>()` draws its collections and enums by, as these domains draw theirs.
 pub(crate) use picks::drawn as picked;
 pub(crate) use sizes::{MAX, MORE};
+pub(crate) use whole::Whole;
 
 /// What `domain` draws from `text`'s choices, and the choices it drew, as their text.
 #[cfg(test)]
