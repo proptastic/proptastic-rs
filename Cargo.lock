@@ -584,6 +584,7 @@ name = "proptastic"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
+ "num-bigint",
  "proptastic-files",
  "proptastic-macros",
  "proptastic-probes",

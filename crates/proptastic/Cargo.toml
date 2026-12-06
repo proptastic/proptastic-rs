@@ -40,6 +40,14 @@ proptastic-probes.workspace = true
 # small dependency to build in-house. Without the crate's default features, which only speed it up.
 regex = { version = "1.13.2", default-features = false, features = ["std", "unicode"] }
 regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode"] }
+# `big_integers()` and `BigInt` by type, behind the `num-bigint` feature: the type the contract's
+# `bigint` row names for Rust, the integer of any size the ecosystem passes around, so a property
+# draws the type the code under test takes. Off by default: most code never needs one.
+num-bigint = { version = "0.4.6", optional = true, default-features = false, features = ["std"] }
+
+[features]
+# `big_integers()`, `BigInt` by type and its source form (the contract's `bigint` scalar).
+num-bigint = ["dep:num-bigint"]
 
 # The end-to-end search builds a crate with sanitizer coverage and is that build's
 # RUSTC_WORKSPACE_WRAPPER itself, as the probes' end-to-end test is: it needs its own `main`.
@@ -60,6 +68,7 @@ sha2 = "0.10"
 # docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
 # systems have says which. `just docs-rs` builds the docs the same way, and CI holds it.
 [package.metadata.docs.rs]
+all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]

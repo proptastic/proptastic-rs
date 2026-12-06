@@ -1,0 +1,6 @@
+# mutastic's say over proptastic's mutants (the ignores and the baseline are in .mutastic/).
+# Every feature is built, so code behind one, `num-bigint`'s `big_integers()`, is mutated and
+# tested as the rest is, and `just test` tests it.
+build:
+  args:
+    - --all-features

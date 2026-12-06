@@ -520,6 +520,58 @@ fn each_type_the_types_binding_names_is_drawn() {
     assert_eq!(by_type, native);
 }
 
+/// Each of the contract's scalars behind a Rust feature the library declares is drawn by type
+/// with that feature on, as `just test` builds the library, and none is drawn without one.
+#[test]
+fn each_scalar_behind_a_feature_is_drawn_with_it() {
+    let contract = contract();
+    let behind: BTreeMap<String, String> = array(&contract["scalars"]["rows"])
+        .iter()
+        .filter(|row| !row[EDITION]["feature"].is_null())
+        .map(|row| {
+            let feature = text(&row[EDITION]["feature"]).to_string();
+            (text(&row[EDITION]["type"]).to_string(), feature)
+        })
+        .collect();
+    let built: BTreeMap<String, String> = behind
+        .iter()
+        .filter(|(_, feature)| features().contains(feature.as_str()))
+        .map(|(scalar, feature)| (scalar.clone(), feature.clone()))
+        .collect();
+    assert_eq!(
+        drawn_behind_features(),
+        built,
+        "each scalar behind a feature the library declares is drawn with it on: run the tests \
+         with every feature, `just test`"
+    );
+}
+
+/// The scalars this build draws by type behind a feature, each with its feature.
+fn drawn_behind_features() -> BTreeMap<String, String> {
+    let drawn: Vec<(&str, &str)> = vec![
+        #[cfg(feature = "num-bigint")]
+        {
+            let _: num_bigint::BigInt = drawn(any(), "");
+            ("num_bigint::BigInt", "num-bigint")
+        },
+    ];
+    drawn
+        .into_iter()
+        .map(|(scalar, feature)| (scalar.to_string(), feature.to_string()))
+        .collect()
+}
+
+/// The library's features, as its `Cargo.toml` declares them: those it has built so far.
+fn features() -> BTreeSet<String> {
+    let manifest = read(&crate_dir().join("Cargo.toml"));
+    let section = manifest.split("\n[features]\n").nth(1).unwrap_or_default();
+    let body = section.split("\n[").next().unwrap_or_default();
+    body.lines()
+        .filter_map(|line| line.split_once(" = "))
+        .map(|(name, _)| name.trim().to_string())
+        .collect()
+}
+
 fn schema_file(name: &str) -> PathBuf {
     crate_dir().join(format!("../proptastic-files/tests/schema/{name}-v1.json"))
 }

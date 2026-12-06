@@ -33,6 +33,13 @@ This is the Rust edition of proptastic, held to the same contract as the
 [Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
 same `proptastic` command to run, search and explain your properties.
 
+Integers of any size, `num_bigint::BigInt`, are drawn by `big_integers()` and by type behind the
+`num-bigint` feature:
+
+```sh
+cargo add proptastic --dev --features num-bigint
+```
+
 - [Documentation](https://docs.proptastic.io/)
 - [API reference](https://docs.rs/proptastic)
 - [The command line and the other crates](https://github.com/proptastic/proptastic-rs)

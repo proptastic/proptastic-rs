@@ -84,6 +84,15 @@ impl<T: Arbitrary, E: Arbitrary> Arbitrary for Result<T, E> {
     }
 }
 
+/// As `big_integers()` draws: -2^127 to 2^127-1, as `i128` does, behind the `num-bigint` feature.
+#[cfg(feature = "num-bigint")]
+#[cfg_attr(docsrs, doc(cfg(feature = "num-bigint")))]
+impl Arbitrary for num_bigint::BigInt {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::big_integers().draw(source)
+    }
+}
+
 /// Each pointer, as the value it points to.
 macro_rules! pointers {
     ($($pointer:ident),*) => {$(
