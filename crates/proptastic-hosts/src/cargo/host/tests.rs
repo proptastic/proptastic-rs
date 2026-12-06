@@ -24,6 +24,7 @@ fn cargo(scope: &str, files: Option<&str>) -> Cargo {
         workspace: workspace(&root),
         scope: root.join(scope),
         files: files.map(str::to_string),
+        nextest: false,
     }
 }
 
@@ -198,6 +199,7 @@ fn the_manifest_is_the_workspaces_or_where_proptastic_dir_says() {
         workspace: workspace(&root),
         scope: root.join(scope),
         files: files.map(str::to_string),
+        nextest: false,
     };
     assert_eq!(at("", None).registered(), []);
     assert_eq!(at("", None).files(), root.join("target/proptastic"));
@@ -233,4 +235,89 @@ fn cargo_runs_where_it_is_pointed_and_has_no_jvm() {
     assert_eq!(found.name(), "cargo");
     let module = module(&root, root.join("out"));
     assert!(found.test_runtime(&module, None, &root).is_err());
+}
+
+#[test]
+fn nextest_runs_every_test_in_scope_on_a_first_run() {
+    let root = cargo("", None).on_nextest(true);
+    assert_eq!(root.name(), "nextest");
+    let build = vec!["--features".to_string(), "fast".to_string()];
+    let everything = root.everything(&build);
+    assert_eq!(everything.program, ["cargo", "nextest"]);
+    assert_eq!(everything.dir, PathBuf::from("/w"));
+    assert_eq!(
+        args(&everything),
+        "run --no-fail-fast --no-tests=warn --workspace --features fast"
+    );
+    assert_eq!(
+        everything.shown(Path::new("/")),
+        "cargo nextest run --manifest-path w/Cargo.toml --no-fail-fast --no-tests=warn \
+         --workspace --features fast"
+    );
+    assert_eq!(
+        args(&cargo("bank", None).on_nextest(true).everything(&[])),
+        "run --no-fail-fast --no-tests=warn -p bank"
+    );
+}
+
+#[test]
+fn nextest_chooses_the_properties_by_binary_and_exact_path_joined_by_or() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let chosen = [
+        property("bank tests::total", "bank tests"),
+        property("bank::transfers keeps", "bank::transfers"),
+        property("totals", "bank"),
+        property("teller::bin/teller tests::total", "teller::bin/teller"),
+        property("bank::transfers keeps", "bank::transfers"),
+    ];
+    let pairs: Vec<(&Module, &Property)> = chosen.iter().map(|p| (&module, p)).collect();
+    let nextest = cargo("", None).on_nextest(true);
+    let only = nextest.only(&pairs, &[], &[]);
+    assert_eq!(only.program, ["cargo", "nextest"]);
+    assert_eq!(
+        only.args,
+        [
+            "run",
+            "--no-fail-fast",
+            "--no-tests=warn",
+            "-p",
+            "bank",
+            "-p",
+            "teller",
+            "--lib",
+            "--test",
+            "transfers",
+            "--bin",
+            "teller",
+            "-E",
+            "binary_id(bank) & test(=tests::total) | binary_id(bank::transfers) & test(=keeps) \
+             | binary_id(teller::bin/teller) & test(=tests::total)",
+        ]
+    );
+    let build: Vec<String> = ["--release", "--", "--nocapture"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(
+        args(&nextest.only(&pairs[1..2], &[], &build)),
+        "run --no-fail-fast --no-tests=warn -p bank --test transfers -E binary_id(bank::transfers) \
+         & test(=keeps) --release -- --nocapture"
+    );
+    assert_eq!(
+        nextest.build(&build).unwrap(),
+        cargo("", None).build(&build).unwrap()
+    );
+}
+
+#[test]
+fn cargo_runs_a_path_in_two_binaries_once() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let chosen = [
+        property("bank tests::total", "bank tests"),
+        property("teller::bin/teller tests::total", "teller::bin/teller"),
+    ];
+    let pairs: Vec<(&Module, &Property)> = chosen.iter().map(|p| (&module, p)).collect();
+    assert_eq!(
+        args(&cargo("", None).only(&pairs, &[], &[])),
+        "test --no-fail-fast -p bank -p teller --lib --bin teller -- --exact tests::total"
+    );
 }

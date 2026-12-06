@@ -5,6 +5,10 @@
 //! cargo runs the tests each time, so nothing is up to date, and `--no-fail-fast` runs every
 //! binary when one fails. The settings reach the tests as variables, which cargo passes on.
 //!
+//! Where nextest is installed, it runs the tests instead, [`super::nextest`]: the same build
+//! first, then `cargo nextest run` with the same packages and targets, and the properties chosen
+//! by its filterset. `--no-tests=warn` has it pass a run with no test in it, as cargo's does.
+//!
 //! proptastic's files are in the workspace's target directory, `target/proptastic`, shared by
 //! every package, unless `PROPTASTIC_DIR` says: a whole path for every package, or a path that
 //! each package's tests, which cargo runs in the package's directory, place under it.
@@ -13,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::{self, Property};
 
-use super::{Package, Workspace, binaries, target};
+use super::{Package, Workspace, binaries, nextest, target};
 use crate::{Host, Invocation, Module, Whole};
 
 /// Where proptastic writes, in the workspace's target directory, unless `PROPTASTIC_DIR` says.
@@ -33,6 +37,8 @@ pub struct Cargo {
     pub scope: PathBuf,
     /// `PROPTASTIC_DIR`, where it's set.
     pub files: Option<String>,
+    /// Whether nextest runs the tests, where it's installed.
+    pub nextest: bool,
 }
 
 impl Cargo {
@@ -43,7 +49,13 @@ impl Cargo {
             workspace,
             scope: scope.to_path_buf(),
             files: files.map(str::to_string),
+            nextest: false,
         }
+    }
+
+    /// The same, its tests run by nextest when `nextest` says so.
+    pub fn on_nextest(self, nextest: bool) -> Cargo {
+        Cargo { nextest, ..self }
     }
 
     /// The members the CLI runs: those in the scope's directory or under it, or every one when
@@ -83,6 +95,23 @@ impl Cargo {
             elsewhere: MANIFEST_PATH,
         }
     }
+
+    /// The tests run with `args`, after the runner's own words: `cargo test --no-fail-fast`, or
+    /// `cargo nextest run --no-fail-fast --no-tests=warn`.
+    fn running(&self, args: Vec<String>) -> Invocation {
+        let (program, before): (&[&str], &[&str]) = if self.nextest {
+            (
+                &[PROGRAM, nextest::SUBCOMMAND],
+                &["run", "--no-fail-fast", "--no-tests=warn"],
+            )
+        } else {
+            (&[PROGRAM], &["test", "--no-fail-fast"])
+        };
+        Invocation {
+            program: words(program),
+            ..self.invocation([words(before), args].concat())
+        }
+    }
 }
 
 /// The module whose tests are in `dir`, with proptastic's directory `files`.
@@ -100,6 +129,26 @@ fn tested(property: &Property) -> Option<(&str, &str)> {
     property.id.split_once(' ')
 }
 
+/// `-p` for each package of `tests`, each a binary id and a test's path, then cargo's flag for
+/// each binary's target, each once.
+fn selected(tests: &[(&str, &str)]) -> Vec<String> {
+    let mut packages = Vec::new();
+    let mut targets: Vec<Vec<&str>> = Vec::new();
+    for (binary, _) in tests {
+        let (package, flag) = target(binary);
+        once(&mut packages, package);
+        if !targets.contains(&flag) {
+            targets.push(flag);
+        }
+    }
+    let mut args: Vec<String> = packages
+        .iter()
+        .flat_map(|package| ["-p".to_string(), package.clone()])
+        .collect();
+    args.extend(targets.iter().flat_map(|flag| words(flag)));
+    args
+}
+
 /// Each of `words`, owned.
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_string()).collect()
@@ -114,7 +163,7 @@ fn once(words: &mut Vec<String>, word: &str) {
 
 impl Host for Cargo {
     fn name(&self) -> &'static str {
-        "cargo"
+        if self.nextest { "nextest" } else { "cargo" }
     }
 
     /// Whether `property` is one of the members' the CLI runs, by the package its binary id
@@ -183,46 +232,41 @@ impl Host for Cargo {
 
     /// Every test of the members in scope, every binary's when one fails.
     fn everything(&self, build: &[String]) -> Invocation {
-        let mut args = words(&["test", "--no-fail-fast"]);
-        args.extend(self.selection());
-        args.extend(build.iter().cloned());
-        self.invocation(args)
+        self.running([self.selection(), build.to_vec()].concat())
     }
 
-    /// One call for the properties `chosen`: each one's package and target, and its path, exact.
-    /// A property with no test's path isn't among them. A class run whole is Java's: libtest
-    /// can't choose a test by its file.
+    /// One call for the properties `chosen`: each one's package and target, and its path, exact,
+    /// after `--` to cargo's or in nextest's filterset. A property with no test's path isn't among
+    /// them. A class run whole is Java's: libtest can't choose a test by its file.
     fn only(
         &self,
         chosen: &[(&Module, &Property)],
         _whole: &[Whole],
         build: &[String],
     ) -> Invocation {
-        let mut packages = Vec::new();
-        let mut targets: Vec<Vec<&str>> = Vec::new();
-        let mut paths = Vec::new();
-        for (binary, path) in chosen.iter().filter_map(|(_, property)| tested(property)) {
-            let (package, flag) = target(binary);
-            once(&mut packages, package);
-            if !targets.contains(&flag) {
-                targets.push(flag);
+        let mut tests: Vec<(&str, &str)> = Vec::new();
+        for test in chosen.iter().filter_map(|(_, property)| tested(property)) {
+            if !tests.contains(&test) {
+                tests.push(test);
             }
-            once(&mut paths, path);
         }
-        let mut args = words(&["test", "--no-fail-fast"]);
-        args.extend(
-            packages
-                .iter()
-                .flat_map(|package| ["-p".to_string(), package.clone()]),
-        );
-        args.extend(targets.iter().flat_map(|flag| words(flag)));
+        let mut args = selected(&tests);
+        if self.nextest {
+            args.extend(words(&["-E", &nextest::filterset(tests)]));
+            args.extend(build.iter().cloned());
+            return self.running(args);
+        }
         args.extend(build.iter().cloned());
         if !build.iter().any(|word| word == "--") {
             args.push("--".to_string());
         }
         args.push("--exact".to_string());
+        let mut paths = Vec::new();
+        for (_, path) in tests {
+            once(&mut paths, path);
+        }
         args.extend(paths);
-        self.invocation(args)
+        self.running(args)
     }
 
     fn test_runtime(

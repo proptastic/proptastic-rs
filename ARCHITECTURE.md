@@ -10,7 +10,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven and cargo; nextest later |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven, cargo and nextest |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
@@ -119,7 +119,10 @@ test on a first run; for chosen properties, first `cargo test --no-run
 by their binary ids (decision 116), then one call with each property's package and target flag
 (`--lib`, `--test <stem>`, `--bin <name>`…) and `-- --exact` with each test's path. The manifest is
 the workspace's, `target/proptastic`, shared by its members, so each property is the scope's by its
-binary id's package. `process` runs the command with the variables, its output on stderr as it
+binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home's `bin` or on the
+PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
+--no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
+filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited.
 
