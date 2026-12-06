@@ -77,6 +77,21 @@ impl Cargo {
         }
     }
 
+    /// The members' test binaries built and said as JSON, their diagnostics written for a
+    /// person, so the CLI knows which binaries there are, and `fuzz` can run them. Only the
+    /// build's own words of `build` go to it, not those after its `--`.
+    pub fn test_binaries(&self, build: &[String]) -> Invocation {
+        let cargos = build.iter().take_while(|word| *word != "--");
+        let mut args = words(&[
+            "test",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
+        ]);
+        args.extend(self.selection());
+        args.extend(cargos.cloned());
+        self.invocation(args)
+    }
+
     /// `--workspace` when every member is in scope, else `-p` for each that is.
     fn selection(&self) -> Vec<String> {
         let members = self.members();
@@ -206,19 +221,9 @@ impl Host for Cargo {
             .collect()
     }
 
-    /// The members' test binaries built and said as JSON, their diagnostics written for a
-    /// person, so the CLI knows which binaries there are. Only the build's own words of `build`
-    /// go to it, not those after its `--`.
+    /// The members' test binaries built, [`Cargo::test_binaries`].
     fn build(&self, build: &[String]) -> Option<Invocation> {
-        let cargos = build.iter().take_while(|word| *word != "--");
-        let mut args = words(&[
-            "test",
-            "--no-run",
-            "--message-format=json-render-diagnostics",
-        ]);
-        args.extend(self.selection());
-        args.extend(cargos.cloned());
-        Some(self.invocation(args))
+        Some(self.test_binaries(build))
     }
 
     /// The test binaries of the properties `chosen` alone, built and not run: `-p` and the target

@@ -1,0 +1,22 @@
+# Mutants this project has decided not to test, written by `mutastic ignore`. Commit it:
+# each entry is a decision to review. One whose code has changed no longer holds; remove
+# those with `mutastic ignore --prune`.
+ignores:
+  - id: m6fb99446
+    at: 'fuzz::binaries::search, line 86'
+    change: '`live.clear();` is removed'
+    code: 'live.clear();'
+    reason: 'Differs only on a terminal, where the live line is drawn and clear takes it away before the answer; tests run with no terminal, where the line is a heartbeat or none and clear does nothing.'
+    kind: equivalent
+  - id: me7b0f318
+    at: 'fuzz::binaries::one_round, line 187'
+    change: '`?` becomes `.unwrap()`'
+    code: '.ok_or_else(|| Code::Other.with("this computer''s clock is before 1970."))?;'
+    reason: 'Differs only when the computer''s clock is before 1970, which fuzz has already refused before the search: its own start is read from the same clock first.'
+    kind: unreachable
+  - id: mdff372b8
+    at: 'fuzz::binaries::ran, line 238'
+    change: '`>=` becomes `>`'
+    code: 'if tastic_terminal::stopping() || Instant::now() >= deadline {'
+    reason: 'Differs only when the poll lands on the deadline to the nanosecond, then stops the test binary one poll, 20ms, later: it''s stopped and said the same.'
+    kind: equivalent

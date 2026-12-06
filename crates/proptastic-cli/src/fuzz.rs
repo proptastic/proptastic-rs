@@ -6,9 +6,13 @@
 //!   each property's choices, keeping the inputs that reach new branches, and the summary counts
 //!   branches reached over branches loaded;
 //! - **host rounds** ([`rounds`]) otherwise: the build runs the properties in rounds, a fresh seed
-//!   each, and the first line says why it isn't coverage-guided.
+//!   each, and the first line says why it isn't coverage-guided;
+//! - **rounds of the test binaries** ([`binaries`]) on a Rust project: cargo builds them once, and
+//!   each round runs each property in a process of its own, with its share of the round. cargo
+//!   builds them without coverage counters, so this isn't coverage-guided, and the first line
+//!   says so.
 //!
-//! Either way it stops when `--for` runs out, at the first counterexample, or on Ctrl-C, and never
+//! Whichever it ran, it stops when `--for` runs out, at the first counterexample, or on Ctrl-C, and never
 //! says a property passed: `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example ·
 //! nothing found`. It exits 1 for a counterexample, and 3 when a pinned example or saved
 //! counterexample fails before the search, or an input hangs.
@@ -24,14 +28,19 @@ use tastic_output::{glyphs, paint};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
-use crate::project::{Project, Words};
+use crate::project::{self, Project, Words};
 use crate::select::{self, Known};
 use crate::summary::{Report, thousands};
 use crate::{Answer, Environment, formats, reports, run};
 
+pub mod binaries;
 pub mod guided;
 pub mod live;
 pub mod rounds;
+
+/// What the first line says of a search in rounds, before why: `host rounds, not
+/// coverage-guided: the test JDK is 17, and the agent needs 24`.
+pub const NOT_GUIDED: &str = ", not coverage-guided: ";
 
 /// How long a search of one property lasts before the next, when `--for` doesn't say.
 pub const SLICE: Duration = Duration::from_secs(60);
@@ -93,16 +102,27 @@ pub struct Searched {
     pub elapsed: Duration,
     /// The command it ran: the worker's, or the build's.
     pub ran: String,
-    /// The build failed in a round, and no property did: its last lines.
-    pub host_failed: Option<Vec<String>>,
+    /// The build, or a test binary, failed, and no property did: what failed, and its last
+    /// lines.
+    pub host_failed: Option<(String, Vec<String>)>,
     /// Whether Ctrl-C stopped it.
     pub stopped: bool,
 }
 
 /// Searches `asked`'s properties.
 pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
-    let host = run::host(asked.project, asked.environment, true)?;
-    let known = run::known(&host.registered())?;
+    // A Rust project's test binaries are built by cargo, and run by fuzz itself, nextest or not.
+    let cargo = match &asked.project.host {
+        project::Host::Cargo(workspace) => {
+            Some(run::cargo(workspace, asked.project, asked.environment).on_nextest(false))
+        }
+        _ => None,
+    };
+    let host: Box<dyn Host> = match &cargo {
+        Some(cargo) => Box::new(cargo.clone()),
+        None => run::host(asked.project, asked.environment, true)?,
+    };
+    let known = run::owned(host.as_ref(), run::known(&host.registered())?);
     if known.is_empty() {
         return Err(Code::Other.with(format!(
             "fuzz searches the properties a run has registered, and none has here yet. To run \
@@ -116,10 +136,15 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     // The first Ctrl-C stops the search, which says what it searched; a second ends it at once.
     tastic_terminal::catch_interrupts(true);
-    let searched = match guided::ready(&plan, host.as_ref(), asked) {
-        Ok(workers) => guided::search(&plan, workers, asked),
-        Err(why) => fixed_seed(&plan, asked)
-            .and_then(|()| rounds::search(&plan, host.as_ref(), asked, &why)),
+    let searched = match &cargo {
+        Some(cargo) => {
+            fixed_seed(&plan, asked).and_then(|()| binaries::search(&plan, cargo, asked))
+        }
+        None => match guided::ready(&plan, host.as_ref(), asked) {
+            Ok(workers) => guided::search(&plan, workers, asked),
+            Err(why) => fixed_seed(&plan, asked)
+                .and_then(|()| rounds::search(&plan, host.as_ref(), asked, &why)),
+        },
     };
     tastic_terminal::catch_interrupts(false);
     let mut searched = searched?;
@@ -274,12 +299,15 @@ fn answered(
             dir_word(asked.words)
         )));
     }
-    if let Some(tail) = &searched.host_failed {
-        let lines: Vec<String> = tail.iter().map(|line| format!("  {line}")).collect();
+    if let Some((what, tail)) = &searched.host_failed {
+        let lines: Vec<String> = tail.iter().map(|line| format!("\n  {line}")).collect();
+        let tail = if lines.is_empty() {
+            ".".to_string()
+        } else {
+            format!(". Its last lines:{}", lines.concat())
+        };
         return Err(Code::HostFailed.with(format!(
-            "the build failed in a round, and no property did. Its last lines:\n{}\nTo see why, \
-             run it as proptastic did:\n  {}",
-            lines.join("\n"),
+            "{what}, and no property did{tail}\nTo see why, run it as proptastic did:\n  {}",
             searched.ran
         )));
     }
@@ -391,7 +419,7 @@ fn fuzz_json(searched: &Searched, plan: &Plan<'_>, cwd: &Path) -> Value {
         |paths: &[PathBuf]| -> Vec<String> { paths.iter().map(|p| shown(p, cwd)).collect() };
     json!({
         "guided": guided,
-        "why": searched.notes.iter().find_map(|note| note.strip_prefix("host rounds, not coverage-guided: ")),
+        "why": searched.notes.iter().find_map(|note| note.split_once(NOT_GUIDED).map(|(_, why)| why)),
         "cover": guided.then_some(plan.cover.as_str()),
         "durationMs": u64::try_from(searched.elapsed.as_millis()).unwrap_or(u64::MAX),
         "tries": searched.tries,

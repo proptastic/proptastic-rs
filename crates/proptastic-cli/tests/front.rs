@@ -4,7 +4,7 @@
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn proptastic(args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -65,27 +65,4 @@ fn fuzz_before_any_run_says_to_run_first_with_its_edition() {
     assert_eq!(event["code"], "other");
     assert_eq!(event["edition"], "java");
     std::fs::remove_dir_all(gradle).ok();
-}
-
-#[test]
-fn this_repository_has_proptastic_whose_fuzz_runs_on_cargo_later() {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let said = proptastic(
-        &["fuzz", &here.display().to_string(), "--format=agent"],
-        &[],
-    );
-    assert_eq!(said.status.code(), Some(2));
-    let event: serde_json::Value = serde_json::from_str(text(&said.stdout).trim()).unwrap();
-    assert_eq!(event["code"], "edition-not-released");
-    assert_eq!(event["edition"], "rust");
-    assert_eq!(
-        event["message"],
-        format!(
-            "{} is a Rust project that depends on proptastic, and proptastic fuzz doesn't run on \
-             cargo yet: of proptastic's commands, run, explain, corpus and example do. To run its properties:",
-            here.display()
-        )
-    );
-    let command = event["help"][0]["command"].as_str().unwrap_or_default();
-    assert_eq!(command, format!("proptastic run {}", here.display()));
 }

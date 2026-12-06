@@ -103,7 +103,7 @@ pub fn run(
 }
 
 /// `workspace`'s tests, run from `project`'s directory, by nextest where `cargo nextest` runs.
-fn cargo(
+pub(crate) fn cargo(
     workspace: &proptastic_hosts::cargo::Workspace,
     project: &Project,
     environment: &Environment,
