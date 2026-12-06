@@ -7,7 +7,7 @@
 use std::panic::{self, Location};
 
 use super::trace::{self, Ending, Said, Trace};
-use super::{Played, Steps};
+use super::{Left, Played, Steps, Watch};
 use crate::attempt::{Failure, Outcome, Place, Traced, caught};
 use crate::handles::Pool;
 
@@ -57,6 +57,7 @@ impl<S: 'static> Steps<S> {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut taken = Vec::new();
+        self.watched(&state, &taken, |watch| watch.start(&state));
         self.holds(&state, &taken);
         for drawn in run.steps {
             if !self.kinds[drawn.kind].allows(&state) {
@@ -77,7 +78,33 @@ impl<S: 'static> Steps<S> {
                 }
             }
             taken.push(said);
+            self.watched(&state, &taken, |watch| watch.step(&state, &taken));
             self.holds(&state, &taken);
+        }
+    }
+
+    /// What watches the steps, as a spec they follow does, says of the run so far, `taken`
+    /// reaching `state`: when it left the spec, the run ends.
+    fn watched(
+        &self,
+        state: &S,
+        taken: &[Said],
+        check: impl FnOnce(&dyn Watch<S>) -> Result<(), Left>,
+    ) {
+        let Some(watch) = &self.watch else {
+            return;
+        };
+        if let Err(left) = check(watch.as_ref()) {
+            let ending = Ending::Spec {
+                key: left.key,
+                more: left.more,
+            };
+            let steps = self.trace(taken.to_vec(), state, ending);
+            unwind(Failure {
+                message: left.message,
+                at: None,
+                steps: Some(Box::new(Played::Alone(steps))),
+            });
         }
     }
 

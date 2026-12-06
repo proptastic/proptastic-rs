@@ -10,7 +10,7 @@ use std::num::{
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::SourceForm;
+use super::{Plain, SourceForm};
 use crate::form::Form;
 
 /// Each pointer as `Rc::new(…)`, shown as the value it points to.
@@ -28,6 +28,10 @@ macro_rules! pointers {
 
             fn unnamed(&self, shapes: &mut Vec<String>) {
                 (**self).unnamed(shapes);
+            }
+
+            fn plain(&self) -> Option<Plain> {
+                (**self).plain()
             }
         }
     )*};
@@ -86,6 +90,10 @@ macro_rules! non_zero {
 
             fn shown(&self) -> Form {
                 self.get().shown()
+            }
+
+            fn plain(&self) -> Option<Plain> {
+                self.get().plain()
             }
         }
     )*};

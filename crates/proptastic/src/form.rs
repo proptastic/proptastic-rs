@@ -65,6 +65,15 @@ impl Form {
         })
     }
 
+    /// What opens brackets around items, and the items, each on one line: `deposit(` and
+    /// `["\"alice\"", "1"]` for a step as a failure shows it; none for anything else.
+    pub(crate) fn called(&self) -> Option<(&str, Vec<String>)> {
+        match &self.0 {
+            Node::Items { open, items, .. } => Some((open, items.iter().map(Form::flat).collect())),
+            Node::Text(_) | Node::Field { .. } => None,
+        }
+    }
+
     /// This, then `suffix` after its last bracket, as a comment follows a call: `open()  //
     /// keeps account1, account2`.
     pub(crate) fn followed_by(self, suffix: &str) -> Self {

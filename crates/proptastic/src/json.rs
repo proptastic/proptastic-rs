@@ -29,7 +29,7 @@ mod read;
 mod write;
 
 pub(crate) use read::read;
-pub(crate) use write::written;
+pub(crate) use write::{untagged, written};
 
 /// The name a set is marked with, as a newtype struct around it: proptastic's JSON writes what's in
 /// it as a set, and any other serializer, as serde's own do with a newtype struct, as what's in it.

@@ -489,3 +489,16 @@ fn an_object_is_the_same_members_in_any_order() {
     assert!(!same_line(r#"{"a":1,"c":2}"#, &code));
     assert!(!same_line("[1,2]", &code));
 }
+
+#[test]
+fn leaving_tags_out_ends_with_the_value_it_was_written_for() {
+    #[derive(Serialize)]
+    enum Held {
+        Some(u8),
+    }
+    assert_eq!(untagged(&Held::Some(1)).unwrap(), Json::Whole("1".into()));
+    assert_eq!(
+        written(&Held::Some(1)).unwrap(),
+        Json::Object(vec![("Some".into(), Json::Whole("1".into()))])
+    );
+}

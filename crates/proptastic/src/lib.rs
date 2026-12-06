@@ -88,6 +88,7 @@ pub mod internet;
 pub mod json;
 mod log;
 mod model;
+pub mod models;
 mod mutations;
 mod place;
 mod property;
@@ -108,6 +109,7 @@ mod steps;
 pub mod sync;
 mod targeting;
 mod threads;
+mod tla;
 mod typed;
 
 #[doc(hidden)]
@@ -277,6 +279,8 @@ pub use proptastic_macros::SourceForm;
 /// ```
 pub use proptastic_macros::step_builder;
 pub use source::Source;
+#[doc(hidden)]
+pub use source_form::Plain;
 pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
@@ -285,3 +289,4 @@ pub use steps::{Run, Step, Steps, step, steps, steps_of};
 pub use sync::{lock, lock_of};
 pub use targeting::{Score, target};
 pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};
+pub use tla::{Spec, SpecGraph, spec};
