@@ -23,6 +23,7 @@ impl SharedAccount {
         }
     }
 
+    // snippet: concurrency-account
     /// Takes `amount` if the balance covers it, and says whether it did.
     pub fn withdraw(&self, amount: i64) -> bool {
         if !self.covers(amount) {
@@ -41,6 +42,7 @@ impl SharedAccount {
         let _held = self.lock.lock();
         self.balance.fetch_sub(amount, Ordering::SeqCst);
     }
+    // end snippet
 
     /// Adds `amount`.
     pub fn deposit(&self, amount: i64) {
@@ -50,6 +52,66 @@ impl SharedAccount {
 
     /// The balance.
     pub fn balance(&self) -> i64 {
+        let _held = self.lock.lock();
+        self.balance.load(Ordering::SeqCst)
+    }
+}
+
+/// An account the threads share: [`SharedAccount`], or [`HeldAccount`], the fix.
+pub trait Account {
+    fn deposit(&self, amount: i64);
+    fn withdraw(&self, amount: i64) -> bool;
+    fn balance(&self) -> i64;
+}
+
+impl Account for SharedAccount {
+    fn deposit(&self, amount: i64) {
+        SharedAccount::deposit(self, amount);
+    }
+
+    fn withdraw(&self, amount: i64) -> bool {
+        SharedAccount::withdraw(self, amount)
+    }
+
+    fn balance(&self) -> i64 {
+        SharedAccount::balance(self)
+    }
+}
+
+/// The fix: a withdrawal holds the lock from the check to the take.
+#[derive(Debug)]
+pub struct HeldAccount {
+    lock: Mutex<()>,
+    balance: AtomicI64,
+}
+
+impl HeldAccount {
+    pub fn new(balance: i64, lock: Mutex<()>) -> Self {
+        Self {
+            lock,
+            balance: AtomicI64::new(balance),
+        }
+    }
+}
+
+impl Account for HeldAccount {
+    fn deposit(&self, amount: i64) {
+        let _held = self.lock.lock();
+        self.balance.fetch_add(amount, Ordering::SeqCst);
+    }
+
+    // snippet: concurrency-fix
+    fn withdraw(&self, amount: i64) -> bool {
+        let _held = self.lock.lock();
+        if self.balance.load(Ordering::SeqCst) < amount {
+            return false;
+        }
+        self.balance.fetch_sub(amount, Ordering::SeqCst);
+        true
+    }
+    // end snippet
+
+    fn balance(&self) -> i64 {
         let _held = self.lock.lock();
         self.balance.load(Ordering::SeqCst)
     }
