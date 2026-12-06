@@ -145,7 +145,9 @@ fn seed_of(said: &str) -> Result<u64, String> {
         .then(|| {
             said.parse::<u64>()
                 .ok()
-                .or_else(|| said.parse::<i64>().ok().map(i64::cast_unsigned))
+                // A negative seed is its two's complement, bit for bit (`cast_unsigned`
+                // is 1.87's, past the library's 1.85).
+                .or_else(|| said.parse::<i64>().ok().map(|seed| seed as u64))
         })
         .flatten()
         .ok_or_else(|| format!("`seed={said}` isn't a seed, a 64-bit number"))
@@ -239,7 +241,7 @@ mod tests {
         std::fs::write(dir.join("counterexamples/a.lock"), "").unwrap();
         assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap().file, file);
         assert_eq!(read_all(&dir).unwrap().counterexamples.len(), 1);
-        let broken = dir.join("counterexamples/broken.txt");
+        let broken = dir.join("counterexamples").join("broken.txt");
         std::fs::write(&broken, "seed=1\n").unwrap();
         let found = read_all(&dir).unwrap();
         assert_eq!(found.counterexamples.len(), 1);

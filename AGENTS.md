@@ -21,11 +21,16 @@ just test         # the tests, or those the arguments pick: just test --test con
 just run --help   # build proptastic, and run it with the words after it
 ```
 
-## Linux first
+## Linux first, but the library everywhere
 
 The CLI drives Gradle and Maven and reads the files the library writes. All of that runs on Linux,
-so CI builds and tests on Linux alone. A macOS job comes with the code that needs one, the
+so CI builds and tests the CLI on Linux alone. A macOS job comes with the code that needs one, the
 terminal and Ctrl-C for `fuzz`, and runs only when that code changes, as mutastic-swift's does.
+
+The library, `proptastic` and `proptastic-macros`, is built by its users, on every system and with
+their own toolchain. So its crates, and `proptastic-files` they write through, are tested on macOS
+and Windows too, and built on their MSRV, 1.85 (`just msrv`): a feature newer than that needs a
+reason and a raised `rust-version`, never a quiet one.
 
 ## Code conventions
 

@@ -4,6 +4,8 @@ members = [
     "crates/proptastic-hosts",
     "crates/proptastic-pin",
     "crates/proptastic-files",
+    "crates/proptastic",
+    "crates/proptastic-macros",
 ]
 resolver = "3"
 
@@ -15,7 +17,8 @@ license = "Apache-2.0"
 repository = "https://github.com/proptastic/proptastic-rs"
 readme = "README.md"
 # The toolchain rust-toolchain.toml pins: the CLI is an application, built with one exact release,
-# so there is no older toolchain to hold it to.
+# so there is no older toolchain to hold it to. The library's crates, and `proptastic-files` they
+# write through, set their own: users build those with their own toolchain.
 rust-version = "1.100"
 
 # The family's crates, from mutastic-rs's repository at one commit, moved forward on purpose: the

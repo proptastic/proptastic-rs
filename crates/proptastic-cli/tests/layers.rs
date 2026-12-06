@@ -1,9 +1,11 @@
 //! The workspace's crates keep to their layers, as ARCHITECTURE.md's table says: `cli` uses the
 //! crates below it, and nothing reaches up. `proptastic-files` is the bottom, pure parsing that
-//! knows no build tool, no terminal and no source, so it depends on none of the others.
+//! knows no build tool, no terminal and no source, so it depends on none of the others. The
+//! library, `proptastic` and its macros, sits on `proptastic-files` too, and the CLI's crates never
+//! use it: the CLI reads what the library writes, never its code.
 //!
 //! This asks Cargo for each member's dependencies and fails on one that names a member in a higher
-//! layer or its own, and on a member the layers don't place.
+//! layer or its own, on a CLI crate that uses the library's, and on a member the layers don't place.
 
 use std::process::Command;
 
@@ -13,8 +15,16 @@ use serde_json::Value;
 const LAYERS: &[&[&str]] = &[
     &["proptastic-cli"],
     &["proptastic-hosts", "proptastic-pin"],
+    &["proptastic"],
+    &["proptastic-macros"],
     &["proptastic-files"],
 ];
+
+/// The library's crates, which none of the CLI's may use.
+const LIBRARY: &[&str] = &["proptastic", "proptastic-macros"];
+
+/// The CLI's crates.
+const CLI: &[&str] = &["proptastic-cli", "proptastic-hosts", "proptastic-pin"];
 
 fn layer_of(name: &str) -> Option<usize> {
     LAYERS.iter().position(|layer| layer.contains(&name))
@@ -50,6 +60,11 @@ fn each_crate_uses_only_the_layers_below_its_own() {
             if layer_of(used).is_some_and(|theirs| theirs <= own) {
                 wrong.push(format!(
                     "{name} uses {used}, which isn't in a layer below it"
+                ));
+            }
+            if CLI.contains(&name) && LIBRARY.contains(&used) {
+                wrong.push(format!(
+                    "{name} uses {used}: the CLI reads the library's files, never its code"
                 ));
             }
         }

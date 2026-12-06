@@ -1,0 +1,16 @@
+[package]
+name = "proptastic"
+description = "Property-based testing: properties as tests, inputs shrunk to the smallest that fails, a seed to replay it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+# A library users build with their own toolchain: the first with edition 2024 (D1), held by
+# `just msrv`, not the toolchain the CLI pins.
+rust-version = "1.85"
+# Not on crates.io until Brian says so (RR1).
+publish = false
+
+[lints]
+workspace = true

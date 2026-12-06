@@ -1,0 +1,18 @@
+[package]
+name = "proptastic-macros"
+description = "The derives and attributes of proptastic: a proc-macro must be a crate of its own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+# The library's (D1): users build it with their own toolchain.
+rust-version = "1.85"
+# Not on crates.io until Brian says so (RR1).
+publish = false
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
