@@ -1,0 +1,6 @@
+# mutastic builds what Cargo builds by default, so code behind a feature would be left out of every
+# run, as not built here. Each run builds the library with every feature, so the code behind one is
+# mutated and judged by its tests as the rest is.
+build:
+  args:
+    - --all-features

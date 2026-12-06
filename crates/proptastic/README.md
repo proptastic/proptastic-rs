@@ -33,6 +33,17 @@ This is the Rust edition of proptastic, held to the same contract as the
 [Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
 same `proptastic` command to run, search and explain your properties.
 
+Another crate's types are drawn behind a feature named after that crate, so you build only what
+you use:
+
+| Feature | Draws                                                  |
+| ------- | ------------------------------------------------------ |
+| `uuid`  | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7 |
+
+```sh
+cargo add proptastic --dev --features uuid
+```
+
 - [Documentation](https://docs.proptastic.io/)
 - [API reference](https://docs.rs/proptastic)
 - [The command line and the other crates](https://github.com/proptastic/proptastic-rs)
