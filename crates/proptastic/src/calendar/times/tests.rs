@@ -38,6 +38,7 @@ fn a_time_draws_from_its_choices_as_java_s_edition_does() {
             golden("1 1 0", "00:00:01"),
             golden("max", "23:59:59"),
             golden("max 1 max", "23:59:59.999999999"),
+            golden("5 1 max", "00:00:05.999999999"),
             golden("3600 1 250000000", "01:00:00.250"),
         ],
     );
@@ -61,6 +62,7 @@ fn a_time_draws_from_its_choices_as_java_s_edition_does() {
         &[
             golden("", "09:30:15.500"),
             golden("0 1 3", "09:30:15.500000003"),
+            golden("0 1 max", "09:30:15.999999999"),
             golden("1", "09:30:16"),
             golden("max", "23:59:59"),
         ],
@@ -111,6 +113,7 @@ fn a_time_s_plain_choices_are_its_second_and_its_fraction() {
     assert_eq!(quarters.plain_choices(&at(1_801, 0)), None);
     assert_eq!(quarters.plain_choices(&at(0, 0)), None);
     assert_eq!(replayed(&quarters, "").0, at(900, 0));
+    assert_eq!(replayed(&quarters, &u64::MAX.to_string()).0, at(85_500, 0));
 }
 
 /// The message `build` is refused with.

@@ -56,6 +56,7 @@ fn a_date_time_draws_from_its_choices_as_java_s_edition_does() {
         &bounded,
         &[
             ("", "2026-03-01T10:00:00.500"),
+            ("0 0 max", "2026-03-01T23:59:59"),
             ("0 0 1", "2026-03-01T10:00:01"),
             ("0 0 0 1 7", "2026-03-01T10:00:00.500000007"),
             ("0 1 0", "2026-03-02T00:00"),
@@ -158,5 +159,18 @@ fn the_shares_are_the_catalogue_s() {
             (&|value: &DateTime| whole(value), 57.4),
             (&|_: &DateTime| true, 7.4),
         ],
+    );
+}
+
+#[test]
+fn a_step_that_doesn_t_divide_a_day_is_refused_with_no_bound() {
+    let refused = caught(|| date_times(None, None, Some((7 * NANOS, "7s"))));
+    let Err(Outcome::Failed(failure)) = refused else {
+        panic!("not refused");
+    };
+    assert!(
+        failure.message.ends_with("every day: 7s doesn't"),
+        "{}",
+        failure.message
     );
 }

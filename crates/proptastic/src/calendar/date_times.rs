@@ -31,7 +31,6 @@ pub(crate) struct DateTimes {
     /// The grid's step in nanoseconds, and how it was written, where there is one.
     step: Option<(u64, String)>,
     days: Days,
-    whole_day: Clock,
 }
 
 impl DateTimes {
@@ -45,7 +44,9 @@ impl DateTimes {
         step: Option<(u64, &str)>,
         limits: (Day, Day),
     ) -> Self {
-        let whole_day = Clock::new(said, (Time(0), Time(DAY - 1)), step);
+        if let Some((step, step_said)) = step {
+            divides_a_day(said, step, step_said);
+        }
         let low = match (low, step) {
             (Some(low), Some((step, step_said))) => {
                 Some(on_grid_from(low, divides_a_day(said, step, step_said)))
@@ -70,20 +71,16 @@ impl DateTimes {
             high,
             step: step.map(|(step, step_said)| (step, step_said.to_string())),
             days,
-            whole_day,
         }
     }
 
-    /// The times allowed on `day`: all of them, but on a bound's own day.
+    /// The times allowed on `day`: all of them, but on a bound's own day, from or to the bound's.
     fn times_on(&self, day: Day) -> Clock {
         let from = self.low.filter(|low| low.day == day).map(|low| low.time);
         let to = self
             .high
             .filter(|high| high.day == day)
             .map(|high| high.time);
-        if from.is_none() && to.is_none() {
-            return self.whole_day.clone();
-        }
         let bounds = (from.unwrap_or(Time(0)), to.unwrap_or(Time(DAY - 1)));
         let step = self
             .step
