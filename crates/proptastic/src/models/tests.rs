@@ -1,4 +1,5 @@
 use super::*;
+use crate::tla::followed::Written;
 
 /// The specs the tests follow, `tests/models`.
 fn fixture() -> PathBuf {
@@ -34,34 +35,59 @@ fn no_lake() -> Lake {
     Lake { places: Vec::new() }
 }
 
-#[test]
-fn the_graphs_tlc_dumps_are_those_the_java_edition_committed() {
-    let Some(tlc) = tlc::for_tests() else {
-        return;
+/// The modules Java's `Followed` writes for spec Counter, as it wrote them: TLC is given these,
+/// so a change to the port is caught by its own tests, not by starting TLC again.
+fn counter_modules() -> [Written; 2] {
+    let followed = Written {
+        name: "CounterFollowed".into(),
+        module: "---- MODULE CounterFollowed ----\n\\* Written by proptastic: spec Counter, as \
+                 checked for a stateful test.\nEXTENDS Counter\n\nVARIABLE last\n\nFollowedInit \
+                 == Init /\\ last = <<\"Init\">>\n\nFollowedNext == ((Increment /\\ last' = \
+                 <<\"Increment\">>) \\/ (Reset /\\ last' = <<\"Reset\">>))\n====\n"
+            .into(),
+        config: "CONSTANT Max = 8\nINIT FollowedInit\nNEXT FollowedNext\n".into(),
+        added: true,
+        actions: vec!["Increment".into(), "Reset".into()],
     };
-    let models = copied(&["Counter", "Reserve"]);
-    let place = place(&models.path, Some(tlc));
-    let work = Work::new().unwrap();
-    for spec in ["Counter", "Reserve"] {
-        let dot = dumped(&place, spec, &work.path.join(spec))
-            .unwrap()
-            .unwrap();
-        let committed = fixture().join(format!("tla/{spec}.dot"));
-        assert!(same(&dot, &committed), "{spec}");
-    }
-    assert_eq!(checked(&place), Ok(()));
+    let graph = Written {
+        name: "CounterGraph".into(),
+        module: "---- MODULE CounterGraph ----\nEXTENDS CounterFollowed\n\nFollowedTLC == \
+                 INSTANCE TLC\n\nFollowedStates == FollowedTLC!TLCGet(\"distinct\") <= 10000\n\
+                 ====\n"
+            .into(),
+        config: followed.config.clone() + "INVARIANT FollowedStates\n",
+        ..followed.clone()
+    };
+    [followed, graph]
 }
 
 #[test]
-fn building_writes_each_graph_and_checking_finds_one_that_drifted() {
+fn tlc_dumps_the_graph_the_java_edition_committed() {
     let Some(tlc) = tlc::for_tests() else {
         return;
     };
     let models = copied(&["Counter"]);
+    let place = place(&models.path, Some(tlc.clone()));
+    let work = Work::new().unwrap();
+    let [followed, graph] = counter_modules();
+    let dot = dump(&place, &tlc, "Counter", [&followed, &graph], &work.path)
+        .unwrap()
+        .unwrap();
+    assert!(same(&dot, &fixture().join("tla/Counter.dot")));
+}
+
+#[cfg(unix)]
+#[test]
+fn building_writes_each_graph_and_checking_finds_one_that_drifted() {
+    let models = copied(&["Counter"]);
     let tla = models.path.join("tla");
     let committed = tla.join("Counter.dot");
     std::fs::write(&committed, "stale").unwrap();
-    let place = place(&models.path, Some(tlc));
+    let (_bin, java) = dumping(&fixture().join("tla/Counter.dot"));
+    let place = Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
+    };
     assert_eq!(
         checked(&place).unwrap_err(),
         format!(
@@ -76,8 +102,7 @@ fn building_writes_each_graph_and_checking_finds_one_that_drifted() {
     assert_eq!(checked(&place), Ok(()));
     // A second spec that drifted, and both are named.
     std::fs::copy(fixture().join("tla/Counter.tla"), tla.join("Other.tla")).unwrap();
-    let other = std::fs::read_to_string(fixture().join("tla/Counter.cfg")).unwrap();
-    std::fs::write(tla.join("Other.cfg"), other).unwrap();
+    std::fs::copy(fixture().join("tla/Counter.cfg"), tla.join("Other.cfg")).unwrap();
     std::fs::write(&committed, "stale").unwrap();
     let both = checked(&place).unwrap_err();
     assert!(
@@ -90,16 +115,18 @@ fn building_writes_each_graph_and_checking_finds_one_that_drifted() {
     assert!(both.contains("Counter.dot, "), "{both}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_spec_too_big_for_a_graph_has_none() {
-    let Some(tlc) = tlc::for_tests() else {
-        return;
-    };
     let models = copied(&["BigCounter"]);
     let tla = models.path.join("tla");
     let committed = tla.join("BigCounter.dot");
     std::fs::write(&committed, "old").unwrap();
-    let place = place(&models.path, Some(tlc));
+    let (_bin, java) = java("echo 'Error: Invariant FollowedStates is violated.'; exit 12");
+    let place = Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
+    };
     assert!(checked(&place).is_err());
     let said = built(&place, &no_lake()).unwrap();
     assert_eq!(
@@ -118,26 +145,32 @@ fn a_spec_too_big_for_a_graph_has_none() {
     assert_eq!(built(&place, &no_lake()).unwrap().len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
-fn a_spec_tlc_can_t_check_says_what_tlc_said() {
-    let Some(tlc) = tlc::for_tests() else {
-        return;
+fn what_tlc_is_given_is_the_module_followed_writes_and_the_spec_s_directory() {
+    let models = copied(&["Counter"]);
+    let (_bin, java) = java("echo \"$@\"; cat CounterGraph.cfg; exit 3");
+    let place = Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
     };
-    let models = copied(&[]);
-    let tla = models.path.join("tla");
-    std::fs::write(
-        tla.join("Bad.tla"),
-        "---- MODULE Bad ----\nVARIABLE x\nInit == y = 0\nNext == Step\nStep == x' = x\n====\n",
-    )
-    .unwrap();
-    std::fs::write(tla.join("Bad.cfg"), "INIT Init\nNEXT Next\n").unwrap();
-    let refused = built(&place(&models.path, Some(tlc)), &no_lake()).unwrap_err();
-    assert!(
-        refused.starts_with("proptastic: TLC couldn't check Bad.tla (exit "),
-        "{refused}"
+    let work = Work::new().unwrap();
+    let refused = dumped(&place, "Counter", &work.path).unwrap_err();
+    let tla = absolute(&models.path.join("tla"));
+    let jar = absolute(Path::new("tla2tools.jar"));
+    let given = format!(
+        "-DTLA-Library={} -cp {} tlc2.TLC -deadlock -workers 1 -fp 1 -metadir {} -config \
+         CounterGraph.cfg -dump dot,actionlabels {} CounterGraph",
+        tla.display(),
+        jar.display(),
+        work.path.join("states").display(),
+        work.path.join("Counter").display()
     );
     assert!(
-        refused.contains("), so its graph wasn't dumped:\n"),
+        refused.ends_with(&format!(
+            "(exit 3), so its graph wasn't dumped:\n{given}\nCONSTANT Max = 8\nINIT \
+             FollowedInit\nNEXT FollowedNext\nINVARIANT FollowedStates"
+        )),
         "{refused}"
     );
 }
@@ -237,12 +270,8 @@ fn without_lake_the_lean_models_aren_t_built_and_it_says_how_to_install_it() {
 #[cfg(unix)]
 #[test]
 fn lake_builds_the_lean_models_and_a_failure_says_what_it_printed() {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = Work::new().unwrap();
-    let lake = bin.path.join("lake");
-    let script = "#!/bin/sh\n[ \"$1\" = build ] || exit 9\n[ -f fails ] && { echo broken; exit 1; }\necho built\n";
-    std::fs::write(&lake, script).unwrap();
-    std::fs::set_permissions(&lake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let body = "[ \"$1\" = build ] || exit 9\n[ -f fails ] && { echo broken; exit 1; }\necho built";
+    let (bin, lake) = tlc::tests::fake_program("lake", body);
     let lakes = Lake {
         places: vec![PathBuf::from("/nowhere"), bin.path.clone()],
     };
@@ -294,15 +323,19 @@ fn lake_is_looked_for_on_the_path_then_where_elan_puts_it() {
     assert!(!here.places.is_empty());
 }
 
-/// A `java` of its own, a script that runs `body` with the arguments TLC is given.
+/// A `java` of the test's own, a script that runs `body` with the arguments TLC is given.
 #[cfg(unix)]
 fn java(body: &str) -> (Work, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = Work::new().unwrap();
-    let java = bin.path.join("java");
-    std::fs::write(&java, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
-    (bin, java)
+    tlc::tests::fake_java(body)
+}
+
+/// A `java` that dumps `graph` where TLC is told to dump one, as TLC would.
+#[cfg(unix)]
+fn dumping(graph: &Path) -> (Work, PathBuf) {
+    java(&format!(
+        "while [ \"$1\" != dot,actionlabels ]; do shift; done; cp '{}' \"$2.dot\"",
+        graph.display()
+    ))
 }
 
 #[cfg(unix)]

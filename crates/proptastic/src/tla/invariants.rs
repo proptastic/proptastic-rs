@@ -25,6 +25,8 @@ pub(crate) struct Invariants {
     pub config: Config,
     pub names: Vec<String>,
     pub tlc: Option<PathBuf>,
+    /// The `java` that runs TLC: `JAVA_HOME`'s, else the `PATH`'s.
+    pub java: PathBuf,
     pub mutant: bool,
 }
 
@@ -35,6 +37,7 @@ impl Invariants {
             names: config.invariants(),
             config,
             tlc,
+            java: tlc::java(std::env::var("JAVA_HOME").ok().as_deref()),
             mutant,
         }
     }
@@ -101,7 +104,7 @@ impl Invariants {
             modules: vec![(module.clone(), self.module(&module, initial))],
             config: self.config.constants_config() + "INIT HoldsInit\nNEXT HoldsNext\n",
         };
-        let printed = tlc::run(tlc, &self.config.directory, &job, LIMIT)
+        let printed = tlc::run(&self.java, tlc, &self.config.directory, &job, LIMIT)
             .and_then(|output| self.printed(&output));
         match printed {
             Ok(holds) => self.kept(&holds, state),

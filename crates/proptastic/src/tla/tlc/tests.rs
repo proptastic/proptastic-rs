@@ -1,5 +1,34 @@
 use super::*;
 
+/// A `java` of a test's own, a script that runs `body` with the arguments TLC is given, so a
+/// test of what's done with TLC's answer needn't start a JVM.
+#[cfg(unix)]
+pub(crate) fn fake_java(body: &str) -> (Work, PathBuf) {
+    fake_program("java", body)
+}
+
+/// A program of a test's own, `name` in a directory of its own, a script that runs `body`.
+#[cfg(unix)]
+pub(crate) fn fake_program(name: &str, body: &str) -> (Work, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = Work::new().unwrap();
+    let java = bin.path.join(name);
+    let script = format!("#!/bin/sh\n[ -n \"$PROPTASTIC_FAKE_PROBE\" ] && exit 0\n{body}\n");
+    std::fs::write(&java, script).unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A process another test's thread forked while the script was open for writing holds it
+    // open until it execs, and Linux won't run a file open for writing: wait until it will.
+    let probe = || {
+        Command::new(&java)
+            .env("PROPTASTIC_FAKE_PROBE", "1")
+            .status()
+    };
+    while probe().is_err_and(|error| error.raw_os_error() == Some(26)) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (bin, java)
+}
+
 #[test]
 fn tlc_runs_on_java_home_s_java_else_the_path_s() {
     let home = java(Some("/opt/jdk"));
@@ -80,20 +109,36 @@ fn printed_or(command: Command, out: &Path, limit: Duration) -> String {
     printed(command, out, limit).unwrap_err()
 }
 
+#[cfg(unix)]
 #[test]
-fn tlc_runs_a_job_on_its_modules() {
-    let Some(tlc) = for_tests() else {
-        return;
-    };
-    let module = "---- MODULE Said ----\nEXTENDS TLC\nVARIABLE x\nInit == x = 1 /\\ PrintT(<<\"x\", x>>)\nNext == UNCHANGED x\n====\n";
+fn a_job_runs_tlc_on_its_modules_in_a_directory_of_their_own() {
+    // A `java` that says what it was given, and the config it found where it ran.
+    let (_bin, java) = fake_java("echo \"$@\"; cat Said.cfg; ls");
     let job = Job {
         module: "Said".into(),
-        modules: vec![("Said".into(), module.into())],
-        config: "INIT Init\nNEXT Next\n".into(),
+        modules: vec![("Said".into(), "---- MODULE Said ----".into())],
+        config: "INIT Init\n".into(),
     };
-    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models/tla");
-    let printed = run(&tlc, &library, &job, Duration::from_secs(120)).unwrap();
-    assert!(printed.contains("<<\"x\", 1>>"), "{printed}");
+    let printed = run(
+        &java,
+        Path::new("tla2tools.jar"),
+        Path::new("specs"),
+        &job,
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let library = format!("-DTLA-Library={}", absolute(Path::new("specs")).display());
+    assert!(
+        printed.starts_with(&format!(
+            "-XX:+UseParallelGC {library} -cp tla2tools.jar tlc2.TLC -deadlock -workers 1 -metadir "
+        )),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("/states -config Said.cfg Said\nINIT Init\n"),
+        "{printed}"
+    );
+    assert!(printed.contains("Said.tla\n"), "{printed}");
 }
 
 #[test]
@@ -104,6 +149,7 @@ fn a_job_whose_modules_can_t_be_written_is_refused() {
         config: String::new(),
     };
     let refused = run(
+        Path::new("java"),
         Path::new("tlc.jar"),
         Path::new("."),
         &job,
@@ -117,6 +163,7 @@ fn a_job_whose_modules_can_t_be_written_is_refused() {
         config: String::new(),
     };
     let refused = run(
+        Path::new("java"),
         Path::new("tlc.jar"),
         Path::new("."),
         &unconfigured,

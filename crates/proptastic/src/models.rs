@@ -207,8 +207,23 @@ pub(crate) fn dumped(place: &Place, spec: &str, work: &Path) -> Result<Option<Pa
             )
         })?;
     let graph = followed::graph(&written);
-    let modules = work.join("followed");
-    write_modules(&modules, &[&written, &graph])?;
+    dump(place, jar, spec, [&written, &graph], work)
+}
+
+/// Dumps spec `spec`'s state graph into `work` from `modules`, the module `Followed` wrote for
+/// it and the one TLC dumps the graph from, with TLC's `jar`: the graph, `work/<spec>.dot`; none
+/// when TLC stopped at the most states a graph is dumped with.
+pub(crate) fn dump(
+    place: &Place,
+    jar: &Path,
+    spec: &str,
+    modules: [&Written; 2],
+    work: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let [_, graph] = modules;
+    let tla = place.tla();
+    let written_into = work.join("followed");
+    write_modules(&written_into, &modules)?;
     let dot = work.join(format!("{spec}.dot"));
     let mut command = Command::new(&place.java);
     command
@@ -233,7 +248,7 @@ pub(crate) fn dumped(place: &Place, spec: &str, work: &Path) -> Result<Option<Pa
         ])
         .arg(work.join(spec))
         .arg(&graph.name)
-        .current_dir(&modules);
+        .current_dir(&written_into);
     let (exit, output) = tlc::printed(command, &work.join("tlc.out"), LIMIT)?;
     if output.contains("Invariant FollowedStates is violated") {
         return Ok(None);

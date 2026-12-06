@@ -46,13 +46,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The lines a pull request or a merge queue entry changed, in every crate. As long as a whole
-  # run may take: a change of a thousand lines has as many mutants as a crate, and a mutant that
-  # loops forever costs its time-out (TLA+ specs, RL18, took over half an hour).
+  # The lines a pull request or a merge queue entry changed, in every crate.
   mutants:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

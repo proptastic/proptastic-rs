@@ -334,7 +334,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E31",
-        "src/models/tests.rs#the_graphs_tlc_dumps_are_those_the_java_edition_committed",
+        "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (

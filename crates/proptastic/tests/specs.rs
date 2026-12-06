@@ -50,20 +50,6 @@ fn child(name: &str, variables: &[(&str, &str)]) -> (bool, String) {
     (status.success(), printed)
 }
 
-/// TLC for the tests: `PROPTASTIC_TEST_TLC`, the path to its `tla2tools.jar`. Unset, a case that
-/// needs it skips, as the everyday task may; CI sets it, so there they run.
-#[cfg(test)]
-fn tlc() -> Option<String> {
-    let jar = std::env::var("PROPTASTIC_TEST_TLC")
-        .ok()
-        .filter(|jar| !jar.is_empty())?;
-    assert!(
-        std::path::Path::new(&jar).is_file(),
-        "PROPTASTIC_TEST_TLC is {jar}, which isn't there"
-    );
-    Some(jar)
-}
-
 /// A counter, as spec Counter says: `i` its count.
 #[derive(Serialize)]
 struct Counted {
@@ -346,15 +332,42 @@ fn a_racing_desk_doesn_t_follow_it() {
     );
 }
 
+/// A `JAVA_HOME` of the test's own, in `directory`, whose `java` says what TLC says of spec
+/// Reserve's invariants on a racing desk's state, so the failure says it without starting a JVM.
+/// TLC itself is checked on that state in the library's own tests.
+#[cfg(test)]
+#[cfg(unix)]
+fn judging_java(directory: &std::path::Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let java = directory.join("bin/java");
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    let script = "#!/bin/sh\n[ -n \"$PROPTASTIC_FAKE_PROBE\" ] && exit 0\ngrep -q 'reserved = 30' \
+                  ReserveHolds.tla && echo '<<\"Within\", TRUE>>' && echo '<<\"Accounted\", TRUE>>'\n";
+    std::fs::write(&java, script).unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Linux won't run a file another thread's fork still holds open for writing: wait until it
+    // will.
+    let probe = || {
+        Command::new(&java)
+            .env("PROPTASTIC_FAKE_PROBE", "1")
+            .status()
+    };
+    while probe().is_err_and(|error| error.raw_os_error() == Some(26)) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    directory.to_str().unwrap().to_string()
+}
+
+#[cfg(unix)]
 #[test]
 fn tlc_says_which_invariants_a_racing_desk_keeps() {
-    let Some(tlc) = tlc() else {
-        return;
-    };
+    let jdk = std::env::temp_dir().join(format!("proptastic-specs-jdk-{}", std::process::id()));
+    let home = judging_java(&jdk);
     let (passed, printed) = child(
         "the_racing_desk_follows_its_spec",
-        &[("PROPTASTIC_TLC", &tlc)],
+        &[("PROPTASTIC_TLC", "tla2tools.jar"), ("JAVA_HOME", &home)],
     );
+    let _ = std::fs::remove_dir_all(&jdk);
     assert!(!passed, "{printed}");
     let kept = "  keeps   invariants Within, Accounted\n\nthe_racing_desk_follows_its_spec failed";
     assert!(printed.contains(&format!("{RACED}{kept}")), "{printed}");

@@ -164,29 +164,39 @@ fn tlc_says_which_invariants_the_code_s_state_keeps() {
     let Some(tlc) = crate::tla::tlc::for_tests() else {
         return;
     };
-    let invariants = reserve(Some(tlc.clone()), false);
-    let kept = invariants.said(&desk(80, 30, APPROVED), &variables(), "");
+    let kept = reserve(Some(tlc), false).said(&desk(80, 30, APPROVED), &variables(), "");
     assert_eq!(kept, ["  keeps   invariants Within, Accounted"]);
-    let broken = invariants.said(&desk(110, 15, APPROVED), &variables(), "");
+}
+
+/// Spec Reserve's invariants, checked by a `java` of the test's own that runs `body`.
+#[cfg(unix)]
+fn faked(body: &str) -> (crate::tla::tlc::Work, Invariants) {
+    let (bin, java) = crate::tla::tlc::tests::fake_java(body);
+    let mut invariants = reserve(Some("tla2tools.jar".into()), false);
+    invariants.java = java;
+    (bin, invariants)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_tlc_printed_of_the_state_is_what_the_failure_says() {
+    let (_bin, broken) = faked("echo '<<\"Within\", FALSE>>'; echo '<<\"Accounted\", FALSE>>'");
     assert_eq!(
-        broken,
+        broken.said(&desk(110, 15, APPROVED), &variables(), ""),
         [
             "  breaks  invariant Within: position <= Limit, with position = 110, Limit = 100",
             "  breaks  invariant Accounted: with Orders = {A, B, C}, status = {A=approved, \
              B=approved, C=new}, reserved = 15, Quantity = 15",
         ]
     );
-    // A spec that keeps `last` itself is given the step's.
-    let mut config = Config::beside("Reserve", &fixture());
-    config.sources.push_str("VARIABLE last\n");
-    let keeps_last = Invariants::of(config, Some(tlc.clone()), false);
-    let refused = keeps_last.said(&desk(80, 30, APPROVED), &variables(), "<<\"Reserve\", B>>");
-    assert!(refused[0].contains("not checked: TLC said "), "{refused:?}");
-    // TLC that can't read its module says why.
-    let mut config = Config::beside("Reserve", &fixture());
-    config.name = "Missing".into();
-    let missing = Invariants::of(config, Some(tlc), false);
-    let said = missing.said(&desk(80, 30, APPROVED), &variables(), "");
+    let (_bin, failed) = faked("echo 'Error: TLC broke'; exit 1");
+    assert_eq!(
+        failed.said(&desk(80, 30, APPROVED), &variables(), ""),
+        ["  invariants Within, Accounted not checked: TLC said Error: TLC broke"]
+    );
+    // TLC is given the module that starts from the code's state, in a directory of its own.
+    let (_bin, given) = faked("cat ReserveHolds.cfg ReserveHolds.tla");
+    let said = given.said(&desk(80, 30, APPROVED), &variables(), "");
     assert!(
         said[0].starts_with("  invariants Within, Accounted not checked: TLC said "),
         "{said:?}"

@@ -33,20 +33,6 @@ fn child(name: &str, variables: &[(&str, &str)]) -> (bool, String) {
     (status.success(), printed)
 }
 
-/// TLC for the tests: `PROPTASTIC_TEST_TLC`, the path to its `tla2tools.jar`. Unset, a case that
-/// needs it skips, as the everyday task may; CI sets it, so there they run.
-#[cfg(test)]
-fn tlc() -> Option<String> {
-    let jar = std::env::var("PROPTASTIC_TEST_TLC")
-        .ok()
-        .filter(|jar| !jar.is_empty())?;
-    assert!(
-        Path::new(&jar).is_file(),
-        "PROPTASTIC_TEST_TLC is {jar}, which isn't there"
-    );
-    Some(jar)
-}
-
 /// A directory of the models' own, holding a copy of spec Counter, removed when it's dropped.
 struct Models(PathBuf);
 
@@ -113,15 +99,46 @@ fn a_bad_setting_is_said() {
     }
 }
 
+/// A `JAVA_HOME` of the test's own whose `java` dumps spec Counter's graph where TLC is told to,
+/// as TLC would, so building and checking run end to end without starting a JVM.
+#[cfg(test)]
+#[cfg(unix)]
+fn dumping_java(models: &Models) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let home = models.0.join("jdk");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    let graph = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models/tla/Counter.dot");
+    let java = home.join("bin/java");
+    let script = format!(
+        "#!/bin/sh\n[ -n \"$PROPTASTIC_FAKE_PROBE\" ] && exit 0\nwhile [ \"$1\" != dot,actionlabels \
+         ]; do shift; done; cp '{}' \"$2.dot\"\n",
+        graph.display()
+    );
+    std::fs::write(&java, script).unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Linux won't run a file another thread's fork still holds open for writing: wait until it
+    // will.
+    let probe = || {
+        Command::new(&java)
+            .env("PROPTASTIC_FAKE_PROBE", "1")
+            .status()
+    };
+    while probe().is_err_and(|error| error.raw_os_error() == Some(26)) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    home
+}
+
+#[cfg(unix)]
 #[test]
 fn building_writes_each_graph_and_checking_then_passes() {
-    let Some(tlc) = tlc() else {
-        return;
-    };
     let models = Models::counter("built");
+    let home = dumping_java(&models);
+    let home = home.to_str().unwrap_or_default();
     let settings = [
         ("PROPTASTIC_MODELS", models.path()),
-        ("PROPTASTIC_TLC", &tlc),
+        ("PROPTASTIC_TLC", "tla2tools.jar"),
+        ("JAVA_HOME", home),
     ];
     let (passed, printed) = child("checks_the_models", &settings);
     assert!(!passed, "{printed}");

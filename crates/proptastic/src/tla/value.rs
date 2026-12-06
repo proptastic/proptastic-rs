@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::json::Json;
+use crate::source_form::Plain;
 
 /// A value as both sides compare it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,34 +164,46 @@ fn same_keys(one: &[(String, Value)], other: &[(String, Value)]) -> bool {
     one.len() == other.len() && one.iter().zip(other).all(|(a, b)| a.0 == b.0)
 }
 
-/// Whether a step's argument, as a failure shows it, is the spec's value `spec` in its `last`: a
-/// number by its digits, a string quoted, `true` or `false`, a sequence or a set as a list, `[1,
-/// 2]`; a model value as a string, or as an enum's variant of its name, `Order::A`.
-pub(crate) fn is_argument(spec: &Value, shown: &str) -> bool {
-    if let Value::Text(name) = spec {
-        if shown == name
-            || shown
-                .rsplit_once("::")
-                .is_some_and(|(_, last)| last == name)
-        {
-            return true;
+/// Whether a step's argument is the spec's value `spec` in its `last`, each only of its own kind:
+/// a number a whole number of the same digits, a string or a model value a string of the same
+/// text or an enum's unit variant of that name, a boolean a boolean, a sequence a list of the
+/// same items in order, and a set a set of the same members, each once, in any order. So `"1"`
+/// is never `1`, nor `"true"` `true`, nor `1` `1.0`, which has no plain kind.
+pub(crate) fn is_argument(spec: &Value, argument: &Plain) -> bool {
+    match (spec, argument) {
+        (Value::Number(digits), Plain::Whole(whole)) => digits == whole,
+        (Value::Text(text), Plain::Text(given)) => text == given,
+        (Value::Bool(truth), Plain::Bool(given)) => truth == given,
+        (Value::Seq(items), Plain::List(given)) => {
+            items.len() == given.len()
+                && items
+                    .iter()
+                    .zip(given)
+                    .all(|(item, it)| is_argument(item, it))
         }
+        (Value::Set(members), Plain::Set(given)) => {
+            members.len() == given.len()
+                && members
+                    .iter()
+                    .all(|member| given.iter().any(|it| is_argument(member, it)))
+                && given
+                    .iter()
+                    .all(|it| members.iter().any(|member| is_argument(member, it)))
+        }
+        _ => false,
     }
-    shown_as(spec).is_some_and(|text| text == shown)
 }
 
-/// How a failure shows the Rust value the spec's `value` is, where there's one.
-fn shown_as(value: &Value) -> Option<String> {
-    use crate::SourceForm;
-    match value {
-        Value::Number(digits) => Some(digits.clone()),
-        Value::Text(text) => Some(text.clone().shown().flat()),
-        Value::Bool(truth) => Some(truth.to_string()),
-        Value::Seq(items) | Value::Set(items) => {
-            let items: Option<Vec<String>> = items.iter().map(shown_as).collect();
-            Some(format!("[{}]", items?.join(", ")))
+impl From<&Plain> for Value {
+    /// A step's argument as the spec's values are, to write it back as TLA+.
+    fn from(plain: &Plain) -> Self {
+        match plain {
+            Plain::Whole(digits) => Self::Number(digits.clone()),
+            Plain::Text(text) => Self::Text(text.clone()),
+            Plain::Bool(truth) => Self::Bool(*truth),
+            Plain::List(items) => Self::Seq(items.iter().map(Self::from).collect()),
+            Plain::Set(members) => Self::Set(members.iter().map(Self::from).collect()),
         }
-        Value::Map(_) | Value::Other(_) => None,
     }
 }
 

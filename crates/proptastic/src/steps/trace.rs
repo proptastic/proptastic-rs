@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::form::Form;
 use crate::handles::Kept;
+use crate::source_form::Plain;
 use crate::source_form::{SourceForm, quoted};
 
 /// What the pin of steps named by their names notes: typed pins are `#[step_builder]`'s (the
@@ -26,6 +27,9 @@ pub(crate) struct Said {
     /// a `use` of: a step `#[step_builder]` made, or one whose pin names a handle by the
     /// reference a step builder made, `account(1)` (decision 105).
     pub uses: Option<&'static str>,
+    /// Its arguments as plain values, as a TLA+ spec's `last` compares them; none when one has no
+    /// plain kind, and no step of a spec with arguments is then this one.
+    pub plain: Option<Vec<Plain>>,
 }
 
 impl Said {
@@ -229,6 +233,7 @@ mod tests {
             source: source.map(Form::text),
             by_name: true,
             uses: None,
+            plain: None,
         }
     }
 
@@ -341,6 +346,7 @@ mod tests {
     fn a_pin_that_calls_a_step_builder_s_functions_notes_their_use() {
         let uses = Said {
             uses: Some("bank::banking_step"),
+            plain: None,
             ..said("open()", Some("open()"))
         };
         let module = format!("use {}::*", used("bank::banking_step", &test_crate()));

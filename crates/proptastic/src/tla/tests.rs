@@ -305,7 +305,7 @@ fn a_step_is_named_as_the_spec_names_its_action() {
         Pins::default(),
     )]);
     assert_eq!(step.action, "Reserve");
-    assert_eq!(step.arguments, ["\"A\"", "2"]);
+    assert_eq!(step.shown, ["\"A\"", "2"]);
     let last = value::read("<<\"Reserve\", A, 2>>").unwrap();
     assert!(step.is_last(Some(&last)));
     for other in [
@@ -322,7 +322,12 @@ fn a_step_is_named_as_the_spec_names_its_action() {
     assert_eq!(step.tla(&["A".to_string()]), "<<\"Reserve\", A, 2>>");
     assert_eq!(step.tla(&[]), "<<\"Reserve\", \"A\", 2>>");
     let none = Step::of(&[]);
-    assert_eq!((none.action.as_str(), none.arguments.len()), ("", 0));
+    assert_eq!((none.action.as_str(), none.shown.len()), ("", 0));
+    assert!(!none.is_last(Some(&value::read("<<\"\">>").unwrap())));
+    // An argument of no plain kind is no step of the spec's, and is written as it's shown.
+    let float = Step::of(&[named_said("reserve", &1.5_f64, Pins::default())]);
+    assert!(!float.is_last(Some(&value::read("<<\"Reserve\", 1>>").unwrap())));
+    assert_eq!(float.tla(&[]), "<<\"Reserve\", 1.5>>");
     let alone = Step::of(&taken(&["é"]));
     assert_eq!(alone.action, "É");
 }
@@ -466,4 +471,69 @@ fn a_run_that_leaves_the_spec_fails_the_property() {
         failure.contains("does not follow spec Counter sha256:989bea44 (TLA+)"),
         "{failure}"
     );
+}
+
+/// A spec whose one step out of its start, `Go`, has `last` each of `lasts`.
+fn going(lasts: &[&str]) -> (crate::tla::tlc::Work, PathBuf) {
+    let work = crate::tla::tlc::Work::new().unwrap();
+    let node = |id: usize, i: u8, last: &str, filled: bool| {
+        let style = if filled { ",style = filled" } else { "" };
+        let last = last.replace('"', "\\\"");
+        format!("{id} [label=\"/\\\\ i = {i}\\n/\\\\ last = {last}\"{style}]")
+    };
+    let mut graph = vec![node(0, 0, "<<\"Init\">>", true)];
+    for (at, last) in lasts.iter().enumerate() {
+        graph.push(node(at + 1, 1, last, false));
+        graph.push(format!("0 -> {} [label=\"Next\"];", at + 1));
+    }
+    work.write("Go.dot", &graph.join("\n")).unwrap();
+    let path = work.path.join("Go.dot");
+    (work, path)
+}
+
+/// Whether the step `go(argument)`, which moves the count from 0 to 1, is one spec Go allows when
+/// its step out has `last`, or what the follow fails with.
+fn goes<T: crate::SourceForm>(last: &str, argument: &T) -> Result<(), String> {
+    let (_work, path) = going(&[last]);
+    let spec = spec(
+        ("Go", path),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let following = spec.following(&settings(), Vec::new()).unwrap();
+    following.start(&0).unwrap();
+    let step = named_said("go", argument, Pins::default());
+    following.step(&1, &[step]).map_err(|left| left.message)
+}
+
+#[test]
+fn a_step_whose_argument_is_another_kind_isn_t_the_spec_s() {
+    #[derive(Debug, crate::SourceForm)]
+    struct A;
+    let refused = goes("<<\"Go\", \"1\">>", &1_i64).unwrap_err();
+    assert!(
+        refused.ends_with(
+            "step 1 is not one spec Go allows: go(1)\n  allowed nothing: the spec has no such \
+             step here\n  did     i = 1\n  changed i 0 → 1"
+        ),
+        "{refused}"
+    );
+    assert!(goes("<<\"Go\", \"true\">>", &true).is_err());
+    assert!(goes("<<\"Go\", \"A\">>", &A).is_err());
+    assert!(goes("<<\"Go\", 1>>", &1.0_f64).is_err());
+    assert!(goes("<<\"Go\", <<1, 2>>>>", &vec![2_u8, 1]).is_err());
+}
+
+#[test]
+fn a_step_whose_argument_is_the_spec_s_own_kind_is_allowed() {
+    #[derive(Debug, crate::SourceForm)]
+    enum Order {
+        A,
+    }
+    assert_eq!(goes("<<\"Go\", A>>", &"A".to_string()), Ok(()));
+    assert_eq!(goes("<<\"Go\", A>>", &Order::A), Ok(()));
+    assert_eq!(goes("<<\"Go\", 1>>", &1_u8), Ok(()));
+    assert_eq!(goes("<<\"Go\", 1>>", &1_i64), Ok(()));
+    let set = std::collections::BTreeSet::from([2_u8, 1]);
+    assert_eq!(goes("<<\"Go\", {2, 1}>>", &set), Ok(()));
 }

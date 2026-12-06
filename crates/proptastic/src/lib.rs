@@ -277,6 +277,8 @@ pub use proptastic_macros::SourceForm;
 /// ```
 pub use proptastic_macros::step_builder;
 pub use source::Source;
+#[doc(hidden)]
+pub use source_form::Plain;
 pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;

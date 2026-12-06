@@ -28,6 +28,7 @@ use crate::how_sure::{self, Pointed, Unit};
 use crate::json;
 use crate::run::{counted, grouped};
 use crate::settings::Settings;
+use crate::source_form::Plain;
 use crate::steps::{Later, Left, Said, Watch};
 use config::Config;
 use graph::Graph;
@@ -54,7 +55,11 @@ type Variables<S> = dyn Fn(&S) -> Result<State, String>;
 /// TLA+ set with an array holding the same members, each once, in any order; a sequence with an
 /// array, in order; a function or a record with an object, its keys compared as their text; a
 /// number with a whole number; a string, or a model value the config declares, with a string;
-/// `TRUE` and `FALSE` with booleans. `within` says whether the state is within the constants TLC
+/// `TRUE` and `FALSE` with booleans. A step's arguments are compared with its `last` each only
+/// with its own kind: a number with a whole number, a string or a model value with a string or an
+/// enum's unit variant of that name, a boolean with a boolean, a sequence with a list in order and
+/// a set with a set, so `"1"` is never `1`; an argument of no such kind, as a float or a struct,
+/// is never the spec's. `within` says whether the state is within the constants TLC
 /// checked the spec with: a step to one that isn't left the model, and the rest of its run is
 /// counted, not checked.
 ///
@@ -388,14 +393,18 @@ pub(crate) fn detail(allowed: &[State], before: &[State], did: &State) -> String
 /// failure shows them.
 struct Step {
     action: String,
-    arguments: Vec<String>,
+    /// Its arguments as a failure shows them.
+    shown: Vec<String>,
+    /// Its arguments as plain values, none when one has no plain kind: then no step of the spec
+    /// with arguments is this one.
+    plain: Option<Vec<Plain>>,
 }
 
 impl Step {
     /// The last of `taken`, as the spec names it.
     fn of(taken: &[Said]) -> Self {
-        let (name, arguments) = taken
-            .last()
+        let last = taken.last();
+        let (name, shown) = last
             .and_then(|said| said.shown.called())
             .map_or_else(Default::default, |(open, arguments)| {
                 (open.trim_end_matches('(').to_string(), arguments)
@@ -404,10 +413,16 @@ impl Step {
         let action = chars.next().map_or_else(String::new, |first| {
             first.to_uppercase().chain(chars).collect()
         });
-        Self { action, arguments }
+        let plain = last.and_then(|said| said.plain.clone());
+        Self {
+            action,
+            shown,
+            plain,
+        }
     }
 
-    /// Whether the spec's `last`, `<<"Reserve", A>>`, is this step's.
+    /// Whether the spec's `last`, `<<"Reserve", A>>`, is this step's: its action, and each
+    /// argument the spec's value of its own kind (the `tlaValues` binding, E30).
     fn is_last(&self, last: Option<&Value>) -> bool {
         let Some(Value::Seq(last)) = last else {
             return false;
@@ -415,24 +430,27 @@ impl Step {
         let Some((Value::Text(action), arguments)) = last.split_first() else {
             return false;
         };
+        let Some(plain) = &self.plain else {
+            return false;
+        };
         *action == self.action
-            && arguments.len() == self.arguments.len()
+            && arguments.len() == plain.len()
             && arguments
                 .iter()
-                .zip(&self.arguments)
-                .all(|(spec, shown)| value::is_argument(spec, shown))
+                .zip(plain)
+                .all(|(spec, argument)| value::is_argument(spec, argument))
     }
 
     /// The step's `last` in TLA+, `<<"Reserve", A>>`: a string a model value the config declares
-    /// written bare.
+    /// written bare; an argument with no plain kind as a failure shows it.
     fn tla(&self, models: &[String]) -> String {
         let mut parts = vec![format!("\"{}\"", self.action)];
-        for argument in &self.arguments {
-            let inside = argument
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .filter(|inside| models.iter().any(|model| model == inside));
-            parts.push(inside.map_or_else(|| argument.clone(), str::to_string));
+        let plain = self.plain.as_deref().unwrap_or_default();
+        for (at, shown) in self.shown.iter().enumerate() {
+            let written = plain
+                .get(at)
+                .and_then(|argument| value::tla(&Value::from(argument), models).ok());
+            parts.push(written.unwrap_or_else(|| shown.clone()));
         }
         format!("<<{}>>", parts.join(", "))
     }

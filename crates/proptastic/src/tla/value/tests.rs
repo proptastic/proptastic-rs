@@ -241,22 +241,106 @@ fn what_differs_goes_down_to_the_value_that_does() {
     assert_eq!(differences(&spec, &longer), ["queue [1, 2] → [1, 2, 3]"]);
 }
 
+/// A step's argument as the library knows its kind.
+fn plain<T: crate::SourceForm>(argument: &T) -> Option<Plain> {
+    argument.plain()
+}
+
 #[test]
-fn a_step_s_argument_is_the_spec_s_as_a_failure_shows_it() {
-    assert!(is_argument(&text("A"), "\"A\""));
-    assert!(is_argument(&text("A"), "A"));
-    assert!(is_argument(&text("A"), "Order::A"));
-    assert!(!is_argument(&text("A"), "Order::B"));
-    assert!(!is_argument(&text("A"), "\"B\""));
-    assert!(!is_argument(&text("A"), "BA"));
-    assert!(is_argument(&number("-2"), "-2"));
-    assert!(!is_argument(&number("2"), "\"2\""));
-    assert!(is_argument(&Value::Bool(false), "false"));
-    assert!(is_argument(&read("<<1, \"a\">>").unwrap(), "[1, \"a\"]"));
-    assert!(is_argument(&read("{1}").unwrap(), "[1]"));
-    assert!(!is_argument(&read("(a :> 1)").unwrap(), "{a=1}"));
-    assert!(!is_argument(&read("<<(a :> 1)>>").unwrap(), "[{a=1}]"));
-    assert!(!is_argument(&Value::Other("null".into()), "null"));
+fn a_step_s_argument_is_the_spec_s_only_of_its_own_kind() {
+    #[derive(Debug, crate::SourceForm)]
+    enum Order {
+        Held(u8),
+    }
+    #[derive(Debug, crate::SourceForm)]
+    struct A;
+    let matches = |spec: &str, argument: Option<Plain>| {
+        argument.is_some_and(|argument| is_argument(&read(spec).unwrap(), &argument))
+    };
+    // Each kind is only its own.
+    assert!(!matches("\"1\"", plain(&1_i64)));
+    assert!(!matches("\"true\"", plain(&true)));
+    assert!(!matches("\"A\"", plain(&A)));
+    assert!(!matches("1", plain(&1.0_f64)));
+    assert!(!matches("1", plain(&"1".to_string())));
+    assert!(!matches("TRUE", plain(&"TRUE")));
+    assert!(!matches("A", plain(&'A')));
+    assert!(!matches("A", plain(&Order::Held(1))));
+    assert!(!matches("<<1, 2>>", plain(&vec![2_u8, 1])));
+    assert!(!matches(
+        "<<1, 2>>",
+        plain(&std::collections::BTreeSet::from([1_u8, 2]))
+    ));
+    assert!(!matches("{1, 2}", plain(&vec![1_u8, 2])));
+    assert!(!matches(
+        "(a :> 1)",
+        plain(&std::collections::BTreeMap::from([("a", 1_u8)]))
+    ));
+}
+
+#[test]
+fn a_step_s_argument_of_the_spec_s_own_kind_is_it() {
+    #[derive(Debug, crate::SourceForm)]
+    enum Order {
+        A,
+        B,
+    }
+    let matches = |spec: &str, argument: Option<Plain>| {
+        argument.is_some_and(|argument| is_argument(&read(spec).unwrap(), &argument))
+    };
+    assert!(matches("A", plain(&"A".to_string())));
+    assert!(matches("A", plain(&Order::A)));
+    assert!(!matches("A", plain(&Order::B)));
+    assert!(matches("\"A\"", plain(&"A")));
+    assert!(matches("1", plain(&1_u8)));
+    assert!(matches("1", plain(&1_i64)));
+    assert!(matches("-2", plain(&-2_i32)));
+    assert!(!matches("2", plain(&3_u64)));
+    assert!(matches("TRUE", plain(&true)));
+    assert!(!matches("TRUE", plain(&false)));
+    assert!(matches("<<1, 2>>", plain(&vec![1_u8, 2])));
+    assert!(!matches("<<1, 2>>", plain(&vec![1_u8])));
+    assert!(!matches("<<1, 2>>", plain(&vec![1_u8, 3])));
+    assert!(matches(
+        "{1, 2}",
+        plain(&std::collections::HashSet::from([2_u8, 1]))
+    ));
+    assert!(matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8, 2]))
+    ));
+    assert!(!matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8]))
+    ));
+    assert!(!matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8, 3]))
+    ));
+    assert!(!matches(
+        "{1, 1}",
+        plain(&std::collections::BTreeSet::from([1_u8, 2]))
+    ));
+    assert!(matches(
+        "<<\"a\">>",
+        plain(&std::rc::Rc::new(vec!["a".to_string()]))
+    ));
+    assert!(matches("7", plain(&std::num::NonZeroU8::new(7).unwrap())));
+    assert!(matches("7", plain(&Box::new(7_u16))));
+    assert!(matches("7", plain(&std::sync::Arc::new(7_usize))));
+    // A list with an item of no plain kind has none either.
+    assert_eq!(plain(&vec![1.0_f64]), None);
+    assert_eq!(
+        Value::from(&Plain::Set(vec![Plain::Bool(true)])),
+        read("{TRUE}").unwrap()
+    );
+    assert_eq!(
+        Value::from(&Plain::List(vec![
+            Plain::Whole("1".into()),
+            Plain::Text("a".into())
+        ])),
+        read("<<1, \"a\">>").unwrap()
+    );
 }
 
 #[test]

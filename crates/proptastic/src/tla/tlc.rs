@@ -23,9 +23,10 @@ pub(crate) fn java(home: Option<&str>) -> PathBuf {
     }
 }
 
-/// What TLC printed checking `job` with the jar `tlc`, finding the spec in `library`: refused
+/// What TLC printed checking `job`, run by `java` with the jar `tlc`, finding the spec in `library`: refused
 /// when it couldn't start, or printed nothing in `limit`.
 pub(crate) fn run(
+    java: &Path,
     tlc: &Path,
     library: &Path,
     job: &Job,
@@ -36,8 +37,7 @@ pub(crate) fn run(
         work.write(&format!("{name}.tla"), text)?;
     }
     work.write(&format!("{}.cfg", job.module), &job.config)?;
-    let java = java(std::env::var("JAVA_HOME").ok().as_deref());
-    let mut command = Command::new(&java);
+    let mut command = Command::new(java);
     command
         .arg("-XX:+UseParallelGC")
         .arg(format!("-DTLA-Library={}", absolute(library).display()))
@@ -152,7 +152,7 @@ impl Drop for Work {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// TLC for the tests: `PROPTASTIC_TEST_TLC`, the path to its `tla2tools.jar`. Unset, a test that
 /// needs it skips, as the everyday task may; CI sets it, so there they run, and one that's set

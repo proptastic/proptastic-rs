@@ -135,6 +135,7 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
         source: value.pinned(),
         by_name: false,
         uses: None,
+        plain: None,
     };
     steps
         .kinds
@@ -625,6 +626,7 @@ fn skipped<S>(kind: usize, name: &str) -> Drawn<S> {
             source: None,
             by_name: false,
             uses: None,
+            plain: None,
         },
         take: Box::new(|_, _| None),
     }
@@ -650,6 +652,7 @@ pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A, pins: Pins) -
         source,
         by_name: true,
         uses: referenced.then_some(pins.module),
+        plain: arguments.draws().iter().map(|draw| draw.plain()).collect(),
     }
 }
 
@@ -679,6 +682,7 @@ pub(crate) fn built_said<A: SourceForm>(
         source: source.map(|arguments| Form::call(format!("{written}("), arguments, ")")),
         by_name: false,
         uses: Some(pins.module),
+        plain: each.iter().map(|argument| argument.plain()).collect(),
     }
 }
 
