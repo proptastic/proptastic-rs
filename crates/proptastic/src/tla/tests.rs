@@ -263,7 +263,8 @@ fn a_spec_is_read_where_the_settings_say_models_are() {
     assert_eq!(reserve.invariants.names, ["Within", "Accounted"]);
     settings.models = "nowhere".into();
     let missing = named.following(&settings, Vec::new()).err().unwrap();
-    assert!(missing.contains("nowhere/tla/Counter.dot"), "{missing}");
+    let graph = Path::new("nowhere").join("tla").join("Counter.dot");
+    assert!(missing.contains(&graph.display().to_string()), "{missing}");
 }
 
 #[test]

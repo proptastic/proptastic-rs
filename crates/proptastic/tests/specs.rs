@@ -375,11 +375,12 @@ fn follows_a_spec_with_no_graph() {
 fn a_spec_with_no_graph_says_how_to_dump_one() {
     let (passed, printed) = child("follows_a_spec_with_no_graph", &[]);
     assert!(!passed, "{printed}");
-    assert!(
-        printed.contains(
-            "proptastic: couldn't read spec Missing's graph tests/models/tla/Missing.dot: run TLC \
-             with -dump dot,actionlabels"
-        ),
-        "{printed}"
+    let graph = std::path::Path::new("tests/models")
+        .join("tla")
+        .join("Missing.dot");
+    let said = format!(
+        "proptastic: couldn't read spec Missing's graph {}: run TLC with -dump dot,actionlabels",
+        graph.display()
     );
+    assert!(printed.contains(&said), "{printed}");
 }
