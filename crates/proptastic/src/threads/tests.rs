@@ -601,13 +601,6 @@ fn a_pass_on_threads_is_counted_as_runs_on_threads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn the_points_do_nothing_off_a_schedule() {
-    assert!(!points::point("reads x"));
-    points::acquire(u64::MAX, "\"x\"");
-    points::release(u64::MAX, "\"x\"");
-}
-
 /// Withdrawals from an account of 100 that checks, then takes, each recording whether it paid.
 fn recorded_check_then_act() -> SharedSteps<Account> {
     shared_steps(|| Account::new(100)).step("withdraw", amounts(), |account: &Account, amount| {

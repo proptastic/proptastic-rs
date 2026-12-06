@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::schedule::POISONS;
 use crate::form::Form;
 use crate::report::Shown;
 use crate::steps::{Said, TYPED_PINS};
@@ -154,7 +155,8 @@ fn part(word: &str, steps: &[Said]) -> Option<Form> {
 /// The locks in an interleaving, as few lines as say them: a lock taken and let go with nothing
 /// between is one line, `locks and unlocks "account"`; and where the schedule named one lock in
 /// all, a column names it the first time, then says `locks`, `unlocks`, as it can only be that
-/// one (decision 111). With two or more, every line names its lock.
+/// one (decision 111), but for the lock a panic poisoned. With two or more, every line names its
+/// lock.
 fn compacted(events: &[Event], one_lock: bool) -> Vec<Event> {
     let mut out = Vec::new();
     let mut named: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
@@ -172,7 +174,8 @@ fn compacted(events: &[Event], one_lock: bool) -> Vec<Event> {
             index += 1;
         }
         let first = named.entry(*thread).or_default().insert(lock.clone());
-        let text = if !one_lock || first {
+        // A poisoned lock is always named: a failure says which lock its panic poisoned (D5).
+        let text = if !one_lock || first || verb == POISONS {
             format!("{verb} {lock}")
         } else {
             verb.to_string()
@@ -344,6 +347,7 @@ mod tests {
             held(0, "locks", "\"a\""),
             held(1, "locks", "\"a\""),
             held(0, "unlocks", "\"a\""),
+            held(1, "poisons", "\"a\""),
         ];
         let texts = |one_lock| -> Vec<String> {
             compacted(&events, one_lock)
@@ -363,7 +367,8 @@ mod tests {
                 "1: unlocks",
                 "0: locks",
                 "1: locks",
-                "0: unlocks"
+                "0: unlocks",
+                "1: poisons \"a\""
             ]
         );
         assert_eq!(
@@ -375,7 +380,8 @@ mod tests {
                 "1: unlocks \"a\"",
                 "0: locks \"a\"",
                 "1: locks \"a\"",
-                "0: unlocks \"a\""
+                "0: unlocks \"a\"",
+                "1: poisons \"a\""
             ]
         );
     }
