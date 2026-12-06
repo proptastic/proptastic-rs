@@ -13,11 +13,20 @@ fn sources(name: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
-/// The files `reached` finds from `root`, each within `dir`.
+/// `path` with `/` between its parts, on every system.
+fn slashed(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.join("/")
+}
+
+/// The files `reached` finds from `root`, each within `dir`, with `/` between their parts.
 fn within(dir: &Path, root: &str) -> Vec<String> {
     reached(&dir.join(root))
         .iter()
-        .map(|file| file.strip_prefix(dir).unwrap().display().to_string())
+        .map(|file| slashed(file.strip_prefix(dir).unwrap()))
         .collect()
 }
 

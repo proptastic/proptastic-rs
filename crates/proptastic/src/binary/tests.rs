@@ -264,11 +264,11 @@ fn a_package_s_targets_are_its_tables_then_its_layout_at_roots_no_table_has() {
                     [[bin]]\nname = \"night\"\n[[bin]]\nname = \"vault\"\n[[bin]]\n\
                     name = \"gone\"\n[[test]]\npath = \"tests/nameless.rs\"\n\
                     [dependencies]\nname = \"no\"\n";
-    let targets: Vec<(Kind, String, String)> = targets::targets(&dir, "vault", manifest)
+    let targets: Vec<(Kind, String, PathBuf)> = targets::targets(&dir, "vault", manifest)
         .into_iter()
-        .map(|t| (t.kind, t.name, t.root.display().to_string()))
+        .map(|t| (t.kind, t.name, t.root))
         .collect();
-    let target = |kind, name: &str, root: &str| (kind, name.to_string(), root.to_string());
+    let target = |kind, name: &str, root: &str| (kind, name.to_string(), PathBuf::from(root));
     assert_eq!(
         targets,
         [
