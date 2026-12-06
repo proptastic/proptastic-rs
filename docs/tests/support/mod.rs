@@ -171,6 +171,125 @@ pub fn passes(page: &str, passing: &[Passing]) {
     stale(&dir, &kept, page);
 }
 
+/// Which file a failure leaves that a page shows.
+pub enum Left {
+    /// The counterexample saved under `counterexamples/`, to replay first.
+    Counterexample,
+    /// The failing input added to the corpus, as a nightly run adds it.
+    CorpusEntry,
+}
+
+/// One property that fails on purpose, run so that it keeps what it finds, for a page that
+/// shows a file it left.
+pub struct Leaving<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The ignored test that fails, by its path in this test binary.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+    /// Which file it shows.
+    pub file: Left,
+    /// The file's name, or its folder's for a corpus entry, as the page titles it.
+    pub named: &'a str,
+}
+
+/// Runs each of `leaving` alone in a child process that keeps what it finds, the corpus recorded,
+/// in a directory of its own, and holds the file it left to `docs/output/<page>/<name>.txt`.
+pub fn files(page: &str, leaving: &[Leaving]) {
+    let dir = docs().join("output").join(page);
+    let mut kept = BTreeSet::new();
+    for Leaving {
+        name,
+        test,
+        seed,
+        file,
+        named,
+    } in leaving
+    {
+        let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("left")
+            .join(page)
+            .join(name);
+        let _ = std::fs::remove_dir_all(&scratch);
+        let (build, corpus) = (scratch.join("build"), scratch.join("corpus"));
+        let (build_text, corpus_text) = (build.display().to_string(), corpus.display().to_string());
+        let under = [
+            ("PROPTASTIC_DIR", build_text.as_str()),
+            ("PROPTASTIC_CORPUS", corpus_text.as_str()),
+            ("PROPTASTIC_CORPUS_RECORD", "true"),
+            // A run saves its counterexample only where it replays them.
+            ("PROPTASTIC_REPLAY", "true"),
+        ];
+        let printed = run_alone(test, seed, &under);
+        assert!(
+            message_of(&printed).is_some(),
+            "{page}/{name} didn't fail, so it left nothing:\n{printed}"
+        );
+        let (found, shown) = left(file, &build, &corpus);
+        let shown = shown.trim_end_matches(".txt");
+        assert_eq!(
+            shown, *named,
+            "{page}/{name}: the name its page titles it with"
+        );
+        let text = std::fs::read_to_string(&found).unwrap();
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &text,
+            &format!("{page}/{name}"),
+        );
+        kept.insert(format!("{name}.txt"));
+    }
+    stale(&dir, &kept, page);
+}
+
+/// The file `file` names that a run left in `build` or `corpus`, and the name a page titles it
+/// with: a counterexample's file, or a corpus entry's folder.
+fn left(file: &Left, build: &Path, corpus: &Path) -> (PathBuf, String) {
+    fn any(_: &Path) -> bool {
+        true
+    }
+    fn an_entry(path: &Path) -> bool {
+        path.file_name().is_some_and(|name| name != "property.txt")
+    }
+    let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+    match file {
+        Left::Counterexample => {
+            let found = only_file(&build.join("counterexamples"), any);
+            let shown = name(&found);
+            (found, shown)
+        }
+        Left::CorpusEntry => {
+            let found = only_file(corpus, an_entry);
+            let shown = name(found.parent().unwrap());
+            (found, shown)
+        }
+    }
+}
+
+/// The one file under `folder`, at any depth, that `wanted` takes.
+fn only_file(folder: &Path, wanted: fn(&Path) -> bool) -> PathBuf {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(next) = folders.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if wanted(&path) {
+                found.push(path);
+            }
+        }
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "one file under {}: {found:?}",
+        folder.display()
+    );
+    found.remove(0)
+}
+
 /// The test binary itself, running the ignored test `test` alone with the seed `seed`, as cargo
 /// runs it: what it printed. Its files go to `target/proptastic`, where a reader's go, wherever
 /// this run's binaries were built (`cargo llvm-cov` builds them elsewhere).
