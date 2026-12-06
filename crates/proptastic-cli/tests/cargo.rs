@@ -113,12 +113,37 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// The events schema, as the files' crate keeps its copy at the pin's hash: its `host` takes
+/// `cargo` and `nextest` from proptastic RC7 on.
+fn events_schema() -> &'static jsonschema::Validator {
+    static SCHEMA: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    SCHEMA.get_or_init(|| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../proptastic-files/tests/schema/events-v1.json");
+        let schema = std::fs::read_to_string(&path).unwrap();
+        jsonschema::validator_for(&serde_json::from_str(&schema).unwrap()).unwrap()
+    })
+}
+
 /// Each line of `stdout` as JSON.
 fn json_lines(stdout: &[u8]) -> Vec<serde_json::Value> {
     text(stdout)
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+/// Each line of a run's `stdout` as JSON, each an event of the events schema.
+fn run_events(stdout: &[u8]) -> Vec<serde_json::Value> {
+    let events = json_lines(stdout);
+    for event in &events {
+        let wrong: Vec<String> = events_schema()
+            .iter_errors(event)
+            .map(|error| format!("{error} at {}", error.instance_path))
+            .collect();
+        assert!(wrong.is_empty(), "{event}: {wrong:#?}");
+    }
+    events
 }
 
 /// Asserts that `said` holds `part`, saying all of it when it doesn't.
@@ -226,7 +251,7 @@ fn a_members_directory_runs_its_own_properties() {
         &proptastic(&fixture().join("teller"), &["run", "--format=jsonl"], &[]),
         0,
     );
-    let events = json_lines(teller.as_bytes());
+    let events = run_events(teller.as_bytes());
     assert_eq!(events[0]["reason"], "run-started");
     assert_eq!(events[0]["edition"], "rust");
     assert_eq!(events[0]["host"], "cargo");
@@ -273,7 +298,7 @@ fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
         ],
         &broken,
     );
-    let events = json_lines(answered(&replay, 1).as_bytes());
+    let events = run_events(answered(&replay, 1).as_bytes());
     assert_eq!(events[0]["chosen"], serde_json::json!([FEE]));
     assert_eq!(events[1]["reason"], "property-failed");
     assert_eq!(events[1]["tries"], 0);
@@ -313,7 +338,7 @@ fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
         &["run", "--at=tests/transfers.rs:5", "--format=jsonl"],
         &[],
     );
-    let events = json_lines(answered(&at, 0).as_bytes());
+    let events = run_events(answered(&at, 0).as_bytes());
     assert_eq!(events[0]["chosen"], serde_json::json!([TRANSFER]));
     let other = proptastic(&fixture(), &["fuzz", "--only", TRANSFER], &[]);
     answered(&other, 2);
@@ -377,7 +402,7 @@ fn a_build_that_fails_is_the_hosts_failure_with_its_last_lines() {
         &["run", "--format=jsonl"],
         &[("PATH", &path), ("FAKE_BUILD_EXIT", "101")],
     );
-    let events = json_lines(answered(&failed, 3).as_bytes());
+    let events = run_events(answered(&failed, 3).as_bytes());
     let last = events.last().unwrap();
     assert_eq!(last["reason"], "run-failed");
     assert_eq!(last["code"], "host-failed");
@@ -403,7 +428,7 @@ fn a_property_whose_binary_wasnt_built_doesnt_run() {
         "{\"reason\":\"build-finished\",\"success\":true}\n",
     );
     let unbuilt = proptastic(&dir, &["run", "--format=agent"], &[("PATH", &path)]);
-    let event = &json_lines(answered(&unbuilt, 2).as_bytes())[0];
+    let event = &run_events(answered(&unbuilt, 2).as_bytes())[0];
     assert_eq!(event["code"], "other");
     assert_eq!(
         text(&unbuilt.stderr),
@@ -605,7 +630,7 @@ fn nextest_registers_the_properties_and_runs_those_chosen_by_its_filterset() {
         &["run", "--format=jsonl"],
         &nextest,
     );
-    let events = json_lines(answered(&teller, 0).as_bytes());
+    let events = run_events(answered(&teller, 0).as_bytes());
     assert_eq!(events[0]["host"], "nextest");
     assert_eq!(events[0]["chosen"], serde_json::json!([RECEIPT]));
     assert_eq!(
@@ -636,7 +661,7 @@ fn nextest_exits_1_on_a_failure_and_replays_it() {
         &["run", "--replay", "--only", FEE, "--format=jsonl"],
         &broken,
     );
-    let events = json_lines(answered(&replay, 1).as_bytes());
+    let events = run_events(answered(&replay, 1).as_bytes());
     assert_eq!(events[1]["reason"], "property-failed");
     assert_eq!(events[1]["tries"], 0);
     let fixed = proptastic(

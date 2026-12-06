@@ -384,4 +384,20 @@ pub const HELD: &[(&str, &str)] = &[
         "E14",
         "tests/races.rs#a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned",
     ),
+    (
+        "E19",
+        "src/rerun/tests.rs#nextest_selects_the_test_by_its_binary_id_and_its_exact_path",
+    ),
+    (
+        "R15",
+        "src/search/tests.rs#the_search_taken_from_the_environment_is_for_its_property_once",
+    ),
+    (
+        "R26",
+        "src/search/dictionary/tests.rs#an_input_counts_the_constants_it_compared_with_once_and_both_sides_of_the_rest",
+    ),
+    (
+        "R29",
+        "src/property/tests/written.rs#a_value_keeps_its_form_inside_a_struct_and_a_list",
+    ),
 ];
