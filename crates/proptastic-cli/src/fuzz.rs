@@ -7,10 +7,13 @@
 //!   branches reached over branches loaded;
 //! - **host rounds** ([`rounds`]) otherwise: the build runs the properties in rounds, a fresh seed
 //!   each, and the first line says why it isn't coverage-guided;
-//! - **rounds of the test binaries** ([`binaries`]) on a Rust project: cargo builds them once, and
-//!   each round runs each property in a process of its own, with its share of the round. cargo
-//!   builds them without coverage counters, so this isn't coverage-guided, and the first line
-//!   says so.
+//! - **coverage-guided in the test binaries** ([`armed`]) on a Rust project: cargo builds the
+//!   properties' test targets with coverage counters, with proptastic as its wrapper, and each
+//!   property is searched in a process of its own, armed through its environment, counting
+//!   branches reached over branches loaded in the workspace's crates;
+//! - **rounds of the test binaries** ([`binaries`]) on a Rust project where that can't run: cargo
+//!   builds them once, plainly, and each round runs each property in a process of its own, with
+//!   its share of the round, and the first line says why it isn't coverage-guided.
 //!
 //! Whichever it ran, it stops when `--for` runs out, at the first counterexample, or on Ctrl-C, and never
 //! says a property passed: `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example ·
@@ -33,6 +36,7 @@ use crate::select::{self, Known};
 use crate::summary::{Report, thousands};
 use crate::{Answer, Environment, formats, reports, run};
 
+pub mod armed;
 pub mod binaries;
 pub mod guided;
 pub mod live;
@@ -131,15 +135,23 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         )));
     }
     let asked_reports = reports::asked(asked.line)?;
-    let plan = plan(asked, &known)?;
+    let mut plan = plan(asked, &known)?;
+    if let Some(cargo) = &cargo {
+        // On Rust, the wrapper adds coverage to the workspace's own crates, whatever `--cover` says.
+        plan.cover = crate_names(cargo);
+    }
     let started = proptastic_files::time::Instant::from_system(std::time::SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     // The first Ctrl-C stops the search, which says what it searched; a second ends it at once.
     tastic_terminal::catch_interrupts(true);
     let searched = match &cargo {
-        Some(cargo) => {
-            fixed_seed(&plan, asked).and_then(|()| binaries::search(&plan, cargo, asked))
-        }
+        Some(cargo) => match armed::search(&plan, cargo, asked) {
+            Ok(armed::Guided::Searched(searched)) => Ok(*searched),
+            Ok(armed::Guided::Rounds(why)) => {
+                fixed_seed(&plan, asked).and_then(|()| binaries::search(&plan, cargo, asked, &why))
+            }
+            Err(failure) => Err(failure),
+        },
         None => match guided::ready(&plan, host.as_ref(), asked) {
             Ok(workers) => guided::search(&plan, workers, asked),
             Err(why) => fixed_seed(&plan, asked)
@@ -192,6 +204,27 @@ fn plan<'a>(asked: &Asked<'_>, known: &'a [Known]) -> Result<Plan<'a>, Failure> 
         live: live::Style::asked(line.value("progress"), asked.environment),
         tab: live::tab(asked.environment),
     })
+}
+
+/// The names of the workspace's crates, a comma between, as `cover` holds them on Rust.
+fn crate_names(cargo: &proptastic_hosts::cargo::Cargo) -> String {
+    let names: Vec<&str> = cargo
+        .workspace
+        .packages
+        .iter()
+        .map(|package| package.name.as_str())
+        .collect();
+    names.join(",")
+}
+
+/// `cover`, its packages or crates as a person reads them: `com/example, org/x`.
+pub fn crates(cover: &str) -> String {
+    let each: Vec<&str> = cover
+        .split(',')
+        .map(|package| package.trim_end_matches('/'))
+        .filter(|package| !package.is_empty())
+        .collect();
+    each.join(", ")
 }
 
 /// `500ms`, `90s`, `30m`, `2h`, as the line has already checked it.
@@ -495,7 +528,7 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
             "{} of {} branches in {}",
             thousands(reached),
             thousands(loaded),
-            plan.cover.trim_end_matches('/').replace("/,", ", ")
+            crates(&plan.cover)
         ));
     }
     parts.push(match &searched.found {

@@ -153,7 +153,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
     ),
-    ("Mutex", Some("E14"), "what `lock(name)` returns"),
+    (
+        "Mutex",
+        Some("E14"),
+        "what `lock(name)` and `lock_of(name, value)` return",
+    ),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),
     (
         "Part",
@@ -199,6 +203,12 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Urls",
         Some("R8"),
         "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
+    ),
+    (
+        "Writes",
+        Some("R31"),
+        "a domain that says how its values are written, what `check` asks of a domain whose \
+         values aren't `SourceForm`s, and what `impl Writes<Version>` returns",
     ),
     // Modules.
     (
@@ -396,5 +406,9 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R29",
         "src/property/tests/written.rs#a_value_keeps_its_form_inside_a_struct_and_a_list",
+    ),
+    (
+        "R31",
+        "tests/report.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
     ),
 ];

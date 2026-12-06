@@ -80,6 +80,11 @@ pub trait Host {
     fn runs(&self, _property: &Property, _built: &[String]) -> bool {
         true
     }
+    /// The test binary `property` runs in, by the name [`Host::built`] gives it, for a host that
+    /// builds its tests apart: none where the host has no such name for it.
+    fn binary<'a>(&self, _property: &'a Property) -> Option<&'a str> {
+        None
+    }
     /// Whether `property` can run alone, by [`Host::only`]: each can, but one the host has no
     /// name for.
     fn alone(&self, _property: &Property) -> bool {

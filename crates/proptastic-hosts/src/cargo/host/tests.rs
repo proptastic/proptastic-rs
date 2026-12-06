@@ -12,6 +12,7 @@ fn workspace(root: &Path) -> Workspace {
             .map(|name| Package {
                 name: name.to_string(),
                 dir: root.join(name),
+                targets: Vec::new(),
             })
             .to_vec(),
     }
@@ -80,6 +81,7 @@ fn the_members_in_a_directory_of_several_are_those_under_it() {
         workspace.packages.push(Package {
             name: name.to_string(),
             dir: root.join(dir),
+            targets: Vec::new(),
         });
     }
     let crates = Cargo::at(workspace, &root.join("crates"), None);
@@ -173,6 +175,17 @@ fn a_property_runs_when_it_has_a_path_and_its_binary_was_built() {
     ));
     assert!(!cargo.runs(&property("bank keeps", "bank"), &built));
     assert!(!cargo.runs(&property("keeps", "bank::transfers"), &built));
+}
+
+#[test]
+fn a_property_s_binary_is_the_binary_id_its_id_starts_with() {
+    let cargo = cargo("", None);
+    let tested = property(
+        "time::tests properties::reads_back",
+        "time::tests properties",
+    );
+    assert_eq!(cargo.binary(&tested), Some("time::tests"));
+    assert_eq!(cargo.binary(&property("dates", "time::tests")), None);
 }
 
 /// A fresh workspace on disk of `bank` and `teller`.
@@ -347,6 +360,39 @@ fn a_pin_compiles_its_propertys_binary_alone_or_every_one_in_scope() {
 }
 
 #[test]
+fn fuzz_builds_its_properties_binaries_in_a_target_directory_of_its_own() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let transfers = property("bank::transfers keeps", "bank::transfers");
+    let total = property("teller::bin/teller tests::total", "teller::bin/teller");
+    let named = property("totals", "bank");
+    let covered = Path::new("/w/target/proptastic/fuzz");
+    let build = [
+        "--features".to_string(),
+        "x".to_string(),
+        "--".to_string(),
+        "--ignored".to_string(),
+    ];
+    let built = cargo("", None).covered_binaries(
+        &[(&module, &transfers), (&module, &total), (&module, &named)],
+        covered,
+        &build,
+    );
+    assert_eq!(built.program, ["cargo"]);
+    assert_eq!(built.dir, PathBuf::from("/w"));
+    assert_eq!(
+        args(&built),
+        "test --no-run --no-fail-fast --message-format=json-render-diagnostics -p bank -p teller \
+         --test transfers --bin teller --features x --target-dir /w/target/proptastic/fuzz"
+    );
+    let none = cargo("teller", None).covered_binaries(&[(&module, &named)], covered, &[]);
+    assert_eq!(
+        args(&none),
+        "test --no-run --no-fail-fast --message-format=json-render-diagnostics -p teller \
+         --target-dir /w/target/proptastic/fuzz"
+    );
+}
+
+#[test]
 fn a_propertys_tests_run_in_its_packages_directory() {
     let root = PathBuf::from("/w");
     let shared = module(&root, root.join("target/proptastic"));
@@ -400,7 +446,13 @@ fn a_binary_with_a_property_added_runs_whole_beside_those_chosen() {
 #[test]
 fn a_members_changed_source_with_a_property_is_its_binary_to_run_whole() {
     let root = on_disk();
-    let cargo = Cargo::at(workspace(&root), &root, None);
+    let mut workspace = workspace(&root);
+    workspace.packages[1].targets.push(crate::cargo::Target {
+        kind: "test".to_string(),
+        name: "receipts".to_string(),
+        root: root.join("teller/tests/receipts.rs"),
+    });
+    let cargo = Cargo::at(workspace, &root, None);
     let since = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
     std::fs::create_dir_all(root.join("teller/tests")).unwrap();
     std::fs::write(

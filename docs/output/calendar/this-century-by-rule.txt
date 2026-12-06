@@ -1,0 +1,2 @@
+model Calendar.is_leap's outcome century (a multiple of 100, not of 400) never came up in 1,000 tries (seed 0x5eed), so following it said nothing of that case: widen the domains, or say why it can't with .unreachable("century", "…")
+  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test calendar -- --exact this_century_by_rule

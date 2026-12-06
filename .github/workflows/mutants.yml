@@ -38,11 +38,14 @@ env:
   CARGO_TERM_COLOR: always
   MUTASTIC_NATIVE_VERSION: 1.5.0
 
-# A pull request's new push cancels the run for its last one, which no one will read. Every other
-# run has a group of its own, so a run of the merge queue or main is never cancelled, nor kept
-# waiting behind another.
+# A pull request's new push cancels the run for its last one, which no one will read. A merge
+# queue entry has a group of its own, so it is never cancelled nor kept waiting. The whole runs of
+# a branch (main's pushes, the nightly run, a run by hand) share one group: one runs, and only the
+# newest waits behind it, as a newer one checks everything the older would have. Each push to
+# main starting its own whole run held a dozen hour-long jobs at once, and the organisation's
+# other runs queued behind them.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'merge_group' && format('queue-{0}', github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

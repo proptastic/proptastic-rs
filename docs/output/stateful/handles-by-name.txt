@@ -1,0 +1,13 @@
+invariant "money is conserved" broke after step 5: transfer(account1, account1, 1)
+
+a_step_by_name_takes_the_same_reference failed on example 1 of 1
+  steps:
+    1. let account1 = open()
+    2. deposit(account1, 1)
+    3. let account2 = open()
+    4. close(account2)
+    5. transfer(account1, account1, 1)    ← holds 2, should hold 1
+  failed at:
+    docs/tests/stateful.rs:279:14
+  saved:
+    target/proptastic/events/docs__stateful_made_built__a_step_by_name_takes_the_same_reference-76f374c8.json

@@ -64,6 +64,60 @@ fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing
 }
 
 #[test]
+fn a_property_whose_binary_the_build_didnt_make_is_said_so_and_not_gone() {
+    let time = |path: &str| {
+        (
+            format!("time::integration {path}"),
+            "time::integration".to_string(),
+        )
+    };
+    let two = [time("properties::a"), time("properties::b")];
+    let built = ["time".to_string(), "time::tests".to_string()];
+    let warning = unmade(&two, &built);
+    assert_eq!(
+        warning,
+        "time::integration properties::a and time::integration properties::b didn't run: the \
+         manifest names their test binary time::integration, and the build made none by that \
+         name, only time and time::tests."
+    );
+    let report = Report {
+        missing: vec![
+            two[0].0.clone(),
+            two[1].0.clone(),
+            "hexyl tests::gone".into(),
+        ],
+        unmade: vec![two[0].0.clone(), two[1].0.clone()],
+        warnings: vec![warning.clone()],
+        ran: "cargo test".into(),
+        ..Report::default()
+    };
+    assert_eq!(
+        render(&report, Style::default()),
+        format!(
+            " Properties  none ran\n        Ran  cargo test\n\n ! {warning}\n\n ! didn't run: \
+             hexyl tests::gone. The manifest has it, but the build ran no test by that name: if \
+             it's gone or renamed, delete the manifest, properties.json, and run again to \
+             register the properties afresh.\n"
+        )
+    );
+    let apart = [
+        time("a"),
+        ("hexyl tests::b".into(), "hexyl::bin/hexyl".into()),
+    ];
+    assert_eq!(
+        unmade(&apart[..1], &[]),
+        "time::integration a didn't run: the manifest names its test binary time::integration, \
+         and the build made no test binary."
+    );
+    assert_eq!(
+        unmade(&apart, &built[..1]),
+        "time::integration a and hexyl tests::b didn't run: the manifest names their test \
+         binaries time::integration and hexyl::bin/hexyl, and the build made none by those \
+         names, only time."
+    );
+}
+
+#[test]
 fn a_count_has_its_thousands_separated() {
     assert_eq!(thousands(0u64), "0");
     assert_eq!(thousands(999u64), "999");

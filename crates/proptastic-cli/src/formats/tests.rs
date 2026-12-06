@@ -109,3 +109,21 @@ fn a_token_is_eight_hex_digits_the_data_doesnt_hold() {
     assert!(token.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(super::token(&token), token);
 }
+
+#[test]
+fn an_agent_is_told_once_of_a_property_whose_binary_wasnt_made() {
+    let report = Report {
+        ran: "cargo test".into(),
+        missing: vec!["time::integration a".into(), "bank gone".into()],
+        unmade: vec!["time::integration a".into()],
+        warnings: vec!["time::integration a didn't run: the build made no test binary.".into()],
+        ..Report::default()
+    };
+    assert_eq!(
+        notes(&report),
+        [
+            "time::integration a didn't run: the build made no test binary.",
+            "didn't run, though the manifest has them: bank gone",
+        ]
+    );
+}

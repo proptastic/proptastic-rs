@@ -11,15 +11,21 @@ use proptastic_files::escaping;
 
 use crate::form::Form;
 
+pub(crate) mod by_domain;
 mod standard;
 pub(crate) mod written;
 
-/// A value a failure can write: for people, and as the Rust source that builds it. Every value a
-/// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
-/// or an enum one, written as its literal, `Order { held: 0_i64, … }` or `Side::Buy`.
+/// A value a failure can write: for people, and as the Rust source that builds it. proptastic's
+/// own types are, and `#[derive(SourceForm)]` makes a struct or an enum one, written as its
+/// literal, `Order { held: 0_i64, … }` or `Side::Buy`.
 ///
 /// `impl SourceForm for Opaque {}` says a type has no source form: the failure shows it by its
 /// `Debug`, and pins the seed instead, `pin it: .seed(0x…)  // no source form for this input`.
+///
+/// Another crate's type can't be one, as the orphan rule keeps a test crate from implementing a
+/// trait of proptastic's for it: its domain says how to write it instead,
+/// [`.written_as(…)`](crate::Domain::written_as), and a property over it asks only that it's
+/// `Debug` ([`Writes`](crate::Writes), decision 127). A newtype of your own still works.
 ///
 /// ```
 /// use proptastic::{Form, SourceForm};
@@ -45,7 +51,7 @@ pub trait SourceForm: Debug {
     /// one did, else its [`source_form`](SourceForm::source_form) (decision 95).
     #[doc(hidden)]
     fn pinned(&self) -> Option<Form> {
-        match written::noted(std::any::type_name::<Self>(), || self.shown()) {
+        match written::noted(std::any::type_name::<Self>(), || format!("{self:?}")) {
             Some(source) => source,
             None => self.source_form(),
         }
@@ -456,7 +462,7 @@ fn entry_sources<'a, K: SourceForm + 'a, V: SourceForm + 'a>(
 }
 
 /// `Kind::new()` when empty, else `Kind::from([…])`.
-fn set_source(kind: &str, items: Vec<Form>) -> Option<Form> {
+pub(crate) fn set_source(kind: &str, items: Vec<Form>) -> Option<Form> {
     Some(if items.is_empty() {
         Form::text(format!("{kind}::new()"))
     } else {
@@ -489,7 +495,7 @@ fn entries_in_order<K: SourceForm, V: SourceForm, S>(map: &HashMap<K, V, S>) -> 
 
 /// `a` against `b` as a person orders them: runs of digits by their value, so `2` comes before
 /// `10`, and the rest character by character.
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+pub(crate) fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut a, mut b) = (a, b);
     loop {
         let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
@@ -557,7 +563,7 @@ tuples!(
 );
 
 /// `(a, b)`, or `(a,)` for a tuple of one.
-fn tuple(parts: Vec<Form>) -> Form {
+pub(crate) fn tuple(parts: Vec<Form>) -> Form {
     let close = if parts.len() == 1 { ",)" } else { ")" };
     Form::call("(", parts, close)
 }

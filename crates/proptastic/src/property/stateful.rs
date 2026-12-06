@@ -5,7 +5,7 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use super::Property;
+use super::{Chain, Property};
 use crate::following::Floor;
 use crate::how_sure;
 use crate::run::Example;
@@ -78,12 +78,9 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(spec.following(&settings, unreachable)?);
         let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
-        let property = Self {
-            stateful: true,
-            ..self
-        };
+        self.stateful = true;
         let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
-        let random = property.ran_with(Ok(settings), Armed::taken, |run| steps.play(run), floor)?;
+        let random = self.ran_with(Ok(settings), Armed::taken, |run| steps.play(run), floor)?;
         Ok(crate::colour::painted_if(
             colours,
             following.claim(random, explain, &how_sure::POINTED),
@@ -91,18 +88,15 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     }
 
     /// The stateful test run under `settings`: what it failed with, if it did.
-    pub(crate) fn played(self, settings: Result<Settings, String>) -> Result<(), String> {
+    pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
-        let property = Self {
-            stateful: true,
-            ..self
-        };
-        property.run(settings, |run| steps.play(run))
+        self.stateful = true;
+        self.run(settings, |run| steps.play(run))
     }
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.
     fn taken(&mut self) -> Self {
-        Self {
+        Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
             tries: self.tries,
@@ -114,6 +108,6 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
             at: self.at,
-        }
+        })
     }
 }

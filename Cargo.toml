@@ -13,7 +13,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-# Unreleased: the first release ships with proptastic's Java 1.0, and is numbered then.
+# Unreleased: the first release is 1.1.0, the CLI and the library together.
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"

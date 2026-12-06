@@ -1,0 +1,11 @@
+invariant "money is conserved" broke after step 3: transfer(account1, account1, 1)
+
+accounts_opened_as_needed_keep_the_books_pinned failed on example 1 of 1
+  steps:
+    1. let account1 = open()
+    2. deposit(account1, 1)
+    3. transfer(account1, account1, 1)    ← holds 2, should hold 1
+  failed at:
+    docs/tests/stateful.rs:231:14
+  saved:
+    target/proptastic/events/docs__stateful_made__accounts_opened_as_needed_keep_the_books_pinned-f680cae0.json

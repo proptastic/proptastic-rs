@@ -76,6 +76,19 @@ fn the_failures_are_the_quickstarts() {
                 seed: "0x5eed",
                 under: &[("NEXTEST_BINARY_ID", "sort::sort")],
             },
+            // proptastic.io shows it in a terminal's colours, and as a coding agent reads it.
+            Failing {
+                name: "coloured",
+                test: "sort_keeps_size",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_COLOR", "always")],
+            },
+            Failing {
+                name: "agent",
+                test: "sort_keeps_size",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_AGENT", "1")],
+            },
         ],
     );
 }

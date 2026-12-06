@@ -1,0 +1,19 @@
+deadlock: thread 1 holds Mutex made at races.rs:63, waits for Mutex made at races.rs:62; thread 2 holds Mutex made at races.rs:62, waits for Mutex made at races.rs:63
+
+a_deadlock_through_two_mutexes_is_found failed after 1 try (seed 0x1)
+  shrunk steps:
+    thread 1                                                thread 2
+    1. move_one(false)
+         locks Mutex made at races.rs:63
+         paused before it takes Mutex made at races.rs:62
+                                                            1. move_one(true)
+                                                                 locks Mutex made at races.rs:62
+                                                                 waits for Mutex made at races.rs:63
+         waits for Mutex made at races.rs:62
+  pin it:
+    .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_deadlock_through_two_mutexes_is_found
+  saved:
+    target/proptastic/events/docs__races_a_deadlock_through_two_mutexes_is_found-d46cf92c.json

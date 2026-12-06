@@ -136,6 +136,7 @@ name = "docs"
 version = "0.1.0"
 dependencies = [
  "proptastic",
+ "serde",
  "serde_json",
 ]
 
@@ -601,6 +602,7 @@ dependencies = [
  "proptastic-files",
  "proptastic-hosts",
  "proptastic-pin",
+ "proptastic-probes",
  "regex",
  "serde_json",
  "sha2",

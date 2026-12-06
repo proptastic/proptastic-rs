@@ -3,17 +3,21 @@
 //! binary of a member in scope with a source changed since that calls `for_all(`. libtest can't
 //! choose a test by its file, so its whole binary runs.
 //!
-//! A file's binary is the library's rule for it under cargo, from cargo's layout (the contract's
-//! `identity` binding, E2): `tests/<stem>.rs` or a file under `tests/<stem>/` is that integration
-//! test's, `examples/` and `benches/` likewise, `src/bin/<name>.rs` or a file under
-//! `src/bin/<name>/` that binary's, `src/main.rs` the package's own binary's, and any other file
-//! under `src` the library's, or the package's binary's when it has no library.
+//! A file's binaries are those of the package's targets, as `cargo metadata` says them, whose
+//! crate it's a source of: the target's root, or a file its `mod` lines reach, as the library
+//! tells a binary from a library of one name (the contract's decision 125). So `time`'s
+//! `tests/integration/properties.rs`, a module of `[[test]] name = "tests"` at
+//! `tests/integration/main.rs`, is `time::tests`'s, and a module shared by several tests is each
+//! one's. A file no crate is seen to reach, as through a `mod` inside an inline module, is the
+//! binaries' whose root is in the nearest directory above it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::Package;
+use proptastic_files::modules;
+
+use super::{Package, Target, binary_id};
 
 /// What a source that has a property calls.
 const CALL: &str = "for_all(";
@@ -30,17 +34,61 @@ pub fn changed(packages: &[&Package], since: SystemTime) -> Vec<String> {
         for place in PLACES {
             sources(&package.dir.join(place), since, &mut files);
         }
-        let found = files
-            .iter()
-            .filter_map(|file| file.strip_prefix(&package.dir).ok())
-            .map(|within| binary_of(package, within));
-        for binary in found {
+        let crates = crates(package);
+        for binary in files.iter().flat_map(|file| binaries_of(&crates, file)) {
             if !binaries.contains(&binary) {
                 binaries.push(binary);
             }
         }
     }
     binaries
+}
+
+/// A test binary of a package: its binary id, its crate's root, and the files its crate reaches.
+struct Crate {
+    binary: String,
+    root: PathBuf,
+    files: BTreeSet<PathBuf>,
+}
+
+/// The crates of `package`'s targets that cargo builds a test binary of: all but its build
+/// script.
+fn crates(package: &Package) -> Vec<Crate> {
+    let tested = |target: &&Target| target.kind != "custom-build";
+    package
+        .targets
+        .iter()
+        .filter(tested)
+        .map(|target| Crate {
+            binary: binary_id(&package.name, &target.kind, &target.name),
+            root: modules::normal(&target.root),
+            files: modules::reached(&target.root),
+        })
+        .collect()
+}
+
+/// The binary ids of the crates `file` is a source of, or, where none is seen to reach it, of
+/// those whose root is in the nearest directory above it.
+fn binaries_of(crates: &[Crate], file: &Path) -> Vec<String> {
+    let file = modules::normal(file);
+    let reaching: Vec<String> = crates
+        .iter()
+        .filter(|c| c.files.contains(&file))
+        .map(|c| c.binary.clone())
+        .collect();
+    if !reaching.is_empty() {
+        return reaching;
+    }
+    let depth = |c: &Crate| {
+        let dir = c.root.parent().filter(|dir| file.starts_with(dir))?;
+        Some(dir.components().count())
+    };
+    let nearest = crates.iter().filter_map(depth).max();
+    crates
+        .iter()
+        .filter(|c| nearest.is_some() && depth(c) == nearest)
+        .map(|c| c.binary.clone())
+        .collect()
 }
 
 /// The `.rs` files under `dir` changed since `since` and calling `for_all(`, kept in order.
@@ -64,103 +112,107 @@ fn sources(dir: &Path, since: SystemTime, found: &mut BTreeSet<PathBuf>) {
     }
 }
 
-/// The binary id of the test binary `file`, a path within `package`'s directory, is built into.
-pub(crate) fn binary_of(package: &Package, file: &Path) -> String {
-    let parts: Vec<String> = file
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    let name = &package.name;
-    let target = match parts.as_slice() {
-        ["tests", rest @ ..] => target_named(rest).map(str::to_string),
-        ["examples", rest @ ..] => target_named(rest).map(|stem| format!("example/{stem}")),
-        ["benches", rest @ ..] => target_named(rest).map(|stem| format!("bench/{stem}")),
-        ["src", "bin", rest @ ..] => target_named(rest).map(|stem| format!("bin/{stem}")),
-        ["src", "main.rs"] => Some(format!("bin/{name}")),
-        _ if package.dir.join("src").join("lib.rs").is_file() => None,
-        _ => Some(format!("bin/{name}")),
-    };
-    match target {
-        Some(target) => format!("{name}::{target}"),
-        None => name.clone(),
-    }
-}
-
-/// The target a file in `tests/`, `examples/`, `benches/` or `src/bin/` belongs to: `<name>.rs`'s,
-/// or the directory's it's under.
-fn target_named<'a>(rest: &[&'a str]) -> Option<&'a str> {
-    match rest {
-        [file] => file.strip_suffix(".rs"),
-        [dir, _, ..] => Some(dir),
-        [] => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A package `bank` in a directory of its own under the system's temporary one, with `files`.
-    fn package(name: &str, files: &[&str]) -> Package {
+    const PROPERTY: &str = "fn t() { for_all(0..9).check(|_| ()); }\n";
+
+    /// A package `bank` in a directory of its own under the system's temporary one, for the test
+    /// `case`, with each of `files`, a path and its text, and `targets`, each a kind, a name and
+    /// a root.
+    fn package(case: &str, files: &[(&str, &str)], targets: &[(&str, &str, &str)]) -> Package {
         let dir =
-            std::env::temp_dir().join(format!("proptastic-added-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("proptastic-added-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for file in files {
+        for (file, text) in files {
             let path = dir.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "fn main() {}\n").unwrap();
+            std::fs::write(path, text).unwrap();
         }
+        let targets = targets
+            .iter()
+            .map(|(kind, name, root)| Target {
+                kind: kind.to_string(),
+                name: name.to_string(),
+                root: dir.join(root),
+            })
+            .collect();
         Package {
             name: "bank".to_string(),
             dir,
+            targets,
         }
     }
 
+    /// The binaries `file`, within `package`, is built into.
+    fn binaries(package: &Package, file: &str) -> Vec<String> {
+        binaries_of(&crates(package), &package.dir.join(file))
+    }
+
     #[test]
-    fn a_file_is_its_binarys_by_cargos_layout() {
-        let bank = package("layout", &["src/lib.rs"]);
-        for (file, binary) in [
-            ("tests/transfers.rs", "bank::transfers"),
-            ("tests/integration/properties.rs", "bank::integration"),
-            ("examples/demo.rs", "bank::example/demo"),
-            ("benches/speed/main.rs", "bank::bench/speed"),
-            ("src/bin/teller.rs", "bank::bin/teller"),
-            ("src/bin/teller/receipt.rs", "bank::bin/teller"),
-            ("src/main.rs", "bank::bin/bank"),
-            ("src/account.rs", "bank"),
-            ("src/lib.rs", "bank"),
-        ] {
-            assert_eq!(binary_of(&bank, Path::new(file)), binary, "{file}");
-        }
-        let binary_only = package("binary", &["src/main.rs"]);
-        assert_eq!(
-            binary_of(&binary_only, Path::new("src/cli.rs")),
-            "bank::bin/bank"
+    fn a_file_is_the_binary_s_whose_crate_reaches_it() {
+        let bank = package(
+            "reached",
+            &[
+                ("src/lib.rs", "mod account;\n"),
+                ("src/account.rs", ""),
+                ("src/main.rs", "#[cfg(test)]\nmod tests;\n"),
+                ("src/tests.rs", ""),
+                ("src/notes.rs", ""),
+                ("tests/integration/main.rs", "mod properties;\n"),
+                ("tests/integration/properties.rs", ""),
+                ("tests/integration/stray/deep.rs", ""),
+                ("tests/transfers.rs", "mod common;\n"),
+                ("tests/fees.rs", "mod common;\n"),
+                ("tests/common/mod.rs", ""),
+                ("examples/demo.rs", ""),
+                ("build.rs", ""),
+            ],
+            &[
+                ("lib", "bank", "src/lib.rs"),
+                ("bin", "bank", "src/main.rs"),
+                ("test", "tests", "tests/integration/main.rs"),
+                ("test", "transfers", "tests/transfers.rs"),
+                ("test", "fees", "tests/fees.rs"),
+                ("example", "demo", "examples/demo.rs"),
+                ("custom-build", "build-script-build", "build.rs"),
+            ],
         );
+        for (file, expected) in [
+            ("src/account.rs", &["bank"][..]),
+            ("src/lib.rs", &["bank"]),
+            ("src/tests.rs", &["bank::bin/bank"]),
+            ("src/notes.rs", &["bank", "bank::bin/bank"]),
+            ("tests/integration/properties.rs", &["bank::tests"]),
+            ("tests/integration/stray/deep.rs", &["bank::tests"]),
+            ("tests/common/mod.rs", &["bank::transfers", "bank::fees"]),
+            ("examples/demo.rs", &["bank::example/demo"]),
+            ("elsewhere/x.rs", &[]),
+        ] {
+            assert_eq!(binaries(&bank, file), expected, "{file}");
+        }
         std::fs::remove_dir_all(&bank.dir).unwrap();
-        std::fs::remove_dir_all(&binary_only.dir).unwrap();
     }
 
     #[test]
     fn only_rust_files_changed_since_that_call_for_all_are_found() {
-        let bank = package("changed", &["src/lib.rs"]);
+        let bank = package(
+            "changed",
+            &[
+                ("src/lib.rs", "mod account;\n"),
+                ("tests/transfers.rs", PROPERTY),
+                ("tests/plain.rs", "fn t() { assert!(true); }\n"),
+                ("tests/notes.md", "for_all(…)\n"),
+                ("src/account.rs", PROPERTY),
+            ],
+            &[
+                ("lib", "bank", "src/lib.rs"),
+                ("test", "transfers", "tests/transfers.rs"),
+                ("test", "plain", "tests/plain.rs"),
+            ],
+        );
         let before = SystemTime::now() - std::time::Duration::from_secs(60);
-        let write = |file: &str, text: &str| {
-            let path = bank.dir.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        write(
-            "tests/transfers.rs",
-            "fn t() { for_all(0..9).check(|_| ()); }\n",
-        );
-        write("tests/plain.rs", "fn t() { assert!(true); }\n");
-        write("tests/notes.md", "for_all(…)\n");
-        write(
-            "src/account.rs",
-            "fn t() { for_all(0..9).check(|_| ()); }\n",
-        );
         let packages = [&bank];
         assert_eq!(changed(&packages, before), ["bank", "bank::transfers"]);
         assert!(
@@ -175,20 +227,22 @@ mod tests {
 
     #[test]
     fn a_binarys_files_in_a_directory_are_found_once_in_order() {
-        let bank = package("nested", &["src/lib.rs"]);
+        let bank = package(
+            "nested",
+            &[
+                ("tests/zeta.rs", PROPERTY),
+                ("tests/integration/main.rs", PROPERTY),
+                ("tests/integration/dates.rs", PROPERTY),
+                ("tests/alpha.rs", PROPERTY),
+                ("tests/notes/readme.txt", PROPERTY),
+            ],
+            &[
+                ("test", "zeta", "tests/zeta.rs"),
+                ("test", "integration", "tests/integration/main.rs"),
+                ("test", "alpha", "tests/alpha.rs"),
+            ],
+        );
         let before = SystemTime::now() - std::time::Duration::from_secs(60);
-        let property = "fn t() { for_all(0..9).check(|_| ()); }\n";
-        for file in [
-            "tests/zeta.rs",
-            "tests/integration/main.rs",
-            "tests/integration/dates.rs",
-            "tests/alpha.rs",
-            "tests/notes/readme.txt",
-        ] {
-            let path = bank.dir.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, property).unwrap();
-        }
         assert_eq!(
             changed(&[&bank], before),
             ["bank::alpha", "bank::integration", "bank::zeta"]
@@ -198,10 +252,12 @@ mod tests {
 
     #[test]
     fn a_file_changed_when_the_manifest_was_written_isnt_newer() {
-        let bank = package("same", &["src/lib.rs"]);
+        let bank = package(
+            "same",
+            &[("tests/transfers.rs", PROPERTY)],
+            &[("test", "transfers", "tests/transfers.rs")],
+        );
         let path = bank.dir.join("tests/transfers.rs");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "fn t() { for_all(0..9).check(|_| ()); }\n").unwrap();
         let written = path.metadata().unwrap().modified().unwrap();
         assert!(changed(&[&bank], written).is_empty());
         std::fs::remove_dir_all(&bank.dir).unwrap();

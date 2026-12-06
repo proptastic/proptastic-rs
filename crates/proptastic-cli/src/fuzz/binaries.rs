@@ -7,8 +7,9 @@
 //! and what fails goes into it. A process still running well past its share is stopped, and so is
 //! one running when Ctrl-C stops the search.
 //!
-//! cargo builds the binaries without the counters the coverage-guided search reads, so this search
-//! isn't coverage-guided, and its first line says so, and why.
+//! It runs where the coverage-guided search ([`super::armed`]) can't: the binaries built with
+//! coverage counters said `NOT-READY`, or the build with them failed. This search isn't
+//! coverage-guided, and its first line says so, and why.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -26,9 +27,6 @@ use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
 use crate::select;
 
-/// Why a search of a Rust project runs in rounds.
-pub const WHY: &str = "cargo test built the test binaries without coverage counters";
-
 /// How long a test binary may run past its share of a round, at least, to shrink what it found and
 /// write it, before it's stopped; one with a longer share may run as long again.
 pub const OVERRUN: Duration = Duration::from_secs(10);
@@ -44,17 +42,23 @@ struct Round {
 }
 
 /// A property chosen, and how its test binary runs it.
-struct Target<'a> {
-    module: &'a Module,
-    property: &'a Property,
-    invocation: Invocation,
+pub(super) struct Target<'a> {
+    pub(super) module: &'a Module,
+    pub(super) property: &'a Property,
+    pub(super) invocation: Invocation,
     /// Its binary id, `bank::transfers`.
-    binary: String,
+    pub(super) binary: String,
 }
 
-/// Searches `plan`'s properties by rounds of the test binaries `cargo` builds.
-pub fn search(plan: &Plan<'_>, cargo: &Cargo, asked: &Asked<'_>) -> Result<Searched, Failure> {
-    let note = format!("rounds of the test binaries{}{WHY}", super::NOT_GUIDED);
+/// Searches `plan`'s properties by rounds of the test binaries `cargo` builds, having said `why`
+/// it isn't coverage-guided.
+pub fn search(
+    plan: &Plan<'_>,
+    cargo: &Cargo,
+    asked: &Asked<'_>,
+    why: &str,
+) -> Result<Searched, Failure> {
+    let note = format!("rounds of the test binaries{}{why}", super::NOT_GUIDED);
     let streams = matches!(asked.said.format, "agent" | "jsonl");
     if !streams {
         let _ = writeln!(std::io::stderr(), "fuzz: {note}");
@@ -115,10 +119,22 @@ fn built<'a>(
         return Ok(None);
     }
     let binaries = cargo::binaries(&said, &cargo.workspace.packages);
+    targets(plan, cargo, &binaries, asked, searched).map(Some)
+}
+
+/// How each property chosen runs in its test binary among `binaries`; those cargo built none for
+/// are said in `searched`, and when none was built, that's the answer.
+pub(super) fn targets<'a>(
+    plan: &Plan<'a>,
+    cargo: &Cargo,
+    binaries: &[cargo::Binary],
+    asked: &Asked<'_>,
+    searched: &mut Searched,
+) -> Result<Vec<Target<'a>>, Failure> {
     let mut targets = Vec::new();
     let mut unbuilt = Vec::new();
     for (module, property) in &plan.chosen {
-        match target(module, property, cargo, &binaries) {
+        match target(module, property, cargo, binaries) {
             Some(target) => targets.push(target),
             None => unbuilt.push(property),
         }
@@ -133,7 +149,7 @@ fn built<'a>(
             select::listed(unbuilt.iter().map(|property| property.id.as_str()))
         ));
     }
-    Ok(Some(targets))
+    Ok(targets)
 }
 
 /// How `property`'s test binary, among `binaries`, runs it alone, in its package's directory; none
@@ -193,9 +209,11 @@ fn one_round(
             _ if tastic_terminal::stopping() => return Ok(true),
             Heard::Passed => index += 1,
             Heard::Silent if overran => {
-                searched
-                    .notes
-                    .push(overran_note(target, round.share, asked));
+                searched.notes.push(overran_note(
+                    target,
+                    round.share,
+                    &super::dir_word(asked.words),
+                ));
                 targets.remove(index);
             }
             Heard::Silent if !ran.passed() => {
@@ -249,23 +267,29 @@ fn ran(
 /// The variables `target`'s test binary runs with: a round's, and what cargo and nextest tell a
 /// test of its package and binary, so its id is the one the manifest has.
 fn variables(target: &Target<'_>, round: Round) -> Vec<Variable> {
+    let mut variables = rounds::variables(round.tries, round.share);
+    variables.extend(as_cargo_runs(target));
+    variables
+}
+
+/// What cargo and nextest tell a test of its package and binary, so its id is the one the manifest
+/// has.
+pub(super) fn as_cargo_runs(target: &Target<'_>) -> [Variable; 3] {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
     let (package, _) = cargo::target(&target.binary);
-    let mut variables = rounds::variables(round.tries, round.share);
-    variables.extend([
+    [
         set(
             "CARGO_MANIFEST_DIR",
             target.invocation.dir.display().to_string(),
         ),
         set("CARGO_PKG_NAME", package.to_string()),
         set("NEXTEST_BINARY_ID", target.binary.clone()),
-    ]);
-    variables
+    ]
 }
 
 /// `invocation`, a test binary's, as a person runs it from `here`: in its package's directory,
 /// the binary by its path from there.
-fn shown(invocation: &Invocation, here: &Path) -> String {
+pub(super) fn shown(invocation: &Invocation, here: &Path) -> String {
     let program = invocation.program.join(" ");
     let binary = super::shown(Path::new(&program), &invocation.dir);
     let words: Vec<String> = std::iter::once(binary)
@@ -284,8 +308,9 @@ fn shown(invocation: &Invocation, here: &Path) -> String {
     }
 }
 
-/// `target` ran past its share of a round, and was stopped.
-fn overran_note(target: &Target<'_>, share: Duration, asked: &Asked<'_>) -> String {
+/// `target` ran past its share of a round, and was stopped; `dir` is the directory as typed, after
+/// a command.
+pub(super) fn overran_note(target: &Target<'_>, share: Duration, dir: &str) -> String {
     let past = OVERRUN.max(share);
     format!(
         "{} ran {} past its share of a round, {}, so fuzz stopped it and searched it no more: a \
@@ -294,12 +319,12 @@ fn overran_note(target: &Target<'_>, share: Duration, asked: &Asked<'_>) -> Stri
         super::live::elapsed(past),
         super::live::elapsed(share),
         proptastic_hosts::quoted(&target.property.id),
-        super::dir_word(asked.words)
+        dir
     )
 }
 
 /// `property`'s test binary ran, and passed, and it said nothing.
-fn silent_note(property: &Property) -> String {
+pub(super) fn silent_note(property: &Property) -> String {
     format!(
         "{} didn't run when its test binary ran its test, so fuzz searched it no more: if it's \
          gone or renamed, run every test once to register the properties afresh.",
