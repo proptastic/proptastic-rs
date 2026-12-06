@@ -1,0 +1,8 @@
+incomplete failed: its coverage is incomplete after 6,400 tries (seed 0x5eed)
+  incomplete: "one in eleven" in 581 of 6,400 tries (9.08%), needs 10%
+     leaning: neither way yet; a call needs 1 in 1,000,000,000
+  ! more tries settle it, .tries(…), and so does drawing it more often: weighted(…), .edges(…),
+    average_size(…), or a share asked for that the tries clear
+
+  classify         tries
+  one in eleven      581    9.1%  █▉

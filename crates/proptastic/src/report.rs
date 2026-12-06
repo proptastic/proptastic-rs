@@ -137,20 +137,24 @@ impl Shown {
     }
 }
 
-/// A failure's report: its header, what it says under it, its `!` warnings, and the check's own
-/// message, which goes first.
+/// A failure's report: its header, what it says under it, its `!` warnings, the check's own
+/// message, which goes first, and what `classify` counted, which goes last.
 pub(crate) struct Report<'a> {
     pub header: String,
     pub said: Said<'a>,
     pub warnings: Vec<&'static str>,
     pub message: &'a str,
+    /// The `classify` table after a blank line, or nothing when no try was labelled.
+    pub statistics: String,
 }
 
 impl Report<'_> {
-    /// The block under the check's message, `saved` naming the event's file when it was written.
+    /// The block under the check's message, `saved` naming the event's file when it was written,
+    /// then the statistics.
     pub(crate) fn block(&self, saved: Option<&Path>, width: usize) -> String {
         let facts = self.said.facts(saved, width);
-        block(&self.header, &facts, &self.warnings, width)
+        let block = block(&self.header, &facts, &self.warnings, width);
+        format!("{block}{}", self.statistics)
     }
 }
 
