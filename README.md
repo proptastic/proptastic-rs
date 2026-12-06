@@ -52,8 +52,10 @@ which runs any of them.
 - **The Swift library** is planned.
 
 This command is written in Rust, but it isn't the Rust library. It picks the edition a project
-uses from its build files, so the same `proptastic run` works in each. In a Cargo or Swift project
-today, it says that edition isn't released yet. [Editions](https://docs.proptastic.io/editions/)
+uses from its build files, so the same `proptastic run` works in each. A Cargo project is read as
+its workspace, and one that doesn't depend on `proptastic` is told how to add it; running a Rust
+project's properties comes next. In a Swift project today, it says that edition isn't released
+yet. [Editions](https://docs.proptastic.io/editions/)
 says how far along each one is.
 
 ## Install

@@ -29,6 +29,7 @@ pub enum Code {
     Other,
     Internal,
     EditionNotReleased,
+    NoLibrary,
     WhichEdition,
     UnknownProperty,
     NoPropertyAt,
@@ -62,6 +63,7 @@ impl Code {
         Code::Other,
         Code::Internal,
         Code::EditionNotReleased,
+        Code::NoLibrary,
         Code::WhichEdition,
         Code::UnknownProperty,
         Code::NoPropertyAt,
@@ -94,6 +96,7 @@ impl Code {
             Code::Other => "other",
             Code::Internal => "internal",
             Code::EditionNotReleased => "edition-not-released",
+            Code::NoLibrary => "no-library",
             Code::WhichEdition => "which-edition",
             Code::UnknownProperty => "unknown-property",
             Code::NoPropertyAt => "no-property-at",
@@ -169,7 +172,14 @@ impl Failure {
     pub fn event(&self, edition: Option<&str>) -> Value {
         let help: Vec<Value> = family::help_among(
             &self.message,
-            &["proptastic ", "./gradlew ", "gradle ", "./mvnw ", "mvn "],
+            &[
+                "proptastic ",
+                "./gradlew ",
+                "gradle ",
+                "./mvnw ",
+                "mvn ",
+                "cargo ",
+            ],
         )
         .into_iter()
         .map(|command| {
