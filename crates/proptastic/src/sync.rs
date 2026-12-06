@@ -32,13 +32,14 @@
 //! unexpected_cfgs = { level = "warn", check-cfg = ["cfg(proptastic)"] }
 //! ```
 //!
-//! Without the cfg, steps on threads still switch before each step and each [`lock`]; with it,
-//! inside the code too. A shim can't name the field it guards, so a point is named by its place,
-//! `paused before it stores at counter.rs:12`, and a lock by where it was made, `Mutex made at
-//! bank.rs:9`, or by its name, given to [`lock`]. A lock a step panics holding is poisoned, as
-//! std's is, and the step's panic is its own failure, the interleaving saying which lock it
-//! poisoned. What has no shim here, a channel, a `Barrier`, a sleep, isn't seen: a thread blocked
-//! in one is said not to come back.
+//! Without the cfg, steps on threads still switch before each step and each lock taken from
+//! [`lock`] or [`lock_of`], as those are this module's own; with it, inside the code too. A shim
+//! can't name the field it guards, so a point is named by its place, `paused before it stores at
+//! counter.rs:12`, and a lock by where it was made, `Mutex made at bank.rs:9`, or by its name,
+//! given to [`lock`] or [`lock_of`]. A lock a step panics holding is poisoned, as std's is, and the
+//! step's panic is its own failure, the interleaving saying which lock it poisoned. What has no
+//! shim here, a channel, a `Barrier`, a sleep, isn't seen: a thread blocked in one is said not to
+//! come back.
 
 mod atomics;
 mod condvar;
@@ -66,7 +67,8 @@ use crate::threads::points::Ident;
 
 /// A lock named `name`, for the state of steps run on threads: `lock("account")`. Taking it is a
 /// point where proptastic may run another thread, and a failure names it, `waits for "account"`.
-/// Off a schedule it's a plain lock. A [`Mutex::new`] guarding a value is named by its place.
+/// Off a schedule it's a plain lock. It guards nothing: it's [`lock_of`]`(name, ())`, and a lock
+/// that guards a value is [`lock_of`]'s.
 ///
 /// ```
 /// use proptastic::lock;
@@ -76,11 +78,21 @@ use crate::threads::points::Ident;
 /// drop(held);
 /// ```
 pub fn lock(name: &str) -> Mutex<()> {
-    Mutex::named(Ident::given(name), ())
+    lock_of(name, ())
 }
 
-/// A lock named `name`, guarding `value`, as proptastic's own tests take one.
-#[cfg(test)]
-pub(crate) fn lock_of<T>(name: &str, value: T) -> Mutex<T> {
+/// A lock named `name`, guarding `value`, for the state of steps run on threads:
+/// `lock_of("balance", 100)`. It's a [`Mutex<T>`](Mutex) as [`Mutex::new`] makes, but a failure
+/// names it as [`lock`]'s, `waits for "balance"`, not by where it was made. Off a schedule it's a
+/// plain lock, and it's poisoned as std's is.
+///
+/// ```
+/// use proptastic::lock_of;
+///
+/// let balance = lock_of("balance", 100);
+/// *balance.lock().unwrap() -= 60;
+/// assert_eq!(balance.into_inner().unwrap(), 40);
+/// ```
+pub fn lock_of<T>(name: &str, value: T) -> Mutex<T> {
     Mutex::named(Ident::given(name), value)
 }
