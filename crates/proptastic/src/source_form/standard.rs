@@ -18,7 +18,7 @@ macro_rules! pointers {
     ($($pointer:ident),*) => {$(
         impl<T: SourceForm> SourceForm for $pointer<T> {
             fn source_form(&self) -> Option<Form> {
-                let inner = (**self).source_form()?;
+                let inner = (**self).pinned()?;
                 Some(Form::call(concat!(stringify!($pointer), "::new("), vec![inner], ")"))
             }
 
@@ -39,8 +39,8 @@ pointers!(Rc, Arc);
 impl<T: SourceForm, E: SourceForm> SourceForm for Result<T, E> {
     fn source_form(&self) -> Option<Form> {
         Some(match self {
-            Ok(value) => Form::call("Ok(", vec![value.source_form()?], ")"),
-            Err(error) => Form::call("Err(", vec![error.source_form()?], ")"),
+            Ok(value) => Form::call("Ok(", vec![value.pinned()?], ")"),
+            Err(error) => Form::call("Err(", vec![error.pinned()?], ")"),
         })
     }
 
@@ -62,7 +62,7 @@ impl<T: SourceForm, E: SourceForm> SourceForm for Result<T, E> {
 /// `[1_u8, 2_u8]`, shown `[1, 2]`.
 impl<T: SourceForm, const N: usize> SourceForm for [T; N] {
     fn source_form(&self) -> Option<Form> {
-        let items = self.iter().map(T::source_form).collect::<Option<_>>()?;
+        let items = self.iter().map(T::pinned).collect::<Option<_>>()?;
         Some(Form::call("[", items, "]"))
     }
 

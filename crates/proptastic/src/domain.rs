@@ -1,11 +1,12 @@
-//! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map` and
-//! `.edges`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
+//! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map`,
+//! `.edges` and `.written_as`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
 
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
-use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple};
+use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple, WrittenAs};
 use crate::explain::Apart;
+use crate::source_form::SourceForm;
 use crate::spans::Label;
 
 /// Draws values of `T` from a [`Source`]'s choices, laid out so that smaller choices draw simpler
@@ -59,6 +60,43 @@ pub trait Domain<T> {
         T: Clone + PartialEq,
     {
         Edges::new(self, values.into_iter().collect())
+    }
+
+    /// This domain, its values written in a pin line as `form` says, for a type proptastic can't
+    /// write itself, so a failure pins `.example(Cents::parse("7"))` rather than its seed. The text goes into the
+    /// pin line as it is, so make it compile where the test is; the counterexample line shows the
+    /// value as before (decision 95).
+    ///
+    /// A value keeps its form wherever it ends up: in a list or a struct another domain builds, or
+    /// returned unchanged by [`map`](Domain::map). Rust's values move, so a value is followed by its
+    /// type and how it's shown: a value `map` makes anew is shown otherwise, and has no form
+    /// unless its own domain says, `.map(f).written_as(…)`. Say it last, after
+    /// [`edges`](Domain::edges), so the edges are written too.
+    ///
+    /// It draws as this domain does, so no seed, corpus entry or shrink changes, and `form` is
+    /// called only when a pin line is written. A `form` that panics leaves the value with no
+    /// source form, and the pin line pins the seed.
+    ///
+    /// ```
+    /// use proptastic::{Domain, SourceForm, integers};
+    ///
+    /// #[derive(Debug)]
+    /// struct Cents(u64);
+    ///
+    /// impl SourceForm for Cents {}
+    ///
+    /// let prices = integers::<u64>()
+    ///     .at_most(1_000)
+    ///     .map(Cents)
+    ///     .written_as(|cents| format!("Cents::parse(\"{}\")", cents.0));
+    /// # let _ = prices;
+    /// ```
+    fn written_as<F: Fn(&T) -> String>(self, form: F) -> WrittenAs<Self, F>
+    where
+        Self: Sized,
+        T: SourceForm,
+    {
+        WrittenAs::new(self, form)
     }
 
     /// How much this domain weighs in a [`one_of`](crate::one_of): 1, unless

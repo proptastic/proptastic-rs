@@ -12,6 +12,7 @@ use proptastic_files::escaping;
 use crate::form::Form;
 
 mod standard;
+pub(crate) mod written;
 
 /// A value a failure can write: for people, and as the Rust source that builds it. Every value a
 /// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
@@ -38,6 +39,16 @@ pub trait SourceForm: Debug {
     /// The Rust source that builds this value, or `None` when it has none.
     fn source_form(&self) -> Option<Form> {
         None
+    }
+
+    /// The Rust source a pin line writes this value as: as its domain's `.written_as(…)` said, when
+    /// one did, else its [`source_form`](SourceForm::source_form) (decision 95).
+    #[doc(hidden)]
+    fn pinned(&self) -> Option<Form> {
+        match written::noted(std::any::type_name::<Self>(), || self.shown()) {
+            Some(source) => source,
+            None => self.source_form(),
+        }
     }
 
     /// The value as a failure shows it to people: numbers as written, `50`, strings quoted and
@@ -243,7 +254,7 @@ impl<T: SourceForm> SourceForm for Vec<T> {
 impl<T: SourceForm> SourceForm for Option<T> {
     fn source_form(&self) -> Option<Form> {
         match self {
-            Some(inner) => Some(Form::call("Some(", vec![inner.source_form()?], ")")),
+            Some(inner) => Some(Form::call("Some(", vec![inner.pinned()?], ")")),
             None => Some(Form::text("None")),
         }
     }
@@ -264,7 +275,7 @@ impl<T: SourceForm> SourceForm for Option<T> {
 
 impl<T: SourceForm> SourceForm for Box<T> {
     fn source_form(&self) -> Option<Form> {
-        Some(Form::call("Box::new(", vec![(**self).source_form()?], ")"))
+        Some(Form::call("Box::new(", vec![(**self).pinned()?], ")"))
     }
 
     fn shown(&self) -> Form {
@@ -358,7 +369,7 @@ fn byte_vec<T: SourceForm>(items: &[T]) -> Option<Form> {
 
 /// Each item's source, or `None` if any has none.
 fn sources<'a, T: SourceForm + 'a>(items: impl Iterator<Item = &'a T>) -> Option<Vec<Form>> {
-    items.map(T::source_form).collect()
+    items.map(T::pinned).collect()
 }
 
 /// Each entry's source as a pair, `(1_i64, true)`, or `None` if any part has none.
@@ -367,7 +378,7 @@ fn entry_sources<'a, K: SourceForm + 'a, V: SourceForm + 'a>(
 ) -> Option<Vec<Form>> {
     entries
         .map(|(key, value)| {
-            let pair = vec![key.source_form()?, value.source_form()?];
+            let pair = vec![key.pinned()?, value.pinned()?];
             Some(Form::call("(", pair, ")"))
         })
         .collect()
@@ -446,7 +457,7 @@ macro_rules! tuples {
     ($(($($part:ident $index:tt),+)),*) => {$(
         impl<$($part: SourceForm),+> SourceForm for ($($part,)+) {
             fn source_form(&self) -> Option<Form> {
-                let parts = vec![$(self.$index.source_form()?),+];
+                let parts = vec![$(self.$index.pinned()?),+];
                 Some(tuple(parts))
             }
 

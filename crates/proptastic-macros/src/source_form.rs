@@ -121,7 +121,7 @@ pub(crate) fn implemented(item: &Item) -> String {
          match self {{\n{unnamed}}}\n}}\n\
          }}\n",
         name = item.name,
-        source = arms(|shape| arm(shape, "source_form", "?")),
+        source = arms(|shape| arm(shape, "pinned", "?")),
         shown = arms(|shape| arm(shape, "shown", "")),
         unnamed = arms(unnamed_arm),
     )
@@ -305,7 +305,7 @@ mod tests {
         assert!(
             code.contains(
                 "Side::Limit(f0) => ::proptastic::Form::call(\"Side::Limit(\", \
-                 ::std::vec![::proptastic::SourceForm::source_form(f0)?], \")\"),"
+                 ::std::vec![::proptastic::SourceForm::pinned(f0)?], \")\"),"
             ),
             "{code}"
         );

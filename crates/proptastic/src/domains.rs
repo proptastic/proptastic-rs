@@ -18,7 +18,7 @@ mod whole;
 pub use crate::arbitrary::Any;
 pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
-pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, domain, domain_of};
+pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
 pub use doubles::{Doubles, Float, doubles, floats};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};

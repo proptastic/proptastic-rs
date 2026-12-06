@@ -158,6 +158,18 @@ fn bytes_long() {
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]
+fn written_as() {
+    // A value with no source form, written as its domain says: pinned as that, shown as before.
+    let opaque = integers::<u8>()
+        .map(Opaque)
+        .written_as(|opaque| format!("Opaque::parse(\"{}\")", opaque.0));
+    for_all(opaque)
+        .seed(0x5eed)
+        .check(|Opaque(n)| assert!(n > 200, "small"));
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
 fn byte_string() {
     // Named in full, so an import doesn't move the lines the cases above name.
     for_all(proptastic::bytes())
