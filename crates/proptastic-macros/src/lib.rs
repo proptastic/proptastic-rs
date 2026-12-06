@@ -1,5 +1,5 @@
-//! The derives and attributes `proptastic` re-exports: `#[derive(SourceForm)]` now, and
-//! `#[derive(Arbitrary)]` and `#[step_builder]` as their slices land. Users depend on
+//! The derives and attributes `proptastic` re-exports: `#[derive(SourceForm)]` and
+//! `#[derive(Arbitrary)]` now, and `#[step_builder]` as its slice lands. Users depend on
 //! `proptastic`, never on this crate.
 //!
 //! The derive reads the item straight from its tokens, with no parser crate, so it costs almost
@@ -9,10 +9,25 @@
 
 use proc_macro::{Delimiter, TokenStream, TokenTree};
 
+mod arbitrary;
 mod source_form;
 mod tree;
 
 use tree::{Delim, Tree};
+
+/// Derives `Arbitrary` for a struct or an enum: a struct drawn field by field in the order
+/// declared, each by its type, and an enum as a `one_of` of its variants in the order declared,
+/// the first the simplest, each as likely as another unless `#[proptastic(weighted = 3)]` on the
+/// variant says. Each of a struct's fields gets a token, an associated constant named as the
+/// field in upper snake case, `Trade::QUANTITY`, or `Pair::_0` by its place, with the field's
+/// visibility, for `any::<Trade>().with(Trade::QUANTITY, …)`. Each field's type must be
+/// `Arbitrary` too. A generic type isn't taken yet: write its `Arbitrary` by hand.
+#[proc_macro_derive(Arbitrary, attributes(proptastic))]
+pub fn derive_arbitrary(input: TokenStream) -> TokenStream {
+    let code = arbitrary::derive(&trees(input)).unwrap_or_else(|why| refused(&why));
+    // The code written is always Rust; were it not, the item would fail to compile anyway.
+    code.parse().unwrap_or_default()
+}
 
 /// Derives `SourceForm` for a struct or an enum: a value is written as the literal that builds
 /// it, `Order { held: 0_i64, quantity: 1_u32 }`, `Point(1_i64, 2_i64)` or `Side::Buy`, and shown

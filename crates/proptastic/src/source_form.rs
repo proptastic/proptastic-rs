@@ -9,6 +9,8 @@ use std::fmt::Debug;
 
 use crate::form::Form;
 
+mod standard;
+
 /// A value a failure can write: for people, and as the Rust source that builds it. Every value a
 /// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
 /// or an enum one, written as its literal, `Order { held: 0_i64, … }` or `Side::Buy`.
