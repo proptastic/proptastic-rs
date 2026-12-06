@@ -327,8 +327,9 @@ fn laid_out(help: &str, layout: &Value, [first, last]: [&str; 2]) {
 }
 
 /// The places an error case runs in, each made fresh: `{dir}`, a Java project, Gradle's; `{empty}`,
-/// a directory with no build in it or above it; `{rust}`, a Cargo.toml alone; `{both}`, a pom.xml
-/// beside a Cargo.toml; `{failing}`, a Gradle build whose wrapper fails before any test runs; and
+/// a directory with no build in it or above it; `{rust}`, a Cargo package that doesn't depend on
+/// proptastic; `{swift}`, a Package.swift alone; `{both}`, a pom.xml beside a package as `{rust}`'s;
+/// `{failing}`, a Gradle build whose wrapper fails before any test runs; and
 /// `{registered}`, a Gradle build whose manifest has one property.
 struct Places {
     root: PathBuf,
@@ -343,11 +344,18 @@ const MANIFEST: &str = r#"{"schema":"proptastic.manifest/v1","edition":"java","p
 ]}
 "#;
 
-const PLACES: [(&str, &[(&str, &str)]); 6] = [
+/// A package's manifest, naming it, with no dependencies.
+const PACKAGE: &str = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+
+const PLACES: [(&str, &[(&str, &str)]); 7] = [
     ("dir", &[("settings.gradle.kts", ""), ("gradlew", "")]),
     ("empty", &[]),
-    ("rust", &[("Cargo.toml", "")]),
-    ("both", &[("pom.xml", ""), ("Cargo.toml", "")]),
+    ("rust", &[("Cargo.toml", PACKAGE), ("src/lib.rs", "")]),
+    ("swift", &[("Package.swift", "")]),
+    (
+        "both",
+        &[("pom.xml", ""), ("Cargo.toml", PACKAGE), ("src/lib.rs", "")],
+    ),
     (
         "failing",
         &[("settings.gradle.kts", ""), ("gradlew", FAILING)],

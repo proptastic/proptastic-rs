@@ -16,10 +16,11 @@
 //!
 //! The rest is the contract's data, held against the library: the named alphabets, the types the
 //! `types` binding names and the scalars drawn by type, the schemas the files are written to, the
-//! conformance scenarios' reports, and the golden choices. The settings and the golden ids, corpus
-//! names and file names go through the library's own reader and store, which only its unit tests
-//! reach: `settings::tests::the_settings_read_the_contracts_variables` and `files::tests`'
-//! `each_golden_*` (the `goldenIds` binding, E23).
+//! conformance scenarios' reports, and the golden choices. The settings, the golden ids, corpus
+//! names and file names, and the golden identifiers go through the library's own reader, store and
+//! checks, which only its unit tests reach: `settings::tests::the_settings_read_the_contracts_variables`,
+//! `files::tests`' `each_golden_*` (the `goldenIds` binding, E23), and
+//! `domains::identifiers::tests::each_golden_identifier_is_its_body_and_its_check` (decision 98).
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
