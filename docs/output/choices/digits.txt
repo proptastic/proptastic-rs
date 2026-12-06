@@ -1,0 +1,8 @@
+10 isn't under 10
+
+digits_add_up_to_under_ten failed after 1 try (seed 0x5eed)
+  shrunk counterexample: [1, 9]
+                 pin it: .example(vec![1_u32, 9_u32])
+              failed at: docs/tests/choices.rs:19:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test choices -- --exact digits_add_up_to_under_ten
+                  saved: target/proptastic/events/docs__choices_digits_add_up_to_under_ten-7c56ef9a.json

@@ -1,0 +1,8 @@
+1000
+
+a_basket_costs_under_a_thousand failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: Basket { prices: [500, 500] }
+                 pin it: .seed(0x5eed)  // no source form for this input
+              failed at: docs/tests/reading.rs:51:25
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test reading -- --exact a_basket_costs_under_a_thousand
+                  saved: target/proptastic/events/docs__reading_a_basket_costs_under_a_thousand-8a8deddb.json
