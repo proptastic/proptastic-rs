@@ -280,6 +280,16 @@ fn a_command_names_a_property_by_its_header_when_that_is_its_alone() {
     header_is_anothers.1.method = "sums".into();
     let shadowed = vec![rust[2].clone(), header_is_anothers];
     assert_eq!(name_in(&shadowed, &shadowed[1].1), "teller::sums sums_up");
+    let mut by_id = rust[2].clone();
+    by_id.1.id = "sums".into();
+    let mut called_sums = rust[3].clone();
+    called_sums.1.method = "sums".into();
+    called_sums.1.id = "teller::sums sums".into();
+    let id_is_its_header = vec![by_id, called_sums];
+    assert_eq!(
+        name_in(&id_is_its_header, &id_is_its_header[1].1),
+        "teller::sums sums"
+    );
 }
 
 /// A Rust workspace on disk, `bank` and `teller` each with a `src/lib.rs`, and a property in each
@@ -320,6 +330,13 @@ fn a_rust_line_is_read_from_where_it_was_typed() {
     );
     assert_eq!(at(&root, "src/lib.rs:3").unwrap().len(), 2);
     assert_eq!(at(&root.join("nowhere"), "src/lib.rs:3").unwrap().len(), 2);
+    let gone = root.join("gone");
+    let unrooted = Rooted {
+        root: &gone,
+        cwd: &bank,
+    };
+    let read = chosen_in(&known, &[], &["src/lib.rs:3"], &[], Some(unrooted)).unwrap();
+    assert_eq!(read.len(), 2);
     assert_eq!(at(&root, "bank/src").unwrap_err().code, Code::NoPropertyAt);
     let typed = "src/lib.rs:4";
     let line = args(&format!("explain --at={typed}"));

@@ -801,7 +801,8 @@ fn corpus_keeps_a_rust_propertys_inputs_and_prunes_them_through_cargo() {
 }
 
 /// The stand-in's workspace made of `bank` and `teller`, its manifest holding `vault`, a property
-/// of `bank::transfers` named by its `.id(…)` alone, which no test's path names.
+/// of `bank::transfers` named by its `.id(…)` alone, which no test's path names, and `bank::transfers
+/// keeps`, whose function has the same name.
 fn named_by_id(name: &str) -> (PathBuf, String) {
     let (dir, path) = stand_in(name, "");
     let packages = ["bank", "teller"].map(|package| {
@@ -818,6 +819,7 @@ fn named_by_id(name: &str) -> (PathBuf, String) {
     });
     std::fs::write(dir.join("metadata.json"), metadata.to_string()).unwrap();
     let manifest = r#"{"schema":"proptastic.manifest/v1","edition":"rust","properties":[
+{"id":"bank::transfers keeps","class":"bank::transfers","method":"keeps","signature":"keeps","key":"bank::transfers keeps","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null},
 {"id":"vault","class":"bank::transfers","method":"keeps","signature":"keeps","key":"id.vault","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null}
 ]}
 "#;
@@ -843,27 +845,65 @@ fn a_rust_property_named_by_its_id_alone_is_explained_unrun_and_pruned_among_eve
     let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
     assert!(!ran.contains("test"), "{ran}");
 
-    let corpus = proptastic_files::corpus::dir(&dir.join("bank/.proptastic/corpus"), "id.vault");
-    std::fs::create_dir_all(&corpus).unwrap();
-    let choices = proptastic_files::choices::Choices::parse("1/9").unwrap();
-    proptastic_files::corpus::add(&corpus, &choices, "1", "0123456789abcdef").unwrap();
-    let orphan = dir.join("teller/.proptastic/corpus/old");
-    std::fs::create_dir_all(&orphan).unwrap();
+    let stale = |root: &str, key: &str| {
+        let corpus = proptastic_files::corpus::dir(&dir.join(root), key);
+        std::fs::create_dir_all(&corpus).unwrap();
+        let choices = proptastic_files::choices::Choices::parse("1/9").unwrap();
+        proptastic_files::corpus::add(&corpus, &choices, "1", "0123456789abcdef").unwrap();
+        corpus
+    };
+    let vault = stale("bank/.proptastic/corpus", "id.vault");
+    let keeps = stale("bank/.proptastic/corpus", "bank::transfers keeps");
+    let elsewhere = stale("teller/.proptastic/corpus", "id.vault");
+    std::fs::create_dir_all(dir.join("teller/.proptastic/corpus/old")).unwrap();
     let default = [("PATH", path.as_str()), ("PROPTASTIC_CORPUS", "")];
     let shown = answered(&proptastic(&dir, &["corpus"], &default), 0);
-    holds(&shown, "  keeps  1 input · 1 stale\n");
-    holds(&shown, "    old  0 inputs\n");
+    holds(&shown, "  bank::transfers keeps  1 input · 1 stale\n");
+    holds(&shown, "  vault                  1 input · 1 stale\n");
     holds(
         &shown,
-        "  Corpus  bank/.proptastic/corpus · teller/.proptastic/corpus\n",
+        "    old                0 inputs: renamed tests? give them .id(…)\n",
+    );
+    holds(
+        &shown,
+        "  Corpus  bank/.proptastic/corpus · teller/.proptastic/corpus\n    Kept  2 inputs kept \
+         for 2 properties · 2 stale · 2 orphans\n",
     );
     let pruned = answered(&proptastic(&dir, &["corpus", "--prune"], &default), 0);
     holds(
         &pruned,
-        "of the stale entries, 0 still decode and were re-keyed; 1 didn't, and was dropped.\n",
+        "of the stale entries, 0 still decode and were re-keyed; 2 didn't, and were dropped.\n",
     );
     let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
     holds(&ran, "test --no-fail-fast --workspace\n");
-    assert_eq!(entries(&corpus), Vec::<PathBuf>::new());
+    for gone in [&vault, &keeps] {
+        assert_eq!(entries(gone), Vec::<PathBuf>::new());
+    }
+    assert!(!elsewhere.exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn what_a_rust_projects_files_cant_tell_is_said() {
+    let (dir, path) = named_by_id("unreadable");
+    let on = [("PATH", path.as_str())];
+    let unknown = proptastic(&dir, &["explain", "vaults"], &on);
+    answered(&unknown, 2);
+    holds(
+        &text(&unknown.stderr),
+        "proptastic: there's no property vaults. There's one called vault.\n",
+    );
+    std::fs::write(dir.join("target/proptastic/events"), "").unwrap();
+    let unread = proptastic(&dir, &["explain", "vault"], &on);
+    answered(&unread, 2);
+    holds(&text(&unread.stderr), "proptastic: couldn't read ");
+    let file = dir.join("Cargo.toml").display().to_string();
+    let corpus = proptastic(
+        &dir,
+        &["corpus"],
+        &[("PATH", path.as_str()), ("PROPTASTIC_CORPUS", &file)],
+    );
+    answered(&corpus, 2);
+    holds(&text(&corpus.stderr), "proptastic: couldn't read ");
     std::fs::remove_dir_all(dir).ok();
 }
