@@ -502,6 +502,8 @@ mod tests {
         assert_eq!(listed(&padded, 2, 10), ["a, then x", "bbb,", "  then y"]);
         let row = pieces(&tried(&["ab", "cd"], "ef", false));
         assert_eq!(broken(&row, 12), ["ab, then cd,", "  then ef"]);
+        let wide = pieces(&tried(&["a wide step"], "x", false));
+        assert_eq!(broken(&wide, 3), ["a wide step,", "  then x"]);
         assert_eq!(broken(&row, 16), ["ab, then cd,", "  then ef"]);
         assert_eq!(broken(&row, 15), ["ab, then cd,", "  then ef"]);
         assert_eq!(broken(&row, 11), ["ab,", "  then cd,", "  then ef"]);
