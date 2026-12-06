@@ -1,13 +1,15 @@
-//! The domains proptastic draws from, and the types their functions return: numbers, sizes,
-//! collections, picks, and domains made from others. The functions themselves are at the crate's
+//! The domains proptastic draws from, and the types their functions return: numbers, strings,
+//! sizes, collections, picks, and domains made from others. The functions themselves are at the crate's
 //! root, `proptastic::integers`, as the contract's words.
 
+pub mod alphabets;
 mod collections;
 mod combinators;
 mod doubles;
 mod integers;
 mod picks;
 mod sizes;
+mod strings;
 mod whole;
 
 pub use crate::arbitrary::Any;
@@ -17,6 +19,8 @@ pub use doubles::{Doubles, Float, doubles, floats};
 pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
+pub use strings::{Alphabets, Strings, strings};
+pub(crate) use strings::{BOUND as CHARACTER_BOUND, EVERYDAY, char_at};
 
 // What `any::<T>()` draws its collections and enums by, as these domains draw theirs.
 pub(crate) use picks::drawn as picked;

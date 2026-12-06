@@ -94,8 +94,8 @@ pub use arbitrary::{Arbitrary, ByType, Field, Parts, any};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};
 pub use domains::{
-    at_least, at_most, booleans, domain, domain_of, doubles, elements, floats, greater_than,
-    integers, less_than, lists, maps, one_of, optionals, sets, weighted,
+    alphabets, at_least, at_most, booleans, domain, domain_of, doubles, elements, floats,
+    greater_than, integers, less_than, lists, maps, one_of, optionals, sets, strings, weighted,
 };
 #[doc(hidden)]
 pub use explain::Apart;

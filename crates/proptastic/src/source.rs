@@ -235,6 +235,22 @@ impl Source {
         self.record(value, bound)
     }
 
+    /// A choice in `0..=bound` drawn as [`choice`](Self::choice) draws one, but at random one of
+    /// `likely` with chance `p`, where it's at most `bound`: a domain's edge values, such as the
+    /// characters where text handling breaks.
+    pub(crate) fn choice_or(&mut self, bound: u64, likely: &[u64], p: f64) -> u64 {
+        let value = match &mut self.origin {
+            Origin::Random(random) => {
+                let edge = (!likely.is_empty() && random.unit() < p)
+                    .then(|| likely[random.up_to(likely.len() as u64 - 1) as usize])
+                    .filter(|&edge| edge <= bound);
+                edge.unwrap_or_else(|| leaning(random, bound))
+            }
+            Origin::Replay { choices, next } => replayed(choices, next, bound),
+        };
+        self.record(value, bound)
+    }
+
     /// A choice in `0..=bound`, `bound` as wide as it needs, kept as 64-bit choices, the most
     /// significant first (decision 87). Each choice's bound is `bound`'s own 64 bits at that place
     /// while every choice before it equals `bound`'s, else 2^64-1, so the choices' order is the

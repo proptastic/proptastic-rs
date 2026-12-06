@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]` and `#[derive(Arbitrary)]`; `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -190,10 +190,13 @@ rev here.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.
-- `shrink`: Java's shrinker, pass for pass (`delete`, `lower`, `gather`, `wide`), over `typed`
-  choices: each with its bound, the draws' `spans`, which a replay for the shrinker records, and,
-  where `.edges(…)` found an edge, the plain choices of the same value, so a counterexample is
-  ordered by its value (`simpler`), and a plain value that is an edge shrinks among the edges.
+- `shrink`: Java's shrinker, pass for pass (`delete`, `lower`, `gather`, `wide`, `everyday`), over
+  `typed` choices: each with its bound, the draws' `spans`, which a replay for the shrinker
+  records, and, where `.edges(…)` found an edge, the plain choices of the same value, so a
+  counterexample is ordered by its value (`simpler`), and a plain value that is an edge shrinks
+  among the edges. Fewer characters past printable ASCII come first, known by a character's bound
+  (decision 43), and `everyday` swaps one for as many `a`s as its UTF-8 bytes, as `len()` counts
+  them (E17).
 - `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
   header, then the counterexample, the pin line, `failed at` and `saved` (R6), keys right-aligned
   on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A closure's
@@ -229,8 +232,11 @@ rev here.
   0 outwards, 0, 1, -1, 2, -2…, by an unsigned key that keeps their order, so every width from
   `i8` to `u128` draws by one law; `integers` and `doubles` bound them by the words of decision 8;
   `sizes` reads `of_size(…)`; `collections` draws `Vec`, `HashSet`, `HashMap` and `Option`, a flag
-  before each element; `picks` has `booleans`, `elements`, `one_of` and `weighted`; `combinators`
-  the domains made from others, and `domain` and `domain_of` (R4).
+  before each element; `strings` draws `String`s, a flag before each character, each character
+  one choice, its place in strings' order (`characters`: printable ASCII, the controls, then the
+  rest), an alphabet's evenly, and `alphabets` names eight; `picks` has `booleans`, `elements`,
+  `one_of` and `weighted`; `combinators` the domains made from others, and `domain` and
+  `domain_of` (R4).
 - `arbitrary`: `Arbitrary` and `any::<T>()` (R5), each standard type drawn as its word draws it
   (`standard`, `collections`, the BTree kinds by type alone, D3), and a struct or an enum of
   yours by `#[derive(Arbitrary)]`, whose field tokens, `Trade::QUANTITY`, name a field for
@@ -255,7 +261,12 @@ file beside the old one and moves it into place, so a reader never sees half of 
   std's `File::lock` is past the library's MSRV.
 - `events`: each property's last event, `events/<name>.json`. An event is the CLI's run's when
   it started at or after the CLI started the host (`Event::started_since`), never by a file's
-  time. `write` writes one, `Event::line` as its line.
+  time. `write` writes one, `Event::line` as its line, what a reader can't see escaped.
+- `escaping`: which characters a value, a pin line or an event escapes (decisions 17 and 101),
+  from a table of Unicode 16.0.0's Cc, Cf, Cs, Co, Cn, Zl and Zp, never the toolchain's own
+  data. The table is written from Unicode's `DerivedGeneralCategory.txt`, kept in `unicode/`, by
+  `BLESS=1 cargo test -p proptastic-files escaping`, and the tests hold it to that file and the
+  contract's `escaping`.
 - `name`: the name of every file and folder named after a property, an event's, a
   counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
   (decision 90): safe on every system, and no other property's.

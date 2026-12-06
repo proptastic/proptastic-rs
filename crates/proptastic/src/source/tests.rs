@@ -230,6 +230,64 @@ fn a_replay_for_the_shrinker_keeps_each_draw_s_span() {
 }
 
 #[test]
+fn a_string_s_spans_are_the_contract_s() {
+    use crate::{domain_of, integers, maps, one_of, strings};
+    let whole = || integers::<i32>();
+    assert_eq!(
+        spanned(
+            maps(whole(), strings()),
+            "1/1 0/4294967295 1/1 1/1112063 0/1 0/1"
+        ),
+        (
+            "draw[0,6){map[0,6){entry[0,5){string[2,5){element[2,4)}}}}".into(),
+            6
+        )
+    );
+    assert_eq!(
+        spanned(strings(), "1/1 0/1112063 1/1 1/1112063 0/1"),
+        (
+            "draw[0,5){string[0,5){element[0,2) element[2,4)}}".into(),
+            5
+        )
+    );
+    let record = domain_of((whole(), strings()), |(n, text)| (n, text));
+    assert_eq!(
+        spanned(record, "3/4294967295 1/1 2/1112063 0/1"),
+        (
+            "draw[0,4){record[0,4){field[0,1) field[1,4){string[1,4){element[1,3)}}}}".into(),
+            4
+        )
+    );
+    assert_eq!(
+        spanned(
+            one_of((whole().map(|n| n.to_string()), strings())),
+            "1/1 0/1"
+        ),
+        ("draw[0,2){variant[0,2){string[1,2)}}".into(), 2)
+    );
+}
+
+#[test]
+fn an_edge_choice_is_drawn_at_random_where_it_s_within_the_bound() {
+    let mut always = Source::random(3);
+    let edges = (0..50).map(|_| always.choice_or(9, &[9], 1.0));
+    assert!(edges.into_iter().all(|edge| edge == 9));
+    let mut past = Source::random(3);
+    let drawn: Vec<u64> = (0..200).map(|_| past.choice_or(9, &[10], 1.0)).collect();
+    assert!(drawn.iter().all(|&n| n <= 9), "{drawn:?}");
+    assert!(drawn.iter().any(|&n| n < 9), "{drawn:?}");
+    let mut never = Source::random(3);
+    let plain: Vec<u64> = (0..200).map(|_| never.choice_or(1000, &[7], 0.0)).collect();
+    assert!(plain.iter().filter(|&&n| n == 7).count() < 10, "{plain:?}");
+    let mut none = Source::random(3);
+    assert!((0..20).all(|_| none.choice_or(0, &[], 1.0) == 0));
+    let mut replay = Source::replay(&parsed("5 12"));
+    assert_eq!(replay.choice_or(9, &[1], 1.0), 5);
+    assert_eq!(replay.choice_or(9, &[1], 1.0), 9);
+    assert_eq!(replay.choices().text(), "5/9 9/9");
+}
+
+#[test]
 fn each_span_ends_where_its_draw_does_inside_a_domain_of_your_own() {
     use crate::{booleans, domain, integers, lists, maps, one_of, optionals, sets};
     let digit = || integers::<u8>().at_most(9);
@@ -250,6 +308,19 @@ fn each_span_ends_where_its_draw_does_inside_a_domain_of_your_own() {
                 .into(),
             10
         )
+    );
+}
+
+#[test]
+fn a_string_s_span_ends_where_it_does_inside_a_domain_of_your_own() {
+    use crate::{domain, integers, strings};
+    let each = domain(|source: &mut Source| {
+        let text = source.draw(strings());
+        (text, source.draw(integers::<u8>()))
+    });
+    assert_eq!(
+        spanned(each, "1 0 0 5"),
+        ("draw[0,4){string[0,3){element[0,2)}}".into(), 4)
     );
 }
 

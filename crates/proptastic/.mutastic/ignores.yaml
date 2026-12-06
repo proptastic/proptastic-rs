@@ -194,3 +194,9 @@ ignores:
     code: 'if checked.insert(linearizer.history()) {'
     reason: 'Differs only in searching a history a run has already found to fit again: the search is deterministic, so it fits again, and only the time differs.'
     kind: equivalent
+  - id: m4c599ec6
+    at: 'source::Source::choice_or, line 244'
+    change: '`<` becomes `<=`'
+    code: 'let edge = (!likely.is_empty() && random.unit() < p)'
+    reason: 'Differs only when the unit drawn equals p exactly: for p = 0.25, one draw in 2^53, and no test can draw it on purpose, as flag''s and even_or''s.'
+    kind: equivalent
