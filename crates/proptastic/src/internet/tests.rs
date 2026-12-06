@@ -110,8 +110,6 @@ fn domains_are_host_names_within_their_length() {
             .any(|name| name.contains('-') && !name.contains("xn--"))
     );
     assert!(drawn.iter().any(|name| name.matches('.').count() == 3));
-    let mut before_top = drawn.iter().map(|name| name.rsplit('.').nth(1).unwrap());
-    assert!(before_top.any(|label| label != "a"));
     let tops = drawn.iter().map(|name| name.rsplit('.').next().unwrap());
     let tops: std::collections::BTreeSet<&str> = tops.collect();
     assert_eq!(tops.len(), TOP_LEVEL.len());
@@ -134,6 +132,11 @@ fn domains_take_the_top_level_domains_given() {
             .all(|name| name.ends_with(".test") || name.ends_with(&long))
     );
     assert!(drawn.iter().all(|name| name.len() <= MOST_HOST));
+    let mut before_top = drawn.iter().map(|name| name.rsplit('.').nth(1).unwrap());
+    assert!(
+        before_top.any(|label| label != "a"),
+        "a drawn label, not the stand-in"
+    );
 }
 
 #[test]
