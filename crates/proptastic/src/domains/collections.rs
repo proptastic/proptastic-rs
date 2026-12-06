@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use super::sizes::{MORE, Size, Sizing, sized};
-use crate::{Domain, IntoDomain, Source, assume};
+use crate::attempt::reject;
+use crate::spans::Label;
+use crate::{Domain, IntoDomain, Source};
 
 /// Lists of values drawn from `elements`, `Vec`s, shortest first: `lists(integers::<i32>())`,
 /// `lists(1..=6).of_size(at_most(5))`. Each element past the least is a choice of 1 then the
@@ -25,14 +27,21 @@ pub struct Lists<D> {
 }
 
 impl<T, D: Domain<T>> Domain<Vec<T>> for Lists<D> {
+    /// In a list's span, each element in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> Vec<T> {
+        let list = source.open(Label::List);
         let mut out = Vec::new();
         while out.len() < self.sizing.least {
-            out.push(self.elements.draw(source));
+            out.push(source.draw_in(Label::Element, &self.elements));
         }
-        while out.len() < self.sizing.most && source.flag(MORE) {
-            out.push(self.elements.draw(source));
+        while out.len() < self.sizing.most {
+            let flag = source.mark();
+            if !source.flag(MORE) {
+                break;
+            }
+            out.push(source.draw_in_at(Label::Element, flag, &self.elements));
         }
+        source.close(list);
         out
     }
 }
@@ -54,17 +63,24 @@ pub struct Sets<D> {
 }
 
 impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
+    /// In a set's span, each element in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> HashSet<T> {
+        let set = source.open(Label::Set);
         let mut out = HashSet::new();
         let mut drawn = 0;
         while out.len() < self.sizing.least {
-            give_up_past(drawn, self.sizing.least);
-            out.insert(self.elements.draw(source));
+            give_up_past(drawn, self.sizing.least, "sets(…)");
+            out.insert(source.draw_in(Label::Element, &self.elements));
             drawn += 1;
         }
-        while out.len() < self.sizing.most && source.flag(MORE) {
-            out.insert(self.elements.draw(source));
+        while out.len() < self.sizing.most {
+            let flag = source.mark();
+            if !source.flag(MORE) {
+                break;
+            }
+            out.insert(source.draw_in_at(Label::Element, flag, &self.elements));
         }
+        source.close(set);
         out
     }
 }
@@ -91,30 +107,40 @@ pub struct Maps<DK, DV> {
 }
 
 impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Maps<DK, DV> {
+    /// In a map's span, each entry in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> HashMap<K, V> {
+        let map = source.open(Label::Map);
         let mut out = HashMap::new();
         let mut drawn = 0;
         while out.len() < self.sizing.least {
-            give_up_past(drawn, self.sizing.least);
-            self.entry(source, &mut out);
+            give_up_past(drawn, self.sizing.least, "maps(…)");
+            self.entry(source, source.mark(), &mut out);
             drawn += 1;
         }
-        while out.len() < self.sizing.most && source.flag(MORE) {
-            self.entry(source, &mut out);
+        while out.len() < self.sizing.most {
+            let flag = source.mark();
+            if !source.flag(MORE) {
+                break;
+            }
+            self.entry(source, flag, &mut out);
         }
+        source.close(map);
         out
     }
 }
 
 impl<DK, DV> Maps<DK, DV> {
-    /// One entry: its key, then its value, kept unless the key is there already.
-    fn entry<K: Eq + Hash, V>(&self, source: &mut Source, out: &mut HashMap<K, V>)
+    /// One entry, its span from `from`: its flag, if it has one, then its key and its value, kept
+    /// unless the key is there already.
+    fn entry<K: Eq + Hash, V>(&self, source: &mut Source, from: usize, out: &mut HashMap<K, V>)
     where
         DK: Domain<K>,
         DV: Domain<V>,
     {
+        let entry = source.open_at(Label::Entry, from);
         let key = self.keys.draw(source);
         let value = self.values.draw(source);
+        source.close(entry);
         out.entry(key).or_insert(value);
     }
 }
@@ -122,9 +148,11 @@ impl<DK, DV> Maps<DK, DV> {
 sized!(Lists<D>, Sets<D>, Maps<DK, DV>);
 
 /// Discards the try once `drawn` values have failed to give `least` distinct ones (Java's 10 for
-/// each and 100 more).
-fn give_up_past(drawn: usize, least: usize) {
-    assume(drawn <= 10 * least + 100);
+/// each and 100 more), `by` the domain that couldn't.
+fn give_up_past(drawn: usize, least: usize, by: &'static str) {
+    if drawn > 10 * least + 100 {
+        reject(by);
+    }
 }
 
 /// `None` first, then `Some` of a value from `values`, three tries in four.
@@ -137,8 +165,12 @@ pub fn optionals<T, D: IntoDomain<T>>(values: D) -> Optionals<D::Domain> {
 pub struct Optionals<D>(D);
 
 impl<T, D: Domain<T>> Domain<Option<T>> for Optionals<D> {
+    /// In an optional's span: its flag, and the value, if any.
     fn draw(&self, source: &mut Source) -> Option<T> {
-        source.flag(0.75).then(|| self.0.draw(source))
+        let optional = source.open(Label::Optional);
+        let value = source.flag(0.75).then(|| self.0.draw(source));
+        source.close(optional);
+        value
     }
 }
 

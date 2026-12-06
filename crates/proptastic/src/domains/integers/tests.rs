@@ -188,3 +188,12 @@ fn at_random_a_wide_index_stays_within_its_bound() {
     let at_bound = drawn.iter().filter(|n| **n == bound).count();
     assert!((120..280).contains(&at_bound), "{at_bound}");
 }
+
+#[test]
+fn an_integer_s_plain_choices_draw_it() {
+    let digits = integers::<i8>().at_least(-5).at_most(3);
+    assert_eq!(digits.plain_choices(&-5), Some(vec![8]));
+    assert_eq!(digits.plain_choices(&2), Some(vec![3]));
+    assert_eq!(digits.plain_choices(&4), None);
+    assert_eq!(integers::<i128>().plain_choices(&0), Some(vec![0, 0]));
+}

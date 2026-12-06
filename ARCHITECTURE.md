@@ -119,9 +119,19 @@ rev here.
   run saved, which fails again or goes; the corpus entries, counted among the tries but in the
   `pr` profile or a replay; then the random tries, each drawn from a stream mixed from the seed and
   the test function's name (decision 12), a draw an entry already ran skipped; and the failure's
-  text, the assertion's message and the header (decision 13). A failure saves its input, adds it
-  to the corpus when `PROPTASTIC_CORPUS_RECORD` says, and writes its event; a pass writes its own,
-  with `howSure` (decision 61).
+  text, the assertion's message and the header (decision 13). With no tries asked for, as a
+  replay asks, no random try is drawn (decision 53). A failure is replayed and shrunk (`found`),
+  then saves the shrunk input, adds it to the corpus when `PROPTASTIC_CORPUS_RECORD` says, and
+  writes its event with the shrink steps; a pass writes its own, with `howSure` (decision 61).
+- `found`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
+  `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
+  at one place or with one message shape, or both returned `Err`s of one shape. `Found` is what
+  the run hands the report: the input drawn again, its choices, the shrunk and the original
+  failures, and the steps.
+- `shrink`: Java's shrinker, pass for pass (`delete`, `lower`, `gather`, `wide`), over `typed`
+  choices: each with its bound, the draws' `spans`, which a replay for the shrinker records, and,
+  where `.edges(…)` found an edge, the plain choices of the same value, so a counterexample is
+  ordered by its value (`simpler`), and a plain value that is an edge shrinks among the edges.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
@@ -135,8 +145,9 @@ rev here.
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
 - `attempt`: one try, its panic caught and kept quiet by one hook for the process that's quiet
-  only on a thread inside a try (RS1); `assume`'s discard, and `CheckResult`, which lets a check
-  return `()` or a `Result`.
+  only on a thread inside a try (RS1), which keeps where it panicked; a discard, saying what
+  discarded it (`assume`, `a filter`), and `CheckResult`, which lets a check return `()` or a
+  `Result`.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
   `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
   draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,

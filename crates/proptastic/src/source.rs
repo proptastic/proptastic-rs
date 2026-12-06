@@ -7,6 +7,9 @@
 
 use proptastic_files::choices::{Choice, Choices};
 
+use crate::attempt::caught;
+use crate::spans::{Label, Recorder};
+use crate::typed::{Forms, Typed};
 use crate::{Domain, IntoDomain};
 
 /// Where a try's choices come from.
@@ -22,6 +25,14 @@ enum Origin {
 pub struct Source {
     origin: Origin,
     drawn: Vec<Choice>,
+    /// Each draw's span, kept only on a replay the shrinker asks for.
+    spans: Option<Recorder>,
+    /// The draws that found an edge their domain's plain path also draws, and the plain choices.
+    plainly: Forms,
+    /// The draws whose plain path drew one of their domain's edges, and the edge's choices.
+    as_edges: Forms,
+    /// Whether this draws only to check what other choices draw, so says no forms of its own.
+    checking: bool,
 }
 
 impl Source {
@@ -40,10 +51,144 @@ impl Source {
         })
     }
 
+    /// Choices read back from `choices`, as [`replay`](Self::replay) reads them, keeping each
+    /// draw's span: what the shrinker's candidates are drawn from, so it can work on whole
+    /// elements and fields.
+    pub(crate) fn spanned(choices: &[Choice]) -> Self {
+        Self {
+            spans: Some(Recorder::default()),
+            ..Self::from(Origin::Replay {
+                choices: choices.to_vec(),
+                next: 0,
+            })
+        }
+    }
+
     fn from(origin: Origin) -> Self {
         Self {
             origin,
             drawn: Vec::new(),
+            spans: None,
+            plainly: Forms::default(),
+            as_edges: Forms::default(),
+            checking: false,
+        }
+    }
+
+    /// Where the next choice goes: the place a draw starts.
+    pub(crate) fn mark(&self) -> usize {
+        self.drawn.len()
+    }
+
+    /// Opens a span labelled `label` at the next choice, inside the span open now: what
+    /// [`close`](Self::close) ends. A source that keeps no spans gives none, which closes as
+    /// nothing.
+    pub(crate) fn open(&mut self, label: Label) -> Option<usize> {
+        self.open_at(label, self.mark())
+    }
+
+    /// Opens a span labelled `label` at `from`, a choice already drawn, such as the flag that said
+    /// an element follows.
+    pub(crate) fn open_at(&mut self, label: Label, from: usize) -> Option<usize> {
+        let spans = self.spans.as_mut()?;
+        Some(spans.open(label, from))
+    }
+
+    /// Ends `span`, which [`open`](Self::open) gave, after the last choice drawn.
+    pub(crate) fn close(&mut self, span: Option<usize>) {
+        let at = self.mark();
+        if let (Some(spans), Some(span)) = (self.spans.as_mut(), span) {
+            spans.close(span, at);
+        }
+    }
+
+    /// A value from `domain` in a span labelled `label`.
+    pub(crate) fn draw_in<T>(&mut self, label: Label, domain: &impl Domain<T>) -> T {
+        self.draw_in_at(label, self.mark(), domain)
+    }
+
+    /// A value from `domain` in a span labelled `label` from `from`, a choice already drawn.
+    pub(crate) fn draw_in_at<T>(
+        &mut self,
+        label: Label,
+        from: usize,
+        domain: &impl Domain<T>,
+    ) -> T {
+        let span = self.open_at(label, from);
+        let value = domain.draw(self);
+        self.close(span);
+        value
+    }
+
+    /// Says that `value`, an edge `domain` drew from `mark` on, is what its plain path draws from
+    /// `plain`: so shrinking orders it by that value, and can go on from there to a smaller one.
+    /// Checked by drawing it, so choices that draw anything else, or none, say nothing.
+    pub(crate) fn plainly<T: PartialEq>(
+        &mut self,
+        mark: usize,
+        domain: &impl Domain<T>,
+        value: &T,
+        plain: Option<Vec<u64>>,
+    ) {
+        if let Some(drawing) = self.drawing(domain, value, plain) {
+            let to = self.mark();
+            self.plainly.said(mark, to, drawing);
+        }
+    }
+
+    /// Says that `value`, which `domain`'s plain path drew from `mark` on, is one of its edges,
+    /// which `edge` draws: so shrinking can go on among the edges. Checked as
+    /// [`plainly`](Self::plainly) checks.
+    pub(crate) fn as_edge<T: PartialEq>(
+        &mut self,
+        mark: usize,
+        domain: &impl Domain<T>,
+        value: &T,
+        edge: Option<Vec<u64>>,
+    ) {
+        if let Some(drawing) = self.drawing(domain, value, edge) {
+            let to = self.mark();
+            self.as_edges.said(mark, to, drawing);
+        }
+    }
+
+    /// The choices `domain` draws `value` from, each with its bound, if `from` draws it; none
+    /// while this source is itself checking.
+    fn drawing<T: PartialEq>(
+        &self,
+        domain: &impl Domain<T>,
+        value: &T,
+        from: Option<Vec<u64>>,
+    ) -> Option<Vec<Choice>> {
+        let from = from.filter(|_| !self.checking)?;
+        let choices: Vec<Choice> = from
+            .into_iter()
+            .map(|value| Choice {
+                value,
+                bound: u64::MAX,
+            })
+            .collect();
+        let mut check = Self {
+            checking: true,
+            ..Self::from(Origin::Replay { choices, next: 0 })
+        };
+        let drawn = caught(|| domain.draw(&mut check)).ok()?;
+        (drawn == *value).then_some(check.drawn)
+    }
+
+    /// The choices drawn so far, with their spans, and the other ways the draws said to draw the
+    /// same values.
+    pub(crate) fn drawn(&self) -> Typed {
+        let end = self.mark();
+        Typed {
+            choices: self.drawn.clone(),
+            spans: self
+                .spans
+                .as_ref()
+                .map(|spans| spans.spans(end))
+                .unwrap_or_default(),
+            plain: self.plainly.replaced(&self.drawn),
+            as_edges: self.as_edges.replaced(&self.drawn),
         }
     }
 

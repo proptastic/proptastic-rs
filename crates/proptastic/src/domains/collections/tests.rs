@@ -68,14 +68,14 @@ fn a_set_that_can_t_reach_its_least_discards_the_try() {
         let mut source = Source::random(1);
         source.draw(&bits);
     });
-    assert_eq!(outcome, crate::attempt::Outcome::Discarded);
+    assert_eq!(outcome, crate::attempt::Outcome::Discarded("sets(…)"));
 }
 
 #[test]
 fn giving_up_comes_after_ten_draws_for_each_and_a_hundred_more() {
-    let reached = |drawn| crate::attempt::attempt(|| give_up_past(drawn, 2));
+    let reached = |drawn| crate::attempt::attempt(|| give_up_past(drawn, 2, "sets(…)"));
     assert_eq!(reached(120), crate::attempt::Outcome::Passed);
-    assert_eq!(reached(121), crate::attempt::Outcome::Discarded);
+    assert_eq!(reached(121), crate::attempt::Outcome::Discarded("sets(…)"));
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn a_map_draws_until_it_has_its_least() {
     let outcome = crate::attempt::attempt(|| {
         Source::random(2).draw(&three);
     });
-    assert_eq!(outcome, crate::attempt::Outcome::Discarded);
+    assert_eq!(outcome, crate::attempt::Outcome::Discarded("maps(…)"));
     let two = maps(booleans(), integers::<u8>()).of_size(2);
     let (map, text) = replayed(two, "0 4 0 5 1 6 1 1");
     assert_eq!(map, HashMap::from([(false, 4), (true, 6)]));

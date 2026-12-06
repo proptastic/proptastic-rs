@@ -1,4 +1,5 @@
 use super::*;
+use crate::IntoDomain;
 
 fn parsed(text: &str) -> Choices {
     Choices::parse(text).unwrap()
@@ -175,4 +176,137 @@ fn a_domain_draws_through_its_source() {
     }
     let mut source = Source::replay(&parsed("4/9 1/1"));
     assert_eq!(source.draw(&Pair), (4, true));
+}
+
+/// The spans `domain` records drawing `text` as a shrinker's replay, as their text, and how many
+/// choices it drew.
+fn spanned<T>(domain: impl IntoDomain<T>, text: &str) -> (String, usize) {
+    let mut source = Source::spanned(parsed(text).choices());
+    source.draw_in(Label::Draw, &domain.into_domain());
+    let drawn = source.drawn();
+    (drawn.spans.text(), drawn.choices.len())
+}
+
+#[test]
+fn a_replay_for_the_shrinker_keeps_each_draw_s_span() {
+    use crate::{booleans, integers, lists, maps, one_of, optionals, sets};
+    let digits = || integers::<u8>().at_most(9);
+    assert_eq!(
+        spanned(lists(digits()), "1 4 1 5 0"),
+        ("draw[0,5){list[0,5){element[0,2) element[2,4)}}".into(), 5)
+    );
+    assert_eq!(
+        spanned(lists(digits()).of_size(1..=2), "4 1 5"),
+        ("draw[0,3){list[0,3){element[0,1) element[1,3)}}".into(), 3)
+    );
+    assert_eq!(
+        spanned(sets(digits()).of_size(1..=2), "4 0"),
+        ("draw[0,2){set[0,2){element[0,1)}}".into(), 2)
+    );
+    assert_eq!(
+        spanned(maps(digits(), booleans()).of_size(1..=2), "4 1 1 5 0"),
+        ("draw[0,5){map[0,5){entry[0,2) entry[2,5)}}".into(), 5)
+    );
+    assert_eq!(
+        spanned(optionals(digits()), "1 3"),
+        ("draw[0,2){optional[0,2)}".into(), 2)
+    );
+    assert_eq!(
+        spanned(one_of((digits(), digits())), "1 3"),
+        ("draw[0,2){variant[0,2)}".into(), 2)
+    );
+    assert_eq!(
+        spanned((digits(), booleans()), "3 1"),
+        ("draw[0,2){record[0,2){field[0,1) field[1,2)}}".into(), 2)
+    );
+    let odd = digits().filter(|n| n % 2 == 1);
+    assert_eq!(
+        spanned(odd, "2 3"),
+        (
+            "draw[0,2){filter[0,2){attempt[0,1) attempt[1,2)}}".into(),
+            2
+        )
+    );
+}
+
+#[test]
+fn a_random_try_and_a_plain_replay_keep_no_spans() {
+    let list = crate::lists(crate::booleans());
+    let mut random = Source::random(3);
+    random.draw_in(Label::Draw, &list);
+    assert_eq!(random.drawn().spans.text(), "");
+    let mut replay = Source::replay(&parsed("1 1 0"));
+    replay.draw_in(Label::Draw, &list);
+    assert_eq!(replay.drawn().spans.text(), "");
+    assert_eq!(replay.drawn().choices, replay.choices().choices());
+}
+
+#[test]
+fn a_source_marks_where_the_next_choice_goes() {
+    let mut source = Source::replay(&parsed("3 4"));
+    assert_eq!(source.mark(), 0);
+    source.choice(9);
+    assert_eq!(source.mark(), 1);
+}
+
+/// Digits, drawn plainly as one choice, with 7 also an edge drawn as `9 9`.
+struct Sevens;
+
+impl Domain<u64> for Sevens {
+    fn draw(&self, source: &mut Source) -> u64 {
+        let mark = source.mark();
+        let first = source.choice(9);
+        if first < 9 {
+            source.as_edge(mark, self, &first, (first == 7).then(|| vec![9, 9]));
+            return first;
+        }
+        source.choice(9);
+        source.plainly(mark, self, &7, Some(vec![7]));
+        7
+    }
+}
+
+#[test]
+fn an_edge_says_its_plain_choices_and_a_plain_edge_its_edge_s() {
+    let mut edge = Source::replay(&parsed("9 9"));
+    assert_eq!(edge.draw(Sevens), 7);
+    let drawn = edge.drawn();
+    assert_eq!(Choices::from(drawn.plain.unwrap()).text(), "7/9");
+    assert_eq!(drawn.as_edges, None);
+    let mut plain = Source::replay(&parsed("7"));
+    plain.draw(Sevens);
+    let drawn = plain.drawn();
+    assert_eq!(Choices::from(drawn.as_edges.unwrap()).text(), "9/9 9/9");
+    assert_eq!(drawn.plain, None);
+    let mut other = Source::replay(&parsed("4"));
+    other.draw(Sevens);
+    assert_eq!((other.drawn().plain, other.drawn().as_edges), (None, None));
+}
+
+/// Digits whose edge 7 says choices that draw something else, or that can't be drawn.
+struct Wrong(Vec<u64>);
+
+impl Domain<u64> for Wrong {
+    fn draw(&self, source: &mut Source) -> u64 {
+        let mark = source.mark();
+        let digit = source.choice(9);
+        crate::assume(digit != 5);
+        source.plainly(mark, self, &digit, Some(self.0.clone()));
+        digit
+    }
+}
+
+#[test]
+fn a_form_is_said_only_when_its_choices_draw_the_same_value() {
+    let said = |wrong: Wrong| {
+        let mut source = Source::replay(&parsed("7"));
+        source.draw(wrong);
+        source
+            .drawn()
+            .plain
+            .map(|plain| Choices::from(plain).text().to_string())
+    };
+    assert_eq!(said(Wrong(vec![7])), Some("7/9".into()));
+    assert_eq!(said(Wrong(vec![6])), None);
+    assert_eq!(said(Wrong(vec![5])), None);
 }

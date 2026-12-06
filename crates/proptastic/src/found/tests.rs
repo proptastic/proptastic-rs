@@ -1,0 +1,255 @@
+use std::cell::Cell;
+use std::fmt::Debug;
+
+use super::*;
+use crate::{IntoDomain, integers, lists};
+
+/// How `check` fails on what `choices`, written as the files write them, draw from `domain`.
+fn failing<T, R: CheckResult>(
+    domain: &impl Domain<T>,
+    choices: &Choices,
+    check: &mut impl FnMut(T) -> R,
+) -> Failure {
+    match tried(&mut Source::replay(choices), domain, check) {
+        Outcome::Failed(failure) => failure,
+        other => panic!("{choices} must fail, not {other:?}"),
+    }
+}
+
+/// What `choices` shrink to under `domain`, for a check that fails where `fails` says, as one
+/// assertion, so every failure is the same bug.
+fn shrunk_from<T: Debug, D: IntoDomain<T>>(
+    domain: D,
+    choices: &str,
+    fails: impl Fn(&T) -> bool,
+) -> Found<T> {
+    let domain = domain.into_domain();
+    let mut check = |value: T| assert!(!fails(&value), "fails on {value:?}");
+    let choices = Choices::parse(choices).unwrap();
+    let failure = failing(&domain, &choices, &mut check);
+    shrunk(failure, &choices, true, &domain, &mut check)
+}
+
+/// What the first failing try of a few seeds shrinks to under `domain`.
+fn shrunk_at_random<T: Debug, D: IntoDomain<T>>(domain: D, fails: impl Fn(&T) -> bool) -> T {
+    let domain = domain.into_domain();
+    let mut check = |value: T| assert!(!fails(&value), "fails on {value:?}");
+    for seed in 0..1_000 {
+        let mut source = Source::random(seed);
+        if let Outcome::Failed(failure) = tried(&mut source, &domain, &mut check) {
+            let found = shrunk(failure, &source.choices(), true, &domain, &mut check);
+            return found.value.unwrap();
+        }
+    }
+    panic!("no try failed");
+}
+
+#[test]
+fn a_list_shrinks_to_the_smallest_that_fails() {
+    let numbers = lists(integers::<i32>());
+    assert_eq!(
+        shrunk_at_random(&numbers, |list| list.len() >= 3),
+        [0, 0, 0]
+    );
+    let big = |list: &Vec<i32>| list.iter().any(|&n| n >= 10);
+    assert_eq!(shrunk_at_random(&numbers, big), [10]);
+    let sorted = |list: &Vec<i32>| list.windows(2).all(|pair| pair[0] <= pair[1]);
+    assert_eq!(shrunk_at_random(&numbers, |list| !sorted(list)), [1, 0]);
+}
+
+#[test]
+fn integers_shrink_to_the_boundary() {
+    assert_eq!(shrunk_at_random(integers::<i64>(), |&n| n > 1000), 1001);
+    assert_eq!(shrunk_at_random(integers::<i64>(), |&n| n < -50), -51);
+    assert_eq!(shrunk_at_random(integers::<u8>(), |&n| n >= 200), 200);
+    let found = shrunk_from(integers::<u32>(), "4000000000", |&n| n > 7);
+    assert_eq!(found.value, Some(8));
+    assert_eq!(found.choices.text(), "8/4294967295");
+}
+
+#[test]
+fn both_parts_of_a_tuple_shrink() {
+    let pairs = (integers::<u32>(), integers::<u32>());
+    let found = shrunk_at_random(pairs, |&(a, b)| a > 10 && b > 20);
+    assert_eq!(found, (11, 21));
+}
+
+#[test]
+fn two_equal_choices_shrink_together() {
+    let pairs = (integers::<u32>(), integers::<u32>());
+    let found = shrunk_from(pairs, "900 900", |&(a, b)| a == b && a >= 7);
+    assert_eq!(found.value, Some((7, 7)));
+}
+
+#[test]
+fn a_later_lower_choice_swaps_ahead() {
+    let pairs = (integers::<u8>(), integers::<u8>());
+    let found = shrunk_from(pairs, "1 0", |&(a, b)| a + b == 1);
+    assert_eq!(found.value, Some((0, 1)));
+}
+
+#[test]
+fn a_filtered_value_shrinks_past_the_values_it_rejects() {
+    let even = integers::<u32>().filter(|n| n % 2 == 0);
+    let found = shrunk_from(&even, "300", |&n| n >= 100);
+    assert_eq!(found.value, Some(100));
+    assert_eq!(shrunk_at_random(&even, |&n| n >= 100), 100);
+}
+
+#[test]
+fn a_flat_map_shrinks_what_it_picks_and_what_that_draws() {
+    let rows = integers::<usize>()
+        .at_most(9)
+        .flat_map(|n| lists(integers::<u32>()).of_size(n));
+    let fails = |row: &Vec<u32>| row.len() >= 2 && row.iter().any(|&n| n >= 5);
+    assert_eq!(shrunk_at_random(rows, fails), [0, 5]);
+}
+
+#[test]
+fn a_sum_gathers_into_the_fewest_full_items() {
+    let items = lists(integers::<u32>().at_most(1000));
+    let found = shrunk_at_random(items, |items| items.iter().sum::<u32>() >= 3000);
+    assert_eq!(found, [1000, 1000, 1000]);
+}
+
+#[test]
+fn a_wide_value_shrinks_as_one_number() {
+    let past = (1_u128 << 64) + 5;
+    assert_eq!(
+        shrunk_at_random(integers::<u128>(), |&n| n > past),
+        past + 1
+    );
+    let below = -(1_i128 << 70);
+    assert_eq!(
+        shrunk_at_random(integers::<i128>(), |&n| n < below),
+        below - 1
+    );
+}
+
+#[test]
+fn an_edge_shrinks_among_the_edges_then_to_any_value() {
+    let years = || {
+        integers::<i32>()
+            .at_least(0)
+            .at_most(3000)
+            .edges([1900, 2000, 2100])
+    };
+    // 2000, found as an edge, shrinks to the least plain value that fails.
+    let found = shrunk_from(years(), "7 1", |&year| year >= 1950);
+    assert_eq!(found.value, Some(1950));
+    // 2100, found plainly, fails only where an edge is: it shrinks among the edges, to 1900, and
+    // is kept plainly drawn, as no edge is simpler.
+    let found = shrunk_from(years(), "0 2100", |&year| year == 1900 || year == 2100);
+    assert_eq!(found.value, Some(1900));
+    assert_eq!(found.choices.text(), "0/7 1900/3000");
+}
+
+#[test]
+fn shrinking_counts_its_steps() {
+    let found = shrunk_from(integers::<u32>(), "8", |&n| n >= 3);
+    // 8 to 4, then to 3.
+    assert_eq!((found.value, found.steps), (Some(3), 2));
+    assert!(found.shrunk);
+    let least = shrunk_from(integers::<u32>(), "3", |&n| n >= 3);
+    assert_eq!((least.steps, least.shrunk), (0, true));
+}
+
+#[test]
+fn a_smaller_input_that_fails_otherwise_isn_t_taken() {
+    let numbers = integers::<u32>().into_domain();
+    let mut check = |n: u32| {
+        assert!(n <= 1000, "too big: {n}");
+        assert!(n <= 10, "a different bug");
+    };
+    let choices = Choices::parse("5000").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    assert_eq!(found.value, Some(1001));
+    assert_eq!(found.failure.message, "too big: 1001");
+    assert_eq!(found.original.message, "too big: 5000");
+}
+
+#[test]
+fn with_shrinking_off_the_input_is_as_found() {
+    let numbers = integers::<u32>().into_domain();
+    let mut check = |n: u32| assert!(n < 3, "{n}");
+    let choices = Choices::parse("8/4294967295").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    let found = shrunk(failure.clone(), &choices, false, &numbers, &mut check);
+    assert_eq!((found.value, found.choices), (Some(8), choices));
+    assert_eq!((found.failure, found.original), (failure.clone(), failure));
+    assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, false));
+}
+
+#[test]
+fn an_input_that_passes_when_it_runs_again_is_flaky_and_not_shrunk() {
+    let numbers = integers::<u32>().into_domain();
+    let calls = Cell::new(0);
+    let mut check = |_: u32| calls.set(calls.get() + 1);
+    let choices = Choices::parse("8").unwrap();
+    let failure = Failure::returned("once".into());
+    let found = shrunk(failure.clone(), &choices, true, &numbers, &mut check);
+    assert_eq!(calls.get(), 1);
+    assert_eq!((found.value, found.failure), (Some(8), failure));
+    assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, true));
+}
+
+/// How many times the shrink of 9, failing from 5 up, checks 5, the last time as the shrunk input
+/// runs again.
+fn fives_checked() -> usize {
+    let numbers = integers::<u32>().into_domain();
+    let fives = Cell::new(0);
+    let mut check = |n: u32| {
+        fives.set(fives.get() + usize::from(n == 5));
+        assert!(n < 5, "{n}");
+    };
+    let choices = Choices::parse("9").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    assert_eq!(
+        shrunk(failure, &choices, true, &numbers, &mut check).value,
+        Some(5)
+    );
+    fives.get()
+}
+
+#[test]
+fn a_shrunk_input_that_doesn_t_fail_again_is_dropped_for_the_one_found() {
+    let numbers = integers::<u32>().into_domain();
+    let last = fives_checked();
+    let fives = Cell::new(0);
+    // As before, but 5 passes the last time it's checked.
+    let mut check = |n: u32| {
+        fives.set(fives.get() + usize::from(n == 5));
+        assert!(n < 5 || fives.get() == last, "{n}");
+    };
+    let choices = Choices::parse("9").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    assert_eq!(fives.get(), last);
+    assert_eq!((found.value, found.choices.text()), (Some(9), "9"));
+    assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, false));
+}
+
+#[test]
+fn a_replay_that_fails_otherwise_shrinks_from_the_input_found() {
+    let numbers = integers::<u32>().into_domain();
+    let calls = Cell::new(0);
+    // The replay fails another way; every run after it fails as the try did, from 3 up.
+    let mut check = |n: u32| {
+        calls.set(calls.get() + 1);
+        assert!(calls.get() != 2, "another way");
+        assert!(n < 3, "{n}");
+    };
+    let choices = Choices::parse("9").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    assert_eq!((found.value, found.shrunk), (Some(3), true));
+}
+
+#[test]
+fn an_input_that_can_t_be_drawn_again_has_no_value() {
+    let broken = crate::domain(|_: &mut Source| -> u32 { panic!("can't draw") });
+    let failure = Failure::returned("x".into());
+    let found = unshrunk(failure, &Choices::parse("4").unwrap(), &broken, false);
+    assert_eq!(found.value, None);
+}

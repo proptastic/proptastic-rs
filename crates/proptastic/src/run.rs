@@ -1,8 +1,10 @@
 //! One run of a property, in Java's order: stale corpus entries re-keyed, the pinned examples, the
 //! counterexample the last run saved, the property's line in the manifest, mutastic's record on a
 //! mutant's run, then the corpus entries and the random tries, each random try drawn from a stream
-//! keyed on the run's seed and the test's name. A failure saves its input, adds it to the corpus
-//! when that's asked, and writes its event; a pass writes its own ([`crate::files`]).
+//! keyed on the run's seed and the test's name. A failure is replayed once and shrunk
+//! ([`crate::found`]), then saves the shrunk input, adds it to the corpus when that's asked, and
+//! writes its event; a pass writes its own ([`crate::files`]). With no tries asked for, as a replay
+//! asks (decision 53), no random try is drawn.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
@@ -12,12 +14,14 @@ use proptastic_files::corpus::{Against, Entry};
 use proptastic_files::events::{self, Event, Failed, HowSure, Passed, Stamp};
 use proptastic_files::manifest::{self, Edition, Seeded};
 
-use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
 use crate::files::{Files, run_stamp, written};
+use crate::found::{Found, shrunk};
 use crate::identity::Identity;
 use crate::property::fresh_seed;
 use crate::settings::{Profile, Settings};
 use crate::source::{SplitMix64, mixed};
+use crate::spans::Label;
 use crate::{Domain, Source};
 
 /// At most this many discarded tries per try asked for before the property gives up.
@@ -25,6 +29,11 @@ const DISCARDS_PER_TRY: u32 = 10;
 
 /// Mixed into the run's seed for its random stream.
 const STREAM: u64 = 0x012E_7177;
+
+/// What a flaky failure warns, as Java's does.
+const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
+                     the input:\n    time, shared state, threads or iteration order. A pinned \
+                     example will be flaky too.";
 
 /// An input pinned with `.example(…)`, and where it came from if `.via(…)` said.
 pub(crate) struct Example<T> {
@@ -60,28 +69,29 @@ impl Seeding {
 }
 
 /// The tries so far: those that passed, corpus entries among them; the corpus entries run; those
-/// an assumption discarded; and the random draws a corpus entry had already run.
+/// an assumption or a domain discarded, and how many each discarded; and the random draws a corpus
+/// entry had already run.
 #[derive(Default)]
 struct Count {
     limit: u32,
     tried: u32,
     from_corpus: u32,
     discarded: u32,
+    discards: BTreeMap<&'static str, u32>,
     duplicates: u32,
 }
 
-/// What a failing try found, for its event and its message.
-struct Found {
-    message: String,
-    header: String,
+/// A failing try, as the run found it, for its shrinking, its event and its message.
+struct Case {
+    failure: Failure,
     choices: Choices,
     seed: u64,
+    /// The tries made, this one among them; 0 for the saved counterexample.
     tries: u64,
     discarded: u32,
     from_corpus: bool,
-    /// Whether the input goes into the corpus, when failing inputs are recorded: not a saved
-    /// counterexample replayed, as Java keeps it out.
-    corpus: bool,
+    /// Whether it's the counterexample the last run saved, which Java keeps out of the corpus.
+    saved: bool,
 }
 
 /// One run of a property: who it is, its seed and how many tries it makes, where its files go, and
@@ -94,6 +104,8 @@ pub(crate) struct Run {
     pub shape: String,
     pub profile: Profile,
     pub budget: Option<Duration>,
+    /// Whether a failure is shrunk: `PROPTASTIC_SHRINK`.
+    pub shrink: bool,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -115,6 +127,7 @@ impl Run {
             shape,
             profile: settings.profile,
             budget: settings.budget,
+            shrink: settings.shrink,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -138,7 +151,7 @@ impl Run {
     ) -> Result<(), String> {
         let count = examples.len();
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
-            if let Outcome::Failed(message) = attempt(|| check(value)) {
+            if let Outcome::Failed(Failure { message, .. }) = attempt(|| check(value)) {
                 let via = via.map_or_else(String::new, |via| format!(" (via {via:?})"));
                 let header = format!(
                     "{} failed on example {} of {}{via}",
@@ -165,21 +178,17 @@ impl Run {
             return Ok(());
         };
         let mut source = Source::replay(&saved.choices);
-        if let Outcome::Failed(message) = tried(&mut source, domain, check) {
-            let header = format!(
-                "{} failed on its saved counterexample (seed {:#x})",
-                self.identity.name, saved.seed
-            );
-            return Err(self.found(Found {
-                message,
-                header,
+        if let Outcome::Failed(failure) = tried(&mut source, domain, check) {
+            let case = Case {
+                failure,
                 choices: source.choices(),
                 seed: saved.seed,
                 tries: 0,
                 discarded: 0,
                 from_corpus: false,
-                corpus: false,
-            }));
+                saved: true,
+            };
+            return Err(self.found(case, domain, check));
         }
         self.files.passed_saved();
         Ok(())
@@ -221,7 +230,7 @@ impl Run {
             .map(|entry| {
                 let against = match tried(&mut Source::replay(&entry.choices), domain, check) {
                     Outcome::Failed(_) => Against::Caught,
-                    Outcome::Discarded => Against::Discarded,
+                    Outcome::Discarded(_) => Against::Discarded,
                     Outcome::Passed => Against::Passed,
                 };
                 (entry, against)
@@ -246,6 +255,9 @@ impl Run {
         let mut corpus = entries.iter();
         while count.tried < count.limit {
             let entry = corpus.next();
+            if entry.is_none() && self.tries == 0 {
+                break;
+            }
             let mut source = entry.map_or_else(
                 || Source::random(stream.next()),
                 |entry| Source::replay(&entry.choices),
@@ -262,7 +274,9 @@ impl Run {
                 continue;
             };
             count.from_corpus += u32::from(entry.is_some());
-            self.count(outcome, &mut count, &source, entry.is_some())?;
+            if let Some(case) = self.count(outcome, &mut count, &source, entry.is_some())? {
+                return Err(self.found(case, domain, check));
+            }
         }
         self.files.event(&self.passed(&count));
         Ok(())
@@ -279,70 +293,107 @@ impl Run {
         }
     }
 
-    /// Counts a try: passed, discarded, or failed, which ends the run with its failure, as too many
-    /// discarded tries end it with giving up.
+    /// Counts a try: passed, discarded, or failed, which gives the failing case, as too many
+    /// discarded tries end the run with giving up.
     fn count(
         &self,
         outcome: Outcome,
         count: &mut Count,
         source: &Source,
         from_corpus: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Case>, String> {
         match outcome {
             Outcome::Passed => count.tried += 1,
-            Outcome::Discarded => {
+            Outcome::Discarded(by) => {
                 count.discarded += 1;
+                *count.discards.entry(by).or_default() += 1;
                 if count.discarded > count.limit.saturating_mul(DISCARDS_PER_TRY) {
-                    return Err(self.gave_up(count.discarded, count.tried));
+                    return Err(self.gave_up(&count.discards, count.tried));
                 }
             }
-            Outcome::Failed(message) => {
-                let tries = u64::from(count.tried) + 1;
-                let header = format!(
-                    "{} failed after {} (seed {:#x})",
-                    self.identity.name,
-                    counted(tries, "try", "tries"),
-                    self.seeding.seed
-                );
-                return Err(self.found(Found {
-                    message,
-                    header,
+            Outcome::Failed(failure) => {
+                return Ok(Some(Case {
+                    failure,
                     choices: source.choices(),
                     seed: self.seeding.seed,
-                    tries,
+                    tries: u64::from(count.tried) + 1,
                     discarded: count.discarded,
                     from_corpus,
-                    corpus: true,
+                    saved: false,
                 }));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
-    /// A failure's files: the input saved to replay first next time, added to the corpus when
-    /// failing inputs are recorded, and the event; then the failure's message.
-    fn found(&self, found: Found) -> String {
-        let id = self.files.save(found.seed, &found.choices);
-        if found.corpus {
+    /// A failure, replayed and shrunk, and its files: the shrunk input saved to replay first next
+    /// time, added to the corpus when failing inputs are recorded, and the event; then the
+    /// failure's message.
+    fn found<T, R: CheckResult>(
+        &self,
+        case: Case,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+    ) -> String {
+        let found = shrunk(
+            case.failure.clone(),
+            &case.choices,
+            self.shrink,
+            domain,
+            check,
+        );
+        let id = self.files.save(case.seed, &found.choices);
+        if !case.saved {
             self.files.add(&found.choices);
         }
-        self.files.event(&self.failed(&found, id));
-        failure(&found.message, &found.header)
+        let header = self.header(&case, found.flaky);
+        self.files.event(&self.failed(&case, &found, id, &header));
+        failure(&found.failure.message, &header)
     }
 
-    /// The error for a property whose assumptions discarded nearly every try.
-    pub(crate) fn gave_up(&self, discarded: u32, checked: u32) -> String {
+    /// A failure's header: which property failed, how it was found, and the seed; for a flaky
+    /// input, that it passed when it ran again, and the warning that says what that means.
+    // The rest of the report, the counterexample and the pin lines, come with RL7.
+    fn header(&self, case: &Case, flaky: bool) -> String {
+        let name = &self.identity.name;
+        let seed = case.seed;
+        match (case.saved, flaky) {
+            (true, false) => format!("{name} failed on its saved counterexample (seed {seed:#x})"),
+            (true, true) => format!(
+                "{name} failed on its saved counterexample, then passed when it ran again (seed \
+                 {seed:#x})\n  ! {FLAKY}"
+            ),
+            (false, false) => format!(
+                "{name} failed after {} (seed {seed:#x})",
+                counted(case.tries, "try", "tries")
+            ),
+            (false, true) => format!(
+                "{name} failed on try {}, then passed when that input ran again (seed \
+                 {seed:#x})\n  ! {FLAKY}",
+                grouped(case.tries)
+            ),
+        }
+    }
+
+    /// The error for a property whose assumptions or domains discarded nearly every try, naming
+    /// what discarded the most of them: `assume`, `a filter`.
+    pub(crate) fn gave_up(&self, discards: &BTreeMap<&'static str, u32>, checked: u32) -> String {
+        let discarded: u32 = discards.values().sum();
+        // The most, and of two that discarded as many, the first in the map's order.
+        let (by, most) = discards.iter().fold(("assume", 0), |best, (&by, &count)| {
+            if count > best.1 { (by, count) } else { best }
+        });
         let total = u64::from(discarded) + u64::from(checked);
-        let percent = (100 * u64::from(discarded) + total / 2) / total;
+        let percent = (100 * u64::from(most) + total / 2) / total;
         let were = if checked == 1 { "was" } else { "were" };
         format!(
-            "proptastic: {} gave up after {}: assume rejected {percent}% of them ({}), so only {} \
+            "proptastic: {} gave up after {}: {by} rejected {percent}% of them ({}), so only {} \
              {were} checked.\nBuild values that meet it, in place of discarding the rest: combine \
              domains so every value qualifies, as in\n  for_all(domain_of((integers(), \
              integers()), |(a, b)| (a.min(b), a.max(b))))",
             self.identity.name,
             counted(total, "try", "tries"),
-            grouped(u64::from(discarded)),
+            grouped(u64::from(most)),
             grouped(u64::from(checked)),
         )
     }
@@ -385,7 +436,7 @@ impl Run {
 
     /// A failure's event with what every failure says: the check's message and the report.
     // The input as the failure shows it, and the pin and rerun lines, come with the report (RL7,
-    // RL8); the shrink steps with shrinking (RL5).
+    // RL8).
     fn failing(&self, message: &str, rendered: &str) -> Failed {
         Failed {
             stamp: self.stamp(),
@@ -422,19 +473,22 @@ impl Run {
         }))
     }
 
-    /// The event of an input the run found failing, with its counterexample's id.
-    fn failed(&self, found: &Found, id: String) -> Event {
+    /// The event of an input the run found failing, with its counterexample's id and how
+    /// shrinking went.
+    fn failed<T>(&self, case: &Case, found: &Found<T>, id: String, header: &str) -> Event {
         Event::Failed(Box::new(Failed {
             id: Some(id),
-            tries: Some(found.tries),
-            discarded: Some(u64::from(found.discarded)),
-            shrink_steps: Some(0),
-            from_corpus: Some(found.from_corpus),
-            seed: Some(hex(found.seed)),
+            tries: Some(case.tries),
+            discarded: Some(u64::from(case.discarded)),
+            shrink_steps: Some(u64::from(found.steps)),
+            from_corpus: Some(case.from_corpus),
+            seed: Some(hex(case.seed)),
+            shrunk: found.shrunk,
+            flaky: found.flaky,
             fails_for_any: Some(Vec::new()),
             statistics: Some(BTreeMap::new()),
             duration_ms: Some(self.milliseconds()),
-            ..self.failing(&found.message, &found.header)
+            ..self.failing(&found.failure.message, header)
         }))
     }
 }
@@ -448,13 +502,13 @@ impl Count {
     }
 }
 
-/// One try of `check` on what `source` draws from `domain`.
-fn tried<T, R: CheckResult>(
+/// One try of `check` on what `source` draws from `domain`, its draw in the property's span.
+pub(crate) fn tried<T, R: CheckResult>(
     source: &mut Source,
     domain: &impl Domain<T>,
     check: &mut impl FnMut(T) -> R,
 ) -> Outcome {
-    match caught(|| source.draw(domain)) {
+    match caught(|| source.draw_in(Label::Draw, domain)) {
         Ok(value) => attempt(|| check(value)),
         Err(outcome) => outcome,
     }

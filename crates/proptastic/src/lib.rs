@@ -38,15 +38,20 @@
 //! committed.
 
 mod attempt;
+mod bug;
 mod domain;
 pub mod domains;
 mod files;
+mod found;
 mod identity;
 mod place;
 mod property;
 mod run;
 mod settings;
+mod shrink;
 mod source;
+mod spans;
+mod typed;
 
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};

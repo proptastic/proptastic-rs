@@ -1,5 +1,6 @@
 //! `booleans`, `elements`, `one_of` and `weighted`: a value picked from those given.
 
+use crate::spans::Label;
 use crate::{Domain, IntoDomain, Source};
 
 /// `false`, then `true`, each as likely.
@@ -80,7 +81,9 @@ impl<T, D: Domain<T>> Domain<T> for Weighted<D> {
 }
 
 /// A value from the part a pick in `[0, total weight)` falls in, by each part's weight.
+/// Drawn in a variant's span: the pick and its value.
 fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
+    let variant = source.open(Label::Variant);
     let total: u64 = parts.iter().map(|part| part.weight()).sum();
     let mut pick = source.even(total - 1);
     let mut at = 0;
@@ -88,7 +91,9 @@ fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
         pick -= parts[at].weight();
         at += 1;
     }
-    parts[at].draw(source)
+    let value = parts[at].draw(source);
+    source.close(variant);
+    value
 }
 
 mod sealed {
