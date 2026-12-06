@@ -130,6 +130,9 @@ fn lexed_until(
         };
         if let Some((delim, close)) = group {
             out.push(Tree::Group(delim, lexed_until(chars, Some(close))));
+        } else if c == '"' {
+            let text: String = chars.by_ref().take_while(|&next| next != '"').collect();
+            out.push(Tree::Literal(format!("\"{text}\"")));
         } else if c.is_alphanumeric() || c == '_' {
             let mut word = c.to_string();
             while let Some(&next) = chars.peek().filter(|n| n.is_alphanumeric() || **n == '_') {

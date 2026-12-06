@@ -8,8 +8,9 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use crate::Invocation;
 
@@ -121,36 +122,84 @@ fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<C
 /// Runs `command` with its output read from both streams at once, so neither fills and stops it,
 /// and its last lines held.
 fn kept(command: &mut Command) -> std::io::Result<Ran> {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
-    let readers: Vec<_> = [
-        child
-            .stdout
-            .take()
-            .map(|out| Box::new(out) as Box<dyn Read + Send>),
-        child
-            .stderr
-            .take()
-            .map(|err| Box::new(err) as Box<dyn Read + Send>),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|stream| {
-        let tail = Arc::clone(&tail);
-        std::thread::spawn(move || hold(stream, &tail))
-    })
-    .collect();
-    let status = child.wait()?;
-    for reader in readers {
-        let _ = reader.join();
+    Ok(Running::spawned(command)?.finish())
+}
+
+/// Starts `invocation` with `variables` on top of this process's own, its output kept as [`run`]
+/// keeps it, for a caller that watches it as it runs and may stop it: fuzz, which gives a test
+/// binary its share of a round.
+pub fn start(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<Running> {
+    Running::spawned(&mut command(invocation, variables)?)
+}
+
+/// A host's command, started, its output read as it comes and its last lines held.
+pub struct Running {
+    child: Child,
+    tail: Arc<Mutex<VecDeque<String>>>,
+    readers: Vec<JoinHandle<()>>,
+    stopped: bool,
+}
+
+impl Running {
+    /// `command`, started, with a reader on each of its streams.
+    fn spawned(command: &mut Command) -> std::io::Result<Running> {
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
+        let streams = [
+            child
+                .stdout
+                .take()
+                .map(|out| Box::new(out) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|err| Box::new(err) as Box<dyn Read + Send>),
+        ];
+        let readers = streams
+            .into_iter()
+            .flatten()
+            .map(|stream| {
+                let tail = Arc::clone(&tail);
+                std::thread::spawn(move || hold(stream, &tail))
+            })
+            .collect();
+        Ok(Running {
+            child,
+            tail,
+            readers,
+            stopped: false,
+        })
     }
-    Ok(Ran {
-        exit: status.code(),
-        tail: held(&tail),
-    })
+
+    /// Whether it has exited.
+    pub fn ended(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Kills it, before its time.
+    pub fn stop(&mut self) {
+        let _ = self.child.kill();
+        self.stopped = true;
+    }
+
+    /// How it ended, once it has: after its output's end, unless it was stopped, when a process
+    /// it started may hold its output open, and the lines it said by then are all there are. An
+    /// exit that can't be waited for is said as a signal's, with none.
+    pub fn finish(mut self) -> Ran {
+        let status = self.child.wait().ok();
+        if !self.stopped {
+            for reader in self.readers {
+                let _ = reader.join();
+            }
+        }
+        Ran {
+            exit: status.and_then(|status| status.code()),
+            tail: held(&self.tail),
+        }
+    }
 }
 
 /// The lines `tail` holds, in order.
@@ -290,6 +339,43 @@ mod tests {
         let mut last: Vec<String> = (6..25).map(|i| format!("e{i}")).collect();
         last.push("late".to_string());
         assert_eq!((said.as_str(), ran.tail), ("", last));
+    }
+
+    #[test]
+    fn a_started_command_ends_as_it_exits_with_its_last_lines() {
+        let mut running = start(&sh("echo said; exit 2"), &[]).unwrap();
+        let began = std::time::Instant::now();
+        while !running.ended() {
+            assert!(began.elapsed().as_secs() < 30, "it never ended");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let ran = running.finish();
+        assert_eq!((ran.exit, ran.tail), (Some(2), vec!["said".to_string()]));
+        assert!(start(&sh(""), &[Variable::Removed("HOME".into())]).is_ok());
+        let none = Invocation {
+            program: vec![],
+            ..sh("")
+        };
+        assert!(start(&none, &[]).is_err());
+        let missing = Invocation {
+            program: vec!["/no/such/cargo".into()],
+            ..sh("")
+        };
+        assert!(start(&missing, &[]).is_err());
+        assert!(run(&missing, &[], Output::Kept).is_err());
+    }
+
+    #[test]
+    fn a_started_command_stopped_ends_at_once_though_its_child_holds_its_output() {
+        let began = std::time::Instant::now();
+        let mut running = start(&sh("sleep 30 & echo waiting; wait"), &[]).unwrap();
+        // Long enough for the shell to start `sleep`, which holds the output open.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(!running.ended());
+        running.stop();
+        let ran = running.finish();
+        assert_eq!(ran.exit, None);
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }
 
     #[test]

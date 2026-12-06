@@ -419,3 +419,16 @@ fn an_edge_is_kept_with_itself_as_its_bound() {
     let mut never = Source::random(2);
     assert_eq!(share(100, || u64::from(never.edge(0.0)), |v| v == 1), 0.0);
 }
+
+#[test]
+fn the_choices_from_a_mark_read_back_draw_the_same_again() {
+    let mut source = Source::random(7);
+    source.choice(9);
+    let mark = source.mark();
+    let first = (source.choice(1_000), source.choice(5));
+    let mut again = source.again(mark);
+    assert_eq!((again.choice(1_000), again.choice(5)), first);
+    assert_eq!(again.choice(3), 0);
+    assert!(again.checking);
+    assert_eq!(source.again(source.mark()).choice(9), 0);
+}

@@ -7,7 +7,7 @@
 //! once, and when the property started. An event is the CLI's run's when it started at or after
 //! the CLI started the host ([`Event::started_since`]), never by a file's time (decision 61).
 //!
-//! The Rust library writes its events with [`write`], each as [`Event::line`] gives it.
+//! The Rust library writes its events with [`write()`], each as [`Event::line`] gives it.
 //!
 //! Within v1 events only gain fields and reasons: a field this doesn't know is ignored, and an
 //! event with a reason it doesn't know is [`Event::Other`], as the schema asks of a reader.

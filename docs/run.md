@@ -333,6 +333,13 @@ sources. Captured after adding `holdsAgain` to `SortTest` and a new `NewProperti
 registered 2 new properties: core.NewProperties#added(), core.SortTest#holdsAgain()
 ```
 
+On cargo and nextest, libtest can't choose a test by its file, so a changed `.rs` file that calls
+`for_all(` has its whole test binary run beside the properties: `--test transfers` with nothing
+after `--` on cargo, so the other binaries chosen run whole that once too, or
+`binary_id(bank::transfers)` in nextest's filterset. A file under `tests/<stem>/` is
+`tests/<stem>`'s binary, under `src/bin/<name>/` that binary's, and any other under `src` the
+library's, as the library names them.
+
 A property in the manifest that the build ran no test for is said plainly as `didn't run`, with
 what to do if it's gone or renamed: a run never counts it as a pass.
 

@@ -67,6 +67,14 @@ check: lint test
 msrv:
     cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
 
+# Checks the library's crates as crates.io takes them: each packaged and built alone, the API
+# against the last release, and the docs as docs.rs builds them
+[group('check')]
+crates:
+    sh .github/crates-publish.sh --dry-run
+    sh .github/crates-semver.sh
+    sh .github/crates-docs.sh
+
 # Runs the tests measured, and fails below the coverage floor: set where the code was, then held
 [group('check')]
 coverage:

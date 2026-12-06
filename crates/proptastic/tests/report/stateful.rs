@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use proptastic::{
-    Domain, SourceForm, Steps, domain_of, elements, for_all, integers, one_of, step, steps,
-    steps_of,
+    Domain, SourceForm, Steps, domain_of, elements, for_all, from_state, handles, integers, one_of,
+    step, step_builder, steps, steps_of,
 };
 
 /// This file, as the failures name it.
@@ -173,4 +173,96 @@ fn enum_steps() {
     )
     .invariant("money is conserved", |bank| bank.total() == bank.paid_in);
     for_all(banking).seed(0x5eed).check();
+}
+
+/// A ledger of numbered accounts whose transfer to oneself adds the amount before taking it off a
+/// copy of the balance, so money is made.
+#[derive(Debug, Default)]
+struct Ledger {
+    balances: Vec<i64>,
+    paid_in: i64,
+}
+
+#[step_builder]
+trait Ledgers {
+    #[handle("account")]
+    fn open(&mut self) -> usize;
+    fn deposit(&mut self, #[handle("account")] to: usize, amount: i64);
+    fn transfer(
+        &mut self,
+        #[handle("account")] from: usize,
+        #[handle("account")] to: usize,
+        amount: i64,
+    );
+}
+
+impl Ledgers for Ledger {
+    fn open(&mut self) -> usize {
+        self.balances.push(0);
+        self.balances.len() - 1
+    }
+
+    fn deposit(&mut self, to: usize, amount: i64) {
+        self.balances[to] += amount;
+        self.paid_in += amount;
+    }
+
+    fn transfer(&mut self, from: usize, to: usize, amount: i64) {
+        let held = self.balances[from];
+        self.balances[to] += amount;
+        if from != to {
+            self.balances[from] = held - amount;
+        }
+    }
+}
+
+/// What the ledger's accounts hold, all told.
+fn total(ledger: &Ledger) -> i64 {
+    ledger.balances.iter().sum()
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn handles_by_name() {
+    let accounts = handles::<usize>("account");
+    let opened = accounts.clone();
+    let ledger = steps(Ledger::default)
+        .step("open", (), move |ledger: &mut Ledger, ()| {
+            opened.keep(Ledgers::open(ledger));
+        })
+        .step(
+            "deposit",
+            (accounts.clone(), amounts()),
+            |ledger: &mut Ledger, (to, amount)| Ledgers::deposit(ledger, to, amount),
+        )
+        .step(
+            "transfer",
+            (
+                accounts.clone(),
+                accounts,
+                from_state(|ledger: &Ledger| integers::<i64>().at_least(1).at_most(total(ledger))),
+            ),
+            |ledger: &mut Ledger, (from, to, amount)| Ledgers::transfer(ledger, from, to, amount),
+        )
+        .when(|ledger| total(ledger) > 0)
+        .invariant("money is conserved", |ledger| {
+            total(ledger) == ledger.paid_in
+        });
+    for_all(ledger.show()).seed(0x5eed).check();
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn handles_built() {
+    let ledger = LedgersSteps::steps(Ledger::default)
+        .open()
+        .deposit(amounts())
+        .transfer(from_state(|ledger: &Ledger| {
+            integers::<i64>().at_least(1).at_most(total(ledger))
+        }))
+        .when(|ledger| total(ledger) > 0)
+        .invariant("money is conserved", |ledger| {
+            total(ledger) == ledger.paid_in
+        });
+    for_all(ledger).seed(0x5eed).check();
 }

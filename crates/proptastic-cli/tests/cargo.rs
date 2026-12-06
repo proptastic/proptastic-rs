@@ -1,4 +1,4 @@
-//! `proptastic run`, `explain` and `corpus` on a Cargo workspace, end to end, with the real cargo
+//! `proptastic run`, `explain`, `corpus` and `fuzz` on a Cargo workspace, end to end, with the real cargo
 //! and the library: `tests/fixtures/cargo-bank`, a workspace of `bank`, with a property in its
 //! library's tests and one in `tests/transfers.rs`, and `teller`, with one in its binary's.
 //! `BANK_BROKEN` breaks the bank's fees, so the library's property fails.
@@ -240,6 +240,53 @@ fn a_first_run_registers_the_properties_and_later_runs_choose_them() {
     assert!(!stderr.contains("a_plain_test_is_no_property"), "{stderr}");
 }
 
+/// The manifest without `id`'s line, as though its property were written after the manifest, and
+/// `source` changed since, as one is when a property is added to it.
+fn written_after_the_manifest(id: &str, source: &Path) {
+    let manifest = target().join("proptastic/properties.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains(&format!("\"id\":\"{id}\"")))
+        .collect();
+    let mut kept = kept.join("\n").replace(",\n]", "\n]");
+    kept.push('\n');
+    std::fs::write(&manifest, kept).unwrap();
+    let file = std::fs::File::options().append(true).open(source).unwrap();
+    file.set_modified(std::time::SystemTime::now()).unwrap();
+}
+
+#[test]
+fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered() {
+    let _held = afresh();
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    let source = fixture().join("bank/tests/transfers.rs");
+    written_after_the_manifest(TRANSFER, &source);
+    let said = answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(&said, " Properties  ✓ 3 passed (3)\n");
+    holds(
+        &said,
+        "Ran  cargo test --no-fail-fast -p bank -p teller --lib --bin teller --test transfers\n",
+    );
+    holds(&said, &format!("registered 1 new property: {TRANSFER}"));
+
+    let after = answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(
+        &after,
+        "-- --exact tests::a_fee_is_never_more_than_the_amount",
+    );
+    assert!(!after.contains("registered"), "{after}");
+}
+
 #[test]
 fn a_members_directory_runs_its_own_properties() {
     let _held = afresh();
@@ -340,13 +387,16 @@ fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
     );
     let events = run_events(answered(&at, 0).as_bytes());
     assert_eq!(events[0]["chosen"], serde_json::json!([TRANSFER]));
-    let other = proptastic(&fixture(), &["fuzz", "--only", TRANSFER], &[]);
-    answered(&other, 2);
-    assert!(
-        text(&other.stderr).contains("proptastic fuzz doesn't run on cargo yet"),
-        "{}",
-        text(&other.stderr)
-    );
+    let fuzz = [
+        "fuzz",
+        "--only",
+        TRANSFER,
+        "--for=1s",
+        "--tries=100",
+        "--format=jsonl",
+    ];
+    let fuzzed = json_lines(answered(&proptastic(&fixture(), &fuzz, &[]), 0).as_bytes());
+    assert_eq!(fuzzed[0]["chosen"], serde_json::json!([TRANSFER]));
 }
 
 /// A workspace at a directory of its own, `bank` depending on the library, with a stand-in
@@ -1100,6 +1150,420 @@ fn what_a_rust_projects_files_cant_tell_is_said() {
         &text(&unrun.stderr),
         "proptastic: couldn't run cargo test --no-fail-fast -p bank --test transfers -- --exact \
          keeps: ",
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// `said` from the first `start` in it on.
+fn from(said: &str, start: &str) -> String {
+    let at = said.find(start).unwrap_or_else(|| panic!("{said}"));
+    said[at..].to_string()
+}
+
+/// The last line of `said`.
+fn last_line(said: &str) -> &str {
+    said.trim_end().lines().last().unwrap_or_default()
+}
+
+#[test]
+fn fuzz_searches_rounds_of_the_test_binaries_and_says_it_isnt_coverage_guided() {
+    let _held = afresh();
+    answered(&proptastic(&fixture(), &["run"], &[]), 0);
+    // `--tries` ends each test binary's search, as `PROPTASTIC_BUDGET` would.
+    let fuzz = proptastic(
+        &fixture(),
+        &["fuzz", "--for=2s", "--tries=2000", "--format=concise"],
+        &[],
+    );
+    let said = answered(&fuzz, 0);
+    let searched = regex::Regex::new(
+        r"^searched (?<took>[0-9.]+s) · (?<tries>[0-9.,]+[KM]?) tries · nothing found$",
+    )
+    .unwrap();
+    let last = last_line(&said);
+    let caught = searched.captures(last).unwrap_or_else(|| panic!("{said}"));
+    assert_ne!(&caught["tries"], "0", "{said}");
+    holds(
+        &said,
+        "! rounds of the test binaries, not coverage-guided: cargo test built the test binaries \
+         without coverage counters\n",
+    );
+    assert!(!said.contains("cargo built no test binary"), "{said}");
+    let stderr = text(&fuzz.stderr);
+    assert!(
+        stderr.starts_with(
+            "fuzz: rounds of the test binaries, not coverage-guided: cargo test built the test \
+             binaries without coverage counters\nproptastic: building cargo test --no-run \
+             --message-format=json-render-diagnostics --workspace\n"
+        ),
+        "{stderr}"
+    );
+
+    let jsonl = proptastic(
+        &fixture(),
+        &[
+            "fuzz",
+            "--for=1s",
+            "--tries=2000",
+            "--only=a_transfer_keeps_the_total",
+            "--format=jsonl",
+        ],
+        &[],
+    );
+    let lines = json_lines(answered(&jsonl, 0).as_bytes());
+    assert_eq!(lines.last().unwrap()["reason"], "run-finished", "{lines:?}");
+    let report = std::fs::read_to_string(target().join("proptastic/report/report.json")).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+    let fuzzed = &report["fuzz"];
+    assert_eq!(fuzzed["guided"], false);
+    assert_eq!(
+        fuzzed["why"],
+        "cargo test built the test binaries without coverage counters"
+    );
+    assert!(fuzzed["tries"].as_u64().unwrap() > 0, "{fuzzed}");
+    assert!(!text(&jsonl.stderr).contains("fuzz: rounds"));
+}
+
+#[test]
+fn fuzz_finds_a_counterexample_then_its_saved_one_fails_before_the_search() {
+    let _held = afresh();
+    answered(&proptastic(&fixture(), &["run"], &[]), 0);
+    let broken = [("BANK_BROKEN", "1")];
+    let only = "--only=a_fee_is_never_more_than_the_amount";
+    let found = proptastic(&fixture(), &["fuzz", "--for=1m", only], &broken);
+    let said = answered(&found, 1);
+    let id = regex::Regex::new(r"found (?<id>c[0-9a-f]{8})$").unwrap();
+    let caught = id
+        .captures(last_line(&said))
+        .unwrap_or_else(|| panic!("{said}"));
+    let id = &caught["id"];
+    holds(&said, &format!("  counterexample {id}\n"));
+    holds(
+        &said,
+        &format!(" Next: proptastic example {id} · or propose: "),
+    );
+
+    let before = proptastic(&fixture(), &["fuzz", "--for=1m", only], &broken);
+    answered(&before, 3);
+    holds(
+        &text(&before.stderr),
+        " failed before its search began, on a pinned example or its saved counterexample: ",
+    );
+}
+
+/// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
+/// the file open for writing: a thread forking meanwhile would take the open file with it, and
+/// running the script would fail with "Text file busy".
+fn executable(file: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(file)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(writer.wait().unwrap().success(), "couldn't write {file:?}");
+}
+
+/// cargo's message that it built `bank::transfers`, the stand-in test binary `binary`.
+fn built_at(dir: &Path, binary: &Path) -> String {
+    let manifest = dir.join("bank/Cargo.toml").display().to_string();
+    let built = TRANSFERS_BUILT
+        .replace("MANIFEST", &manifest)
+        .replace("/x/transfers-0123", &binary.display().to_string());
+    format!("{built}\n")
+}
+
+/// The stand-in's manifest for fuzz: `keeps` and `adds` in `bank::transfers`; `balances` in
+/// `bank::ledger`, a binary its build doesn't build; and `vault`, named by its `.id(…)` alone, so
+/// with no test's path to run it by.
+const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","properties":[
+{"id":"bank::transfers keeps","class":"bank::transfers","method":"keeps","signature":"keeps","key":"bank::transfers keeps","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null},
+{"id":"bank::transfers adds","class":"bank::transfers","method":"adds","signature":"adds","key":"bank::transfers adds","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null},
+{"id":"bank::ledger balances","class":"bank::ledger","method":"balances","signature":"balances","key":"bank::ledger balances","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null},
+{"id":"vault","class":"bank","method":"vault","signature":"vault","key":"vault","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null}
+]}
+"#;
+
+/// A stand-in workspace, called `name`, whose build builds a stand-in test binary for
+/// `bank::transfers` that records how it was run, and does as `FAKE_TEST` says for `keeps`: `pass`
+/// writes the event of a pass with 250 tries, for `adds` too, `fail` fails with no event, `hang`
+/// sleeps, and `interrupt` sends proptastic a Ctrl-C. Otherwise it passes, with no event.
+fn fuzzed(name: &str) -> (PathBuf, String) {
+    let (dir, path) = stand_in(name, "");
+    let binary = dir.join("bin/transfers-0123");
+    std::fs::write(dir.join("built.json"), built_at(&dir, &binary)).unwrap();
+    let files = dir.join("target/proptastic");
+    std::fs::write(files.join("properties.json"), FUZZED).unwrap();
+    let event = |id: &str| proptastic_files::events::file(&files, id);
+    std::fs::create_dir_all(event("x").parent().unwrap()).unwrap();
+    std::fs::write(
+        dir.join("passed.json"),
+        r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-passed","property":"keeps","run":"0123456789abcdef","started":"2999-01-01T00:00:00.000Z","tries":250,"discarded":0,"seed":"0x1","corpus":0,"profile":"local","statistics":{},"durationMs":5}"#,
+    )
+    .unwrap();
+    let test = format!(
+        "#!/bin/sh\nhere={dir}\nprintf '%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$*\" \
+         \"$CARGO_PKG_NAME\" \"$CARGO_MANIFEST_DIR\" \"$NEXTEST_BINARY_ID\" \
+         \"$PROPTASTIC_CORPUS_RECORD\" \"$PROPTASTIC_TRIES\" \"${{PROPTASTIC_BUDGET%ms}}\" \
+         >> \"$here/tested.txt\"\ncase \"$1:$FAKE_TEST\" in\n  \
+         keeps:pass) /bin/cp \"$here/passed.json\" '{keeps}' ;;\n  \
+         adds:pass) /bin/cp \"$here/passed.json\" '{adds}' ;;\n  \
+         keeps:fail) echo 'thread main panicked' >&2; exit 101 ;;\n  \
+         keeps:hang) exec /bin/sleep 60 ;;\n  \
+         keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\nesac\nexit 0\n",
+        dir = dir.display(),
+        keeps = event("bank::transfers keeps").display(),
+        adds = event("bank::transfers adds").display(),
+    );
+    executable(&binary, &test);
+    (dir, path)
+}
+
+/// The lines the stand-in test binary recorded, each its fields.
+fn tested(dir: &Path) -> Vec<Vec<String>> {
+    let tested = std::fs::read_to_string(dir.join("tested.txt")).unwrap_or_default();
+    tested
+        .lines()
+        .map(|line| line.split('|').map(str::to_string).collect())
+        .collect()
+}
+
+/// The report a run in the stand-in `dir` wrote.
+fn report_in(dir: &Path) -> serde_json::Value {
+    let report = std::fs::read_to_string(dir.join("target/proptastic/report/report.json")).unwrap();
+    serde_json::from_str(&report).unwrap()
+}
+
+#[test]
+fn each_round_runs_each_test_binary_alone_as_cargo_would_and_counts_its_tries() {
+    let (dir, path) = fuzzed("fuzz-pass");
+    // nextest installed runs no test binary of fuzz's: fuzz runs them itself.
+    let cargo = std::fs::read_to_string(dir.join("bin/cargo")).unwrap();
+    executable(&Path::new(&path).join(NEXTEST), &cargo);
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "pass")];
+    let passed = proptastic(
+        &dir,
+        &["fuzz", "--for=1s", "--tries=7", "--format=concise"],
+        &env,
+    );
+    let said = answered(&passed, 0);
+    assert!(
+        last_line(&said).ends_with(" tries · nothing found"),
+        "{said}"
+    );
+    holds(
+        &said,
+        "! cargo built no test binary that runs bank::ledger balances and vault, so fuzz didn't \
+         search them.\n",
+    );
+    let tested = tested(&dir);
+    let bank = dir.join("bank").display().to_string();
+    for (line, path) in tested.iter().zip(["keeps", "adds", "keeps", "adds"]) {
+        let budget: u64 = line[7].parse().unwrap();
+        let expected = [
+            bank.as_str(),
+            &format!("{path} --exact"),
+            "bank",
+            &bank,
+            "bank::transfers",
+            "true",
+            "7",
+        ];
+        assert_eq!(line[..7], expected, "{tested:?}");
+        // Each of the two has half the round, a second at most.
+        assert!((100..=500).contains(&budget), "{tested:?}");
+    }
+    let report = report_in(&dir);
+    assert_eq!(report["host"], "cargo");
+    let tries = report["fuzz"]["tries"].as_u64().unwrap();
+    assert_eq!(tries % 250, 0, "{report}");
+    assert!(tries > 500, "more than one round: {report}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_test_binary_that_fails_with_no_property_failing_is_the_hosts_failure() {
+    let (dir, path) = fuzzed("fuzz-fail");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "fail")];
+    let failed = proptastic(&dir, &["fuzz", "--for=1s"], &env);
+    answered(&failed, 3);
+    let binary = dir.join("bin/transfers-0123").display().to_string();
+    assert_eq!(
+        from(&text(&failed.stderr), "proptastic: the test binary"),
+        format!(
+            "proptastic: the test binary of keeps failed, and no property did. Its last lines:\n  \
+             thread main panicked\nTo see why, run it as proptastic did:\n  cd bank && {binary} \
+             keeps --exact\n"
+        )
+    );
+    assert_eq!(tested(&dir).len(), 1);
+    let inside = proptastic(&dir.join("bank"), &["fuzz", "--for=1s"], &env);
+    answered(&inside, 3);
+    holds(
+        &text(&inside.stderr),
+        &format!("run it as proptastic did:\n  {binary} keeps --exact\n"),
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_property_its_test_binary_doesnt_run_is_said_and_searched_no_more() {
+    let (dir, path) = fuzzed("fuzz-silent");
+    let manifest = dir.join("target/proptastic/properties.json");
+    let vault = FUZZED.find(",\n{\"id\":\"vault\"").unwrap();
+    std::fs::write(&manifest, format!("{}\n]}}\n", &FUZZED[..vault])).unwrap();
+    let silent = proptastic(
+        &dir,
+        &["fuzz", "--for=5s", "--format=concise"],
+        &[("PATH", &path)],
+    );
+    let said = answered(&silent, 0);
+    holds(
+        &said,
+        "! keeps didn't run when its test binary ran its test, so fuzz searched it no more: if \
+         it's gone or renamed, run every test once to register the properties afresh.\n",
+    );
+    holds(&said, "! adds didn't run when its test binary ran its test");
+    holds(
+        &said,
+        "! cargo built no test binary that runs bank::ledger balances, so fuzz didn't search it.\n",
+    );
+    assert!(
+        last_line(&said).ends_with(" 0 tries · nothing found"),
+        "{said}"
+    );
+    assert_eq!(tested(&dir).len(), 2);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_test_binary_running_past_its_share_is_stopped_and_said() {
+    let (dir, path) = fuzzed("fuzz-hang");
+    let env = [
+        ("PATH", path.as_str()),
+        ("FAKE_TEST", "hang"),
+        ("PROPTASTIC_HEARTBEAT", "1s"),
+    ];
+    let began = std::time::Instant::now();
+    let hung = proptastic(&dir, &["fuzz", "--for=1s", "--format=concise"], &env);
+    let said = answered(&hung, 0);
+    let took = began.elapsed().as_secs();
+    assert!((10..40).contains(&took), "{took}s");
+    holds(&text(&hung.stderr), " · 0 tries · keeps\n");
+    holds(&said, "! keeps ran 10s past its share of a round, ");
+    holds(
+        &said,
+        "s, so fuzz stopped it and searched it no more: a try may hang, or its shrinking run \
+         long. To run it alone: proptastic run --only='bank::transfers keeps'\n",
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ctrl_c_stops_the_test_binary_running_or_the_build_and_the_search() {
+    let (dir, path) = fuzzed("fuzz-interrupt");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "interrupt")];
+    let began = std::time::Instant::now();
+    let stopped = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    let said = answered(&stopped, 130);
+    assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+    assert!(
+        last_line(&said).ends_with(" 0 tries · stopped with Ctrl-C, nothing found"),
+        "{said}"
+    );
+    assert_eq!(tested(&dir).len(), 1);
+    std::fs::remove_file(dir.join("tested.txt")).unwrap();
+    let env = [("PATH", path.as_str()), ("FAKE_INTERRUPT", "1")];
+    let building = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    answered(&building, 130);
+    assert!(
+        report_in(&dir)["ran"]
+            .as_str()
+            .unwrap()
+            .starts_with("cargo test --no-run"),
+        "{}",
+        report_in(&dir)
+    );
+    assert!(tested(&dir).is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_build_that_fails_or_builds_no_binary_chosen_searches_nothing() {
+    let (dir, path) = fuzzed("fuzz-unbuilt");
+    let failed = proptastic(
+        &dir,
+        &["fuzz", "--format=agent"],
+        &[("PATH", &path), ("FAKE_BUILD_EXIT", "101")],
+    );
+    answered(&failed, 3);
+    assert_eq!(
+        text(&failed.stderr),
+        "proptastic: the build failed, and no property did. Its last lines:\n  error[E0425]: \
+         cannot find value\nTo see why, run it as proptastic did:\n  cargo test --no-run \
+         --message-format=json-render-diagnostics --workspace\n"
+    );
+    let shown = proptastic(
+        &dir,
+        &["fuzz"],
+        &[("PATH", &path), ("FAKE_BUILD_EXIT", "101")],
+    );
+    answered(&shown, 3);
+    assert_eq!(
+        from(&text(&shown.stderr), "error"),
+        "error[E0425]: cannot find value\nproptastic: the build failed, and no property did.\nTo \
+         see why, run it as proptastic did:\n  cargo test --no-run \
+         --message-format=json-render-diagnostics --workspace\n"
+    );
+    std::fs::write(dir.join("built.json"), "").unwrap();
+    let unbuilt = proptastic(&dir, &["fuzz"], &[("PATH", &path)]);
+    answered(&unbuilt, 2);
+    assert_eq!(
+        from(&text(&unbuilt.stderr), "proptastic: cargo built"),
+        "proptastic: cargo built no test binary for any of the properties chosen: bank::transfers \
+         keeps, bank::transfers adds, bank::ledger balances and vault. If they're gone or renamed, \
+         run every test once, and register the properties afresh:\n  proptastic run\n"
+    );
+    assert!(!dir.join("tested.txt").exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn what_keeps_fuzz_from_building_or_running_a_test_binary_is_said() {
+    let (dir, path) = fuzzed("fuzz-unrun");
+    let gone = proptastic(&dir, &["fuzz"], &[("PATH", &path), ("FAKE_GONE", "1")]);
+    answered(&gone, 2);
+    holds(
+        &text(&gone.stderr),
+        "proptastic: couldn't run cargo test --no-run --message-format=json-render-diagnostics \
+         --workspace: ",
+    );
+    std::fs::remove_dir_all(dir).ok();
+    let (dir, path) = fuzzed("fuzz-missing");
+    let missing = dir.join("bin/missing-0123");
+    std::fs::write(dir.join("built.json"), built_at(&dir, &missing)).unwrap();
+    let unstarted = proptastic(&dir, &["fuzz", "--for=1s"], &[("PATH", &path)]);
+    answered(&unstarted, 2);
+    holds(
+        &text(&unstarted.stderr),
+        &format!(
+            "proptastic: couldn't run cd bank && {} keeps --exact: ",
+            missing.display()
+        ),
+    );
+    std::fs::write(dir.join("target/proptastic/properties.json"), "{").unwrap();
+    let unread = proptastic(&dir, &["fuzz"], &[("PATH", &path)]);
+    answered(&unread, 2);
+    holds(
+        &text(&unread.stderr),
+        "proptastic: couldn't read the manifest: ",
     );
     std::fs::remove_dir_all(dir).ok();
 }

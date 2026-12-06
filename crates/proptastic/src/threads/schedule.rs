@@ -27,6 +27,7 @@ use super::script::{Job, SharedSteps, Took};
 #[cfg(test)]
 use crate::attempt::Outcome;
 use crate::attempt::{Failure, caught};
+use crate::handles::{Kept, Pool};
 
 /// What a lock let go as a panic unwinds does: poisons it, as std's does.
 pub(crate) const POISONS: &str = "poisons";
@@ -89,14 +90,24 @@ pub(crate) enum Ended {
 }
 
 /// What a schedule did: the steps the threads took, its events, the state they left, how it ended
-/// if not with every thread done, the first steps it took, and how many locks its events name.
+/// if not with every thread done, the first steps it took and the handles each kept, and how many
+/// locks its events name.
 pub(crate) struct Scheduled<S> {
     pub calls: Vec<Call>,
     pub events: Vec<Event>,
     pub state: Arc<S>,
     pub ended: Option<Ended>,
     pub first: Vec<usize>,
+    pub kept: Vec<Vec<Kept>>,
     pub locks: usize,
+}
+
+/// The first steps a schedule took, by their place among the first steps drawn, and the handles
+/// each kept.
+#[derive(Default)]
+struct First {
+    taken: Vec<usize>,
+    kept: Vec<Vec<Kept>>,
 }
 
 /// Where each thread is: waiting for a lock, for a notify, done, or running or able to.
@@ -172,14 +183,16 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     explorer: Explorer,
 ) -> (Scheduled<S>, Explorer) {
     let state = Arc::new((steps.start)());
-    let (first, ended) = taken_first(steps, run, &state);
+    let pool = Pool::default();
+    let (first, ended) = taken_first(steps, run, &state, &pool);
     if ended.is_some() {
         let scheduled = Scheduled {
             calls: Vec::new(),
             events: Vec::new(),
             state,
             ended,
-            first,
+            first: first.taken,
+            kept: first.kept,
             locks: 0,
         };
         return (scheduled, explorer);
@@ -189,7 +202,7 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     let wait = STUCK_AFTER.with(Cell::get);
     let mut control = shared.lock();
     for (thread, (hand, drawn)) in hands.iter().zip(&run.threads).enumerate() {
-        let jobs = drawn.iter().map(|drawn| steps.job(drawn)).collect();
+        let jobs = drawn.iter().map(|drawn| steps.job(drawn, &pool)).collect();
         let worker = Worker {
             shared: Arc::clone(&shared),
             thread,
@@ -206,35 +219,36 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     result
 }
 
-/// The first steps, one at a time on this thread with no point between, each invariant checked
-/// after each taken: the steps taken, and how the schedule ended if one failed or broke an
-/// invariant.
+/// The first steps, one at a time on this thread with no point between, keeping their handles in
+/// `pool`, each invariant checked after each taken: the steps taken, and how the schedule ended if
+/// one failed or broke an invariant.
 fn taken_first<S: 'static>(
     steps: &SharedSteps<S>,
     run: &Threaded<S>,
     state: &S,
-) -> (Vec<usize>, Option<Ended>) {
-    let mut taken = Vec::new();
+    pool: &Pool,
+) -> (First, Option<Ended>) {
+    let mut first = First::default();
     for (index, drawn) in run.first.iter().enumerate() {
-        match steps.job(drawn)(state) {
-            Took::Skipped => continue,
-            Took::Failed(failure) => {
-                taken.push(index);
-                let number = taken.len();
-                return (taken, Some(Ended::FirstFailed { number, failure }));
-            }
-            Took::Done | Took::Answer(_) | Took::Threw(_) => taken.push(index),
+        let (took, kept) = pool.taking(|| steps.job(drawn, pool)(state));
+        if took == Took::Skipped {
+            continue;
+        }
+        first.taken.push(index);
+        first.kept.push(kept);
+        let number = first.taken.len();
+        if let Took::Failed(failure) = took {
+            return (first, Some(Ended::FirstFailed { number, failure }));
         }
         let broken = steps
             .invariants
             .iter()
             .position(|invariant| !(invariant.holds)(state));
         if let Some(invariant) = broken {
-            let number = taken.len();
-            return (taken, Some(Ended::FirstBroke { number, invariant }));
+            return (first, Some(Ended::FirstBroke { number, invariant }));
         }
     }
-    (taken, None)
+    (first, None)
 }
 
 impl Shared {
@@ -344,14 +358,15 @@ impl Shared {
 
 impl Control {
     /// What the schedule did, and its explorer, taken out of it.
-    fn result<S>(&mut self, state: Arc<S>, first: Vec<usize>) -> (Scheduled<S>, Explorer) {
+    fn result<S>(&mut self, state: Arc<S>, first: First) -> (Scheduled<S>, Explorer) {
         let scheduled = Scheduled {
             locks: named_locks(&self.events),
             calls: std::mem::take(&mut self.calls),
             events: std::mem::take(&mut self.events),
             state,
             ended: self.ended.take(),
-            first,
+            first: first.taken,
+            kept: first.kept,
         };
         (scheduled, std::mem::take(&mut self.explorer))
     }

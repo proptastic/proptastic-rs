@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::{self, Property};
 
-use super::{Package, Workspace, binaries, nextest, target};
+use super::{Package, Workspace, added, binaries, nextest, target};
 use crate::{Host, Invocation, Module, Whole};
 
 /// Where proptastic writes, in the workspace's target directory, unless `PROPTASTIC_DIR` says.
@@ -75,6 +75,21 @@ impl Cargo {
         } else {
             inside
         }
+    }
+
+    /// The members' test binaries built and said as JSON, their diagnostics written for a
+    /// person, so the CLI knows which binaries there are, and `fuzz` can run them. Only the
+    /// build's own words of `build` go to it, not those after its `--`.
+    pub fn test_binaries(&self, build: &[String]) -> Invocation {
+        let cargos = build.iter().take_while(|word| *word != "--");
+        let mut args = words(&[
+            "test",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
+        ]);
+        args.extend(self.selection());
+        args.extend(cargos.cloned());
+        self.invocation(args)
     }
 
     /// `--workspace` when every member is in scope, else `-p` for each that is.
@@ -206,19 +221,9 @@ impl Host for Cargo {
             .collect()
     }
 
-    /// The members' test binaries built and said as JSON, their diagnostics written for a
-    /// person, so the CLI knows which binaries there are. Only the build's own words of `build`
-    /// go to it, not those after its `--`.
+    /// The members' test binaries built, [`Cargo::test_binaries`].
     fn build(&self, build: &[String]) -> Option<Invocation> {
-        let cargos = build.iter().take_while(|word| *word != "--");
-        let mut args = words(&[
-            "test",
-            "--no-run",
-            "--message-format=json-render-diagnostics",
-        ]);
-        args.extend(self.selection());
-        args.extend(cargos.cloned());
-        Some(self.invocation(args))
+        Some(self.test_binaries(build))
     }
 
     /// The test binaries of the properties `chosen` alone, built and not run: `-p` and the target
@@ -282,13 +287,24 @@ impl Host for Cargo {
         self.running([self.selection(), build.to_vec()].concat())
     }
 
+    /// The test binaries of the members in scope with a source changed since `since` that calls
+    /// `for_all(`, to run whole ([`added`]).
+    fn added(&self, _module: &Module, since: std::time::SystemTime) -> Vec<(String, String)> {
+        added::changed(&self.members(), since)
+            .into_iter()
+            .map(|binary| (binary, String::new()))
+            .collect()
+    }
+
     /// One call for the properties `chosen`: each one's package and target, and its path, exact,
     /// after `--` to cargo's or in nextest's filterset. A property with no test's path isn't among
-    /// them. A class run whole is Java's: libtest can't choose a test by its file.
+    /// them. A binary in `whole` runs every test it has, as libtest can't choose a test by its
+    /// file: in nextest's filterset by its binary id, and under cargo by its target with nothing
+    /// after `--`, so the other binaries' run whole too.
     fn only(
         &self,
         chosen: &[(&Module, &Property)],
-        _whole: &[Whole],
+        whole: &[Whole],
         build: &[String],
     ) -> Invocation {
         let mut tests: Vec<(&str, &str)> = Vec::new();
@@ -297,13 +313,24 @@ impl Host for Cargo {
                 tests.push(test);
             }
         }
-        let mut args = selected(&tests);
+        let binaries: Vec<(&str, &str)> = whole.iter().map(|w| (w.class.as_str(), "")).collect();
+        let mut args = selected(&[tests.as_slice(), binaries.as_slice()].concat());
         if self.nextest {
-            args.extend(words(&["-E", &nextest::filterset(tests)]));
+            let mut filters = vec![nextest::filterset(tests)];
+            filters.extend(
+                binaries
+                    .iter()
+                    .map(|(binary, _)| format!("binary_id({binary})")),
+            );
+            let filters: Vec<String> = filters.into_iter().filter(|f| !f.is_empty()).collect();
+            args.extend(words(&["-E", &filters.join(" | ")]));
             args.extend(build.iter().cloned());
             return self.running(args);
         }
         args.extend(build.iter().cloned());
+        if !whole.is_empty() {
+            return self.running(args);
+        }
         if !build.iter().any(|word| word == "--") {
             args.push("--".to_string());
         }

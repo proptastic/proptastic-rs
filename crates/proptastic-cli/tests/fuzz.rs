@@ -450,6 +450,14 @@ fn a_seed_fixed_in_a_chain_or_a_bad_option_is_refused() {
     let workers = proptastic(&dir, &["fuzz", "--workers=0"], &[]);
     assert_eq!(workers.status.code(), Some(2));
     assert!(stderr(&workers).contains("--workers takes how many workers search at once"));
+    std::fs::remove_file(dir.join("gradlew")).unwrap();
+    let unhosted = proptastic(&dir, &["fuzz"], &[("PATH", "/no/such/dir")]);
+    assert_eq!(unhosted.status.code(), Some(2));
+    assert!(
+        stderr(&unhosted).contains("there's no Gradle wrapper (gradlew) in it or above it"),
+        "{}",
+        stderr(&unhosted)
+    );
 }
 
 /// `proptastic` with `args` in `dir`, sent Ctrl-C's signal once `started` is there in `dir`, then

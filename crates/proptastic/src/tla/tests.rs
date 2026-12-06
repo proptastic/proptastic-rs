@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::how_sure::Pointed;
-use crate::steps::named_said;
+use crate::steps::{Pins, named_said};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/models/tla/{name}"))
@@ -27,7 +27,10 @@ fn counter(most: u32) -> Following<u32> {
 
 /// The steps taken, each by its name, with nothing to draw.
 fn taken(names: &[&str]) -> Vec<Said> {
-    names.iter().map(|name| named_said(name, &())).collect()
+    names
+        .iter()
+        .map(|name| named_said(name, &(), Pins::default()))
+        .collect()
 }
 
 /// Why the run left the spec, and what it says once it's shown.
@@ -279,7 +282,7 @@ fn a_failure_shows_the_invariants_it_keeps_once_shown() {
     let spec = spec("Reserve", desk, |_| true);
     let following = spec.following(&settings, Vec::new()).unwrap();
     following.start(&String::new()).unwrap();
-    let steps = vec![named_said("reserve", &"A".to_string())];
+    let steps = vec![named_said("reserve", &"A".to_string(), Pins::default())];
     let (message, _, more) = left(following.step(&String::new(), &steps));
     assert_eq!(
         message,
@@ -296,7 +299,11 @@ fn a_failure_shows_the_invariants_it_keeps_once_shown() {
 
 #[test]
 fn a_step_is_named_as_the_spec_names_its_action() {
-    let step = Step::of(&[named_said("reserve", &("A".to_string(), 2_i64))]);
+    let step = Step::of(&[named_said(
+        "reserve",
+        &("A".to_string(), 2_i64),
+        Pins::default(),
+    )]);
     assert_eq!(step.action, "Reserve");
     assert_eq!(step.arguments, ["\"A\"", "2"]);
     let last = value::read("<<\"Reserve\", A, 2>>").unwrap();
@@ -406,7 +413,7 @@ fn half_the_steps_leaving_the_model_isn_t_most() {
             .claim(0, false, &Pointed::new())
             .ends_with("left the model 50%")
     );
-    let step = Step::of(&[named_said("reserve", &"A".to_string())]);
+    let step = Step::of(&[named_said("reserve", &"A".to_string(), Pins::default())]);
     assert_eq!(step.tla(&["B".to_string()]), "<<\"Reserve\", \"A\">>");
 }
 

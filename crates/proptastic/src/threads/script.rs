@@ -1,6 +1,8 @@
 //! [`SharedSteps`], a stateful test's steps over a state the threads share (the `threads`
 //! binding): each step `Fn(&S, A) + Send + Sync`, so it can run on any thread, its arguments
-//! `Send`, and `Clone`, as a run is played on every schedule, each time from the same arguments.
+//! `Send`, and drawn as `Clone`, as a run is played on every schedule, each time from the same
+//! arguments. A step's handles are its values as the first steps left them (decision 109): what
+//! a step on a thread keeps or drops, no other step draws.
 
 use std::any::{Any, type_name};
 use std::fmt::Debug;
@@ -9,11 +11,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::recorded::{Answer, recording};
+use crate::Source;
+use crate::argument::{Argument, Drawing, Part};
 use crate::attempt::{CheckResult, Failure, Outcome, caught};
+use crate::handles::Pool;
 use crate::source_form::quoted;
 use crate::spans::Label;
-use crate::steps::{Said, Step, named_said, plain};
-use crate::{IntoDomain, Source, SourceForm};
+use crate::steps::{Pins, Said, Step, named_said, plain};
 
 /// Steps over a state the threads share, each try on a new one from `start`:
 /// `shared_steps(Account::new)`, then `.step`, `.when` and `.invariant`, and
@@ -108,8 +112,9 @@ impl<S> Clone for SharedSteps<S> {
 /// A precondition, checked on the thread that takes the step.
 type When<S> = Arc<dyn Fn(&S) -> bool + Send + Sync>;
 
-/// How a step draws its arguments, as one step drawn.
-type Draw<S> = Rc<dyn Fn(&mut Source) -> Drawn<S>>;
+/// How a step draws its arguments, as one step drawn, with what the first steps did when the
+/// steps draw as the run goes.
+type Draw<S> = Rc<dyn Fn(&mut Source, Option<&Drawing<'_, S>>) -> Drawn<S>>;
 
 /// How a pin gives a step its arguments: the step drawn, or none when they aren't of its type.
 type Pin<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
@@ -122,6 +127,7 @@ pub(super) struct Kind<S> {
     pinned: Pin<S>,
     takes: &'static str,
     when: Option<When<S>>,
+    pub as_it_goes: bool,
 }
 
 impl<S> Clone for Kind<S> {
@@ -132,6 +138,7 @@ impl<S> Clone for Kind<S> {
             pinned: Rc::clone(&self.pinned),
             takes: self.takes,
             when: self.when.clone(),
+            as_it_goes: self.as_it_goes,
         }
     }
 }
@@ -154,12 +161,16 @@ impl<S> Clone for Invariant<S> {
 }
 
 /// One step as drawn: which step, how a failure shows it, and how to make it again, its arguments
-/// cloned, for each schedule that takes it.
+/// cloned and each handle its value from a pool, for each schedule that takes it: none when a
+/// handle isn't live, or when it was drawn skipped, as its precondition didn't hold.
 pub(crate) struct Drawn<S> {
     pub kind: usize,
     pub said: Said,
-    body: Rc<dyn Fn() -> Body<S>>,
+    body: Rc<Made<S>>,
 }
+
+/// How a step is made again for a schedule, each handle its value from a pool.
+type Made<S> = dyn Fn(&Pool) -> Option<Body<S>>;
 
 /// A step with its arguments, taken once on some thread: what its `Err` said, if it returned one.
 type Body<S> = Box<dyn FnOnce(&S) -> Option<String> + Send>;
@@ -196,62 +207,72 @@ impl Took {
 }
 
 impl<S: Send + Sync + 'static> Kind<S> {
-    /// The step at `index`, named `name`, that draws its arguments from `domain` and takes them with
-    /// `take`.
-    fn new<A, R: CheckResult>(
+    /// The step at `index`, named `name`, that draws its arguments from `arguments` and takes them
+    /// with `take`.
+    fn new<M, X: Argument<S, M> + 'static, R: CheckResult>(
         name: &str,
-        domain: impl IntoDomain<A, Domain: 'static>,
-        take: impl Fn(&S, A) -> R + Send + Sync + 'static,
+        arguments: X,
+        take: impl Fn(&S, X::Value) -> R + Send + Sync + 'static,
         index: usize,
     ) -> Self
     where
-        A: SourceForm + Clone + Send + 'static,
+        X::Value: Send + 'static,
+        X::Drawn: Clone,
     {
-        let domain = domain.into_domain();
         let take = Arc::new(take);
         let named = name.to_string();
-        let drawn = Rc::new(move |arguments: A| {
+        let drawn = Rc::new(move |drawn: X::Drawn| {
             let take = Arc::clone(&take);
             Drawn {
                 kind: index,
-                said: named_said(&named, &arguments),
-                body: Rc::new(move || {
+                said: named_said(&named, &drawn, Pins::default()),
+                body: Rc::new(move |pool: &Pool| {
                     let take = Arc::clone(&take);
-                    let arguments = arguments.clone();
-                    Box::new(move |state: &S| take(state, arguments).failure())
+                    let arguments = X::resolved(drawn.clone(), pool)?;
+                    let body: Body<S> = Box::new(move |state: &S| take(state, arguments).failure());
+                    Some(body)
                 }),
             }
         });
         let pinned = Rc::clone(&drawn);
+        let as_it_goes = arguments.as_it_goes();
         Self {
             name: name.to_string(),
-            draw: Rc::new(move |source: &mut Source| {
-                drawn(source.draw_in(Label::Argument, &domain))
-            }),
+            draw: Rc::new(
+                move |source: &mut Source, drawing: Option<&Drawing<'_, S>>| {
+                    drawn(source.draw_in(Label::Argument, &Part::new(&arguments, drawing)))
+                },
+            ),
             pinned: Rc::new(move |given: Box<dyn Any>| {
-                given.downcast::<A>().ok().map(|given| pinned(*given))
+                given
+                    .downcast::<X::Drawn>()
+                    .ok()
+                    .map(|given| pinned(*given))
             }),
-            takes: type_name::<A>(),
+            takes: type_name::<X::Drawn>(),
             when: None,
+            as_it_goes,
         }
     }
 }
 
 impl<S: Send + Sync + 'static> SharedSteps<S> {
-    /// A step named `name`, its arguments drawn from `domains`, a domain or a tuple of them, and
-    /// taken by `take` on whichever thread runs it: `.step("withdraw", amounts(), |account, amount|
-    /// …)`. A step with nothing to draw draws `()`. A failed assertion in it fails the step, `step 1
-    /// of thread 2 failed: withdraw(60)`; an `Err` it returns is how it ended, `threw`; an
-    /// `assume(…)` skips it.
+    /// A step named `name`, its arguments drawn from `arguments`, each an [`Argument`]: a domain,
+    /// handles, `from_state(…)`, or a tuple of them; and taken by `take` on whichever thread runs
+    /// it: `.step("withdraw", amounts(), |account, amount| …)`. A step with nothing to draw draws
+    /// `()`. A failed assertion in it fails the step, `step 1 of thread 2 failed: withdraw(60)`; an
+    /// `Err` it returns is how it ended, `threw`; an `assume(…)` skips it, as a handle drawn when
+    /// none is live does.
     #[track_caller]
-    pub fn step<A, R: CheckResult>(
+    pub fn step<M, X: Argument<S, M> + 'static, R: CheckResult>(
         mut self,
         name: &str,
-        domains: impl IntoDomain<A, Domain: 'static>,
-        take: impl Fn(&S, A) -> R + Send + Sync + 'static,
+        arguments: X,
+        take: impl Fn(&S, X::Value) -> R + Send + Sync + 'static,
     ) -> Self
     where
-        A: SourceForm + Clone + Send + 'static,
+        X::Value: Send + 'static,
+        X::Drawn: Clone,
     {
         if self.kinds.iter().any(|kind| kind.name == name) {
             panic!(
@@ -260,7 +281,7 @@ impl<S: Send + Sync + 'static> SharedSteps<S> {
             );
         }
         let index = self.kinds.len();
-        self.kinds.push(Kind::new(name, domains, take, index));
+        self.kinds.push(Kind::new(name, arguments, take, index));
         self
     }
 
@@ -306,18 +327,46 @@ impl<S: PartialEq + Debug + Send + Sync + 'static> SharedSteps<S> {
 }
 
 impl<S: 'static> SharedSteps<S> {
-    /// The step taken from `source`: its pick, then its arguments.
-    pub(super) fn drawn(&self, source: &mut Source) -> Drawn<S> {
-        let pick = source.choice(self.kinds.len().saturating_sub(1) as u64);
-        (self.kinds[pick as usize].draw)(source)
+    /// Whether a step draws from what the run has done, so the steps are drawn as the run goes.
+    pub(super) fn as_it_goes(&self) -> bool {
+        self.kinds.iter().any(|kind| kind.as_it_goes)
     }
 
-    /// `drawn`, ready to take: its arguments cloned, its precondition checked first, and a slot open
-    /// for what it records. A panic is the step's own failure, unless it's an `assume`, which skips
-    /// it.
-    pub(crate) fn job(&self, drawn: &Drawn<S>) -> Job<S> {
+    /// The step taken from `source`: its pick, then its arguments, with what the first steps did
+    /// when the steps draw as the run goes, `drawing`; when `checked` too, a step whose
+    /// precondition doesn't hold of `drawing`'s state is drawn skipped, with no arguments.
+    pub(super) fn drawn(
+        &self,
+        source: &mut Source,
+        drawing: Option<&Drawing<'_, S>>,
+        checked: bool,
+    ) -> Drawn<S> {
+        let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
+        let kind = &self.kinds[pick];
+        let allowed = |drawing: &Drawing<'_, S>| {
+            let when = kind.when.as_ref();
+            caught(|| when.is_none_or(|when| when(drawing.state))).unwrap_or(false)
+        };
+        match drawing {
+            Some(drawing) if checked && !allowed(drawing) => Drawn {
+                kind: pick,
+                said: named_said(&kind.name, &(), Pins::default()),
+                body: Rc::new(|_| None),
+            },
+            _ => (kind.draw)(source, drawing),
+        }
+    }
+
+    /// `drawn`, ready to take: its arguments cloned, each handle its value from `pool`, its
+    /// precondition checked first, and a slot open for what it records. A panic is the step's own
+    /// failure, unless it's an `assume`, which skips it, as a handle that isn't live does.
+    pub(crate) fn job(&self, drawn: &Drawn<S>, pool: &Pool) -> Job<S> {
         let when = self.kinds[drawn.kind].when.clone();
-        let body = (drawn.body)();
+        let body = match caught(|| (drawn.body)(pool)) {
+            Ok(Some(body)) => body,
+            Err(Outcome::Failed(failure)) => return Box::new(move |_| Took::Failed(failure)),
+            Ok(None) | Err(_) => return Box::new(|_| Took::Skipped),
+        };
         Box::new(move |state: &S| {
             let taken = caught(|| {
                 let allowed = when.as_ref().is_none_or(|when| when(state));

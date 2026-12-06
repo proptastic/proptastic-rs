@@ -18,6 +18,16 @@
 //! binding), and the pin that replays them, `.example([step("deposit", ("alice".to_string(),
 //! 1_i64)), …])`: each step's arguments typed exactly, since the tuple erases the types replay
 //! needs (the `literals` binding).
+//!
+//! A step's arguments can draw from what the run has done (decisions 105 and 106): the
+//! [`Handles`](crate::Handles) earlier steps kept, `let account1 = open()` then `deposit(account1,
+//! 1)`, pinned `handle("account", 1)`; or a domain the state gives, `from_state(…)`. Then the steps
+//! are drawn as the run takes them, each on the state and the handles the steps before it left,
+//! from the same flag, pick and arguments; a step whose precondition doesn't hold draws no
+//! arguments, and one whose handle isn't live is skipped, so shrinking that deletes the step that
+//! kept a handle makes the steps that drew it draw another, or skips them. Drawing takes each
+//! step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
+//! try. Steps that draw neither are drawn ahead as before, so a seed draws them as it did.
 
 mod play;
 mod trace;
@@ -27,14 +37,17 @@ use std::fmt::Debug;
 use std::panic::Location;
 use std::rc::Rc;
 
+use crate::attempt::{Outcome, caught};
 use play::Drawn;
 pub use play::Run;
 #[cfg(test)]
 pub(crate) use trace::Ending;
 pub(crate) use trace::{Later, Said, TYPED_PINS, Trace};
 
+use crate::argument::{Argument, Drawing, Part};
 use crate::attempt::CheckResult;
 use crate::form::Form;
+use crate::handles::{Pool, referencing};
 use crate::report::{Shown, Shows};
 use crate::source_form::quoted;
 use crate::spans::Label;
@@ -78,6 +91,7 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
         records: false,
         state: None,
         watch: None,
+        pins: Pins::default(),
     }
 }
 
@@ -120,8 +134,11 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
         shown: value.shown(),
         source: value.pinned(),
         by_name: false,
+        uses: None,
     };
-    steps.kinds.push(Kind::new("step", domain, said, take, 0));
+    steps
+        .kinds
+        .push(Kind::new("step", domain.into_domain(), said, take, 0));
     steps
 }
 
@@ -155,6 +172,8 @@ pub struct Steps<S> {
     state: Option<Text<S>>,
     /// What checks every step taken, as a spec the steps follow does.
     watch: Option<Rc<dyn Watch<S>>>,
+    /// How a step builder's steps, and the handles it names, pin.
+    pins: Pins,
 }
 
 /// A check of every step taken, as a spec the steps follow makes (decision 34): told when a run
@@ -177,14 +196,24 @@ pub(crate) struct Left {
     pub more: Later,
 }
 
+/// How a step builder's steps pin (decision 105): as calls of the functions in `module`, which a
+/// test brings in with `use`, and the handles it names, `handles`, as its references,
+/// `account(1)`. Steps no step builder made have none.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Pins {
+    pub module: &'static str,
+    pub handles: &'static [&'static str],
+}
+
 /// The state's text.
 type Text<S> = Rc<dyn Fn(&S) -> String>;
 
 /// What a precondition or an invariant says of the state: whether it holds.
 type Holds<S> = Rc<dyn Fn(&S) -> bool>;
 
-/// How a step draws its arguments, as one step drawn.
-type Draw<S> = Rc<dyn Fn(&mut Source) -> Drawn<S>>;
+/// How a step draws its arguments, as one step drawn, with what the run has done when the steps
+/// draw as it goes.
+type Draw<S> = Rc<dyn Fn(&mut Source, Option<&Drawing<'_, S>>) -> Drawn<S>>;
 
 /// How a pin gives a step its arguments: the step drawn, or none when they aren't of its type.
 type Pin<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
@@ -198,18 +227,20 @@ impl<S> Clone for Steps<S> {
             records: self.records,
             state: self.state.clone(),
             watch: self.watch.clone(),
+            pins: self.pins,
         }
     }
 }
 
 /// A step as `.step` gave it: its name, how it draws its arguments and how a pin gives them, what
-/// it takes them as, and its precondition.
+/// it takes them as, its precondition, and whether it draws from what the run has done.
 struct Kind<S> {
     name: String,
     draw: Draw<S>,
     pinned: Pin<S>,
     takes: &'static str,
     when: Option<Holds<S>>,
+    as_it_goes: bool,
 }
 
 impl<S> Clone for Kind<S> {
@@ -220,6 +251,7 @@ impl<S> Clone for Kind<S> {
             pinned: Rc::clone(&self.pinned),
             takes: self.takes,
             when: self.when.clone(),
+            as_it_goes: self.as_it_goes,
         }
     }
 }
@@ -242,37 +274,46 @@ impl<S> Clone for Invariant<S> {
 }
 
 impl<S: 'static> Kind<S> {
-    /// The step at `index` that draws its arguments from `domain`, shows them as `said` says, and
-    /// takes them with `take`.
-    fn new<T: 'static, R: CheckResult>(
+    /// The step at `index` that draws its arguments from `arguments`, shows them as `said` says,
+    /// and takes them with `take`, each handle among them its value.
+    fn new<M, X: Argument<S, M> + 'static, R: CheckResult>(
         name: &str,
-        domain: impl IntoDomain<T, Domain: 'static>,
-        said: impl Fn(&T) -> Said + 'static,
-        take: impl Fn(&mut S, T) -> R + 'static,
+        arguments: X,
+        said: impl Fn(&X::Drawn) -> Said + 'static,
+        take: impl Fn(&mut S, X::Value) -> R + 'static,
         index: usize,
     ) -> Self {
-        let domain = domain.into_domain();
         let take = Rc::new(take);
-        let drawn = Rc::new(move |arguments: T| {
+        let drawn = Rc::new(move |drawn: X::Drawn| {
             let take = Rc::clone(&take);
             Drawn {
                 kind: index,
-                said: said(&arguments),
-                take: Box::new(move |state: &mut S| take(state, arguments).failure()),
+                said: said(&drawn),
+                take: Box::new(move |state: &mut S, pool: &Pool| {
+                    let arguments = X::resolved(drawn, pool)?;
+                    Some(take(state, arguments).failure())
+                }),
             }
         });
         let pinned = Rc::clone(&drawn);
+        let as_it_goes = arguments.as_it_goes();
         Self {
             name: name.to_string(),
-            draw: Rc::new(move |source: &mut Source| {
-                let arguments = source.draw_in(Label::Argument, &domain);
-                drawn(arguments)
-            }),
+            draw: Rc::new(
+                move |source: &mut Source, drawing: Option<&Drawing<'_, S>>| {
+                    let part = Part::new(&arguments, drawing);
+                    drawn(source.draw_in(Label::Argument, &part))
+                },
+            ),
             pinned: Rc::new(move |given: Box<dyn Any>| {
-                given.downcast::<T>().ok().map(|given| pinned(*given))
+                given
+                    .downcast::<X::Drawn>()
+                    .ok()
+                    .map(|given| pinned(*given))
             }),
-            takes: type_name::<T>(),
+            takes: type_name::<X::Drawn>(),
             when: None,
+            as_it_goes,
         }
     }
 
@@ -283,51 +324,62 @@ impl<S: 'static> Kind<S> {
 }
 
 impl<S: 'static> Steps<S> {
-    /// A step named `name`, its arguments drawn from `domains`, a domain or a tuple of them, and
-    /// taken by `take`: `.step("deposit", (people(), amounts()), |accounts, (to, amount)| …)`. A
-    /// step with nothing to draw draws `()`. A failed assertion in it fails the step, `step 3
-    /// failed: deposit("alice", 1)`; an `Err` it returns, `step 3 threw: …`; an `assume(…)` on its
-    /// arguments, before it changes anything, skips it.
+    /// A step named `name`, its arguments drawn from `arguments`, each an [`Argument`]: a domain,
+    /// handles, `from_state(…)`, or a tuple of them; and taken by `take`: `.step("deposit",
+    /// (people(), amounts()), |accounts, (to, amount)| …)`. A step with nothing to draw draws
+    /// `()`. A failed assertion in it fails the step, `step 3 failed: deposit("alice", 1)`; an
+    /// `Err` it returns, `step 3 threw: …`; an `assume(…)` on its arguments, before it changes
+    /// anything, skips it, as a handle drawn when none is live does.
     #[track_caller]
-    pub fn step<A: SourceForm + 'static, R: CheckResult>(
+    pub fn step<M, X: Argument<S, M> + 'static, R: CheckResult>(
         mut self,
         name: &str,
-        domains: impl IntoDomain<A, Domain: 'static>,
-        take: impl Fn(&mut S, A) -> R + 'static,
+        arguments: X,
+        take: impl Fn(&mut S, X::Value) -> R + 'static,
     ) -> Self {
         self.refuse_records("a step");
         let named = name.to_string();
-        let said = move |arguments: &A| named_said(&named, arguments);
-        self.push(name, domains, said, take);
+        let pins = self.pins;
+        let said = move |drawn: &X::Drawn| named_said(&named, drawn, pins);
+        self.push(name, arguments, said, take);
         self
     }
 
-    /// A step `#[step_builder]` made: as [`step`](Self::step), named as the last part of `pin`,
-    /// which its pin calls with each argument apart, `BankingStep::deposit("alice".to_string(),
-    /// 1_i64)`. `arguments` is how many the step takes, as one is drawn as itself, not as a tuple
-    /// of one.
+    /// A step `#[step_builder]` made: as [`step`](Self::step), named `written` as its pin
+    /// function is, without a raw identifier's `r#`, and pinned as that function's call with
+    /// each argument apart, `deposit(account(1), 1_i64)`. `arguments` is how many the step takes,
+    /// as one is drawn as itself, not as a tuple of one.
     #[doc(hidden)]
     #[track_caller]
-    pub fn built<A: SourceForm + 'static, R: CheckResult>(
+    pub fn built<M, X: Argument<S, M> + 'static, R: CheckResult>(
         mut self,
-        pin: &'static str,
+        written: &'static str,
         arguments: usize,
-        domains: impl IntoDomain<A, Domain: 'static>,
-        take: impl Fn(&mut S, A) -> R + 'static,
+        drawn: X,
+        take: impl Fn(&mut S, X::Value) -> R + 'static,
     ) -> Self {
-        let said = move |drawn: &A| built_said(pin, arguments, drawn);
-        self.push(last_part(pin), domains, said, take);
+        let pins = self.pins;
+        let said = move |drawn: &X::Drawn| built_said(written, arguments, drawn, pins);
+        self.push(unraw(written), drawn, said, take);
+        self
+    }
+
+    /// These steps, `#[step_builder]`'s: its steps pinned as calls of the functions in `module`,
+    /// and the handles named `handles` as its references, `account(1)`.
+    #[doc(hidden)]
+    pub fn built_by(mut self, module: &'static str, handles: &'static [&'static str]) -> Self {
+        self.pins = Pins { module, handles };
         self
     }
 
     /// Adds the step `name`, shown as `said` says, refused when there's one of its name already.
     #[track_caller]
-    fn push<A: 'static, R: CheckResult>(
+    fn push<M, X: Argument<S, M> + 'static, R: CheckResult>(
         &mut self,
         name: &str,
-        domains: impl IntoDomain<A, Domain: 'static>,
-        said: impl Fn(&A) -> Said + 'static,
-        take: impl Fn(&mut S, A) -> R + 'static,
+        arguments: X,
+        said: impl Fn(&X::Drawn) -> Said + 'static,
+        take: impl Fn(&mut S, X::Value) -> R + 'static,
     ) {
         if self.kinds.iter().any(|kind| kind.name == name) {
             panic!(
@@ -336,11 +388,14 @@ impl<S: 'static> Steps<S> {
             );
         }
         let index = self.kinds.len();
-        self.kinds.push(Kind::new(name, domains, said, take, index));
+        self.kinds
+            .push(Kind::new(name, arguments, said, take, index));
     }
 
     /// The step before this is taken only when `holds` says the state allows it; otherwise the run
-    /// skips it, its arguments still drawn, and goes on.
+    /// skips it, its arguments still drawn, and goes on. Where the steps draw as the run goes, as
+    /// they do when one draws handles or from the state, it's checked once the step is picked,
+    /// and a step it skips draws no arguments, so an argument's domain can rely on it.
     #[track_caller]
     pub fn when(mut self, holds: impl Fn(&S) -> bool + 'static) -> Self {
         self.refuse_records("a precondition");
@@ -461,10 +516,24 @@ impl<S: Debug + 'static> Steps<S> {
 }
 
 /// A step's run: steps drawn one after another until the flag says stop, or 50 of them, each in a
-/// span holding its flag, its pick and its arguments.
+/// span holding its flag, its pick and its arguments; drawn as the run takes them when a step
+/// draws from what the run has done.
 impl<S: 'static> Domain<Run<S>> for Steps<S> {
     fn draw(&self, source: &mut Source) -> Run<S> {
         let span = source.open(Label::Steps);
+        let steps = if self.kinds.iter().any(|kind| kind.as_it_goes) {
+            self.drawn_as_it_goes(source)
+        } else {
+            self.drawn_ahead(source)
+        };
+        source.close(span);
+        Run { steps }
+    }
+}
+
+impl<S: 'static> Steps<S> {
+    /// The steps drawn before any is taken.
+    fn drawn_ahead(&self, source: &mut Source) -> Vec<Drawn<S>> {
         let mut steps = Vec::new();
         while steps.len() < LONGEST {
             let flag = source.mark();
@@ -473,11 +542,91 @@ impl<S: 'static> Domain<Run<S>> for Steps<S> {
             }
             let step = source.open_at(Label::Step, flag);
             let pick = source.choice(self.kinds.len().saturating_sub(1) as u64);
-            steps.push((self.kinds[pick as usize].draw)(source));
+            steps.push((self.kinds[pick as usize].draw)(source, None));
             source.close(step);
         }
-        source.close(span);
-        Run { steps }
+        steps
+    }
+
+    /// The steps drawn as the run takes them (decisions 105 and 106), each taken as it's drawn on
+    /// a state of its own, so the next draws from the state and the handles the run left: the
+    /// same flag, pick and arguments as drawn ahead, but that a step whose precondition doesn't
+    /// hold draws no arguments, and no step is drawn after the run ends, where a step fails or
+    /// an invariant breaks. The try then takes the steps again on a new state, as drawn.
+    fn drawn_as_it_goes(&self, source: &mut Source) -> Vec<Drawn<S>> {
+        let mut state = (self.start)();
+        let pool = Pool::default();
+        let mut going = self.all_hold(&state);
+        let mut steps = Vec::new();
+        while going && steps.len() < LONGEST {
+            let flag = source.mark();
+            if !source.flag(ANOTHER) {
+                break;
+            }
+            let step = source.open_at(Label::Step, flag);
+            let (drawn, again) = self.drawn_on(source, &state, &pool);
+            source.close(step);
+            going = again.is_none_or(|again| self.goes_on(again, &mut state, &pool));
+            steps.push(drawn);
+        }
+        steps
+    }
+
+    /// One step drawn on `state`: its pick, then, when its precondition holds, its arguments, from
+    /// `state` and the handles in `pool`; and the same step again, from the same choices, to take
+    /// on `state` while drawing. A step whose precondition doesn't hold is drawn skipped.
+    fn drawn_on(
+        &self,
+        source: &mut Source,
+        state: &S,
+        pool: &Pool,
+    ) -> (Drawn<S>, Option<Drawn<S>>) {
+        let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
+        let kind = &self.kinds[pick];
+        if !caught(|| kind.allows(state)).unwrap_or(false) {
+            return (skipped(pick, &kind.name), None);
+        }
+        let drawing = Drawing { state, pool };
+        let mark = source.mark();
+        let drawn = (kind.draw)(source, Some(&drawing));
+        let again = (kind.draw)(&mut source.again(mark), Some(&drawing));
+        (drawn, Some(again))
+    }
+
+    /// Takes `drawn` on `state` while drawing, keeping its handles in `pool`: whether the run goes
+    /// on after it, as it does after a step skipped, and not after one that fails or breaks an
+    /// invariant.
+    fn goes_on(&self, drawn: Drawn<S>, state: &mut S, pool: &Pool) -> bool {
+        let (taken, _) = pool.taking(|| caught(|| (drawn.take)(state, pool)));
+        match taken {
+            Ok(Some(None)) => self.all_hold(state),
+            Ok(None) | Err(Outcome::Discarded(_)) => true,
+            Ok(Some(Some(_))) | Err(_) => false,
+        }
+    }
+
+    /// Whether every invariant holds of `state`, as one that panics doesn't.
+    fn all_hold(&self, state: &S) -> bool {
+        caught(|| {
+            self.invariants
+                .iter()
+                .all(|invariant| (invariant.holds)(state))
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// The step `kind`, named `name`, drawn skipped, as its precondition didn't hold.
+fn skipped<S>(kind: usize, name: &str) -> Drawn<S> {
+    Drawn {
+        kind,
+        said: Said {
+            shown: Form::text(format!("{name}()")),
+            source: None,
+            by_name: false,
+            uses: None,
+        },
+        take: Box::new(|_, _| None),
     }
 }
 
@@ -489,46 +638,53 @@ impl<S> Shows for Run<S> {
 }
 
 /// A named step as a failure shows it, `deposit("alice", 1)`, and pins it, `step("deposit",
-/// ("alice".to_string(), 1_i64))`.
-pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
+/// ("alice".to_string(), 1_i64))`: a handle as `handle("account", 1)`, or as the reference a step
+/// builder made for it, `account(1)`, which `pins` names, and which the pin then uses.
+pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A, pins: Pins) -> Said {
     let shown = arguments.draws().iter().map(|draw| draw.shown()).collect();
-    let source = arguments
-        .pinned()
-        .map(|arguments| Form::call("step(", vec![Form::text(quoted(name)), arguments], ")"));
+    let (source, referenced) = referencing(pins.handles, || arguments.pinned());
+    let source =
+        source.map(|arguments| Form::call("step(", vec![Form::text(quoted(name)), arguments], ")"));
     Said {
         shown: Form::call(format!("{name}("), shown, ")"),
         source,
         by_name: true,
+        uses: referenced.then_some(pins.module),
     }
 }
 
 /// A step `#[step_builder]` made as a failure shows it, `deposit("alice", 1)`, and pins it, as a
-/// call of `pin` with each of its `arguments` apart, `BankingStep::deposit("alice".to_string(),
-/// 1_i64)`. One argument is the value drawn, whatever its type; any other number, a tuple's parts.
-pub(crate) fn built_said<A: SourceForm>(pin: &str, arguments: usize, drawn: &A) -> Said {
+/// call of its pin function, `written`, with each of its `arguments` apart, a handle as its
+/// reference: `deposit(account(1), 1_i64)`, which uses `pins`' module. One argument is the value
+/// drawn, whatever its type; any other number, a tuple's parts.
+pub(crate) fn built_said<A: SourceForm>(
+    written: &str,
+    arguments: usize,
+    drawn: &A,
+    pins: Pins,
+) -> Said {
     let each: Vec<&dyn SourceForm> = if arguments == 1 {
         vec![drawn]
     } else {
         drawn.draws()
     };
     let shown = each.iter().map(|argument| argument.shown()).collect();
-    let source = each
-        .iter()
-        .map(|argument| argument.pinned())
-        .collect::<Option<Vec<Form>>>()
-        .map(|arguments| Form::call(format!("{pin}("), arguments, ")"));
+    let (source, _) = referencing(pins.handles, || {
+        each.iter()
+            .map(|argument| argument.pinned())
+            .collect::<Option<Vec<Form>>>()
+    });
     Said {
-        shown: Form::call(format!("{}(", last_part(pin)), shown, ")"),
-        source,
+        shown: Form::call(format!("{}(", unraw(written)), shown, ")"),
+        source: source.map(|arguments| Form::call(format!("{written}("), arguments, ")")),
         by_name: false,
+        uses: Some(pins.module),
     }
 }
 
-/// The last part of a path, as a name: `deposit` of `BankingStep::deposit`, and `type` of
-/// `BankingStep::r#type`.
-fn last_part(path: &str) -> &str {
-    let last = path.rsplit("::").next().unwrap_or(path);
-    last.strip_prefix("r#").unwrap_or(last)
+/// A name as a failure shows it: `type` of `r#type`.
+fn unraw(written: &str) -> &str {
+    written.strip_prefix("r#").unwrap_or(written)
 }
 
 /// What a stateful test's failing run did: its steps on one thread, or how its threads interleaved

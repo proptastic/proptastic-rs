@@ -1,9 +1,13 @@
-//! The source of the two types a `#[step_builder]` trait gets beside it: `BankingSteps`, its
-//! steps, and `BankingStep`, the pin of each.
+//! The source of what a `#[step_builder]` trait gets beside it: `BankingSteps`, its steps;
+//! `banking_step`, the pin of each and the handles' references, `account(1)`, which a test brings
+//! in with `use`; and `BankingStep`, the same pins and references as its functions.
 
+use std::collections::BTreeMap;
+
+use crate::handles::snake;
 use crate::step_builder::{Argument, StepMethod, StepTrait};
 
-/// `BankingSteps` and `BankingStep`, and what makes the steps a domain of runs.
+/// `BankingSteps`, `banking_step` and `BankingStep`, and what makes the steps a domain of runs.
 pub(crate) fn sources(steps: &StepTrait) -> String {
     let state = unused("S", &names_in(steps));
     [
@@ -12,19 +16,45 @@ pub(crate) fn sources(steps: &StepTrait) -> String {
         hand_written(steps, &state),
         domain(steps, &state),
         pins(steps),
+        module(steps),
     ]
     .concat()
 }
 
-/// The trait's name, every name its steps' arguments are written with, and their types' words:
-/// what the generated code's own names must not shadow.
+/// The trait's name, every name its steps' arguments are written with, and their types' words,
+/// and those of what its steps keep: what the generated code's own names must not shadow.
 fn names_in(steps: &StepTrait) -> Vec<String> {
     let mut names = vec![steps.name.clone()];
-    for argument in steps.steps.iter().flat_map(|step| &step.arguments) {
-        names.push(argument.name.clone());
-        names.extend(words(&argument.ty));
+    for step in &steps.steps {
+        for argument in &step.arguments {
+            names.push(argument.name.clone());
+            names.extend(words(&argument.ty));
+        }
+        names.extend(step.keeps.iter().flat_map(|keeps| words(&keeps.ty)));
     }
     names
+}
+
+/// The module of the pins: `banking_step` beside `trait Banking`.
+fn module_name(steps: &StepTrait) -> String {
+    format!("{}_step", snake(&steps.name))
+}
+
+/// Each name of handles the steps keep or draw, with the type of its values, in the order of
+/// their names.
+fn handles(steps: &StepTrait) -> BTreeMap<String, String> {
+    let mut handles = BTreeMap::new();
+    for step in &steps.steps {
+        if let Some(keeps) = &step.keeps {
+            handles.insert(keeps.handles.clone(), keeps.ty.clone());
+        }
+        for argument in &step.arguments {
+            if let Some(name) = &argument.handle {
+                handles.insert(name.clone(), argument.ty.clone());
+            }
+        }
+    }
+    handles
 }
 
 /// The words in `text`: `Vec` and `Cents` in `Vec<Cents>`.
@@ -70,61 +100,94 @@ fn steps_type(steps: &StepTrait, state: &str) -> String {
 /// The typed method of each step, and `steps(start)`.
 fn typed_steps(steps: &StepTrait, state: &str) -> String {
     let name = &steps.name;
+    let taken = names_in(steps);
     let methods: String = steps
         .steps
         .iter()
-        .map(|step| typed_step(name, step, state))
+        .map(|step| typed_step(name, step, state, &taken))
+        .collect();
+    let handles: Vec<String> = handles(steps)
+        .keys()
+        .map(|name| format!("{name:?}"))
         .collect();
     format!(
         "#[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
          impl<{state}: {name} + 'static> {name}Steps<{state}> {{\n\
          /// Steps on a state from `start`, each try on a new one.\n\
          pub fn steps(start: impl Fn() -> {state} + 'static) -> Self {{\n\
-         Self {{ steps: ::proptastic::steps(start) }}\n\
+         Self {{ steps: ::proptastic::steps(start).built_by(\
+         ::core::concat!(::core::module_path!(), \"::{module}\"), &[{handles}]) }}\n\
          }}\n\
-         {methods}}}\n"
+         {methods}}}\n",
+        module = module_name(steps),
+        handles = handles.join(", "),
     )
 }
 
-/// `deposit(self, to: impl IntoDomain<String, …>, amount: …)`: the step, each argument drawn from
-/// its domain, calling the trait's method on the state.
-fn typed_step(name: &str, step: &StepMethod, state: &str) -> String {
+/// `deposit(self, to: impl Argument<S, M1, Value = String>, amount: …)`: the step, each argument
+/// drawn from its argument's domain, or from its handles, which take no domain, calling the
+/// trait's method on the state, and keeping what it returns when it keeps handles. Its generics
+/// are named as none of `taken`.
+fn typed_step(name: &str, step: &StepMethod, state: &str, taken: &[String]) -> String {
     let arguments = &step.arguments;
     let names: Vec<String> = arguments.iter().map(|a| a.name.clone()).collect();
     let binding = unused("state", &names);
-    let domains: String = arguments
-        .iter()
-        .map(|argument| {
-            format!(
-                ", {}: impl ::proptastic::IntoDomain<{}, Domain: 'static>",
-                argument.name, argument.ty
-            )
-        })
-        .collect();
+    let mut generics = Vec::new();
+    let mut domains = String::new();
+    let mut drawn = Vec::new();
+    for argument in arguments {
+        if let Some(handles) = &argument.handle {
+            drawn.push(format!(
+                "::proptastic::handles::<{}>({handles:?})",
+                argument.ty
+            ));
+            continue;
+        }
+        let which = unused(&format!("M{}", generics.len() + 1), taken);
+        domains.push_str(&format!(
+            ", {}: impl ::proptastic::Argument<{state}, {which}, Value = {}> + 'static",
+            argument.name, argument.ty
+        ));
+        generics.push(which);
+        drawn.push(argument.name.clone());
+    }
     let call = format!(
         "<{state} as {name}>::{method}({binding}{each})",
         method = step.name,
         each = names.iter().map(|n| format!(", {n}")).collect::<String>(),
     );
-    let body = if step.returns {
-        call
-    } else {
-        format!("{{ {call}; }}")
+    let body = match &step.keeps {
+        Some(keeps) => format!(
+            "{{ ::proptastic::handles::<{}>({:?}).keep({call}); }}",
+            keeps.ty, keeps.handles
+        ),
+        None if step.returns => call,
+        None => format!("{{ {call}; }}"),
     };
     format!(
         "/// The step [`{name}::{method}`], each argument drawn from its domain; a `.when(…)` after \
          it is its precondition.\n\
          #[track_caller]\n\
-         pub fn {method}(self{domains}) -> Self {{\n\
-         Self {{ steps: self.steps.built(\"{name}Step::{method}\", {count}, {drawn}, \
+         pub fn {method}{generics}(self{domains}) -> Self {{\n\
+         Self {{ steps: self.steps.built(\"{method}\", {count}, {drawn}, \
          move |{binding}: &mut {state}, {pattern}: {types}| {body}) }}\n\
          }}\n",
         method = step.name,
+        generics = angled(&generics),
         count = arguments.len(),
-        drawn = together(&names),
+        drawn = together(&drawn),
         pattern = together(&names),
         types = together(&arguments.iter().map(|a| a.ty.clone()).collect::<Vec<_>>()),
     )
+}
+
+/// `<M1, M2>`, or nothing for no generics.
+fn angled(generics: &[String]) -> String {
+    if generics.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", generics.join(", "))
+    }
 }
 
 /// `.step`, `.when`, `.invariant` and `.show` as on any steps, returning these, so the typed steps
@@ -136,10 +199,10 @@ fn hand_written(steps: &StepTrait, state: &str) -> String {
          impl<{state}: {name} + 'static> {name}Steps<{state}> {{\n\
          /// A step written by hand among these, as `Steps::step` takes it, pinned by its name.\n\
          #[track_caller]\n\
-         pub fn step<A: ::proptastic::SourceForm + 'static, R: ::proptastic::CheckResult>(\
-         self, name: &str, domains: impl ::proptastic::IntoDomain<A, Domain: 'static>, \
-         take: impl Fn(&mut {state}, A) -> R + 'static) -> Self {{\n\
-         Self {{ steps: self.steps.step(name, domains, take) }}\n\
+         pub fn step<M, X: ::proptastic::Argument<{state}, M> + 'static, \
+         R: ::proptastic::CheckResult>(self, name: &str, arguments: X, \
+         take: impl Fn(&mut {state}, X::Value) -> R + 'static) -> Self {{\n\
+         Self {{ steps: self.steps.step(name, arguments, take) }}\n\
          }}\n\
          /// The step before this is taken only when `holds` says the state allows it.\n\
          #[track_caller]\n\
@@ -176,15 +239,26 @@ fn domain(steps: &StepTrait, state: &str) -> String {
     )
 }
 
-/// `BankingStep`, with a function for each step that pins it.
+/// `BankingStep`, with a function for each step that pins it, and each handles' reference, as
+/// `banking_step` has them.
 fn pins(steps: &StepTrait) -> String {
     let StepTrait {
         visibility, name, ..
     } = steps;
-    let functions: String = steps.steps.iter().map(|step| pin(name, step)).collect();
+    let module = module_name(steps);
+    let functions: String = steps
+        .steps
+        .iter()
+        .map(|step| pin(name, step, &module))
+        .chain(
+            handles(steps)
+                .keys()
+                .map(|handles| reference(handles, &module)),
+        )
+        .collect();
     format!(
-        "/// One step of [`{name}`], pinned, made by `#[step_builder]`: for `.example([…])`, as a \
-         failure's `pin it:` line writes it, `{name}Step::{first}(…)`.\n\
+        "/// One step of [`{name}`], pinned, made by `#[step_builder]`: for `.example([…])`, \
+         `{name}Step::{first}(…)`, as `{module}`'s functions pin it.\n\
          {visibility} enum {name}Step {{}}\n\
          #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
          impl {name}Step {{\n\
@@ -193,19 +267,74 @@ fn pins(steps: &StepTrait) -> String {
     )
 }
 
-/// `deposit(to: String, amount: i64)`: the step, pinned, as `step("deposit", (to, amount))` pins
-/// it by its name.
-fn pin(name: &str, step: &StepMethod) -> String {
+/// `banking_step`, with a function for each step that pins it, as a failure's `pin it:` line
+/// writes it, and each handles' reference, `account(1)`: `use …::banking_step::*` brings them in.
+fn module(steps: &StepTrait) -> String {
+    let StepTrait {
+        visibility, name, ..
+    } = steps;
+    let module = module_name(steps);
+    let functions: String = steps
+        .steps
+        .iter()
+        .map(|step| pin(name, step, ""))
+        .chain(handles(steps).keys().map(|handles| reference(handles, "")))
+        .collect();
+    format!(
+        "/// The steps of [`{name}`], pinned, made by `#[step_builder]`: for `.example([…])`, as a \
+         failure's `pin it:` line writes them, `{first}(…)`.\n\
+         #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
+         {visibility} mod {module} {{\n\
+         #[allow(unused_imports, reason = \"the steps' types, as the trait names them\")]\n\
+         use super::*;\n\
+         {functions}}}\n",
+        first = steps.steps.first().map_or("", |step| step.name.as_str()),
+    )
+}
+
+/// `deposit(account: Kept, amount: i64)`: the step, pinned, as `step("deposit", (account,
+/// amount))` pins it by its name, a handle as its reference; through `module`'s function, when
+/// there's one.
+fn pin(name: &str, step: &StepMethod, module: &str) -> String {
     let names: Vec<String> = step.arguments.iter().map(|a| a.name.clone()).collect();
+    let body = if module.is_empty() {
+        format!(
+            "::proptastic::step({:?}, {})",
+            step.name.trim_start_matches("r#"),
+            together(&names)
+        )
+    } else {
+        format!("{module}::{}({})", step.name, names.join(", "))
+    };
     format!(
         "/// The step [`{name}::{method}`], pinned.\n\
          pub fn {method}({declared}) -> ::proptastic::Step {{\n\
-         ::proptastic::step({named:?}, {together})\n\
+         {body}\n\
          }}\n",
         method = step.name,
-        declared = joined(&step.arguments, |a| format!("{}: {}", a.name, a.ty)),
-        named = step.name.trim_start_matches("r#"),
-        together = together(&names),
+        declared = joined(&step.arguments, |argument| {
+            let ty = match argument.handle {
+                Some(_) => "::proptastic::Kept",
+                None => &argument.ty,
+            };
+            format!("{}: {ty}", argument.name)
+        }),
+    )
+}
+
+/// `account(number: usize)`: the `number`th of the handles `handles`, from 1, as a pin names it;
+/// through `module`'s function, when there's one.
+fn reference(handles: &str, module: &str) -> String {
+    let body = if module.is_empty() {
+        format!("::proptastic::handle({handles:?}, number)")
+    } else {
+        format!("{module}::{handles}(number)")
+    };
+    format!(
+        "/// The `number`th of the handles {handles:?} the run kept, from 1, as a pin names it.\n\
+         pub fn {handles}(number: usize) -> ::proptastic::Kept {{\n\
+         {body}\n\
+         }}\n"
     )
 }
 
@@ -223,161 +352,4 @@ fn joined(arguments: &[Argument], each: impl Fn(&Argument) -> String) -> String 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::step_builder::step_trait;
-    use crate::tree::lexed;
-
-    fn sources_of(text: &str) -> String {
-        sources(&step_trait(&lexed(text)).unwrap())
-    }
-
-    #[test]
-    fn each_step_is_a_typed_method_that_calls_the_trait_s() {
-        let code = sources_of(
-            "pub trait Banking {
-                 fn deposit(&mut self, to: String, amount: i64);
-                 fn withdraw(&mut self, from: String, amount: i64) -> Result<(), String>;
-                 fn pay(&self, cents: (u8, u8));
-                 fn reset(&mut self);
-             }",
-        );
-        assert!(code.contains("pub struct BankingSteps<S> {"), "{code}");
-        assert!(
-            code.contains(
-                "pub fn deposit(self, to: impl ::proptastic::IntoDomain<String, Domain: 'static>, \
-                 amount: impl ::proptastic::IntoDomain<i64, Domain: 'static>) -> Self {\n\
-                 Self { steps: self.steps.built(\"BankingStep::deposit\", 2, (to, amount), \
-                 move |state: &mut S, (to, amount): (String, i64)| \
-                 { <S as Banking>::deposit(state, to, amount); }) }"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "move |state: &mut S, (from, amount): (String, i64)| \
-                 <S as Banking>::withdraw(state, from, amount)) }"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "self.steps.built(\"BankingStep::pay\", 1, cents, \
-                 move |state: &mut S, cents: (u8, u8)| { <S as Banking>::pay(state, cents); })"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "pub fn reset(self) -> Self {\n\
-                 Self { steps: self.steps.built(\"BankingStep::reset\", 0, (), \
-                 move |state: &mut S, (): ()| { <S as Banking>::reset(state); }) }"
-            ),
-            "{code}"
-        );
-        assert!(code.contains("pub enum BankingStep {}"), "{code}");
-    }
-
-    #[test]
-    fn each_step_has_a_pin_that_names_it() {
-        let code = sources_of(
-            "trait Banking {
-                 fn deposit(&mut self, to: String, amount: i64);
-                 fn pay(&mut self, cents: u8);
-                 fn reset(&mut self);
-             }",
-        );
-        assert!(
-            code.contains(
-                "pub fn deposit(to: String, amount: i64) -> ::proptastic::Step {\n\
-                 ::proptastic::step(\"deposit\", (to, amount))\n}"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "pub fn pay(cents: u8) -> ::proptastic::Step {\n\
-                 ::proptastic::step(\"pay\", cents)\n}"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "pub fn reset() -> ::proptastic::Step {\n::proptastic::step(\"reset\", ())\n}"
-            ),
-            "{code}"
-        );
-        assert!(code.contains("\n enum BankingStep {}"), "{code}");
-        assert!(code.contains("`BankingStep::deposit(…)`"), "{code}");
-        let raw = StepMethod {
-            name: "r#type".into(),
-            arguments: Vec::new(),
-            returns: false,
-        };
-        assert_eq!(
-            pin("Banking", &raw),
-            "/// The step [`Banking::r#type`], pinned.\n\
-             pub fn r#type() -> ::proptastic::Step {\n::proptastic::step(\"type\", ())\n}\n"
-        );
-    }
-
-    #[test]
-    fn the_generated_names_shadow_none_of_the_trait_s() {
-        let code = sources_of("trait S { fn pay(&mut self, state: S1, state1: Vec<S0>, s: S2); }");
-        assert!(code.contains("struct SSteps<S3> {"), "{code}");
-        assert!(
-            code.contains("move |state2: &mut S3, (state, state1, s): (S1, Vec<S0>, S2)|"),
-            "{code}"
-        );
-        assert!(
-            code.contains("<S3 as S>::pay(state2, state, state1, s)"),
-            "{code}"
-        );
-        assert_eq!(words("Vec<(u8, my_type)>"), ["Vec", "u8", "my_type"]);
-        assert_eq!(unused("S", &[]), "S");
-    }
-
-    #[test]
-    fn the_steps_take_hand_written_steps_and_become_a_domain() {
-        let code = sources_of("pub(crate) trait Purse { fn pay(&mut self); }");
-        assert!(code.contains("pub(crate) struct PurseSteps<S> {"), "{code}");
-        assert!(
-            code.contains("pub fn step<A: ::proptastic::SourceForm"),
-            "{code}"
-        );
-        assert!(
-            code.contains("Self { steps: self.steps.step(name, domains, take) }"),
-            "{code}"
-        );
-        assert!(
-            code.contains("Self { steps: self.steps.when(holds) }"),
-            "{code}"
-        );
-        assert!(
-            code.contains("Self { steps: self.steps.invariant(name, holds) }"),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "impl<S: Purse + ::core::fmt::Debug + 'static> PurseSteps<S> {\n\
-                 /// Failures print the state after the last step, by its `Debug`.\n\
-                 pub fn show(self) -> Self {\n\
-                 Self { steps: self.steps.show() }"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "impl<S: 'static> ::proptastic::IntoDomain<::proptastic::Run<S>> for PurseSteps<S> {"
-            ),
-            "{code}"
-        );
-        assert!(
-            code.contains(
-                "impl<S> ::core::convert::From<PurseSteps<S>> for ::proptastic::Steps<S>"
-            ),
-            "{code}"
-        );
-        assert!(code.contains("pub(crate) enum PurseStep {}"), "{code}");
-    }
-}
+mod tests;

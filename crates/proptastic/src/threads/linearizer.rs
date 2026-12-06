@@ -9,6 +9,7 @@
 use super::Threaded;
 use super::schedule::Call;
 use super::script::{SharedSteps, Took};
+use crate::handles::Pool;
 use crate::source_form::quoted;
 
 /// The most steps taken one at a time while searching, before giving up.
@@ -134,10 +135,11 @@ impl<'a, S: 'static> Linearizer<'a, S> {
     /// Whether step `next`, after `order`, ends one at a time as it did on its thread, with every
     /// invariant holding, and leaves a state not already searched from.
     fn fits(&mut self, next: usize, done: u64, order: &[usize]) -> Result<bool, String> {
-        let state = self.replay(order)?;
+        let pool = Pool::default();
+        let state = self.replay(order, &pool)?;
         let calls = self.calls;
         let call = &calls[next];
-        let took = self.take(call, &state);
+        let took = self.take(call, &state, &pool);
         let mut invariant = None;
         let got = match took {
             Took::Failed(failure) => Some(format!("failed: {}", failure.message)),
@@ -184,7 +186,7 @@ impl<'a, S: 'static> Linearizer<'a, S> {
         let Some(compared) = self.steps.compared.clone() else {
             return Ok(true);
         };
-        let ended = self.replay(order)?;
+        let ended = self.replay(order, &Pool::default())?;
         if (compared.equal)(&ended, self.shared) {
             return Ok(true);
         }
@@ -192,11 +194,12 @@ impl<'a, S: 'static> Linearizer<'a, S> {
         Ok(false)
     }
 
-    /// A new state with the first steps taken on it, then `order`'s, one at a time.
-    fn replay(&mut self, order: &[usize]) -> Result<S, String> {
+    /// A new state with the first steps taken on it, keeping their handles in `pool`, then
+    /// `order`'s, one at a time.
+    fn replay(&mut self, order: &[usize], pool: &Pool) -> Result<S, String> {
         let state = (self.steps.start)();
         for &index in self.first {
-            self.steps.job(&self.run.first[index])(&state);
+            pool.taking(|| self.steps.job(&self.run.first[index], pool)(&state));
         }
         for &next in order {
             self.taken += 1;
@@ -204,15 +207,15 @@ impl<'a, S: 'static> Linearizer<'a, S> {
                 return Err(TOO_MANY.to_string());
             }
             let calls = self.calls;
-            self.take(&calls[next], &state);
+            self.take(&calls[next], &state, pool);
         }
         Ok(state)
     }
 
-    /// Takes `call`'s step on `state`, one at a time.
-    fn take(&self, call: &Call, state: &S) -> Took {
+    /// Takes `call`'s step on `state`, one at a time, its handles from `pool`.
+    fn take(&self, call: &Call, state: &S, pool: &Pool) -> Took {
         let drawn = &self.run.threads[call.thread][call.number - 1];
-        self.steps.job(drawn)(state)
+        self.steps.job(drawn, pool)(state)
     }
 
     /// The order searched as far as `order`, stopped at the step `call`, which got `got`, or with

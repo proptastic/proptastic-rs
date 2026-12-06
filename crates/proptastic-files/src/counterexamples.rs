@@ -143,7 +143,7 @@ pub struct Saved {
 
 /// Every counterexample saved in proptastic's directory `dir`, in order of their files' names. A
 /// file's name doesn't say its property's exact id, so the manifest's ids find theirs by
-/// [`file`]. A file it can't read, or refuses, is skipped and kept in [`Saved::refused`]: the
+/// [`file()`]. A file it can't read, or refuses, is skipped and kept in [`Saved::refused`]: the
 /// contract treats a refused file as none saved, so one file never hides the rest. Only a
 /// directory it can't list is an error.
 pub fn read_all(dir: &Path) -> Result<Saved, Error> {

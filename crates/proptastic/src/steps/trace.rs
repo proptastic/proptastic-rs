@@ -6,7 +6,8 @@ use std::fmt::{self, Debug};
 use std::sync::Arc;
 
 use crate::form::Form;
-use crate::source_form::quoted;
+use crate::handles::Kept;
+use crate::source_form::{SourceForm, quoted};
 
 /// What the pin of steps named by their names notes: typed pins are `#[step_builder]`'s (the
 /// `stepBuilder` binding).
@@ -21,6 +22,26 @@ pub(crate) struct Said {
     /// Whether its pin names the step by its name, `step("withdraw", …)`, so the pin line notes
     /// where typed pins come from; a step `#[step_builder]` made pins as itself.
     pub by_name: bool,
+    /// The module whose functions its pin calls, `bank::banking_step`, which the pin line notes
+    /// a `use` of: a step `#[step_builder]` made, or one whose pin names a handle by the
+    /// reference a step builder made, `account(1)` (decision 105).
+    pub uses: Option<&'static str>,
+}
+
+impl Said {
+    /// The step as one that kept `kept`, shown as making them: `let account1 = open()`, or
+    /// `open()  // keeps account1, account2` for several (decision 105).
+    pub(crate) fn keeping(self, kept: &[Kept]) -> Self {
+        let names: Vec<String> = kept.iter().map(|kept| kept.shown().flat()).collect();
+        let shown = match names.as_slice() {
+            [] => self.shown,
+            [one] => Form::field(format!("let {one} = "), self.shown),
+            several => self
+                .shown
+                .followed_by(&format!("  // keeps {}", several.join(", "))),
+        };
+        Self { shown, ..self }
+    }
 }
 
 /// How the run ended.
@@ -132,13 +153,55 @@ impl Trace {
         Some(Form::call("[", steps, "]"))
     }
 
-    /// What the pin line notes: where typed pins come from, when it names a step by its name. An
-    /// enum's values, and the steps `#[step_builder]` made, pin as themselves.
-    pub(crate) fn note(&self) -> Option<&'static str> {
-        self.taken
-            .iter()
-            .any(|said| said.by_name)
-            .then_some(TYPED_PINS)
+    /// What the pin line notes: the `use` its step builder's pins need, when it calls them; else
+    /// where typed pins come from, when it names a step by its name. An enum's values pin as
+    /// themselves.
+    pub(crate) fn note(&self) -> Option<String> {
+        note(&self.taken)
+    }
+}
+
+/// What a pin of `steps` notes: `use crate::bank::banking_step::*` when one calls a step
+/// builder's pin functions; else where typed pins come from, when one names a step by its name.
+fn note(steps: &[Said]) -> Option<String> {
+    if let Some(module) = steps.iter().find_map(|said| said.uses) {
+        return Some(format!("use {}::*", used(module, &test_crate())));
+    }
+    steps
+        .iter()
+        .any(|said| said.by_name)
+        .then(|| TYPED_PINS.to_string())
+}
+
+/// `module`, a path from its crate's name, as a `use` reads it in the crate `here`: from `crate`
+/// when it's that crate's, `crate::bank::banking_step`, else as it is.
+pub(crate) fn used(module: &str, here: &str) -> String {
+    match module.split_once("::") {
+        Some((name, rest)) if name == here => format!("crate::{rest}"),
+        _ if module == here => "crate".to_string(),
+        _ => module.to_string(),
+    }
+}
+
+/// The crate of the test binary running: its file's name without cargo's hash, `bank` of
+/// `bank-1a2b3c4d5e6f7a8b`.
+fn test_crate() -> String {
+    let binary = std::env::current_exe().ok();
+    let stem = binary
+        .as_deref()
+        .and_then(std::path::Path::file_stem)
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    unhashed(&stem).to_string()
+}
+
+/// `stem` without the `-` and the hash cargo puts after a test binary's crate's name.
+pub(crate) fn unhashed(stem: &str) -> &str {
+    match stem.rsplit_once('-') {
+        Some((name, hash)) if !hash.is_empty() && hash.chars().all(|c| c.is_ascii_hexdigit()) => {
+            name
+        }
+        _ => stem,
     }
 }
 
@@ -165,6 +228,7 @@ mod tests {
             shown: Form::text(shown),
             source: source.map(Form::text),
             by_name: true,
+            uses: None,
         }
     }
 
@@ -232,7 +296,7 @@ mod tests {
             pinned.source().unwrap().flat(),
             "[step(\"open\", ()), step(\"pay\", 1_i64)]"
         );
-        assert_eq!(pinned.note(), Some(TYPED_PINS));
+        assert_eq!(pinned.note().unwrap(), TYPED_PINS);
         let opaque = trace(vec![said("open()", None)], Ending::Failed);
         assert_eq!(opaque.source(), None);
     }
@@ -246,7 +310,7 @@ mod tests {
         let alone = trace(vec![typed.clone(), typed.clone()], Ending::Failed);
         assert_eq!(alone.note(), None);
         let mixed = trace(vec![typed, said("open()", None)], Ending::Failed);
-        assert_eq!(mixed.note(), Some(TYPED_PINS));
+        assert_eq!(mixed.note().unwrap(), TYPED_PINS);
         assert_eq!(trace(Vec::new(), Ending::Failed).note(), None);
     }
 
@@ -258,5 +322,46 @@ mod tests {
             "invariant \"no \\\"debt\\\"\" broke after step 2: pay(\"a\")"
         );
         assert_eq!(broke("sums", &[]), "invariant \"sums\" broke at the start");
+    }
+
+    #[test]
+    fn a_step_that_kept_handles_is_shown_making_them() {
+        let open = || Said {
+            shown: Form::call("open(", Vec::new(), ")"),
+            ..said("", None)
+        };
+        let one = open().keeping(&[crate::handle("account", 1)]);
+        assert_eq!(one.shown.flat(), "let account1 = open()");
+        let two = open().keeping(&[crate::handle("account", 1), crate::handle("account", 2)]);
+        assert_eq!(two.shown.flat(), "open()  // keeps account1, account2");
+        assert_eq!(open().keeping(&[]).shown.flat(), "open()");
+    }
+
+    #[test]
+    fn a_pin_that_calls_a_step_builder_s_functions_notes_their_use() {
+        let uses = Said {
+            uses: Some("bank::banking_step"),
+            ..said("open()", Some("open()"))
+        };
+        let module = format!("use {}::*", used("bank::banking_step", &test_crate()));
+        let mixed = trace(vec![said("pay(1)", None), uses], Ending::Failed);
+        assert_eq!(mixed.note().unwrap(), module);
+        assert_eq!(module, "use bank::banking_step::*");
+    }
+
+    #[test]
+    fn a_module_of_the_test_s_own_crate_is_used_from_crate() {
+        assert_eq!(
+            used("bank::tests::banking_step", "bank"),
+            "crate::tests::banking_step"
+        );
+        assert_eq!(used("bank::banking_step", "teller"), "bank::banking_step");
+        assert_eq!(used("bank", "bank"), "crate");
+        assert_eq!(used("banking::x", "bank"), "banking::x");
+        assert_eq!(unhashed("bank-1a2b3c4d5e6f7a8b"), "bank");
+        assert_eq!(unhashed("my-bank"), "my-bank");
+        assert_eq!(unhashed("bank-"), "bank-");
+        assert_eq!(unhashed("rust_out"), "rust_out");
+        assert_eq!(test_crate(), "proptastic");
     }
 }

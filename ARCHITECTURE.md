@@ -14,8 +14,8 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` with its `#[handle("…")]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -55,8 +55,7 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by `run`, `explain`, `corpus` and `example` so far, `fuzz` saying so
-  (`edition-not-released`); Swift's waits for its edition;
+  is, by every command; Swift's waits for its edition (`edition-not-released`);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -99,8 +98,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   version in the local Maven repository, and starts the worker with the agent on `--cover`'s
   packages; it speaks protocol 1 to `--workers` of them, each on its own properties, a thread each.
   Anything that keeps a worker from starting, a JDK below 24 or `NOT-READY`, is said, and
-  `fuzz/rounds.rs` runs the build in rounds instead. `fuzz/live.rs` draws the live line or the
-  heartbeat.
+  `fuzz/rounds.rs` runs the build in rounds instead. On a Rust project, `fuzz/binaries.rs` has
+  cargo build the test binaries once (`cargo test --no-run`) and runs rounds of them, each property
+  in a process of its own, `<binary> <path> --exact` in its package's directory, with its share of
+  the round as `PROPTASTIC_BUDGET` and the variables cargo and nextest give a test, so its id is
+  the manifest's; one still running well past its share, or when Ctrl-C stops the search, is
+  stopped (`process::start`). cargo builds them without coverage counters, so its first line says
+  the search isn't coverage-guided; the instrumented build comes with RH6. `fuzz/live.rs` draws
+  the live line or the heartbeat.
 
 ## The hosts
 
@@ -134,7 +139,8 @@ PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build:
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
 filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
-for proptastic, as cargo's JSON is, and says how it exited.
+for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
+it as it runs and may stop it, as `fuzz` does a test binary.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
@@ -225,8 +231,20 @@ rev here.
   `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
   bug of its name alone (`bug`). `Steps::built`, hidden, is a step `#[step_builder]` made from a
   trait's method (decision 38): taken as a step by hand is, but shown and pinned as its pin
-  function's call, `BankingStep::deposit(…)`, each argument apart, with no note; the pin function
+  function's call, `deposit(…)`, each argument apart, noting the `use` it needs; the pin function
   returns a `Step`, so a typed pin and one by name replay alike, and mix in one `.example([…])`.
+  A step's arguments are an `Argument` (`argument`) in each place: a domain, a range, `Handles`,
+  `from_state(…)` or a tuple of them, its marker parameter the compiler infers keeping the
+  domains' blanket implementation apart from the others'. What a step draws, a domain's value or
+  a handle (`Kept`), is what it shows and pins, resolved to its value when it's taken, from the
+  run's own `handles::Pool`, which `keep` and `drop` reach through a thread-local while a step is
+  taken (decision 105). When a step draws handles or from the state, the steps are drawn as the
+  run takes them (decision 106): each taken as it's drawn on a state of its own, its arguments
+  drawn again from the same choices to take there, its precondition checked before its
+  arguments, and none drawn after the run ends; the try then takes the run again on a new state,
+  as drawn. `#[step_builder]` pins its steps through `banking_step`'s functions,
+  `deposit(account(1), 1_i64)`, and the pin line's `use` names the module from `crate` when the
+  test binary is the trait's crate.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
@@ -251,7 +269,10 @@ rev here.
   schedule's steps that keeps real time and gives each step its ending one at a time, with Lowe's
   cache keyed by the state's `PartialEq` when the steps are `.compared()` (the `stateEquality`
   binding); `noorder` says why none fits (decision 111): what each thread saw, the orders tried,
-  the furthest four lined up, and which steps overlapped.
+  the furthest four lined up, and which steps overlapped. Steps that draw handles or from the state draw on a state the first steps are taken on as
+  they're drawn; a thread's steps are drawn on it and not taken, and their handles are resolved
+  from the first steps' pool when the threads start, so what a step on a thread keeps or drops no
+  other step sees.
 - `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
   by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
   `threads::points` before what it does: a lock named by where it was made, from
