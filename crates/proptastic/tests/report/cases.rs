@@ -146,3 +146,12 @@ fn special_double() {
         .seed(0x5eed)
         .check(|x| assert!(x.is_finite(), "{x} isn't finite"));
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn bytes_long() {
+    // Named in full, so an import doesn't move the lines the cases above name.
+    for_all(proptastic::strings())
+        .seed(0x5eed)
+        .check(|text| assert!(text.len() <= 5, "{} bytes", text.len()));
+}

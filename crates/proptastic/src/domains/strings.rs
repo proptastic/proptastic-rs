@@ -1,0 +1,276 @@
+//! `strings()`: `String`s, their lengths counted in characters, Unicode scalar values, as they're
+//! drawn. The simplest character is `a`; after the letters come digits, the rest of printable
+//! ASCII, the controls, then the rest of Unicode, so a counterexample shrinks to the plainest
+//! characters that still fail.
+
+mod characters;
+
+use super::sizes::{MORE, Size, Sizing};
+use crate::spans::Label;
+use crate::{Domain, Source};
+use characters::{CodePoints, Letters};
+
+pub(crate) use characters::{BOUND, EVERYDAY, char_at};
+
+/// Whitespace, as [`non_blank`](Strings::non_blank) knows it: Unicode's White_Space characters
+/// and the four separators below the space, U+001C to U+001F, so a string of none but these is
+/// blank in every edition's sense, Rust's `trim().is_empty()` among them (decision 96).
+const WHITESPACE: [char; 29] = [
+    '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}', ' ', '\u{85}',
+    '\u{a0}', '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}',
+    '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200a}', '\u{2028}', '\u{2029}', '\u{202f}',
+    '\u{205f}', '\u{3000}',
+];
+
+/// Line breaks, as [`single_line`](Strings::single_line) knows them: Unicode's mandatory breaks,
+/// line feed, the vertical tab, form feed, carriage return, next line and the line and paragraph
+/// separators (decision 96).
+const LINE_BREAKS: [char; 7] = [
+    '\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// Strings of any characters, `String`s, shortest first: `strings()`, `strings().of_length(1..=8)`,
+/// `strings().from("ACGT")`. Each character past the least length is a choice of 1, then the
+/// character's place in strings' order, and the string ends with a 0: `"é\n\"😀"` is
+/// `1/1 233/1112063 1/1 105/1112063 1/1 64/1112063 1/1 126464/1112063 0/1`.
+///
+/// A length counts characters, as `chars().count()` does, while `len()` counts UTF-8 bytes, so
+/// `é` is two and `😀` four (E17). A failure turns on characters past printable ASCII last: a
+/// check that `len() > 5` fails shrinks to `"aaaaaa"`, not to `"aa😀"` (decision 43).
+///
+/// At random, about one character in four is an edge character, where text handling breaks: the
+/// characters escapes and separators use, whitespace beyond the space, the ends of ASCII and
+/// Latin-1, characters past the Basic Multilingual Plane, combining marks and joiners, and the bidi
+/// controls. Only the random draw leans to them, so a saved counterexample draws as it always did.
+pub fn strings() -> Strings {
+    Strings::new(Spec {
+        sizing: Sizing {
+            least: 0,
+            most: super::sizes::MAX,
+        },
+        alphabet: None,
+        average: None,
+        non_blank: false,
+        single_line: false,
+    })
+}
+
+/// What a string domain was asked for: its lengths, its alphabet, its average length and its words.
+#[derive(Debug, Clone, PartialEq)]
+struct Spec {
+    sizing: Sizing,
+    alphabet: Option<Vec<char>>,
+    average: Option<f64>,
+    non_blank: bool,
+    single_line: bool,
+}
+
+/// Strings: made by [`strings`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strings {
+    spec: Spec,
+    /// The least length, at least 1 for a string that isn't blank.
+    least: usize,
+    /// The characters drawn: the alphabet's, or every character, either without line breaks when
+    /// asked.
+    letters: Letters,
+    /// The characters a blank string's mend draws from: the letters without whitespace.
+    solid: Letters,
+}
+
+impl Strings {
+    /// The domain `spec` asks for, refused where it leaves nothing to draw.
+    #[track_caller]
+    fn new(spec: Spec) -> Self {
+        let all = match &spec.alphabet {
+            Some(alphabet) => Letters::Alphabet(alphabet.clone()),
+            None => Letters::All(CodePoints::all()),
+        };
+        let letters = if spec.single_line {
+            all.without(&LINE_BREAKS)
+        } else {
+            all
+        };
+        let solid = letters.without(&WHITESPACE);
+        refuse_nothing_to_draw(&spec, &letters, &solid);
+        Self {
+            least: spec.sizing.least.max(usize::from(spec.non_blank)),
+            spec,
+            letters,
+            solid,
+        }
+    }
+
+    /// Exactly so many characters, `of_length(8)`, or between bounds: `of_length(at_most(8))`,
+    /// `of_length((at_least(1), at_most(8)))` or `of_length(1..=8)`. A length counts characters,
+    /// `chars().count()`, not `len()`'s bytes.
+    #[track_caller]
+    pub fn of_length(self, length: impl Into<Size>) -> Self {
+        Self::new(Spec {
+            sizing: Sizing::of_length(length),
+            ..self.spec
+        })
+    }
+
+    /// At least one character.
+    #[track_caller]
+    pub fn non_empty(self) -> Self {
+        Self::new(Spec {
+            sizing: self.spec.sizing.non_empty(),
+            ..self.spec
+        })
+    }
+
+    /// About `n` characters on average, within the bounds: `strings().average_length(30.0)`.
+    /// Without it, a string is its least length and about 7 more. The longest bound still cuts a
+    /// draw off, so an average near it comes out a little shorter.
+    #[track_caller]
+    pub fn average_length(self, n: f64) -> Self {
+        if !(n >= 0.0 && n.is_finite()) {
+            panic!("proptastic: average_length() needs a length of 0 or more, not {n}.");
+        }
+        Self::new(Spec {
+            average: Some(n),
+            ..self.spec
+        })
+    }
+
+    /// Strings of the alphabets' characters only: `strings().from("ACGT")`, or several, one after
+    /// another, `strings().from([alphabets::LETTERS, alphabets::DIGITS])`, with proptastic's
+    /// [`alphabets`](crate::alphabets). Each character is drawn as often as another, so one given
+    /// twice is drawn twice as often, and the first is the simplest, the character a counterexample
+    /// shrinks to. An alphabet turns off the awkward characters `strings()` leans to, so keep
+    /// `strings()` where untrusted text comes in.
+    #[track_caller]
+    pub fn from(self, alphabets: impl Alphabets) -> Self {
+        let alphabet = alphabets.characters();
+        if alphabet.is_empty() {
+            panic!("proptastic: from() needs at least one character.");
+        }
+        Self::new(Spec {
+            alphabet: Some(alphabet),
+            ..self.spec
+        })
+    }
+
+    /// At least one character that isn't whitespace, so `text.trim().is_empty()` is false, and
+    /// blank in no edition's sense: built so, never filtered. A string drawn all whitespace has
+    /// one of its characters, at a drawn place, drawn again from those that aren't, so no try is
+    /// discarded and a counterexample shrinks to `"a"`. Whitespace is Unicode's White_Space and
+    /// the separators below the space (decision 96).
+    #[track_caller]
+    pub fn non_blank(self) -> Self {
+        Self::new(Spec {
+            non_blank: true,
+            ..self.spec
+        })
+    }
+
+    /// No line breaks: line feed, carriage return, the vertical tab, form feed, next line, and the
+    /// line and paragraph separators are never drawn, left out by their place rather than filtered
+    /// (decision 96). Other awkward characters stay.
+    #[track_caller]
+    pub fn single_line(self) -> Self {
+        Self::new(Spec {
+            single_line: true,
+            ..self.spec
+        })
+    }
+
+    /// The chance of one more character past the least: about 7 more, or what the average needs.
+    fn more(&self) -> f64 {
+        match self.spec.average {
+            // Each character past the least is one more flag, so the extra is geometric, its mean
+            // p / (1 - p).
+            Some(average) => {
+                let extra = (average - self.least as f64).max(0.0);
+                extra / (extra + 1.0)
+            }
+            None => MORE,
+        }
+    }
+
+    /// `text`, all whitespace, with the character at a drawn place drawn again from the solid
+    /// letters.
+    fn mended(&self, mut text: Vec<char>, source: &mut Source) -> Vec<char> {
+        let at = source.choice(text.len() as u64 - 1) as usize;
+        text[at] = self.solid.draw(source);
+        text
+    }
+}
+
+/// Panics where `spec` leaves no character to draw: a string that isn't blank with no room for a
+/// character or none but whitespace to draw, or a single line of an alphabet of line breaks.
+#[track_caller]
+fn refuse_nothing_to_draw(spec: &Spec, letters: &Letters, solid: &Letters) {
+    if spec.non_blank && spec.sizing.most < 1 {
+        panic!(
+            "proptastic: non_blank() needs room for a character: a longest length of 1 or more."
+        );
+    }
+    if spec.non_blank && solid.none() {
+        panic!("proptastic: non_blank() needs a character that isn't whitespace in the alphabet.");
+    }
+    if letters.none() {
+        panic!("proptastic: single_line() leaves no characters: the alphabet is only line breaks.");
+    }
+}
+
+impl Domain<String> for Strings {
+    /// In a string's span, each character in its own, from its flag where it has one.
+    fn draw(&self, source: &mut Source) -> String {
+        let string = source.open(Label::String);
+        let mut text = Vec::new();
+        let mut blank = true;
+        loop {
+            let flag = source.mark();
+            let more = text.len() < self.least
+                || (text.len() < self.spec.sizing.most && source.flag(self.more()));
+            if !more {
+                break;
+            }
+            let c = source.draw_in_at(Label::Element, flag, &self.letters);
+            blank &= WHITESPACE.contains(&c);
+            text.push(c);
+        }
+        if self.spec.non_blank && blank {
+            text = self.mended(text, source);
+        }
+        source.close(string);
+        text.into_iter().collect()
+    }
+}
+
+/// What [`from`](Strings::from) takes: one alphabet, `"ACGT"`, or several, one after another,
+/// `[alphabets::LETTERS, alphabets::DIGITS]`, their characters in the order given.
+pub trait Alphabets {
+    /// The characters, in order.
+    fn characters(&self) -> Vec<char>;
+}
+
+impl Alphabets for &str {
+    fn characters(&self) -> Vec<char> {
+        self.chars().collect()
+    }
+}
+
+impl Alphabets for String {
+    fn characters(&self) -> Vec<char> {
+        self.chars().collect()
+    }
+}
+
+impl<const N: usize> Alphabets for [&str; N] {
+    fn characters(&self) -> Vec<char> {
+        self.iter().flat_map(|alphabet| alphabet.chars()).collect()
+    }
+}
+
+impl Alphabets for &[&str] {
+    fn characters(&self) -> Vec<char> {
+        self.iter().flat_map(|alphabet| alphabet.chars()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,8 +6,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use proptastic::{
-    Choices, Domain, Source, SourceForm, at_least, at_most, booleans, doubles, for_all, integers,
-    lists, one_of, sets,
+    Choices, Domain, Source, SourceForm, alphabets, at_least, at_most, booleans, doubles, for_all,
+    integers, lists, one_of, sets, strings,
 };
 use serde_json::Value;
 
@@ -51,6 +51,35 @@ fn two_integers_draw_the_golden_negatives() {
     let pair = source.draw((integers::<i32>(), integers::<i32>()));
     assert_eq!(pair, (-1, i32::MIN));
     assert_eq!(source.choices().text(), text);
+}
+
+#[test]
+fn a_string_draws_the_golden_string_with_characters_to_escape() {
+    let text = golden("com.example.NameTest#namesRoundTrip()");
+    let mut source = replay(&text);
+    assert_eq!(source.draw(strings()), "é\n\"😀");
+    assert_eq!(source.choices().text(), text);
+}
+
+#[test]
+fn a_property_draws_strings_by_their_words() {
+    for_all((
+        strings().of_length(1..=8).single_line(),
+        strings()
+            .from([alphabets::UPPERCASE, alphabets::DIGITS])
+            .non_blank(),
+    ))
+    .id("strings_by_words")
+    .tries(200)
+    .check(|(line, code)| {
+        assert!((1..=8).contains(&line.chars().count()));
+        assert!(!line.contains(['\n', '\r']));
+        assert!(!code.is_empty());
+        assert!(
+            code.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        );
+    });
 }
 
 #[test]
