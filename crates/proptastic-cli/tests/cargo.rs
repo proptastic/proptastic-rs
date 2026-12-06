@@ -240,6 +240,53 @@ fn a_first_run_registers_the_properties_and_later_runs_choose_them() {
     assert!(!stderr.contains("a_plain_test_is_no_property"), "{stderr}");
 }
 
+/// The manifest without `id`'s line, as though its property were written after the manifest, and
+/// `source` changed since, as one is when a property is added to it.
+fn written_after_the_manifest(id: &str, source: &Path) {
+    let manifest = target().join("proptastic/properties.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains(&format!("\"id\":\"{id}\"")))
+        .collect();
+    let mut kept = kept.join("\n").replace(",\n]", "\n]");
+    kept.push('\n');
+    std::fs::write(&manifest, kept).unwrap();
+    let file = std::fs::File::options().append(true).open(source).unwrap();
+    file.set_modified(std::time::SystemTime::now()).unwrap();
+}
+
+#[test]
+fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered() {
+    let _held = afresh();
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    let source = fixture().join("bank/tests/transfers.rs");
+    written_after_the_manifest(TRANSFER, &source);
+    let said = answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(&said, " Properties  ✓ 3 passed (3)\n");
+    holds(
+        &said,
+        "Ran  cargo test --no-fail-fast -p bank -p teller --lib --bin teller --test transfers\n",
+    );
+    holds(&said, &format!("registered 1 new property: {TRANSFER}"));
+
+    let after = answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(
+        &after,
+        "-- --exact tests::a_fee_is_never_more_than_the_amount",
+    );
+    assert!(!after.contains("registered"), "{after}");
+}
+
 #[test]
 fn a_members_directory_runs_its_own_properties() {
     let _held = afresh();

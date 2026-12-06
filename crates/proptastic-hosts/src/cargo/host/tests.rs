@@ -366,3 +366,52 @@ fn a_property_runs_alone_by_its_tests_path() {
     assert!(whole.alone(&property("bank::transfers keeps", "bank::transfers")));
     assert!(!whole.alone(&property("keeps", "bank::transfers")));
 }
+
+/// A test binary run whole, by its id.
+fn whole(binary: &str) -> Whole {
+    Whole {
+        module: module(Path::new("/w"), PathBuf::from("/w/target/proptastic")),
+        class: binary.to_string(),
+        task: None,
+    }
+}
+
+#[test]
+fn a_binary_with_a_property_added_runs_whole_beside_those_chosen() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let chosen = [property("bank tests::total", "bank tests")];
+    let pairs: Vec<(&Module, &Property)> = chosen.iter().map(|p| (&module, p)).collect();
+    let added = [whole("bank::transfers")];
+    assert_eq!(
+        args(&cargo("", None).only(&pairs, &added, &[])),
+        "test --no-fail-fast -p bank --lib --test transfers"
+    );
+    assert_eq!(
+        args(&cargo("", None).on_nextest(true).only(&pairs, &added, &[])),
+        "run --no-fail-fast --no-tests=warn -p bank --lib --test transfers -E \
+         binary_id(bank) & test(=tests::total) | binary_id(bank::transfers)"
+    );
+    assert_eq!(
+        args(&cargo("", None).on_nextest(true).only(&[], &added, &[])),
+        "run --no-fail-fast --no-tests=warn -p bank --test transfers -E binary_id(bank::transfers)"
+    );
+}
+
+#[test]
+fn a_members_changed_source_with_a_property_is_its_binary_to_run_whole() {
+    let root = on_disk();
+    let cargo = Cargo::at(workspace(&root), &root, None);
+    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::create_dir_all(root.join("teller/tests")).unwrap();
+    std::fs::write(
+        root.join("teller/tests/receipts.rs"),
+        "#[test]\nfn holds() { for_all(0..9).check(|_| ()); }\n",
+    )
+    .unwrap();
+    let shared = module(&root, root.join("target/proptastic"));
+    assert_eq!(
+        cargo.added(&shared, since),
+        [("teller::receipts".to_string(), String::new())]
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}

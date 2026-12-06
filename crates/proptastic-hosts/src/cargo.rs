@@ -131,6 +131,7 @@ fn depends(package: &Value) -> impl Iterator<Item = &Value> {
     package["dependencies"].as_array().into_iter().flatten()
 }
 
+mod added;
 mod built;
 mod host;
 pub mod nextest;

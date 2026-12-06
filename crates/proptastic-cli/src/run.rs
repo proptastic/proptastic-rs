@@ -287,7 +287,7 @@ fn added(host: &dyn Host, known: &[Known]) -> Vec<Whole> {
         let Ok(written) = written else {
             continue;
         };
-        for (class, set) in proptastic_hosts::changed(&module.dir, written) {
+        for (class, set) in host.added(&module, written) {
             let had = known
                 .iter()
                 .find(|(theirs, p)| *theirs == module && p.class == class)
