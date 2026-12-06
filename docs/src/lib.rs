@@ -5,6 +5,7 @@
 pub mod bank;
 pub mod bill;
 pub mod calendar;
+pub mod cheatsheet;
 pub mod counter;
 pub mod deadlock;
 pub mod desk;
