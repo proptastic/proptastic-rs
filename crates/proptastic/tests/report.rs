@@ -176,6 +176,11 @@ fn an_input_with_no_source_form_pins_the_seed() {
 }
 
 #[test]
+fn an_input_written_as_its_domain_says_pins_as_that() {
+    golden("cases::written_as", &[]);
+}
+
+#[test]
 fn too_wide_every_fact_stacks_and_breaks_as_rustfmt_breaks_a_call() {
     // Not shrunk, so the input stays too wide to fit.
     golden("cases::too_wide", &[("PROPTASTIC_SHRINK", "false")]);

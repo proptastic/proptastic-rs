@@ -108,7 +108,7 @@ impl Shown {
         value.unnamed(&mut unnamed);
         Self {
             draws: draws.iter().map(|draw| draw.shown()).collect(),
-            source: value.source_form(),
+            source: value.pinned(),
             unnamed,
             fails_for_any: Vec::new(),
             steps: false,

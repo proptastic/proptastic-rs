@@ -3,11 +3,12 @@
 
 use proptastic_files::choices::Choice;
 
-use crate::attempt::{CheckResult, Outcome};
+use crate::attempt::{CheckResult, Failure, Outcome};
 use crate::bug::Bug;
 use crate::found::Found;
 use crate::run::tried;
 use crate::shrink::{BUDGET, shrink};
+use crate::source_form::written::writing;
 use crate::{Domain, Source};
 
 /// `found`, replayed once, then, when `shrinking`, shrunk to the smallest input that fails the same
@@ -29,15 +30,16 @@ pub(crate) fn shrunk<T, R: CheckResult>(
         }
     };
     // Replayed keeping each draw's span, which a random try doesn't, for the shrinker: the same
-    // choices however it failed this time, which the shrinker's test judges.
-    let Some((_, start)) = trial(found.choices.choices()) else {
+    // choices however it failed this time, which the shrinker's test judges. Writing, as a
+    // stateful test's failure shows the steps it took from it when it isn't shrunk.
+    let Some((replayed, start)) = writing(|| trial(found.choices.choices())) else {
         return Found {
             flaky: true,
             ..found
         };
     };
     if !shrinking {
-        return found;
+        return written_steps(found, replayed);
     }
     let mut test = |candidate: &[Choice]| {
         let (failed, drawn) = trial(candidate)?;
@@ -45,7 +47,8 @@ pub(crate) fn shrunk<T, R: CheckResult>(
     };
     let result = shrink(start, &mut test, BUDGET);
     let smallest = result.choices.kept();
-    match trial(smallest.choices()) {
+    // Writing, as this is the run a stateful test's failure shows its steps from.
+    match writing(|| trial(smallest.choices())) {
         Some((failure, _)) if Bug::of(&failure).same(&bug) => Found {
             choices: smallest,
             failure,
@@ -54,6 +57,20 @@ pub(crate) fn shrunk<T, R: CheckResult>(
             ..found
         },
         _ => found,
+    }
+}
+
+/// `found`, a stateful test's taking the steps from `replayed`, the same run written for its pin
+/// line, when it failed the same way; anything else's as it was found, its message the try's own.
+fn written_steps(found: Found, replayed: Failure) -> Found {
+    let stateful = found.failure.steps.is_some();
+    if stateful && Bug::of(&replayed).same(&Bug::of(&found.failure)) {
+        Found {
+            failure: replayed,
+            ..found
+        }
+    } else {
+        found
     }
 }
 
