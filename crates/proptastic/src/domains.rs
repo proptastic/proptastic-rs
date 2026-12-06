@@ -1,6 +1,6 @@
 //! The domains proptastic draws from, and the types their functions return: numbers, strings,
-//! byte strings, sizes, collections, picks, identifiers with a check, and domains made from
-//! others. The functions themselves are at the crate's root, `proptastic::integers`, as the
+//! byte strings, sizes, collections, picks, identifiers with a check, lengths of time, and
+//! domains made from others. The functions themselves are at the crate's root, `proptastic::integers`, as the
 //! contract's words.
 
 pub mod alphabets;
@@ -8,6 +8,7 @@ mod bytes;
 mod collections;
 mod combinators;
 mod doubles;
+mod durations;
 mod identifiers;
 mod integers;
 mod picks;
@@ -20,6 +21,7 @@ pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
 pub use doubles::{Doubles, Float, doubles, floats};
+pub use durations::{Durations, Length, durations};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
