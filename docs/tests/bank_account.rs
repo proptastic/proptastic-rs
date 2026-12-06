@@ -136,8 +136,8 @@ fn the_failure_is_the_pages() {
     );
 }
 
-/// What the fee's failure leaves: its counterexample, and the input a nightly run adds to the
-/// corpus, which the counterexamples and corpus pages show.
+/// What the fee's failure leaves: its counterexample, the manifest, its event, and the input a
+/// nightly run adds to the corpus, which the files, counterexamples and corpus pages show.
 #[test]
 fn the_files_it_leaves_are_the_pages() {
     use support::{Leaving, Left};
@@ -151,6 +151,20 @@ fn the_files_it_leaves_are_the_pages() {
                 seed: "0x4f1c2a9e7b3d5f60",
                 file: Left::Counterexample,
                 named,
+            },
+            Leaving {
+                name: "manifest",
+                test: "a_transfer_with_a_fee_keeps_the_total",
+                seed: "0x4f1c2a9e7b3d5f60",
+                file: Left::Manifest,
+                named: "properties.json",
+            },
+            Leaving {
+                name: "event",
+                test: "a_transfer_with_a_fee_keeps_the_total",
+                seed: "0x4f1c2a9e7b3d5f60",
+                file: Left::Event,
+                named: "docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json",
             },
             Leaving {
                 name: "corpus-entry",
