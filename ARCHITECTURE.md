@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: its place; the code from RL1 on |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core; domains, shrinking and the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: its place; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -107,6 +107,26 @@ back with its last lines held for an error to quote, and says how it exited.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
+
+## The library
+
+`proptastic` is what users add to their tests: a property is a chain in a plain `#[test]`,
+`for_all(domain)…check(|x| …)`, run there and then. Its modules:
+
+- `property`: the chain, and the run it makes: the examples first, uncounted (decision 5), then
+  the random tries, each drawn from a stream mixed from the seed and the test function's name
+  (decision 12), and the failure's text, the assertion's message and the header (decision 13).
+- `identity`: which test the property runs in, from the name libtest gives the test's thread
+  (`path::name`), or the property's own `.id(…)` where there's none; `at` from `for_all`'s
+  `#[track_caller]` (E2).
+- `settings`: every `PROPTASTIC_*` variable the contract lists, read and checked as each property
+  starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
+  on now, the rest held for the slices that act on them.
+- `attempt`: one try, its panic caught and kept quiet by one hook for the process that's quiet
+  only on a thread inside a try (RS1); `assume`'s discard, and `CheckResult`, which lets a check
+  return `()` or a `Result`.
+- `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
+  `proptastic-files`' `Choices`, and `Domain`, which draws a value from them.
 
 ## The files a run leaves
 

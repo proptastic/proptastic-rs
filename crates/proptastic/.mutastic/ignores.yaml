@@ -1,0 +1,28 @@
+# Mutants this project has decided not to test, written by `mutastic ignore`. Commit it:
+# each entry is a decision to review. One whose code has changed no longer holds; remove
+# those with `mutastic ignore --prune`.
+ignores:
+  - id: m94ed39e1
+    at: 'source::Source::flag, line 79'
+    change: '`<` becomes `<=`'
+    code: 'Origin::Random(random) => u64::from(random.unit() < p),'
+    reason: 'Differs only when the unit drawn equals p exactly: for p = 0 that is all 53 bits drawn zero, one chance in 2^53, and no test can draw it on purpose.'
+    kind: equivalent
+  - id: ma4cd0170
+    at: 'source::SplitMix64::up_to, line 140'
+    change: '`>=` becomes `>`'
+    code: 'if (product as u64) >= floor {'
+    reason: 'Differs only when the product''s low 64 bits equal the floor exactly, one draw in 2^64: it redraws one more pattern of bits, and every value stays as likely.'
+    kind: equivalent
+  - id: ma217c4c4
+    at: 'property::Property<T, D>::run, line 124'
+    change: '`unwinds(cfg!(panic = "abort"))?;` is removed'
+    code: 'unwinds(cfg!(panic = "abort"))?;'
+    reason: 'Differs only in a build with panic = abort, where the tests themselves can''t run: unwinds(true) is tested directly.'
+    kind: unreachable
+  - id: m9a5d32e7
+    at: 'property::Property<T, D>::run, line 124'
+    change: '`?` becomes `.unwrap()`'
+    code: 'unwinds(cfg!(panic = "abort"))?;'
+    reason: 'Differs only in a build with panic = abort, where the tests themselves can''t run: unwinds(true) is tested directly.'
+    kind: unreachable

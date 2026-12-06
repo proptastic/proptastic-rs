@@ -1,0 +1,404 @@
+use std::collections::HashMap;
+
+use super::*;
+
+/// The settings from these variables alone.
+fn with(variables: &[(&str, &str)]) -> Result<Settings, String> {
+    let map: HashMap<String, String> = variables
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
+    Settings::read(&|name| map.get(name).cloned())
+}
+
+fn set(variables: &[(&str, &str)]) -> Settings {
+    with(variables).unwrap()
+}
+
+fn error(variables: &[(&str, &str)]) -> String {
+    with(variables).unwrap_err()
+}
+
+#[test]
+fn every_setting_has_its_default_when_none_is_set() {
+    let settings = set(&[]);
+    let defaults = Settings {
+        seed: None,
+        tries: None,
+        shrink: true,
+        redraws: 20,
+        profile: Profile::Local,
+        budget: None,
+        replay: true,
+        dir: None,
+        corpus: Some(PathBuf::from(".proptastic").join("corpus")),
+        corpus_record: false,
+        corpus_rekey: false,
+        fuzz_keep: 1_000,
+        models: PathBuf::from("models"),
+        tlc: None,
+        statistics: false,
+        color: Color::Auto,
+        explain: false,
+        agent: false,
+        commands: None,
+        events: true,
+        log: None,
+        mutant: None,
+        corpus_matrix: None,
+    };
+    assert_eq!(settings, defaults);
+}
+
+#[test]
+fn a_blank_setting_counts_as_not_set() {
+    let names = [
+        "PROPTASTIC_SEED",
+        "PROPTASTIC_TRIES",
+        "PROPTASTIC_SHRINK",
+        "PROPTASTIC_REDRAWS",
+        "PROPTASTIC_PROFILE",
+        "PROPTASTIC_BUDGET",
+        "PROPTASTIC_REPLAY",
+        "PROPTASTIC_DIR",
+        "PROPTASTIC_CORPUS",
+        "PROPTASTIC_CORPUS_RECORD",
+        "PROPTASTIC_CORPUS_REKEY",
+        "PROPTASTIC_FUZZ_KEEP",
+        "PROPTASTIC_MODELS",
+        "PROPTASTIC_TLC",
+        "PROPTASTIC_STATISTICS",
+        "PROPTASTIC_COLOR",
+        "PROPTASTIC_EXPLAIN",
+        "PROPTASTIC_AGENT",
+        "PROPTASTIC_COMMANDS",
+        "PROPTASTIC_EVENTS",
+        "PROPTASTIC_LOG",
+        "PROPTASTIC_MUTANT",
+        "PROPTASTIC_CORPUS_MATRIX",
+    ];
+    for blank in ["", " ", "\t \n"] {
+        let variables: Vec<(&str, &str)> = names.iter().map(|name| (*name, blank)).collect();
+        assert_eq!(set(&variables), set(&[]), "{blank:?}");
+    }
+}
+
+#[test]
+fn every_setting_is_read_from_its_variable() {
+    let settings = set(&[
+        ("PROPTASTIC_SEED", "0x5eed"),
+        ("PROPTASTIC_TRIES", "7"),
+        ("PROPTASTIC_SHRINK", "false"),
+        ("PROPTASTIC_REDRAWS", "0"),
+        ("PROPTASTIC_PROFILE", "nightly"),
+        ("PROPTASTIC_BUDGET", "2s"),
+        ("PROPTASTIC_REPLAY", "false"),
+        ("PROPTASTIC_DIR", "out/proptastic"),
+        ("PROPTASTIC_CORPUS", "kept"),
+        ("PROPTASTIC_CORPUS_RECORD", "false"),
+        ("PROPTASTIC_CORPUS_REKEY", "true"),
+        ("PROPTASTIC_FUZZ_KEEP", "0"),
+        ("PROPTASTIC_MODELS", "specs"),
+        ("PROPTASTIC_TLC", "tla2tools.jar"),
+        ("PROPTASTIC_STATISTICS", "on"),
+        ("PROPTASTIC_COLOR", "never"),
+        ("PROPTASTIC_EXPLAIN", "true"),
+        ("PROPTASTIC_AGENT", "1"),
+        ("PROPTASTIC_COMMANDS", "proptastic"),
+        ("PROPTASTIC_EVENTS", "false"),
+        ("PROPTASTIC_LOG", "runs.tsv"),
+        ("PROPTASTIC_MUTANT", "m855c8e3c"),
+        ("PROPTASTIC_CORPUS_MATRIX", "matrix.tsv"),
+    ]);
+    let expected = Settings {
+        seed: Some(0x5eed),
+        tries: Some(7),
+        shrink: false,
+        redraws: 0,
+        profile: Profile::Nightly,
+        budget: Some(Duration::from_secs(2)),
+        replay: false,
+        dir: Some("out/proptastic".into()),
+        corpus: Some("kept".into()),
+        corpus_record: false,
+        corpus_rekey: true,
+        fuzz_keep: 0,
+        models: "specs".into(),
+        tlc: Some("tla2tools.jar".into()),
+        statistics: true,
+        color: Color::Never,
+        explain: true,
+        agent: true,
+        commands: Some("proptastic".into()),
+        events: false,
+        log: Some("runs.tsv".into()),
+        mutant: Some("m855c8e3c".into()),
+        corpus_matrix: Some("matrix.tsv".into()),
+    };
+    assert_eq!(settings, expected);
+}
+
+#[test]
+fn a_switch_is_off_only_when_it_says_false() {
+    for name in [
+        "PROPTASTIC_SHRINK",
+        "PROPTASTIC_REPLAY",
+        "PROPTASTIC_EVENTS",
+    ] {
+        let switched = |value| {
+            let settings = set(&[(name, value)]);
+            match name {
+                "PROPTASTIC_SHRINK" => settings.shrink,
+                "PROPTASTIC_REPLAY" => settings.replay,
+                _ => settings.events,
+            }
+        };
+        assert!(!switched("false"), "{name}");
+        for value in ["true", "0", "off", "FALSE", "yes"] {
+            assert!(switched(value), "{name}={value}");
+        }
+    }
+}
+
+#[test]
+fn a_switch_that_is_off_by_default_is_on_for_1_true_or_on() {
+    for name in [
+        "PROPTASTIC_STATISTICS",
+        "PROPTASTIC_EXPLAIN",
+        "PROPTASTIC_AGENT",
+    ] {
+        let switched = |value| {
+            let settings = set(&[(name, value)]);
+            match name {
+                "PROPTASTIC_STATISTICS" => settings.statistics,
+                "PROPTASTIC_EXPLAIN" => settings.explain,
+                _ => settings.agent,
+            }
+        };
+        for value in ["1", "true", "on"] {
+            assert!(switched(value), "{name}={value}");
+        }
+        for value in ["0", "false", "off", "yes", "ON"] {
+            assert!(!switched(value), "{name}={value}");
+        }
+    }
+}
+
+#[test]
+fn a_whole_number_setting_refuses_what_isnt_one() {
+    let concepts = [
+        ("PROPTASTIC_TRIES", "how many tries each property makes"),
+        ("PROPTASTIC_REDRAWS", REDRAWS),
+        ("PROPTASTIC_FUZZ_KEEP", FUZZ_KEEP),
+    ];
+    for (name, concept) in concepts {
+        for value in ["-1", "+5", "1.5", "ten", "1e3", "4294967296", "١"] {
+            assert_eq!(
+                error(&[(name, value)]),
+                format!("proptastic: {name} is {value}, and takes a whole number: {concept}"),
+            );
+        }
+        assert!(with(&[(name, "4294967295")]).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn the_profile_is_one_of_three() {
+    assert_eq!(
+        set(&[("PROPTASTIC_PROFILE", "local")]).profile,
+        Profile::Local
+    );
+    assert_eq!(set(&[("PROPTASTIC_PROFILE", "pr")]).profile, Profile::Pr);
+    assert_eq!(
+        error(&[("PROPTASTIC_PROFILE", "weekly")]),
+        "proptastic: PROPTASTIC_PROFILE is weekly, and takes local, pr or nightly: how much a run \
+         spends"
+    );
+    assert!(with(&[("PROPTASTIC_PROFILE", "PR")]).is_err());
+}
+
+#[test]
+fn the_colour_is_one_of_three() {
+    assert_eq!(set(&[("PROPTASTIC_COLOR", "auto")]).color, Color::Auto);
+    assert_eq!(set(&[("PROPTASTIC_COLOR", "always")]).color, Color::Always);
+    assert_eq!(
+        error(&[("PROPTASTIC_COLOR", "blue")]),
+        "proptastic: PROPTASTIC_COLOR is blue, and takes auto, always or never: whether what \
+         proptastic prints is in colour"
+    );
+}
+
+#[test]
+fn recording_the_corpus_is_nightly_s_unless_said() {
+    assert!(set(&[("PROPTASTIC_PROFILE", "nightly")]).corpus_record);
+    assert!(!set(&[("PROPTASTIC_PROFILE", "pr")]).corpus_record);
+    assert!(set(&[("PROPTASTIC_CORPUS_RECORD", "true")]).corpus_record);
+    let off = set(&[
+        ("PROPTASTIC_PROFILE", "nightly"),
+        ("PROPTASTIC_CORPUS_RECORD", "false"),
+    ]);
+    assert!(!off.corpus_record);
+    assert_eq!(
+        error(&[("PROPTASTIC_CORPUS_RECORD", "yes")]),
+        "proptastic: PROPTASTIC_CORPUS_RECORD is yes, and takes true or false: whether each \
+         failing input is added to the corpus"
+    );
+    assert_eq!(
+        error(&[("PROPTASTIC_CORPUS_REKEY", "1")]),
+        format!("proptastic: PROPTASTIC_CORPUS_REKEY is 1, and takes true or false: {REKEY}")
+    );
+    assert!(!set(&[("PROPTASTIC_CORPUS_REKEY", "false")]).corpus_rekey);
+}
+
+#[test]
+fn the_corpus_is_off_or_a_directory() {
+    assert_eq!(set(&[("PROPTASTIC_CORPUS", "off")]).corpus, None);
+    assert_eq!(
+        set(&[("PROPTASTIC_CORPUS", "offline")]).corpus,
+        Some(PathBuf::from("offline"))
+    );
+}
+
+#[test]
+fn a_budget_is_a_duration_in_one_unit() {
+    let budget = |value| set(&[("PROPTASTIC_BUDGET", value)]).budget.unwrap();
+    assert_eq!(budget("500ms"), Duration::from_millis(500));
+    assert_eq!(budget("2s"), Duration::from_secs(2));
+    assert_eq!(budget("3m"), Duration::from_secs(180));
+    assert_eq!(budget("1h"), Duration::from_secs(3_600));
+    assert_eq!(budget("0s"), Duration::ZERO);
+    for value in [
+        "2",
+        "s",
+        "ms",
+        "1.5s",
+        "-1s",
+        "2 s",
+        "1d",
+        "PT2S",
+        "2S",
+        "1hm",
+        "99999999999999999999ms",
+        "18446744073709551615h",
+    ] {
+        assert_eq!(
+            error(&[("PROPTASTIC_BUDGET", value)]),
+            format!(
+                "proptastic: PROPTASTIC_BUDGET is {value}, and takes a duration: 500ms, 2s, 1m \
+                 or 1h: the most time a property may spend trying"
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_seed_is_0x_and_up_to_16_hex_digits() {
+    let seed = |value| set(&[("PROPTASTIC_SEED", value)]).seed.unwrap();
+    assert_eq!(seed("0x5eed"), 0x5eed);
+    assert_eq!(seed("0X5EED"), 0x5eed);
+    assert_eq!(seed(" 0x1 "), 1);
+    assert_eq!(seed("0xffffffffffffffff"), u64::MAX);
+    assert_eq!(seed("0x0000000000000000"), 0);
+    for value in [
+        "0x",
+        "x5eed",
+        "0x5eedz",
+        "0x10000000000000000",
+        "0x+5",
+        "0x-5",
+        "5eed",
+        "0b101",
+        "0x5_eed",
+    ] {
+        assert!(with(&[("PROPTASTIC_SEED", value)]).is_err(), "{value}");
+    }
+}
+
+#[test]
+fn a_bare_number_is_refused_as_a_seed_with_both_readings() {
+    assert_eq!(
+        error(&[("PROPTASTIC_SEED", "12345")]),
+        "proptastic: PROPTASTIC_SEED is 12345, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  PROPTASTIC_SEED=0x12345\n  (or 0x3039, if 12345 was decimal)"
+    );
+}
+
+#[test]
+fn hex_without_0x_is_refused_with_the_seed_it_meant() {
+    assert_eq!(
+        error(&[("PROPTASTIC_SEED", "5EED")]),
+        "proptastic: PROPTASTIC_SEED is 5EED, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  PROPTASTIC_SEED=0x5eed"
+    );
+}
+
+#[test]
+fn sixteen_hex_digits_without_0x_are_refused_with_the_seed_they_meant() {
+    let said = error(&[("PROPTASTIC_SEED", "ABCDEF0123456789")]);
+    assert!(
+        said.ends_with("print them.\n  PROPTASTIC_SEED=0xabcdef0123456789"),
+        "{said}"
+    );
+    let said = error(&[("PROPTASTIC_SEED", "ABCDEF01234567890")]);
+    assert!(
+        said.ends_with("print them.\n  PROPTASTIC_SEED=0x5eed"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_signed_number_isn_t_read_as_decimal() {
+    let said = error(&[("PROPTASTIC_SEED", "+5")]);
+    assert!(
+        said.ends_with("print them.\n  PROPTASTIC_SEED=0x5eed"),
+        "{said}"
+    );
+}
+
+#[test]
+fn what_isnt_hex_is_refused_with_an_example_seed() {
+    let said = error(&[("PROPTASTIC_SEED", "seed")]);
+    assert!(
+        said.ends_with("print them.\n  PROPTASTIC_SEED=0x5eed"),
+        "{said}"
+    );
+    let long = "12345678901234567";
+    let said = error(&[("PROPTASTIC_SEED", long)]);
+    assert!(
+        said.ends_with(&format!(
+            "PROPTASTIC_SEED=0x5eed\n  (or {:#x}, if {long} was decimal)",
+            12_345_678_901_234_567_u64
+        )),
+        "{said}"
+    );
+    let longest = "1234567890123456789";
+    let said = error(&[("PROPTASTIC_SEED", longest)]);
+    assert!(said.contains("was decimal"), "{said}");
+    let past = "12345678901234567890";
+    let said = error(&[("PROPTASTIC_SEED", past)]);
+    assert!(said.ends_with("PROPTASTIC_SEED=0x5eed"), "{said}");
+}
+
+#[test]
+fn the_tries_are_the_variable_s_then_the_profile_s() {
+    assert_eq!(set(&[]).tries(30), 30);
+    assert_eq!(set(&[("PROPTASTIC_PROFILE", "pr")]).tries(30), 10);
+    assert_eq!(set(&[("PROPTASTIC_PROFILE", "nightly")]).tries(30), 300);
+    assert_eq!(
+        set(&[("PROPTASTIC_PROFILE", "nightly")]).tries(u32::MAX),
+        u32::MAX
+    );
+    for profile in ["local", "pr", "nightly"] {
+        let settings = set(&[("PROPTASTIC_PROFILE", profile), ("PROPTASTIC_TRIES", "3")]);
+        assert_eq!(settings.tries(30), 3, "{profile}");
+    }
+    assert_eq!(set(&[("PROPTASTIC_TRIES", "0")]).tries(30), 0);
+}
+
+#[test]
+fn a_list_reads_as_a_sentence() {
+    assert_eq!(listed(&[]), "");
+    assert_eq!(listed(&["a"]), "a");
+    assert_eq!(listed(&["a", "b"]), "a or b");
+    assert_eq!(listed(&["a", "b", "c"]), "a, b or c");
+}
