@@ -101,7 +101,9 @@ fn hex16(text: &str) -> String {
 pub fn read(root: &Path) -> Result<Vec<Kept>, Error> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return crate::missing_dir(root).map(|()| Vec::new());
+        }
         Err(error) => return Err(Error::new(root, error.to_string())),
     };
     let mut dirs: Vec<PathBuf> = entries

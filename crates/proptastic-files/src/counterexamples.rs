@@ -241,7 +241,7 @@ mod tests {
         std::fs::write(dir.join("counterexamples/a.lock"), "").unwrap();
         assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap().file, file);
         assert_eq!(read_all(&dir).unwrap().counterexamples.len(), 1);
-        let broken = dir.join("counterexamples/broken.txt");
+        let broken = dir.join("counterexamples").join("broken.txt");
         std::fs::write(&broken, "seed=1\n").unwrap();
         let found = read_all(&dir).unwrap();
         assert_eq!(found.counterexamples.len(), 1);

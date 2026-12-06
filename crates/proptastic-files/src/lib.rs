@@ -74,7 +74,9 @@ pub(crate) fn read_if_there(file: &Path) -> Result<Option<String>, Error> {
 pub(crate) fn files_in(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Error> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return missing_dir(dir).map(|()| Vec::new());
+        }
         Err(error) => return Err(Error::new(dir, error.to_string())),
     };
     let mut files: Vec<PathBuf> = entries
@@ -84,6 +86,23 @@ pub(crate) fn files_in(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Erro
         .collect();
     files.sort();
     Ok(files)
+}
+
+/// Says whether a directory that isn't there is simply missing, or can't be, as a file is where
+/// one of the directories above it should be. Linux says the second "not a directory", but
+/// Windows says "not found" for both, so it's asked of the nearest path that is there.
+pub(crate) fn missing_dir(dir: &Path) -> Result<(), Error> {
+    let nearest = dir
+        .ancestors()
+        .skip(1)
+        .find(|above| above.symlink_metadata().is_ok());
+    match nearest {
+        Some(above) if !above.is_dir() => Err(Error::new(
+            dir,
+            format!("can't be a directory: {} is a file", above.display()),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The most characters of an id a name's readable part keeps.
@@ -199,5 +218,23 @@ mod tests {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert_eq!(read_if_there(&here.join("no-such-file")).unwrap(), None);
         assert!(read_if_there(&here.join("src")).is_err());
+    }
+
+    #[test]
+    fn a_directory_under_a_file_is_an_error_and_a_missing_one_none() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(missing_dir(&here.join("no-such-dir")).is_ok());
+        assert!(missing_dir(&here.join("no-such-dir/below")).is_ok());
+        let under_a_file = here.join("Cargo.toml").join("events").join("below");
+        let error = missing_dir(&under_a_file).unwrap_err();
+        assert_eq!(error.file, under_a_file);
+        assert_eq!(
+            error.problem,
+            format!(
+                "can't be a directory: {} is a file",
+                here.join("Cargo.toml").display()
+            )
+        );
+        assert!(files_in(&under_a_file, "json").is_err());
     }
 }
