@@ -695,3 +695,182 @@ fn with_no_tries_a_discarded_entry_draws_nothing_at_random() {
 }
 
 mod explored;
+
+/// The digits a property with no seed in its chain checks under `variables`, failing on those
+/// `fails` says: how it ended.
+fn unseeded(dir: &Path, variables: &[(&str, &str)], fails: impl Fn(u64) -> bool) -> String {
+    let property = for_all(Digits).tries(5);
+    let ended = property.run(settings(dir, variables), |digit| {
+        assert!(!fails(digit), "digit {digit}");
+    });
+    ended.unwrap_err()
+}
+
+/// The command that runs this test alone, as the run tells it from where the tests run.
+fn this_test() -> String {
+    let seen = crate::binary::Seen::here();
+    let identity = Identity::of(
+        std::thread::current().name(),
+        None,
+        crate::binary::binary_id(&seen, file!()).as_deref(),
+        std::panic::Location::caller(),
+    )
+    .unwrap();
+    crate::rerun::command(&identity, None, seen.nextest.is_some()).unwrap()
+}
+
+#[test]
+fn a_failure_and_its_event_end_with_the_rerun_line() {
+    let dir = scratch();
+    let seed = [("PROPTASTIC_SEED", "0x1")];
+    let failure = unseeded(&dir, &seed, |digit| digit >= 3);
+    let line = format!("PROPTASTIC_SEED=0x1 {}", this_test());
+    assert!(failure.contains(&format!(" rerun: {line}\n")), "{failure}");
+    assert_eq!(failed(&dir).rerun, Some(line));
+    let cli = [
+        ("PROPTASTIC_SEED", "0x1"),
+        ("PROPTASTIC_COMMANDS", "proptastic"),
+    ];
+    let failure = unseeded(&dir, &cli, |digit| digit >= 3);
+    let line = format!("proptastic run --only='{}' --seed=0x1", id());
+    assert!(failure.contains(&format!(" rerun: {line}\n")), "{failure}");
+    assert_eq!(failed(&dir).rerun, Some(line));
+    // A seed in the chain wins over the line's, so there's none.
+    checked(&dir, &cli, |digit| digit >= 3).1.unwrap_err();
+    assert_eq!(failed(&dir).rerun, None);
+}
+
+#[test]
+fn for_an_agent_a_failure_leads_with_its_verdict() {
+    let dir = scratch();
+    let agent = [("PROPTASTIC_AGENT", "on")];
+    let failure = checked(&dir, &agent, |digit| digit >= 3).1.unwrap_err();
+    let tries = failed(&dir).tries.unwrap();
+    let verdict = format!(
+        "proptastic: FAIL · a property failed after {} · seed 0x1\nrules: ",
+        counted(tries, "try", "tries")
+    );
+    assert!(failure.starts_with(&verdict), "{failure}");
+    assert!(failure.ends_with(">>"), "{failure}");
+    assert!(failure.contains(&failed(&dir).rendered));
+    let again = checked(&dir, &agent, |digit| digit >= 3).1.unwrap_err();
+    let saved = "proptastic: FAIL · a property failed on its saved counterexample · seed 0x1\n";
+    assert!(again.starts_with(saved), "{again}");
+    // Plain for an agent, whatever colour is asked for.
+    let coloured = [("PROPTASTIC_AGENT", "1"), ("PROPTASTIC_COLOR", "always")];
+    let failure = checked(&dir, &coloured, |digit| digit >= 3).1.unwrap_err();
+    assert!(!failure.contains('\u{1b}'), "{failure}");
+}
+
+#[test]
+fn in_colour_the_failure_is_painted_and_its_event_is_not() {
+    let dir = scratch();
+    let always = [("PROPTASTIC_COLOR", "always")];
+    let failure = checked(&dir, &always, |digit| digit >= 3).1.unwrap_err();
+    let rendered = failed(&dir).rendered;
+    assert!(!rendered.contains('\u{1b}'), "{rendered}");
+    assert_eq!(
+        crate::colour::stripped(&failure),
+        format!("digit 3\n\n{rendered}")
+    );
+    assert!(failure.contains("\u{1b}[1;31mfailed\u{1b}[0m"), "{failure}");
+    let plain = checked(&dir, &[], |digit| digit >= 3).1.unwrap_err();
+    assert!(!plain.contains('\u{1b}'), "{plain}");
+}
+
+/// The lines `PROPTASTIC_LOG` names, split at their tabs, with the microseconds taken out.
+fn logged(file: &Path) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(file).unwrap();
+    text.lines()
+        .map(|line| {
+            let mut fields: Vec<String> = line.split('\t').map(str::to_string).collect();
+            assert!(fields[7].parse::<u64>().is_ok(), "{line}");
+            fields[7] = "µs".into();
+            fields
+        })
+        .collect()
+}
+
+#[test]
+fn each_run_appends_its_line_to_the_log() {
+    let dir = scratch();
+    let file = dir.join("runs.tsv");
+    let log = file.display().to_string();
+    let logging = [("PROPTASTIC_LOG", log.as_str())];
+    checked(&dir, &logging, |_| false).1.unwrap();
+    keep(&dir, "other domains", &["7/9", "2/9"]);
+    let found = checked(&dir, &logging, |digit| digit == 7).1.unwrap_err();
+    assert!(found.contains("shrunk counterexample: 7"), "{found}");
+    let recorded = [
+        ("PROPTASTIC_LOG", log.as_str()),
+        ("PROPTASTIC_CORPUS", "off"),
+        ("PROPTASTIC_REPLAY", "false"),
+        ("PROPTASTIC_CORPUS_RECORD", "true"),
+    ];
+    let (seen, ended) = checked(&dir, &recorded, |digit| digit >= 3);
+    ended.unwrap_err();
+    let tries = seen.iter().position(|&digit| digit >= 3).unwrap() + 1;
+    let entry = entries(&dir)
+        .into_iter()
+        .find(|entry| entry.choices.text() == "7/9")
+        .unwrap();
+    let by = format!("corpus:{}", entry.hash);
+    assert_eq!(
+        logged(&file),
+        [
+            log_line(["-", "passed", "5", "0", "-", "0", "0"]),
+            // The entries run fewer choices first, then smaller: 2, then 7.
+            log_line(["-", "failed", "2", "2", &by, "2", "2"]),
+            log_line([
+                "recording",
+                "failed",
+                &tries.to_string(),
+                "0",
+                "random",
+                "0",
+                "0"
+            ]),
+        ]
+    );
+}
+
+/// A line this test's property logs, its class, signature and key its own, from what's said of
+/// it and how it ran: whether it records, how it ended, its tries and corpus entries among them,
+/// where a failing one came from, and its corpus's entries and stale ones.
+fn log_line(fields: [&str; 7]) -> Vec<String> {
+    let [recording, outcome, tries, corpus, by, entries, stale] = fields;
+    let thread = std::thread::current();
+    let name = thread.name().unwrap().rsplit("::").next().unwrap();
+    let class = format!("{} run::tests", id().split_once(' ').unwrap().0);
+    let key = id();
+    [
+        &class, name, recording, outcome, tries, corpus, by, "µs", &key, entries, stale,
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
+#[test]
+fn a_failing_try_is_logged_by_where_it_came_from() {
+    let entry = corpus::Entry {
+        hash: "0123456789abcdef".into(),
+        choices: Choices::parse("1/9").unwrap(),
+        domain: String::new(),
+        input: String::new(),
+    };
+    let entries = [
+        entry.clone(),
+        corpus::Entry {
+            hash: "f".repeat(16),
+            ..entry
+        },
+    ];
+    assert_eq!(said_by(By::Corpus, &entries, 1), "corpus:0123456789abcdef");
+    assert_eq!(
+        said_by(By::Corpus, &entries, 2),
+        format!("corpus:{}", "f".repeat(16))
+    );
+    assert_eq!(said_by(By::Every, &entries, 2), "every");
+    assert_eq!(said_by(By::Targeted, &[], 0), "targeted");
+    assert_eq!(said_by(By::Random, &[], 0), "random");
+}

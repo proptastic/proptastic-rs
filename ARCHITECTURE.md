@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -195,9 +195,21 @@ rev here.
   where `.edges(…)` found an edge, the plain choices of the same value, so a counterexample is
   ordered by its value (`simpler`), and a plain value that is an edge shrinks among the edges.
 - `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
-  header, then the counterexample, the pin line, `failed at` and `saved` (R6), keys right-aligned
-  on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A closure's
-  parameters can't be named, so values have no draw names (E8).
+  header, then the counterexample, the pin line, `failed at`, `rerun` and `saved` (R6), keys
+  right-aligned on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A
+  closure's parameters can't be named, so values have no draw names (E8).
+- `rerun`: the command that runs the one test again (decisions 14, 16 and 63, E3), from the test
+  binary's id: `cargo test -p <package> --lib -- --exact <path>`, `--test <stem>` and the rest, or
+  nextest's `-E 'binary_id(…) & test(=…)'`, after `PROPTASTIC_SEED=0x…`; the CLI's
+  `proptastic run --only='<id>' --seed=0x…` under `PROPTASTIC_COMMANDS=proptastic`. None where it
+  can't tell, or the chain fixes the seed.
+- `colour`: `PROPTASTIC_COLOR`'s choice (decision 22, E5), `auto` colouring the test's own
+  terminal unless `NO_COLOR`, `TERM=dumb`, an agent or a mutant's run, and where `FORCE_COLOR`,
+  `CLICOLOR_FORCE` or `CARGO_TERM_COLOR=always` asks; and the painter, which adds mutastic's SGR
+  codes to the shapes it knows in plain text, so stripping them gives the text back byte for byte.
+- `agent`: a failure for a coding agent, `PROPTASTIC_AGENT`: the verdict, the rules, then the
+  plain failure fenced as data under a random token.
+- `log`: `PROPTASTIC_LOG`'s tab-separated line, appended for each property run.
 - `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
   source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
   and a note naming a tuple struct's fields (decision 35); `Form`, a value written out, broken

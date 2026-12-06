@@ -187,9 +187,9 @@ impl Health {
     }
 }
 
-/// The failure: a fact for each check failed, then what to do, `header` naming the property.
-// The rerun line comes with the rerun lines (RL8).
-pub(crate) fn failure(header: &str, failed: &[Fact], width: usize) -> String {
+/// The failure: a fact for each check failed, the `rerun` fact when there is one, then what to do,
+/// `header` naming the property.
+pub(crate) fn failure(header: &str, failed: &[Fact], rerun: Option<Fact>, width: usize) -> String {
     let mut hints: Vec<String> = failed
         .iter()
         .map(|fact| {
@@ -204,7 +204,8 @@ pub(crate) fn failure(header: &str, failed: &[Fact], width: usize) -> String {
     let first = failed.first().map_or("filter", |fact| fact.key);
     hints.push(format!("or say why it's fine: .allow(\"{first}\", \"…\")"));
     let hints: Vec<&str> = hints.iter().map(String::as_str).collect();
-    block(header, failed, &hints, width)
+    let facts: Vec<Fact> = failed.iter().cloned().chain(rerun).collect();
+    block(header, &facts, &hints, width)
 }
 
 #[cfg(test)]

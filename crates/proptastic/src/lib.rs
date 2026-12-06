@@ -54,9 +54,11 @@
 // The derives name the library as `::proptastic`, which its own tests use them by too.
 extern crate self as proptastic;
 
+mod agent;
 mod attempt;
 mod binary;
 mod bug;
+mod colour;
 mod coverage;
 mod domain;
 pub mod domains;
@@ -67,10 +69,12 @@ mod form;
 mod found;
 mod health;
 mod identity;
+mod log;
 mod mutations;
 mod place;
 mod property;
 mod report;
+mod rerun;
 mod run;
 mod settings;
 mod shares;
