@@ -230,6 +230,30 @@ fn a_replay_for_the_shrinker_keeps_each_draw_s_span() {
 }
 
 #[test]
+fn each_span_ends_where_its_draw_does_inside_a_domain_of_your_own() {
+    use crate::{booleans, domain, integers, lists, maps, one_of, optionals, sets};
+    let digit = || integers::<u8>().at_most(9);
+    let each = domain(move |source: &mut Source| {
+        source.draw(lists(digit()));
+        source.draw(sets(digit()));
+        source.draw(maps(digit(), booleans()));
+        source.draw(optionals(digit()));
+        source.draw(one_of((digit(), digit())));
+        source.draw(digit().filter(|n| n % 2 == 1));
+        source.draw(digit())
+    });
+    assert_eq!(
+        spanned(each, "1 4 0 0 0 0 0 3 3"),
+        (
+            "draw[0,10){list[0,3){element[0,2)} set[3,4) map[4,5) optional[5,6) variant[6,8) \
+             filter[8,9){attempt[8,9)}}"
+                .into(),
+            10
+        )
+    );
+}
+
+#[test]
 fn a_random_try_and_a_plain_replay_keep_no_spans() {
     let list = crate::lists(crate::booleans());
     let mut random = Source::random(3);

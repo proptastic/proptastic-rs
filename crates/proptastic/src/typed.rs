@@ -152,6 +152,17 @@ mod tests {
     }
 
     #[test]
+    fn no_edge_is_simpler_even_when_the_edge_s_own_choices_are_lower() {
+        let edge = Typed {
+            plain: Some(under(9, &[5])),
+            ..Typed::bare(under(9, &[1]))
+        };
+        let plain = Typed::bare(under(9, &[5]));
+        assert!(simpler(&plain, &edge));
+        assert!(!simpler(&edge, &plain));
+    }
+
+    #[test]
     fn between_two_edges_of_one_value_shortlex_decides() {
         let first = Typed {
             plain: Some(under(9, &[5])),
@@ -188,6 +199,25 @@ mod tests {
             .chain(under(9, &[5]))
             .collect();
         assert_eq!(forms.replaced(&drawn), Some(outer));
+    }
+
+    #[test]
+    fn forms_apart_are_each_kept_and_one_from_the_same_place_replaces_the_other() {
+        let drawn = under(9, &[1, 2, 3, 4]);
+        let mut forms = Forms::default();
+        forms.said(0, 1, under(1, &[0]));
+        forms.said(2, 3, under(1, &[1]));
+        let apart = [
+            under(1, &[0]),
+            under(9, &[2]),
+            under(1, &[1]),
+            under(9, &[4]),
+        ]
+        .concat();
+        assert_eq!(forms.replaced(&drawn), Some(apart));
+        forms.said(2, 4, under(1, &[0, 0]));
+        let replaced = [under(1, &[0]), under(9, &[2]), under(1, &[0, 0])].concat();
+        assert_eq!(forms.replaced(&drawn), Some(replaced));
     }
 
     #[test]

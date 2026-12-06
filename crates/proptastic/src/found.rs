@@ -7,7 +7,6 @@ use crate::attempt::{CheckResult, Failure, Outcome, caught};
 use crate::bug::Bug;
 use crate::run::tried;
 use crate::shrink::{BUDGET, shrink};
-use crate::typed::Typed;
 use crate::{Domain, Source};
 
 /// A failing input, as small as shrinking made it.
@@ -52,18 +51,15 @@ pub(crate) fn shrunk<T, R: CheckResult>(
             _ => None,
         }
     };
-    let Some((again, drawn)) = trial(choices.choices()) else {
+    let Some((_, drawn)) = trial(choices.choices()) else {
         return unshrunk(failure, choices, domain, true);
     };
     if !shrinking {
         return unshrunk(failure, choices, domain, false);
     }
-    // Replayed keeping each draw's span, which a random try doesn't, for the shrinker.
-    let start = if Bug::of(&again).same(&bug) {
-        drawn
-    } else {
-        Typed::bare(choices.choices().to_vec())
-    };
+    // Replayed keeping each draw's span, which a random try doesn't, for the shrinker: the same
+    // choices however it failed this time, which the shrinker's test judges.
+    let start = drawn;
     let mut test = |candidate: &[Choice]| {
         let (failed, drawn) = trial(candidate)?;
         Bug::of(&failed).same(&bug).then_some(drawn)

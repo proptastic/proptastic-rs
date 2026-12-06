@@ -156,12 +156,13 @@ impl Recorder {
     /// Ends `span` at `at`, the place past the last choice drawn, and any span inside it that a
     /// draw cut short left open.
     pub(crate) fn close(&mut self, span: usize, at: usize) {
-        while let Some(open) = self.innermost.filter(|&open| open > span) {
+        while let Some(open) = self.innermost {
             self.spans[open].to = Some(at);
             self.innermost = self.spans[open].parent;
+            if open == span {
+                break;
+            }
         }
-        self.spans[span].to = Some(at);
-        self.innermost = self.spans[span].parent;
     }
 
     /// The spans so far, each still open ending at `end`.
@@ -206,9 +207,12 @@ mod tests {
         recorder.close(record, 3);
         let after = recorder.open(Label::Optional, 3);
         assert_eq!(after, 3);
+        let inner = recorder.open(Label::Element, 3);
+        recorder.close(inner, 4);
+        // The optional, left open, ends past the last choice.
         assert_eq!(
-            recorder.spans(4).text(),
-            "record[0,3){field[1,3){filter[2,3)}} optional[3,4)"
+            recorder.spans(5).text(),
+            "record[0,3){field[1,3){filter[2,3)}} optional[3,5){element[3,4)}"
         );
     }
 

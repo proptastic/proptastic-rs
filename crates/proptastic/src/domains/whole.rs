@@ -67,7 +67,8 @@ impl Whole {
                 2 * out
             }
         } else if above == self.upper {
-            (2 * self.near).checked_add(out - self.near)?
+            // The pairs, then the rest out: at most the far end's distance from the near end.
+            self.near + out
         } else {
             return None;
         };

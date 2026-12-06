@@ -253,3 +253,24 @@ fn an_input_that_can_t_be_drawn_again_has_no_value() {
     let found = unshrunk(failure, &Choices::parse("4").unwrap(), &broken, false);
     assert_eq!(found.value, None);
 }
+
+#[test]
+fn a_shrunk_input_that_fails_otherwise_when_it_runs_again_is_dropped_for_the_one_found() {
+    let numbers = integers::<u32>().into_domain();
+    let last = fives_checked();
+    let fives = Cell::new(0);
+    // As before, but 5 fails another way the last time it's checked.
+    let mut check = |n: u32| {
+        fives.set(fives.get() + usize::from(n == 5));
+        assert!(fives.get() != last, "another way");
+        assert!(n < 5, "{n}");
+    };
+    let choices = Choices::parse("9").unwrap();
+    let failure = failing(&numbers, &choices, &mut check);
+    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    assert_eq!(
+        (found.value, found.failure.message.as_str()),
+        (Some(9), "9")
+    );
+    assert!(!found.shrunk);
+}

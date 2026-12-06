@@ -4,7 +4,7 @@ use proptastic_files::choices::Choices;
 
 use super::*;
 use crate::spans::{Label, Recorder};
-use crate::{Domain, IntoDomain, Source, domain, integers, lists};
+use crate::{Domain, IntoDomain, Source, booleans, domain, integers, lists};
 
 /// Choices from `values`, each under `bound`.
 fn under(bound: u64, values: &[u64]) -> Vec<Choice> {
@@ -319,4 +319,150 @@ fn a_candidate_drawing_fewer_choices_ends_a_pass_at_its_end() {
         second >= 4 || third.is_some_and(|third| third >= 4)
     });
     assert_eq!(found, (0, 4, None));
+}
+
+/// Every candidate a shrink ran, in order, and what it found.
+struct Trace {
+    candidates: Vec<Vec<u64>>,
+    shrunk: Shrunk,
+}
+
+impl Trace {
+    /// What the trace comes to: how many it ran, the steps, the choices found, and a hash of
+    /// every candidate in order.
+    fn summary(&self) -> (usize, u32, String, u64) {
+        let text: Vec<String> = self
+            .candidates
+            .iter()
+            .map(|candidate| format!("{candidate:?}"))
+            .collect();
+        (
+            self.candidates.len(),
+            self.shrunk.steps,
+            self.shrunk.choices.kept().text().to_string(),
+            crate::run::fnv1a(&text.join(";")),
+        )
+    }
+}
+
+/// The shrink of what `domain` draws from `start`, as the run shrinks it: each candidate
+/// replayed keeping its spans, failing where `fails` says, within `budget` runs.
+fn traced<T>(
+    domain: &impl Domain<T>,
+    start: &str,
+    fails: &dyn Fn(&T) -> bool,
+    budget: u32,
+) -> Trace {
+    let mut candidates = Vec::new();
+    let drawn = |choices: &[Choice]| {
+        let mut source = Source::spanned(choices);
+        let value = source.draw_in(Label::Draw, domain);
+        (value, source.drawn())
+    };
+    let (_, start) = drawn(Choices::parse(start).unwrap().choices());
+    let mut test = |candidate: &[Choice]| {
+        candidates.push(values(candidate));
+        let (value, drawn) = drawn(candidate);
+        fails(&value).then_some(drawn)
+    };
+    let shrunk = shrink(start, &mut test, budget);
+    Trace { candidates, shrunk }
+}
+
+/// A shrink a trace follows: the trace it makes within a budget.
+type Scenario = Box<dyn Fn(u32) -> Trace>;
+
+/// The shrink of what `domain` draws from `start`, failing where `fails` says.
+fn scenario<T, D: Domain<T> + 'static>(
+    domain: D,
+    start: &'static str,
+    fails: impl Fn(&T) -> bool + 'static,
+) -> Scenario {
+    Box::new(move |budget| traced(&domain, start, &fails, budget))
+}
+
+/// The shrinks the traces follow, between them every pass.
+fn scenarios() -> Vec<Scenario> {
+    let digits = || integers::<u32>().at_most(1000);
+    let three = || (digits(), digits(), digits()).into_domain();
+    let years = || {
+        integers::<i32>()
+            .at_least(0)
+            .at_most(3000)
+            .edges([1900, 2000, 2100])
+    };
+    let wide = (integers::<u64>(), integers::<u64>(), integers::<u64>()).into_domain();
+    let byte = integers::<u8>;
+    let rows = lists((
+        byte(),
+        byte(),
+        byte(),
+        byte(),
+        byte(),
+        lists(booleans()).of_size(4),
+    ));
+    let shortened = domain(|source: &mut Source| {
+        let first = source.draw(Digit);
+        let second = source.draw(Digit);
+        let third = (first == 9).then(|| source.draw(Digit));
+        (first, second, third)
+    });
+    vec![
+        scenario(
+            lists(digits()),
+            "1 700 1 300 1 900 1 800 1 100 1 600 0",
+            |items| items.iter().sum::<u32>() >= 3000,
+        ),
+        scenario(three(), "900 900 3", |&(a, b, c)| a == b && a >= 7 && c < 5),
+        scenario(three(), "1 0 0", |&(a, b, c)| a + b + c == 1),
+        scenario(years(), "7 1", |&year| year >= 1950),
+        scenario(years(), "0 2100", |&year| year == 1900 || year == 2100),
+        scenario(digits().filter(|n| n % 2 == 0), "301 300", |&n| n >= 100),
+        scenario(wide, "1 7 0", |&(a, b, _)| a > 0 || b > 5),
+        scenario(rows, "1 9 9 9 9 9 1 1 1 1 1 9 9 9 9 9 1 1 1 1 0", |rows| {
+            rows.len() >= 2
+        }),
+        scenario(shortened, "9 9 9", |&(_, second, third)| {
+            second >= 4 || third.is_some_and(|third| third >= 4)
+        }),
+    ]
+}
+
+#[test]
+fn shrinks_follow_their_traces() {
+    let summaries: Vec<_> = scenarios()
+        .iter()
+        .map(|scenario| scenario(BUDGET).summary())
+        .collect();
+    let sums = "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000 0/1";
+    let empty_row = "0/255 0/255 0/255 0/255 0/255 0/1 0/1 0/1 0/1";
+    let rows = format!("1/1 {empty_row} 1/1 {empty_row} 0/1");
+    let full = u64::MAX;
+    let wide = format!("0/{full} 6/{full} 0/{full}");
+    assert_eq!(
+        summaries,
+        [
+            (400, 7, sums.into(), 1130313528098497296),
+            (108, 8, "7/1000 7/1000 0/1000".into(), 237886765479326793),
+            (23, 2, "0/1000 0/1000 1/1000".into(), 17278455710538321483),
+            (84, 4, "0/7 1950/3000".into(), 7828731042983165770),
+            (121, 2, "0/7 1900/3000".into(), 11631231088986457004),
+            (43, 5, "100/1000".into(), 5327056315572552728),
+            (414, 63, wide, 5084259694347195407),
+            (432, 4, rows, 8706880198298626238),
+            (32, 3, "0/9 4/9".into(), 10016642978011010564),
+        ]
+    );
+}
+
+#[test]
+fn each_budget_runs_a_prefix_of_the_whole_shrink_and_no_more() {
+    for scenario in scenarios() {
+        let whole = scenario(BUDGET).candidates;
+        for budget in 0..=whole.len() + 1 {
+            let ran = budget.min(whole.len());
+            let part = scenario(budget as u32).candidates;
+            assert_eq!(part, whole[..ran], "budget {budget}");
+        }
+    }
 }
