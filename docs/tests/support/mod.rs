@@ -177,6 +177,10 @@ pub enum Left {
     Counterexample,
     /// The failing input added to the corpus, as a nightly run adds it.
     CorpusEntry,
+    /// The manifest, `properties.json`, laid out over lines.
+    Manifest,
+    /// The failure's event under `events/`, laid out over lines.
+    Event,
 }
 
 /// One property that fails on purpose, run so that it keeps what it finds, for a page that
@@ -232,7 +236,15 @@ pub fn files(page: &str, leaving: &[Leaving]) {
             shown, *named,
             "{page}/{name}: the name its page titles it with"
         );
-        let text = std::fs::read_to_string(&found).unwrap();
+        let held = dir.join(format!("{name}.txt"));
+        let mut text = std::fs::read_to_string(&found).unwrap();
+        if matches!(file, Left::Manifest | Left::Event) {
+            text = laid_out(
+                &text,
+                &build,
+                &std::fs::read_to_string(&held).unwrap_or_default(),
+            );
+        }
         hold(
             &dir.join(format!("{name}.txt")),
             &text,
@@ -264,7 +276,92 @@ fn left(file: &Left, build: &Path, corpus: &Path) -> (PathBuf, String) {
             let shown = name(found.parent().unwrap());
             (found, shown)
         }
+        Left::Manifest => (build.join("properties.json"), "properties.json".to_string()),
+        Left::Event => {
+            let found = only_file(&build.join("events"), any);
+            let shown = name(&found);
+            (found, shown)
+        }
     }
+}
+
+/// What differs from run to run in an event, so is kept as the shown file has it.
+const EACH_RUN: [&str; 3] = ["run", "started", "durationMs"];
+
+/// `text`, a JSON file the run left in `build`, laid out over lines as a page shows it, its
+/// fields in the order written: the scratch directory it was written to named as a reader's run
+/// names it, `target/proptastic`, and an event's fields that differ each run kept as `kept` has
+/// them.
+fn laid_out(text: &str, build: &Path, kept: &str) -> String {
+    let mut value: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let before: serde_json::Value = serde_json::from_str(kept).unwrap_or_default();
+    let mut text = text
+        .trim()
+        .replace(&build.display().to_string(), "target/proptastic");
+    for field in EACH_RUN {
+        if let (Some(shown), Some(now)) = (before.get(field), value.get_mut(field)) {
+            let (shown, now) = (shown.to_string(), now.to_string());
+            text = text.replace(
+                &format!("\"{field}\":{now}"),
+                &format!("\"{field}\":{shown}"),
+            );
+        }
+    }
+    value = serde_json::from_str(&text).unwrap();
+    assert!(value.is_object(), "a file of one JSON object");
+    format!("{}\n", indented(&text))
+}
+
+/// Compact JSON `text` over lines, two spaces a level, as written: an object's fields stay in
+/// their order.
+fn indented(text: &str) -> String {
+    let mut out = String::new();
+    let (mut depth, mut in_string, mut escaped) = (0_usize, false, false);
+    let mut chars = text.chars().peekable();
+    let newline = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+    };
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                out.push(c);
+                if matches!(chars.peek(), Some('}' | ']')) {
+                    out.push(chars.next().unwrap());
+                } else {
+                    depth += 1;
+                    newline(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth -= 1;
+                newline(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                newline(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c if c.is_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The one file under `folder`, at any depth, that `wanted` takes.
