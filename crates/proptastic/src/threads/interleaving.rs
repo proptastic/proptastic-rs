@@ -235,6 +235,7 @@ mod tests {
             source: source.map(Form::text),
             by_name: true,
             uses: None,
+            plain: None,
         }
     }
 

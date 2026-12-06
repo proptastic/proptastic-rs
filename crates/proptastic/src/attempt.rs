@@ -96,10 +96,12 @@ impl Failure {
     /// What leads the failure's panic: its message, then, for a step's own failure, the line that
     /// names the step, `step 3 failed: withdraw("alice", 1)` (decision 32).
     pub(crate) fn lead(&self) -> String {
+        let later = self.steps.as_deref().and_then(Played::later);
+        let message = self.message.clone() + &later.unwrap_or_default();
         // A message that says nothing leaves a blank line, which the panic's text trims.
         match self.step_line() {
-            Some(line) => format!("{}\n{line}", self.message),
-            None => self.message.clone(),
+            Some(line) => format!("{message}\n{line}"),
+            None => message,
         }
     }
 

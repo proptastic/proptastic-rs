@@ -2,8 +2,12 @@
 //! it took, numbered, the state after the last when the steps have a text for it, and the pin that
 //! replays them (decision 32).
 
+use std::fmt::{self, Debug};
+use std::sync::Arc;
+
 use crate::form::Form;
 use crate::handles::Kept;
+use crate::source_form::Plain;
 use crate::source_form::{SourceForm, quoted};
 
 /// What the pin of steps named by their names notes: typed pins are `#[step_builder]`'s (the
@@ -23,6 +27,9 @@ pub(crate) struct Said {
     /// a `use` of: a step `#[step_builder]` made, or one whose pin names a handle by the
     /// reference a step builder made, `account(1)` (decision 105).
     pub uses: Option<&'static str>,
+    /// Its arguments as plain values, as a TLA+ spec's `last` compares them; none when one has no
+    /// plain kind, and no step of a spec with arguments is then this one.
+    pub plain: Option<Vec<Plain>>,
 }
 
 impl Said {
@@ -50,7 +57,29 @@ pub(crate) enum Ending {
     Failed,
     /// The last step returned an `Err`.
     Threw,
+    /// The run left the spec it follows (decision 34): keyed on `key`, the spec's name, so a new
+    /// version of the spec is the same bug, and saying `more` once the failure is shown.
+    Spec { key: String, more: Later },
 }
+
+/// What a failure says only once it's shown, as working it out may run TLC: shrinking makes many
+/// failures, and only the last is shown.
+#[derive(Clone)]
+pub(crate) struct Later(pub Arc<dyn Fn() -> String + Send + Sync>);
+
+impl Debug for Later {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Later(…)")
+    }
+}
+
+impl PartialEq for Later {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Later {}
 
 /// What a stateful test's run did up to its failure: the steps it took, in order, the last of them
 /// the one that failed, the state after it when the steps have a text for it (`.show()`), and how
@@ -63,11 +92,20 @@ pub(crate) struct Trace {
 }
 
 impl Trace {
-    /// The invariant that broke, if one did.
-    pub(crate) fn broke(&self) -> Option<&str> {
+    /// What keys the bug: the invariant that broke, or the spec the run left; none for a step's
+    /// own failure.
+    pub(crate) fn key(&self) -> Option<&str> {
         match &self.ending {
-            Ending::Broke(name) => Some(name),
+            Ending::Broke(name) | Ending::Spec { key: name, .. } => Some(name),
             Ending::Failed | Ending::Threw => None,
+        }
+    }
+
+    /// What the failure says once it's shown, beyond its message.
+    pub(crate) fn later(&self) -> Option<String> {
+        match &self.ending {
+            Ending::Spec { more, .. } => Some((more.0)()),
+            _ => None,
         }
     }
 
@@ -75,7 +113,7 @@ impl Trace {
     /// one that returned an `Err`; none when an invariant broke, whose message says it all.
     pub(crate) fn line(&self) -> Option<String> {
         let how = match self.ending {
-            Ending::Broke(_) => return None,
+            Ending::Broke(_) | Ending::Spec { .. } => return None,
             Ending::Failed => "failed",
             Ending::Threw => "threw",
         };
@@ -195,6 +233,7 @@ mod tests {
             source: source.map(Form::text),
             by_name: true,
             uses: None,
+            plain: None,
         }
     }
 
@@ -211,12 +250,26 @@ mod tests {
         let taken = vec![said("open()", None), said("withdraw(1)", None)];
         let failed = trace(taken.clone(), Ending::Failed);
         assert_eq!(failed.line().unwrap(), "step 2 failed: withdraw(1)");
-        assert_eq!(failed.broke(), None);
+        assert_eq!(failed.key(), None);
         let threw = trace(taken.clone(), Ending::Threw);
         assert_eq!(threw.line().unwrap(), "step 2 threw: withdraw(1)");
-        assert_eq!(threw.broke(), None);
+        assert_eq!(threw.key(), None);
         let broke = trace(taken, Ending::Broke("sums".into()));
-        assert_eq!((broke.line(), broke.broke()), (None, Some("sums")));
+        assert_eq!((broke.line(), broke.key()), (None, Some("sums")));
+        assert_eq!((broke.later(), failed.later()), (None, None));
+        let more = Later(Arc::new(|| "\n  keeps   invariant Within".to_string()));
+        let left = trace(
+            Vec::new(),
+            Ending::Spec {
+                key: "spec Counter".into(),
+                more: more.clone(),
+            },
+        );
+        assert_eq!((left.line(), left.key()), (None, Some("spec Counter")));
+        assert_eq!(left.later().unwrap(), "\n  keeps   invariant Within");
+        assert_eq!(more, more.clone());
+        assert_ne!(more, Later(Arc::new(String::new)));
+        assert_eq!(format!("{more:?}"), "Later(…)");
     }
 
     #[test]
@@ -293,6 +346,7 @@ mod tests {
     fn a_pin_that_calls_a_step_builder_s_functions_notes_their_use() {
         let uses = Said {
             uses: Some("bank::banking_step"),
+            plain: None,
             ..said("open()", Some("open()"))
         };
         let module = format!("use {}::*", used("bank::banking_step", &test_crate()));
