@@ -150,7 +150,12 @@ fn listing(packages: Listed<'_>) -> String {
                 .iter()
                 .map(|name| serde_json::json!({ "name": name }))
                 .collect();
-            serde_json::json!({ "name": name, "dependencies": dependencies })
+            let manifest = format!("/w/{name}/Cargo.toml");
+            serde_json::json!({
+                "name": name,
+                "manifest_path": manifest,
+                "dependencies": dependencies,
+            })
         })
         .collect();
     serde_json::json!({
@@ -190,7 +195,14 @@ fn the_whole_graph_is_read_only_when_the_members_cant_settle_it() {
             Workspace {
                 root: PathBuf::from("/w"),
                 target: PathBuf::from("/w/out"),
-                proptastic
+                proptastic,
+                packages: members
+                    .iter()
+                    .map(|(name, _)| Package {
+                        name: name.to_string(),
+                        dir: PathBuf::from(format!("/w/{name}")),
+                    })
+                    .collect(),
             },
             "{members:?}"
         );

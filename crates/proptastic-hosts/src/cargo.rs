@@ -25,6 +25,15 @@ pub struct Workspace {
     pub target: PathBuf,
     /// Whether the library is in its dependency graph, so that its tests can have properties.
     pub proptastic: bool,
+    /// Its members, in the order cargo lists them.
+    pub packages: Vec<Package>,
+}
+
+/// A member of a workspace: its name, as `Cargo.toml` spells it, and its directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    pub name: String,
+    pub dir: PathBuf,
 }
 
 /// Why cargo couldn't read a workspace.
@@ -58,7 +67,22 @@ pub fn workspace(dir: &Path, path: Option<&str>) -> Result<Workspace, Unread> {
         root: PathBuf::from(root),
         target: PathBuf::from(target),
         proptastic,
+        packages: members_of(&members),
     })
+}
+
+/// The packages `metadata` lists, each by its name and the directory of its `Cargo.toml`.
+fn members_of(metadata: &Value) -> Vec<Package> {
+    packages(metadata)
+        .filter_map(|package| {
+            let name = package["name"].as_str()?;
+            let manifest = Path::new(package["manifest_path"].as_str()?);
+            Some(Package {
+                name: name.to_string(),
+                dir: manifest.parent()?.to_path_buf(),
+            })
+        })
+        .collect()
 }
 
 /// What `cargo metadata` says of the workspace `dir` is in, with `extra` after its format. Its
@@ -106,6 +130,12 @@ fn packages(metadata: &Value) -> impl Iterator<Item = &Value> {
 fn depends(package: &Value) -> impl Iterator<Item = &Value> {
     package["dependencies"].as_array().into_iter().flatten()
 }
+
+mod built;
+mod host;
+
+pub use built::{Binary, binaries, target};
+pub use host::{Cargo, MANIFEST_PATH};
 
 #[cfg(test)]
 mod tests;

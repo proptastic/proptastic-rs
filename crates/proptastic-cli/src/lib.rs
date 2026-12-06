@@ -6,10 +6,10 @@
 //! Its front door: the five commands declared ([`declared`]), the line read as they say
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
-//! `run` runs a Gradle or Maven build's properties ([`run`]), the ones it chose ([`select`]), and
-//! summarises them ([`summary`]); `explain` says what a run knows of each ([`explain`]). Each
-//! other command's own work comes in the slices after this one; until then a command that reaches
-//! its project says so.
+//! `run` runs a Gradle, Maven or cargo build's properties ([`run`]), the ones it chose
+//! ([`select`]), and summarises them ([`summary`]); `explain` says what a run knows of each
+//! ([`explain`]). On a Rust project, the commands but `run` come in the slices after this one;
+//! until then each says so.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -38,7 +38,6 @@ pub use proptastic_files::folder;
 pub use declared::Proptastic;
 use failure::{Code, Failure};
 use line::{Asked, Line};
-use project::Routed;
 
 /// What the command prints, and the status it exits with.
 #[derive(Debug, PartialEq, Eq)]
@@ -136,7 +135,8 @@ fn command(
 ) -> Result<Answer, (Failure, Option<&'static str>)> {
     checked(line, environment).map_err(|failure| (failure, None))?;
     let words = project::words(line).map_err(|failure| (failure, None))?;
-    let project = java_project(line, &words, args, environment)?;
+    let project = routed(line, &words, args, environment)?;
+    let edition = Some(project.edition());
     let format = format_asked(args, environment).unwrap_or(if environment.terminal {
         "full"
     } else {
@@ -189,12 +189,12 @@ fn command(
             line.command.name
         ))),
     };
-    answered.map_err(|failure| (failure, Some("java")))
+    answered.map_err(|failure| (failure, edition))
 }
 
-/// The Java project `words` name, routed by its build files. A Rust project that has proptastic
-/// isn't run on cargo yet, and is refused with the command that runs its properties meanwhile.
-fn java_project(
+/// The project `words` name, routed by its build files. A Rust project is run on cargo by `run`
+/// alone so far: any other command is refused, with `run` to run its properties meanwhile.
+fn routed(
     line: &Line,
     words: &project::Words,
     args: &[String],
@@ -202,13 +202,14 @@ fn java_project(
 ) -> Result<project::Project, (Failure, Option<&'static str>)> {
     let edition = line.value("edition");
     let path = environment.get("PATH");
-    match project::find(&words.dir, edition, args, path).map_err(|failure| (failure, None))? {
-        Routed::Java(project) => Ok(project),
-        Routed::Rust(workspace) => Err((
-            project::not_run_yet(&workspace, line.command.name),
-            Some("rust"),
-        )),
+    let project =
+        project::find(&words.dir, edition, args, path).map_err(|failure| (failure, None))?;
+    let command = line.command.name;
+    if matches!(project.host, project::Host::Cargo(_)) && command != "run" {
+        let refused = project::not_run_yet(&project.dir, command);
+        return Err((refused, Some(project.edition())));
     }
+    Ok(project)
 }
 
 /// Whether proptastic's own answer is in colour (decision 22): as `--color` or `PROPTASTIC_COLOR`

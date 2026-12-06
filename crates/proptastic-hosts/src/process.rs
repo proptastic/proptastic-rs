@@ -55,6 +55,57 @@ pub fn run(
     variables: &[Variable],
     output: Output,
 ) -> std::io::Result<Ran> {
+    let mut command = command(invocation, variables)?;
+    match output {
+        Output::Shown => {
+            let status = command
+                .stdout(Stdio::from(std::io::stderr()))
+                .stderr(Stdio::inherit())
+                .status()?;
+            Ok(Ran {
+                exit: status.code(),
+                tail: Vec::new(),
+            })
+        }
+        Output::Kept => kept(&mut command),
+    }
+}
+
+/// Runs `invocation` as [`run`] does, but with its stdout read whole and returned, as it's for
+/// proptastic to read, as cargo's JSON is: only its stderr is shown or kept as `output` says.
+pub fn read(
+    invocation: &Invocation,
+    variables: &[Variable],
+    output: Output,
+) -> std::io::Result<(Ran, String)> {
+    let mut command = command(invocation, variables)?;
+    let errors = match output {
+        Output::Shown => Stdio::inherit(),
+        Output::Kept => Stdio::piped(),
+    };
+    let mut child = command.stdout(Stdio::piped()).stderr(errors).spawn()?;
+    let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
+    let reader = child.stderr.take().map(|err| {
+        let tail = Arc::clone(&tail);
+        std::thread::spawn(move || hold(Box::new(err), &tail))
+    });
+    let mut said = Vec::new();
+    if let Some(mut out) = child.stdout.take() {
+        out.read_to_end(&mut said)?;
+    }
+    let status = child.wait()?;
+    if let Some(reader) = reader {
+        let _ = reader.join();
+    }
+    let ran = Ran {
+        exit: status.code(),
+        tail: held(&tail),
+    };
+    Ok((ran, String::from_utf8_lossy(&said).into_owned()))
+}
+
+/// `invocation` as a command, with `variables` on top of this process's own and no input.
+fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<Command> {
     let Some((program, rest)) = invocation.program.split_first() else {
         return Err(std::io::Error::other("no program to run"));
     };
@@ -70,19 +121,7 @@ pub fn run(
             Variable::Removed(name) => command.env_remove(name),
         };
     }
-    match output {
-        Output::Shown => {
-            let status = command
-                .stdout(Stdio::from(std::io::stderr()))
-                .stderr(Stdio::inherit())
-                .status()?;
-            Ok(Ran {
-                exit: status.code(),
-                tail: Vec::new(),
-            })
-        }
-        Output::Kept => kept(&mut command),
-    }
+    Ok(command)
 }
 
 /// Runs `command` with its output read from both streams at once, so neither fills and stops it,
@@ -114,14 +153,17 @@ fn kept(command: &mut Command) -> std::io::Result<Ran> {
     for reader in readers {
         let _ = reader.join();
     }
-    let tail = tail
-        .lock()
-        .map(|held| held.iter().cloned().collect())
-        .unwrap_or_default();
     Ok(Ran {
         exit: status.code(),
-        tail,
+        tail: held(&tail),
     })
+}
+
+/// The lines `tail` holds, in order.
+fn held(tail: &Mutex<VecDeque<String>>) -> Vec<String> {
+    tail.lock()
+        .map(|held| held.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Reads `stream` to its end, keeping its last [`TAIL`] lines in `tail`.
@@ -206,6 +248,31 @@ mod tests {
                 tail: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_read_output_is_returned_whole_beside_its_errors_tail() {
+        let (ran, said) = read(
+            &sh("echo '{\"a\":1}'; echo compiling >&2; echo '{\"b\":2}'; exit 4"),
+            &[Variable::Set("SAID".into(), "x".into())],
+            Output::Kept,
+        )
+        .unwrap();
+        assert_eq!(said, "{\"a\":1}\n{\"b\":2}\n");
+        assert_eq!(ran.exit, Some(4));
+        assert_eq!(ran.tail, vec!["compiling".to_string()]);
+        let (ran, said) = read(&sh("echo \"$SAID\" >&2; echo out"), &[], Output::Shown).unwrap();
+        assert_eq!(
+            (ran.exit, ran.tail, said.as_str()),
+            (Some(0), vec![], "out\n")
+        );
+        let missing = Invocation {
+            program: vec![],
+            args: vec![],
+            dir: PathBuf::from("."),
+            elsewhere: "-p",
+        };
+        assert!(read(&missing, &[], Output::Kept).is_err());
     }
 
     #[test]

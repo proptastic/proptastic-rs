@@ -98,6 +98,57 @@ fn a_property_is_named_by_its_id_its_header_or_its_method_when_one_has_it() {
     assert_eq!(twice.len(), 1);
 }
 
+/// A Rust property of the manifest's: its binary id, its test's path, and its function's name.
+fn rust(binary: &str, path: &str) -> Known {
+    let (parent, name) = path.rsplit_once("::").unwrap_or(("", path));
+    let class = if parent.is_empty() {
+        binary.to_string()
+    } else {
+        format!("{binary} {parent}")
+    };
+    let mut property = property(&class, name, None);
+    property.id = format!("{binary} {path}");
+    (module(""), property)
+}
+
+#[test]
+fn a_rust_property_is_named_by_its_id_its_header_its_path_or_its_function() {
+    let known = vec![
+        rust("bank", "account::tests::sort_keeps_size"),
+        rust("bank::transfers", "a_transfer_keeps_the_total"),
+        rust("teller::bin/teller", "tests::prints"),
+    ];
+    let by = |name: &str| ids(&chosen(&known, &[name], &[], &args("run")).unwrap());
+    let sort = ["bank account::tests::sort_keeps_size"];
+    assert_eq!(by("bank account::tests::sort_keeps_size"), sort);
+    assert_eq!(by("tests::sort_keeps_size"), sort);
+    assert_eq!(by("account::tests::sort_keeps_size"), sort);
+    assert_eq!(by("sort_keeps_size"), sort);
+    assert_eq!(
+        by("a_transfer_keeps_the_total"),
+        ["bank::transfers a_transfer_keeps_the_total"]
+    );
+    assert_eq!(header(&known[1].1), "a_transfer_keeps_the_total");
+    assert_eq!(header(&known[2].1), "tests::prints");
+    let line = args("run --only=tests::sort_keeps_sise");
+    let close = chosen(&known, &["tests::sort_keeps_sise"], &[], &line).unwrap_err();
+    assert!(
+        close
+            .message
+            .contains("There's one called tests::sort_keeps_size."),
+        "{}",
+        close.message
+    );
+    let line = args("run --only=account::tests::sort_keeps_sise");
+    let path = chosen(&known, &["account::tests::sort_keeps_sise"], &[], &line).unwrap_err();
+    assert!(
+        path.message
+            .contains("There's one called account::tests::sort_keeps_size."),
+        "{}",
+        path.message
+    );
+}
+
 #[test]
 fn a_name_two_properties_have_asks_for_an_id() {
     let known = known();

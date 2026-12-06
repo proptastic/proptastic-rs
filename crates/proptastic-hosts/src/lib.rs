@@ -7,8 +7,10 @@
 //! - [`gradle`]: Gradle, `./gradlew test --rerun`, a property by `--tests 'Class.method'`.
 //! - [`maven`]: Maven, `./mvnw test`, properties by `-Dtest='Class#method+method,Other#method'`;
 //!   `verify` and `-Dit.test` for Failsafe's.
-//! - [`cargo`]: Cargo, so far how the CLI routes a Rust project: the workspace's root, its target
-//!   directory, and whether the library is in its dependency graph, from `cargo metadata`.
+//! - [`cargo`]: cargo, `cargo test -p bank --test transfers -- --exact keeps_the_total`, after the
+//!   test binaries are built; and how the CLI routes a Rust project: the workspace's root, its
+//!   target directory, its members, and whether the library is in its dependency graph, from
+//!   `cargo metadata`.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
@@ -47,6 +49,24 @@ pub trait Host {
         whole: &[Whole],
         build: &[String],
     ) -> Invocation;
+    /// Whether `property`, one of the manifest's, is one of the tests the host runs from where it
+    /// runs: a manifest a workspace's packages share has others'.
+    fn owns(&self, _property: &Property) -> bool {
+        true
+    }
+    /// The command that builds the tests before the properties chosen run, for a host that builds
+    /// them apart, its stdout read by [`Host::built`]; `None` where the run builds them.
+    fn build(&self, _build: &[String]) -> Option<Invocation> {
+        None
+    }
+    /// What the build's stdout, `said`, says it built, as [`Host::runs`] reads it.
+    fn built(&self, _said: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// Whether `property` can run, of what was `built`.
+    fn runs(&self, _property: &Property, _built: &[String]) -> bool {
+        true
+    }
     /// What `module`'s test task `task` (its default without one) runs its tests on, its classes
     /// compiled: the JVM, `fallback` when the build doesn't say one, and the class path. Why not,
     /// when the build can't say.
@@ -157,7 +177,8 @@ pub struct Invocation {
     pub args: Vec<String>,
     /// Where it runs.
     pub dir: PathBuf,
-    /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`.
+    /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`, cargo's
+    /// `--manifest-path`, which names the `Cargo.toml` in `dir`.
     pub elsewhere: &'static str,
 }
 
@@ -179,11 +200,19 @@ impl Invocation {
         } else {
             words.push(quoted(last));
         }
+        let mut args: Vec<String> = self.args.iter().map(|word| option_quoted(word)).collect();
         if self.dir != here {
-            words.push(self.elsewhere.to_string());
-            words.push(quoted(&from(here, &self.dir, false)));
+            // cargo takes its manifest's path after its subcommand; the others, their directory
+            // before their tasks.
+            let (at, place) = if self.elsewhere == cargo::MANIFEST_PATH {
+                let manifest = from(here, &self.dir.join("Cargo.toml"), false);
+                (args.len().min(1), manifest)
+            } else {
+                (0, from(here, &self.dir, false))
+            };
+            args.splice(at..at, [self.elsewhere.to_string(), quoted(&place)]);
         }
-        words.extend(self.args.iter().map(|word| option_quoted(word)));
+        words.extend(args);
         words.join(" ")
     }
 }
@@ -413,6 +442,32 @@ mod tests {
         assert_eq!(
             maven.shown(Path::new("/work/shop")),
             "./mvnw -f core test -Dtest='A#b'"
+        );
+    }
+
+    #[test]
+    fn cargo_is_shown_with_its_manifest_after_its_subcommand() {
+        let cargo = Invocation {
+            program: vec!["cargo".into()],
+            args: vec!["test".into(), "--workspace".into()],
+            dir: PathBuf::from("/work/bank"),
+            elsewhere: cargo::MANIFEST_PATH,
+        };
+        assert_eq!(
+            cargo.shown(Path::new("/work/bank")),
+            "cargo test --workspace"
+        );
+        assert_eq!(
+            cargo.shown(Path::new("/work")),
+            "cargo test --manifest-path bank/Cargo.toml --workspace"
+        );
+        let bare = Invocation {
+            args: vec![],
+            ..cargo
+        };
+        assert_eq!(
+            bare.shown(Path::new("/elsewhere")),
+            "cargo --manifest-path /work/bank/Cargo.toml"
         );
     }
 }

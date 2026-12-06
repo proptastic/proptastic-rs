@@ -1,0 +1,205 @@
+use super::*;
+
+static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A workspace at `root` of `bank` and `teller`, each in its own directory.
+fn workspace(root: &Path) -> Workspace {
+    Workspace {
+        root: root.to_path_buf(),
+        target: root.join("target"),
+        proptastic: true,
+        packages: ["bank", "teller"]
+            .map(|name| Package {
+                name: name.to_string(),
+                dir: root.join(name),
+            })
+            .to_vec(),
+    }
+}
+
+/// The workspace at `/w`, run from `scope` under it, with `files` as `PROPTASTIC_DIR`.
+fn cargo(scope: &str, files: Option<&str>) -> Cargo {
+    let root = PathBuf::from("/w");
+    Cargo {
+        workspace: workspace(&root),
+        scope: root.join(scope),
+        files: files.map(str::to_string),
+    }
+}
+
+/// A property of the manifest's, by its id and class.
+fn property(id: &str, class: &str) -> Property {
+    Property {
+        id: id.to_string(),
+        class: class.to_string(),
+        method: id.rsplit([' ', ':']).next().unwrap_or(id).to_string(),
+        signature: String::new(),
+        key: id.to_string(),
+        domains: String::new(),
+        seed: "0x1".to_string(),
+        seeded: manifest::Seeded::Random,
+        tries: 100,
+        budget: None,
+        profile: manifest::Profile::Local,
+        at: None,
+        task: None,
+    }
+}
+
+fn args(invocation: &Invocation) -> String {
+    invocation.args.join(" ")
+}
+
+#[test]
+fn the_members_in_scope_are_those_under_it_or_every_one() {
+    let names =
+        |cargo: &Cargo| -> Vec<String> { cargo.members().iter().map(|m| m.name.clone()).collect() };
+    assert_eq!(names(&cargo("", None)), ["bank", "teller"]);
+    assert_eq!(names(&cargo("bank", None)), ["bank"]);
+    assert_eq!(names(&cargo("bank/src", None)), ["bank", "teller"]);
+    let bank = cargo("bank", None);
+    assert!(bank.owns(&property("bank tests::total", "bank tests")));
+    assert!(bank.owns(&property("bank::transfers keeps", "bank::transfers")));
+    assert!(bank.owns(&property("totals", "bank")));
+    assert!(!bank.owns(&property("teller::bin/teller prints", "teller::bin/teller")));
+}
+
+#[test]
+fn a_first_run_runs_every_test_in_scope() {
+    let root = cargo("", None);
+    let build = vec!["--features".to_string(), "fast".to_string()];
+    let everything = root.everything(&build);
+    assert_eq!(everything.program, ["cargo"]);
+    assert_eq!(everything.dir, PathBuf::from("/w"));
+    assert_eq!(everything.elsewhere, MANIFEST_PATH);
+    assert_eq!(
+        args(&everything),
+        "test --no-fail-fast --workspace --features fast"
+    );
+    assert_eq!(
+        args(&cargo("bank", None).everything(&[])),
+        "test --no-fail-fast -p bank"
+    );
+}
+
+#[test]
+fn the_build_before_a_run_builds_every_binary_in_scope_without_the_tests_words() {
+    let build: Vec<String> = ["--release", "--", "--nocapture"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(
+        args(&cargo("teller", None).build(&build).unwrap()),
+        "test --no-run --message-format=json-render-diagnostics -p teller --release"
+    );
+}
+
+#[test]
+fn the_properties_chosen_run_in_one_call_each_exact() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let chosen = [
+        property("bank tests::total", "bank tests"),
+        property("bank::transfers keeps", "bank::transfers"),
+        property("teller::bin/teller prints", "teller::bin/teller"),
+        property("bank tests::other", "bank tests"),
+        property("totals", "bank"),
+        property("teller::bench/speed fast", "teller::bench/speed"),
+        property("bank::example/statement shows", "bank::example/statement"),
+        property("bank::transfers keeps", "bank::transfers"),
+    ];
+    let pairs: Vec<(&Module, &Property)> = chosen.iter().map(|p| (&module, p)).collect();
+    let only = cargo("", None).only(&pairs, &[], &[]);
+    assert_eq!(
+        args(&only),
+        "test --no-fail-fast -p bank -p teller --lib --test transfers --bin teller --bench speed \
+         --example statement -- --exact tests::total keeps prints tests::other fast shows"
+    );
+    let build: Vec<String> = ["--release", "--", "--nocapture"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(
+        args(&cargo("", None).only(&pairs[..1], &[], &build)),
+        "test --no-fail-fast -p bank --lib --release -- --nocapture --exact tests::total"
+    );
+}
+
+#[test]
+fn a_property_runs_when_it_has_a_path_and_its_binary_was_built() {
+    let cargo = cargo("", None);
+    let said = serde_json::json!({
+        "reason": "compiler-artifact",
+        "manifest_path": "/w/bank/Cargo.toml",
+        "target": { "kind": ["test"], "name": "transfers" },
+        "profile": { "test": true },
+        "executable": "/w/target/debug/deps/transfers-0123",
+    })
+    .to_string();
+    let built = cargo.built(&format!("{said}\n{{\"reason\":\"build-finished\"}}\n"));
+    assert_eq!(built, ["bank::transfers"]);
+    assert!(cargo.runs(
+        &property("bank::transfers keeps", "bank::transfers"),
+        &built
+    ));
+    assert!(!cargo.runs(&property("bank keeps", "bank"), &built));
+    assert!(!cargo.runs(&property("keeps", "bank::transfers"), &built));
+}
+
+/// A fresh workspace on disk of `bank` and `teller`.
+fn on_disk() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "proptastic-cargo-host-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn manifest_in(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(manifest::FILE), "{}").unwrap();
+}
+
+#[test]
+fn the_manifest_is_the_workspaces_or_where_proptastic_dir_says() {
+    let root = on_disk();
+    let at = |scope: &str, files: Option<&str>| Cargo {
+        workspace: workspace(&root),
+        scope: root.join(scope),
+        files: files.map(str::to_string),
+    };
+    assert_eq!(at("", None).registered(), []);
+    assert_eq!(at("", None).files(), root.join("target/proptastic"));
+    manifest_in(&root.join("target/proptastic"));
+    assert_eq!(
+        at("bank", None).registered(),
+        [module(&root, root.join("target/proptastic"))]
+    );
+    let shared = root.join("shared");
+    let shared_text = shared.display().to_string();
+    assert_eq!(at("", Some(&shared_text)).registered(), []);
+    manifest_in(&shared);
+    assert_eq!(
+        at("", Some(&shared_text)).registered(),
+        [module(&root, shared.clone())]
+    );
+    assert_eq!(at("bank", Some(&shared_text)).files(), shared);
+    manifest_in(&root.join("teller/out"));
+    assert_eq!(
+        at("", Some("out")).registered(),
+        [module(&root.join("teller"), root.join("teller/out"))]
+    );
+    assert_eq!(at("bank", Some("out")).registered(), []);
+    assert_eq!(at("bank", Some("out")).files(), root.join("bank/out"));
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn cargo_runs_where_it_is_pointed_and_has_no_jvm() {
+    let root = PathBuf::from("/w");
+    let found = Cargo::at(workspace(&root), &root.join("bank"), Some("out"));
+    assert_eq!(found, cargo("bank", Some("out")));
+    assert_eq!(found.name(), "cargo");
+    let module = module(&root, root.join("out"));
+    assert!(found.test_runtime(&module, None, &root).is_err());
+}

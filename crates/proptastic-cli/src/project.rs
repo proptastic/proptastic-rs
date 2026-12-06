@@ -65,11 +65,13 @@ pub struct Words {
     pub dir: String,
 }
 
-/// The build tool that runs a Java project's tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The build tool that runs a project's tests: Gradle or Maven for Java's, cargo for Rust's, on
+/// the workspace `cargo metadata` read.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
     Gradle,
     Maven,
+    Cargo(Workspace),
 }
 
 /// The project a command runs on: its directory, and the host that runs its tests.
@@ -79,12 +81,14 @@ pub struct Project {
     pub host: Host,
 }
 
-/// A directory routed to its edition: a Java project, or a Cargo workspace with proptastic in its
-/// graph.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Routed {
-    Java(Project),
-    Rust(Workspace),
+impl Project {
+    /// The edition whose project it is, as the events name it.
+    pub fn edition(&self) -> &'static str {
+        match self.host {
+            Host::Gradle | Host::Maven => "java",
+            Host::Cargo(_) => "rust",
+        }
+    }
 }
 
 /// A word that reads as an id mistyped: `c` and only hex digits, but not eight of them.
@@ -165,7 +169,7 @@ pub fn find(
     edition: Option<&str>,
     args: &[String],
     path: Option<&str>,
-) -> Result<Routed, Failure> {
+) -> Result<Project, Failure> {
     let given = Path::new(dir);
     if !given.is_dir() {
         return Err(no_directory(dir, args));
@@ -181,19 +185,19 @@ pub fn find(
             _ => no_project(dir, &here, args),
         });
     };
-    match route.edition {
-        "java" => Ok(Routed::Java(Project {
-            host: if GRADLE.contains(&route.build) {
-                Host::Gradle
-            } else {
-                debug_assert!(MAVEN.contains(&route.build));
-                Host::Maven
-            },
-            dir: route.project,
-        })),
-        "rust" => rust(&route.project, path).map(Routed::Rust),
-        other => Err(not_released(other, route.build, &route.project)),
-    }
+    let host = match route.edition {
+        "java" if GRADLE.contains(&route.build) => Host::Gradle,
+        "java" => {
+            debug_assert!(MAVEN.contains(&route.build));
+            Host::Maven
+        }
+        "rust" => Host::Cargo(rust(&route.project, path)?),
+        other => return Err(not_released(other, route.build, &route.project)),
+    };
+    Ok(Project {
+        dir: route.project,
+        host,
+    })
 }
 
 /// The editions whose builds `--edition` lets route the directory: the one it names, or every
@@ -250,16 +254,15 @@ fn unread_by(unread: Unread, package: &Path) -> Failure {
     }
 }
 
-/// A Rust project with proptastic in its graph, which `command` doesn't run on cargo yet: until it
-/// does, cargo runs the properties with the rest of the tests.
-pub fn not_run_yet(workspace: &Workspace, command: &str) -> Failure {
-    let manifest = workspace.root.join("Cargo.toml").display().to_string();
+/// A Rust project with proptastic in its graph, in `dir`, which `command` doesn't run on cargo
+/// yet: until it does, `run` runs its properties.
+pub fn not_run_yet(dir: &Path, command: &str) -> Failure {
+    let shown = dir.display().to_string();
     Code::EditionNotReleased.with(format!(
-        "{} is a Rust project that depends on proptastic, and proptastic {command} doesn't run on \
-         cargo yet. Until it does, cargo test runs its properties:\n  cargo test --manifest-path \
-         {}",
-        workspace.root.display(),
-        proptastic_hosts::quoted(&manifest)
+        "{shown} is a Rust project that depends on proptastic, and proptastic {command} doesn't \
+         run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+         proptastic run {}",
+        proptastic_hosts::quoted(&shown)
     ))
 }
 
@@ -468,7 +471,7 @@ mod tests {
     }
 
     /// `find` with no `--edition` and no line typed, by the cargo running these tests.
-    fn found(dir: &Path) -> Result<Routed, Failure> {
+    fn found(dir: &Path) -> Result<Project, Failure> {
         find(&dir.display().to_string(), None, &[], Some(&cargo_path()))
     }
 
@@ -499,18 +502,18 @@ mod tests {
         let gradle = tree(&["settings.gradle.kts", "app/src/"]);
         assert_eq!(
             found(&gradle.join("app/src")).unwrap(),
-            Routed::Java(Project {
+            Project {
                 dir: gradle.clone(),
                 host: Host::Gradle
-            })
+            }
         );
         let maven = tree(&["pom.xml"]);
         assert_eq!(
             found(&maven).unwrap(),
-            Routed::Java(Project {
+            Project {
                 dir: maven.clone(),
                 host: Host::Maven
-            })
+            }
         );
         std::fs::remove_dir_all(gradle).ok();
         std::fs::remove_dir_all(maven).ok();
@@ -526,20 +529,23 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("library/src/lib.rs"), "").unwrap();
         package(&dir.join("app"), "proptastic = { path = \"../library\" }");
-        let Routed::Rust(workspace) = found(&dir.join("app/tests")).unwrap() else {
+        let project = found(&dir.join("app/tests")).unwrap();
+        let Host::Cargo(workspace) = &project.host else {
             panic!("a Rust project routed elsewhere");
         };
+        assert_eq!(project.dir, dir.join("app"));
+        assert_eq!(project.edition(), "rust");
         assert_eq!(workspace.root, dir.join("app"));
         assert!(workspace.proptastic);
-        let refused = not_run_yet(&workspace, "fuzz");
+        let refused = not_run_yet(&project.dir, "fuzz");
         assert_eq!(refused.code, Code::EditionNotReleased);
         assert_eq!(
             refused.message,
             format!(
                 "{0} is a Rust project that depends on proptastic, and proptastic fuzz doesn't \
-                 run on cargo yet. Until it does, cargo test runs its properties:\n  cargo test \
-                 --manifest-path {0}/Cargo.toml",
-                workspace.root.display()
+                 run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+                 proptastic run {0}",
+                project.dir.display()
             )
         );
         std::fs::remove_dir_all(dir).ok();
@@ -625,10 +631,10 @@ mod tests {
         );
         assert_eq!(
             find(&dir, Some("java"), &[], path.as_deref()).unwrap(),
-            Routed::Java(Project {
+            Project {
                 dir: both.clone(),
                 host: Host::Maven
-            })
+            }
         );
         assert_eq!(
             find(&dir, Some("rust"), &[], path.as_deref())
