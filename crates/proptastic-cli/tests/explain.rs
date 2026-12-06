@@ -290,6 +290,37 @@ fn a_tool_reads_each_property_as_a_line_of_json() {
 }
 
 #[test]
+fn host_maven_beside_a_gradle_build_reads_what_maven_wrote() {
+    let dir = project("hosts");
+    std::fs::write(dir.join("pom.xml"), "<project/>\n").unwrap();
+    let wrapper = dir.join("mvnw");
+    std::fs::write(&wrapper, WRAPPER).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(dir.join("target")).unwrap();
+    std::fs::rename(dir.join("build/proptastic"), dir.join("target/proptastic")).unwrap();
+    let none = "proptastic knows no property here yet";
+    let on_gradle = proptastic(&dir, &["explain"], &[]);
+    assert!(
+        stdout(&on_gradle).starts_with(none),
+        "{}",
+        stdout(&on_gradle)
+    );
+    let on_maven = proptastic(&dir, &["explain", "--host=maven"], &[]);
+    assert_eq!(on_maven.status.code(), Some(0), "{}", stderr(&on_maven));
+    assert!(!stdout(&on_maven).contains(none), "{}", stdout(&on_maven));
+    let corpus = proptastic(&dir, &["corpus", "--host=maven"], &[]);
+    assert_eq!(corpus.status.code(), Some(0), "{}", stderr(&corpus));
+    let wrong = proptastic(&dir, &["explain", "--host=cargo"], &[]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(
+        stderr(&wrong).contains("--host=cargo looks for a Cargo.toml"),
+        "{}",
+        stderr(&wrong)
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_project_with_no_run_yet_says_to_run_one() {
     let dir = project("empty");
     std::fs::remove_dir_all(dir.join("build/proptastic")).unwrap();
@@ -326,5 +357,72 @@ fn a_property_it_doesnt_know_is_said_with_the_close_name() {
             .ends_with(" Next: proptastic explain 'CalendarTest#everyMonthHasAtLeast28Days' ..\n"),
         "{}",
         stdout(&elsewhere)
+    );
+}
+
+/// What a run before `followsTheLeapYearRule` was renamed from `leapYearsFollowTheRule`, at the
+/// same line, left: the old name's manifest line, and its pass, started `started`.
+fn renamed_from(dir: &Path, started: &str) {
+    use proptastic_files::events;
+    let files = dir.join("build/proptastic");
+    let manifest = files.join("properties.json");
+    let lines = std::fs::read_to_string(&manifest).unwrap();
+    let now = lines
+        .lines()
+        .find(|line| line.contains("#followsTheLeapYearRule()\""))
+        .unwrap();
+    let old = now.replace("followsTheLeapYearRule", "leapYearsFollowTheRule");
+    std::fs::write(&manifest, lines.replace(now, &format!("{now}\n{old}"))).unwrap();
+    let event = events::file(&files, "calendar.CalendarTest#followsTheLeapYearRule()");
+    let passed = std::fs::read_to_string(event)
+        .unwrap()
+        .replace("followsTheLeapYearRule", "leapYearsFollowTheRule")
+        .replace("2026-12-03T07:02:19.397Z", started);
+    let old_event = events::file(&files, "calendar.CalendarTest#leapYearsFollowTheRule()");
+    std::fs::write(old_event, passed).unwrap();
+}
+
+#[test]
+fn a_property_renamed_since_its_last_run_is_said_not_to_have_run() {
+    let dir = project("renamed");
+    renamed_from(&dir, "2026-12-01T09:00:00.000Z");
+    let listed = stdout(&proptastic(&dir, &["explain"], &[]));
+    assert!(
+        listed.contains(
+            " CalendarTest#leapYearsFollowTheRule      didn't run: \
+             CalendarTest#followsTheLeapYearRule is at its line now · calendar/CalendarTest.java:13\n"
+        ),
+        "{listed}"
+    );
+    let card = proptastic(&dir, &["explain", "leapYearsFollowTheRule"], &[]);
+    assert_eq!(card.status.code(), Some(0), "{}", stderr(&card));
+    let card = stdout(&card);
+    assert!(card.contains("NOT RUN"), "{card}");
+    assert!(
+        card.contains(
+            "last run: none since CalendarTest#followsTheLeapYearRule took its line, and this \
+             test is named nowhere in its file\n"
+        ),
+        "{card}"
+    );
+    assert!(
+        card.contains("its last event, from 2026-12-01T09:00:00.000Z, is from before\n"),
+        "{card}"
+    );
+    assert!(
+        card.contains(" Next: proptastic explain 'CalendarTest#followsTheLeapYearRule'\n"),
+        "{card}"
+    );
+    assert!(!dir.join("host-args.txt").exists());
+}
+
+#[test]
+fn a_property_that_ran_after_the_one_at_its_line_keeps_its_last_run() {
+    let dir = project("renamed-back");
+    renamed_from(&dir, "2026-12-04T09:00:00.000Z");
+    let listed = stdout(&proptastic(&dir, &["explain"], &[]));
+    assert!(
+        listed.contains(" CalendarTest#leapYearsFollowTheRule      passed 100 tries"),
+        "{listed}"
     );
 }

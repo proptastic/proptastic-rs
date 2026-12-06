@@ -1,9 +1,10 @@
-proptastic-rs: proptastic's command line
+proptastic-rs: proptastic for Rust, and proptastic's command line
 
-A Java team already runs its properties with its build's own test task.
-The proptastic command does the jobs left over: making the settings reach the
-tests, searching for longer, and pinning a counterexample when a person says so.
-It's being built, slice by slice, to ship with proptastic for Java 1.0.
+The Rust library: properties in plain #[test]s, a failure shrunk to the
+smallest input that fails, and a seed to replay it, to proptastic's contract.
+The proptastic command runs any edition's properties with the project's own
+build (cargo, nextest, Gradle, Maven), searches for longer, and pins a
+counterexample when a person says so. Neither is released yet.
 
 Try it:
   just setup          turn on the commit hook
@@ -11,6 +12,8 @@ Try it:
   just check          the format, every lint and the tests
 
 Where things are:
+  crates/proptastic/       the Rust library, with proptastic-macros,
+                           proptastic-probes and proptastic-files
   crates/proptastic-cli/   the proptastic command
   contract/                the copy of proptastic's contract, and its pin
   docs/                    the command reference, written from the CLI's declarations

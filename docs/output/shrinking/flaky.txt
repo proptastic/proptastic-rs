@@ -1,0 +1,12 @@
+assertion `left == right` failed
+  left: 0
+ right: 106
+
+the_cache_answers_the_list_price failed on try 1, then passed when that input ran again (seed 0x5eed)
+  counterexample: 56
+          pin it: .example(56_u32)
+       failed at: docs/tests/shrinking.rs:64:9
+           rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test shrinking -- --exact the_cache_answers_the_list_price
+           saved: target/proptastic/events/docs__shrinking_the_cache_answers_the_list_price-6f45dae1.json
+  ! flaky: the same input passed and failed, so the result depends on more than the input:
+    time, shared state, threads or iteration order. A pinned example will be flaky too.

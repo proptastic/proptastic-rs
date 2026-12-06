@@ -17,8 +17,9 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` with its `#[handle("…")]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
+| `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
-The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
+The order holds: the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
 library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
 the library and uses nothing: the library's search reads coverage through it, and so every test
@@ -55,7 +56,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by every command; Swift's waits for its edition (`edition-not-released`);
+  is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
+  every command by its own host's build files alone, Maven's beside Gradle's, and says whether
+  nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
+  (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -137,7 +141,8 @@ the workspace's, `target/proptastic`, shared by its members, so each property is
 binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home's `bin` or on the
 PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
-filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
+filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`; `--host=cargo` keeps
+cargo where nextest is installed, so doctests run. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
 it as it runs and may stop it, as `fuzz` does a test binary.

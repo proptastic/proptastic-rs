@@ -1,0 +1,5 @@
+clamping_into_one_value_gives_that_value failed a health check (seed 0x5eed)
+  filter: 98 of the first 100 tries were discarded, over 3 in 4
+   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test domains -- --exact clamping_into_one_value_gives_that_value
+  ! build values that meet the filter, in place of discarding the rest
+  ! or say why it's fine: .allow("filter", "…")

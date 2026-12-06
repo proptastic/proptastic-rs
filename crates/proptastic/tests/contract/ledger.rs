@@ -144,11 +144,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ("Field", Some("E25"), "a field token, `Trade::QUANTITY`"),
     ("Form", Some("R3"), "the literal a `SourceForm` writes"),
     (
-        "FromState",
-        None,
-        "what `from_state(…)` returns, an `Argument` drawn from a domain the state gives",
-    ),
-    (
         "Hosts",
         Some("R8"),
         "what `domains()` and `domains_under(…)` return, in `proptastic::internet`",
@@ -157,12 +152,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "IpAddresses",
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
-    ),
-    (
-        "Kept",
-        None,
-        "what `handle(\"account\", 1)` and a step builder's `account(1)` return: a handle a \
-         step drew, as a pin names it",
     ),
     ("Mutex", Some("E14"), "what `lock(name)` returns"),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),

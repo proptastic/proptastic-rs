@@ -7,6 +7,8 @@ members = [
     "crates/proptastic",
     "crates/proptastic-macros",
     "crates/proptastic-probes",
+    "docs",
+    "docs/quickstart",
 ]
 resolver = "3"
 

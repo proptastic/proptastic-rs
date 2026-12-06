@@ -1,0 +1,5 @@
+a_round_lot_is_a_whole_number_of_hundreds failed a health check (seed 0x5eed)
+  filter: filters rejected 1,315 of the 1,415 values they drew in the first 100 tries, over 3 in 4
+   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test domains -- --exact health::a_round_lot_is_a_whole_number_of_hundreds
+  ! build values that meet the filter, in place of discarding the rest
+  ! or say why it's fine: .allow("filter", "…")
