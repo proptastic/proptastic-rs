@@ -138,6 +138,10 @@ rev here.
 - `statistics`: `classify` and `require`, which mark the try that's running through a
   thread-local, and the labels a run counted, in the order first used, as the `classify` table
   prints them under a failure, or on a pass with `PROPTASTIC_STATISTICS` (decision 23).
+  `statistics::sizes` is how big the counted tries' sized values came out (decision 100): each
+  collection and string says its size to the `Source` as it's drawn, under the property's draw it
+  belongs to, and the run keeps the 50th, 90th and 99th percentiles of each draw's, and of each kind
+  inside it, for the `sizes` table under the `classify` one and the events.
 - `coverage`: the sequential test a `require` label is judged by (decision 107): nine tenths of
   the share asked as the line, Chernoff and Hoeffding's bound at each of at most 7 looks, so a
   label is too rare, enough, or, at 64 times the tries, incomplete.

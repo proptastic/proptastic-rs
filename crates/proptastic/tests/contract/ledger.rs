@@ -6,10 +6,6 @@
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     (
-        "average_size",
-        "a collection's average size, not yet in a slice",
-    ),
-    (
         "big_integers",
         "the scalars' `bigint` row, behind the `num-bigint` feature",
     ),

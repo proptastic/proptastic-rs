@@ -245,10 +245,12 @@ macro_rules! tuples {
         }
 
         impl<$($value, $domain: Domain<$value>),+> Domain<($($value,)+)> for Tuple<($($domain,)+)> {
-            /// Each part in a field's span, the whole in a record's.
+            /// Each part in a field's span, the whole in a record's; each part a draw of its own
+            /// where the tuple is the property's draws.
             fn draw(&self, source: &mut Source) -> ($($value,)+) {
                 let record = source.open(Label::Record);
-                let value = ($(source.draw_in(Label::Field, &self.0.$index),)+);
+                let draws = source.parts_are_draws();
+                let value = ($(source.draw_part(draws, $index, &self.0.$index),)+);
                 source.close(record);
                 value
             }
