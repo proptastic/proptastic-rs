@@ -1,0 +1,279 @@
+use super::*;
+
+/// The specs the tests follow, `tests/models`.
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models")
+}
+
+/// A copy of the fixture's specs named `specs`, and the module they extend, in a directory of
+/// its own.
+fn copied(specs: &[&str]) -> Work {
+    let work = Work::new().unwrap();
+    let tla = work.path.join("tla");
+    std::fs::create_dir_all(&tla).unwrap();
+    for entry in std::fs::read_dir(fixture().join("tla")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        if specs.contains(&name.as_str()) || name == "Desk" {
+            std::fs::copy(&path, tla.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    work
+}
+
+fn place(models: &Path, tlc: Option<PathBuf>) -> Place {
+    Place {
+        models: models.to_path_buf(),
+        tlc,
+        java: tlc::java(std::env::var("JAVA_HOME").ok().as_deref()),
+    }
+}
+
+/// No Lake anywhere.
+fn no_lake() -> Lake {
+    Lake { places: Vec::new() }
+}
+
+#[test]
+fn the_graphs_tlc_dumps_are_those_the_java_edition_committed() {
+    let Some(tlc) = tlc::for_tests() else {
+        return;
+    };
+    let models = copied(&["Counter", "Reserve"]);
+    let place = place(&models.path, Some(tlc));
+    let work = Work::new().unwrap();
+    for spec in ["Counter", "Reserve"] {
+        let dot = dumped(&place, spec, &work.path.join(spec))
+            .unwrap()
+            .unwrap();
+        let committed = fixture().join(format!("tla/{spec}.dot"));
+        assert!(same(&dot, &committed), "{spec}");
+    }
+    assert_eq!(checked(&place), Ok(()));
+}
+
+#[test]
+fn building_writes_each_graph_and_checking_finds_one_that_drifted() {
+    let Some(tlc) = tlc::for_tests() else {
+        return;
+    };
+    let models = copied(&["Counter"]);
+    let tla = models.path.join("tla");
+    let committed = tla.join("Counter.dot");
+    std::fs::write(&committed, "stale").unwrap();
+    let place = place(&models.path, Some(tlc));
+    assert_eq!(
+        checked(&place).unwrap_err(),
+        format!(
+            "proptastic: {} isn't the graph TLC dumps from the spec: proptastic::models::build() \
+             writes it again, to commit",
+            committed.display()
+        )
+    );
+    let said = built(&place, &no_lake()).unwrap();
+    assert_eq!(said, [format!("proptastic: wrote {}", committed.display())]);
+    assert!(same(&committed, &fixture().join("tla/Counter.dot")));
+    assert_eq!(checked(&place), Ok(()));
+    // A second spec that drifted, and both are named.
+    std::fs::copy(fixture().join("tla/Counter.tla"), tla.join("Other.tla")).unwrap();
+    let other = std::fs::read_to_string(fixture().join("tla/Counter.cfg")).unwrap();
+    std::fs::write(tla.join("Other.cfg"), other).unwrap();
+    std::fs::write(&committed, "stale").unwrap();
+    let both = checked(&place).unwrap_err();
+    assert!(
+        both.ends_with(
+            "Other.dot aren't the graphs TLC dumps from the spec: proptastic::models::build() \
+             writes them again, to commit"
+        ),
+        "{both}"
+    );
+    assert!(both.contains("Counter.dot, "), "{both}");
+}
+
+#[test]
+fn a_spec_too_big_for_a_graph_has_none() {
+    let Some(tlc) = tlc::for_tests() else {
+        return;
+    };
+    let models = copied(&["BigCounter"]);
+    let tla = models.path.join("tla");
+    let committed = tla.join("BigCounter.dot");
+    std::fs::write(&committed, "old").unwrap();
+    let place = place(&models.path, Some(tlc));
+    assert!(checked(&place).is_err());
+    let said = built(&place, &no_lake()).unwrap();
+    assert_eq!(
+        said,
+        [
+            format!("proptastic: deleted {}", committed.display()),
+            format!(
+                "proptastic: {} has more than 10,000 states, too many for a graph worth \
+                 committing, so none is written: a test follows it by TLC traces",
+                tla.join("BigCounter.tla").display()
+            ),
+        ]
+    );
+    assert!(!committed.exists());
+    assert_eq!(checked(&place), Ok(()));
+    assert_eq!(built(&place, &no_lake()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_spec_tlc_can_t_check_says_what_tlc_said() {
+    let Some(tlc) = tlc::for_tests() else {
+        return;
+    };
+    let models = copied(&[]);
+    let tla = models.path.join("tla");
+    std::fs::write(
+        tla.join("Bad.tla"),
+        "---- MODULE Bad ----\nVARIABLE x\nInit == y = 0\nNext == Step\nStep == x' = x\n====\n",
+    )
+    .unwrap();
+    std::fs::write(tla.join("Bad.cfg"), "INIT Init\nNEXT Next\n").unwrap();
+    let refused = built(&place(&models.path, Some(tlc)), &no_lake()).unwrap_err();
+    assert!(
+        refused.starts_with("proptastic: TLC couldn't check Bad.tla (exit "),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("), so its graph wasn't dumped:\n"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_spec_that_can_t_be_followed_or_read_or_checked_without_tlc_is_refused() {
+    let models = copied(&[]);
+    let tla = models.path.join("tla");
+    std::fs::write(tla.join("Odd.tla"), "VARIABLE x\n").unwrap();
+    std::fs::write(tla.join("Odd.cfg"), "INIT Init\nNEXT Next\n").unwrap();
+    let work = Work::new().unwrap();
+    let with_tlc = place(&models.path, Some("tla2tools.jar".into()));
+    assert_eq!(
+        dumped(&with_tlc, "Odd", &work.path).unwrap_err(),
+        format!(
+            "proptastic: {}.tla can't be followed: the spec has no MODULE line",
+            tla.join("Odd").display()
+        )
+    );
+    let missing = dumped(&with_tlc, "Gone", &work.path).unwrap_err();
+    assert!(
+        missing.starts_with(&format!(
+            "proptastic: couldn't read {}: ",
+            tla.join("Gone.tla").display()
+        )),
+        "{missing}"
+    );
+    let without = place(&models.path, None);
+    let refused = format!(
+        "proptastic: set PROPTASTIC_TLC to TLC's tla2tools.jar, to check {}",
+        tla.join("Odd.tla").display()
+    );
+    assert_eq!(built(&without, &no_lake()).unwrap_err(), refused);
+    assert_eq!(checked(&without).unwrap_err(), refused);
+    // With no specs, there's nothing to check, nor any TLC needed.
+    let none = place(&copied(&[]).path, None);
+    assert_eq!(built(&none, &no_lake()), Ok(Vec::new()));
+    assert_eq!(checked(&none), Ok(()));
+}
+
+#[test]
+fn the_specs_are_those_with_a_config_of_their_own_name() {
+    let models = copied(&["Counter", "Reserve", "BigCounter"]);
+    let tla = models.path.join("tla");
+    std::fs::write(tla.join("Lone.cfg"), "").unwrap();
+    assert_eq!(specs(&tla), ["BigCounter", "Counter", "Reserve"]);
+    assert!(specs(&tla.join("none")).is_empty());
+}
+
+#[test]
+fn a_graph_is_the_same_with_its_lines_in_any_order() {
+    let work = Work::new().unwrap();
+    work.write("a", "1\n2\n").unwrap();
+    work.write("b", "2\n1\n").unwrap();
+    work.write("c", "1\n3\n").unwrap();
+    let at = |name: &str| work.path.join(name);
+    assert!(same(&at("a"), &at("b")));
+    assert!(!same(&at("a"), &at("c")));
+    assert!(!same(&at("a"), &at("none")));
+    assert!(!same(&at("none"), &at("a")));
+}
+
+#[test]
+fn the_place_is_from_the_settings() {
+    let mut settings = Settings::from_env().unwrap();
+    settings.models = "elsewhere".into();
+    settings.tlc = Some("tlc.jar".into());
+    let place = Place::of(&settings);
+    assert!(
+        place.models.ends_with("elsewhere"),
+        "{}",
+        place.models.display()
+    );
+    assert_eq!(place.tla(), place.models.join("tla"));
+    assert_eq!(place.tlc, Some(PathBuf::from("tlc.jar")));
+}
+
+#[test]
+fn without_lake_the_lean_models_aren_t_built_and_it_says_how_to_install_it() {
+    let work = Work::new().unwrap();
+    assert_eq!(no_lake().built(&work.path), Ok(Vec::new()));
+    work.write("lakefile.toml", "name = \"models\"").unwrap();
+    assert_eq!(
+        no_lake().built(&work.path).unwrap(),
+        [format!(
+            "proptastic: Lean's lake isn't installed, so the Lean models in {} weren't built: \
+             install elan (https://lean-lang.org/install), which installs the Lean its \
+             lean-toolchain names. A property that follows one fails until it's built.",
+            work.path.display()
+        )]
+    );
+    let lean = Work::new().unwrap();
+    lean.write("lakefile.lean", "").unwrap();
+    assert_eq!(no_lake().built(&lean.path).unwrap().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn lake_builds_the_lean_models_and_a_failure_says_what_it_printed() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = Work::new().unwrap();
+    let lake = bin.path.join("lake");
+    let script = "#!/bin/sh\n[ \"$1\" = build ] || exit 9\n[ -f fails ] && { echo broken; exit 1; }\necho built\n";
+    std::fs::write(&lake, script).unwrap();
+    std::fs::set_permissions(&lake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let lakes = Lake {
+        places: vec![PathBuf::from("/nowhere"), bin.path.clone()],
+    };
+    assert_eq!(lakes.found(), Some(lake));
+    let project = Work::new().unwrap();
+    project.write("lakefile.toml", "").unwrap();
+    assert_eq!(lakes.built(&project.path).unwrap(), ["built"]);
+    project.write("fails", "").unwrap();
+    assert_eq!(
+        lakes.built(&project.path).unwrap_err(),
+        format!(
+            "proptastic: lake build failed in {} (exit 1):\nbroken",
+            project.path.display()
+        )
+    );
+    let models = copied(&[]);
+    std::fs::create_dir_all(models.path.join("lean")).unwrap();
+    std::fs::write(models.path.join("lean/lakefile.toml"), "").unwrap();
+    assert_eq!(
+        built(&place(&models.path, None), &lakes).unwrap(),
+        ["built"]
+    );
+}
+
+#[test]
+fn lake_is_looked_for_on_the_path_then_where_elan_puts_it() {
+    let lake = Lake::from_env();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = std::env::split_paths(&path)
+        .filter(|place| !place.as_os_str().is_empty())
+        .count();
+    assert!(lake.places.len() >= on_path, "{:?}", lake.places);
+    assert!(lake.places.len() <= on_path + 1, "{:?}", lake.places);
+}

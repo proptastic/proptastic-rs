@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
-use crate::following::Following;
+use crate::following::Floor;
 use crate::identity::{Identity, checked_id};
 use crate::report::Shows;
 use crate::rerun;
@@ -207,7 +207,7 @@ impl<T, D: Domain<T>> Property<T, D> {
         settings: Result<Settings, String>,
         armed: fn(&Settings, &Identity) -> Option<Armed>,
         mut check: impl FnMut(T) -> R,
-        following: Option<Rc<Following>>,
+        following: Option<Rc<dyn Floor>>,
     ) -> Result<u32, String>
     where
         T: Shows,

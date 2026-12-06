@@ -31,7 +31,7 @@ use play::Drawn;
 pub use play::Run;
 #[cfg(test)]
 pub(crate) use trace::Ending;
-pub(crate) use trace::{Said, TYPED_PINS, Trace};
+pub(crate) use trace::{Later, Said, TYPED_PINS, Trace};
 
 use crate::attempt::CheckResult;
 use crate::form::Form;
@@ -77,6 +77,7 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
         invariants: Vec::new(),
         records: false,
         state: None,
+        watch: None,
     }
 }
 
@@ -152,6 +153,28 @@ pub struct Steps<S> {
     records: bool,
     /// The state's text, when the steps opt in with `.show()`.
     state: Option<Text<S>>,
+    /// What checks every step taken, as a spec the steps follow does.
+    watch: Option<Rc<dyn Watch<S>>>,
+}
+
+/// A check of every step taken, as a spec the steps follow makes (decision 34): told when a run
+/// starts, and of each step it takes.
+pub(crate) trait Watch<S> {
+    /// Whether a run may start from `state`, or what it fails with.
+    fn start(&self, state: &S) -> Result<(), Left>;
+
+    /// Whether the last of `taken`, which reached `state`, is a step allowed, or what the run
+    /// fails with.
+    fn step(&self, state: &S, taken: &[Said]) -> Result<(), Left>;
+}
+
+/// What a run that left the spec it follows fails with: its message, what keys the bug, and what
+/// it says once it's shown.
+#[derive(Debug)]
+pub(crate) struct Left {
+    pub message: String,
+    pub key: String,
+    pub more: Later,
 }
 
 /// The state's text.
@@ -174,6 +197,7 @@ impl<S> Clone for Steps<S> {
             invariants: self.invariants.clone(),
             records: self.records,
             state: self.state.clone(),
+            watch: self.watch.clone(),
         }
     }
 }
@@ -354,6 +378,17 @@ impl<S: 'static> Steps<S> {
         }
     }
 
+    /// These steps, each step taken checked by `watch`.
+    pub(crate) fn watched_by(mut self, watch: Rc<dyn Watch<S>>) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+
+    /// Whether the steps are an enum's values, which have no names of their own.
+    pub(crate) fn of_values(&self) -> bool {
+        self.records
+    }
+
     /// These steps, refused when there's no step to take.
     pub(crate) fn ready(&self) -> Result<Self, String> {
         if self.kinds.is_empty() {
@@ -513,11 +548,20 @@ impl Played {
         }
     }
 
+    /// What the failure says once it's shown, beyond its message: on one thread, which of a spec's
+    /// invariants the state keeps.
+    pub(crate) fn later(&self) -> Option<String> {
+        match self {
+            Self::Alone(trace) => trace.later(),
+            Self::Threads(_) => None,
+        }
+    }
+
     /// What keys the bug, so shrinking keeps it: the invariant that broke on one thread, or what
     /// went wrong on threads; none when it's the step's own failure.
     pub(crate) fn key(&self) -> Option<String> {
         match self {
-            Self::Alone(trace) => trace.broke().map(str::to_string),
+            Self::Alone(trace) => trace.key().map(str::to_string),
             Self::Threads(interleaving) => interleaving.key.clone(),
         }
     }

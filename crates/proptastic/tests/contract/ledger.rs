@@ -52,7 +52,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
     ("places", "the value types, PD7 (E24)"),
-    ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
     ("uuids", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
@@ -83,7 +82,6 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
     ),
     ("Probes", "coverage probes, RL19 (R14)"),
     ("Serial", "the `serials` feature, PD7 (E24)"),
-    ("Spec", "TLA+ specs, RL18 (E18)"),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
@@ -105,6 +103,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "arbitrary",
         Some("R5"),
         "`Arbitrary`'s one method, which a hand-written one defines",
+    ),
+    (
+        "build",
+        Some("E31"),
+        "`proptastic::models::build`, each spec's graph written and the Lean models built, a step before the tests",
     ),
     (
         "call",
@@ -430,6 +433,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "what `thread([…])` and `first([…])` return",
     ),
     (
+        "SpecGraph",
+        Some("R9"),
+        "what `spec(…)` takes: a spec's name, or its name and its graph's path",
+    ),
+    (
         "LeanModel",
         Some("R9"),
         "what `lean(…)` takes: a model's name, or a Lake project's path and its executable",
@@ -527,6 +535,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "std's, re-exported so `proptastic::sync` stands for `std::sync`",
     ),
     // Modules.
+    (
+        "models",
+        Some("E31"),
+        "`proptastic::models`, building the models before the tests, `Followed` ported (D10)",
+    ),
     (
         "alphabets",
         Some("E27"),
@@ -635,6 +648,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/json/tests.rs#a_marked_set_is_a_set_and_any_other_collection_an_array",
     ),
     (
+        "E18",
+        "src/tla/tlc/tests.rs#tlc_runs_on_java_home_s_java_else_the_path_s",
+    ),
+    (
         "E17",
         "tests/report.rs#a_string_long_in_bytes_shrinks_to_everyday_characters",
     ),
@@ -654,6 +671,14 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E29",
         "src/bug.rs#a_returned_failure_is_another_bug_than_a_panic_and_one_by_its_shape",
+    ),
+    (
+        "E30",
+        "src/tla/value/tests.rs#a_spec_s_set_is_an_array_of_its_members_each_once_in_any_order",
+    ),
+    (
+        "E31",
+        "src/models/tests.rs#the_graphs_tlc_dumps_are_those_the_java_edition_committed",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (

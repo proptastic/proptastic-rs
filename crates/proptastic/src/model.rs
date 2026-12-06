@@ -12,7 +12,7 @@ use std::process::{Child, Command, Stdio};
 
 use crate::json::{self, Json};
 
-mod version;
+pub(crate) mod version;
 
 /// A model a property follows, `.follows(model, answer)`: from [`lean`], the program Lake built,
 /// or [`command`], any executable that speaks the model protocol. It runs once for the property's

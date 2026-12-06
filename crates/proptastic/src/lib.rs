@@ -81,6 +81,7 @@ pub mod internet;
 pub mod json;
 mod log;
 mod model;
+pub mod models;
 mod mutations;
 mod place;
 mod property;
@@ -101,6 +102,7 @@ mod steps;
 pub mod sync;
 mod targeting;
 mod threads;
+mod tla;
 mod typed;
 
 #[doc(hidden)]
@@ -214,3 +216,4 @@ pub use steps::{Run, Step, Steps, step, steps, steps_of};
 pub use sync::lock;
 pub use targeting::{Score, target};
 pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};
+pub use tla::{Spec, SpecGraph, spec};
