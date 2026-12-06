@@ -6,11 +6,11 @@
 
 use proptastic_files::choices::Choice;
 
-use super::Shrinker;
+use super::{Shrinker, Test};
 use crate::domains::{CHARACTER_BOUND, char_at};
 use crate::typed::is_unusual;
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Swaps each character past printable ASCII for as many `a`s as it has bytes: each `a` after
     /// the first a string's flag and character, or, where a string's least length draws no flag,
     /// a character alone.

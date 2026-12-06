@@ -1,13 +1,13 @@
 //! Lowering a wide value as one number: a run of full 64-bit choices, the most significant first,
 //! where lowering one choice alone can't borrow from the one before, so `[1, 0]` reaches `[0, 2]`.
 
-use super::{STEPS, Shrinker};
+use super::{STEPS, Shrinker, Test};
 
 /// A number written as 64-bit limbs, the most significant first; a run's limbs are all one length,
 /// so comparing two compares the numbers.
 type Limbs = Vec<u64>;
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Each run of two or more full 64-bit choices lowered as one number: by halving, then by
     /// stepping down a few.
     pub(super) async fn lower_wide_each(&mut self) -> bool {

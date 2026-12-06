@@ -1,7 +1,7 @@
 //! Gathering: a choice's value spread over the others of its bound, and the item that held it
 //! deleted, so a sum of items up to a bound shrinks to the fewest full ones.
 
-use super::{Shrinker, without};
+use super::{Shrinker, Test, without};
 use crate::spans::Label;
 
 /// What a gathered item is: an element, an entry or a step, as the spans say.
@@ -20,7 +20,7 @@ impl Item {
     }
 }
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Empties each choice into the room the others of its bound have, up to their bound, and
     /// deletes the item that holds it: a sum of 5,000 of items up to 1,000 shrinks to five 1,000s,
     /// where lowering or deleting any one item alone drops the sum below and passes. An item drawn

@@ -31,7 +31,6 @@ mod lower;
 mod wide;
 
 use std::future::Future;
-use std::pin::Pin;
 
 use proptastic_files::choices::Choice;
 
@@ -51,15 +50,12 @@ const STEPS: u64 = 8;
 /// passed or failed otherwise. Its run is a future, as the property's check may wait.
 pub(crate) trait Test {
     /// The run on `candidate`.
-    fn run<'a>(&'a mut self, candidate: &'a [Choice]) -> Running<'a>;
+    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>>;
 }
 
-/// A [`Test`]'s run on one candidate.
-pub(crate) type Running<'a> = Pin<Box<dyn Future<Output = Option<Typed>> + 'a>>;
-
 impl<F: AsyncFnMut(&[Choice]) -> Option<Typed>> Test for F {
-    fn run<'a>(&'a mut self, candidate: &'a [Choice]) -> Running<'a> {
-        Box::pin(self(candidate))
+    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>> {
+        self(candidate)
     }
 }
 
@@ -73,7 +69,7 @@ pub(crate) struct Shrunk {
 
 /// The smallest failing choices found from `start`, which fail the property, within `budget`
 /// runs of `test`.
-pub(crate) async fn shrink(start: Typed, test: &mut dyn Test, budget: u32) -> Shrunk {
+pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker {
         test,
         budget,
@@ -90,8 +86,8 @@ pub(crate) async fn shrink(start: Typed, test: &mut dyn Test, budget: u32) -> Sh
 }
 
 /// One shrink: the test, the budget, the best so far, and what it has cost.
-struct Shrinker<'t, 'a> {
-    test: &'t mut (dyn Test + 'a),
+struct Shrinker<'t, T> {
+    test: &'t mut T,
     budget: u32,
     current: Typed,
     /// Whether this shrinks from another's edges, so it doesn't do so again.
@@ -100,7 +96,7 @@ struct Shrinker<'t, 'a> {
     steps: u32,
 }
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Every pass, round after round, until a round makes no progress or the budget is spent.
     async fn run(&mut self) {
         let mut progress = true;

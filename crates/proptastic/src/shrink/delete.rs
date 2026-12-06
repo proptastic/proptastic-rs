@@ -1,8 +1,8 @@
 //! Deleting and zeroing: runs of choices, then draws' spans too long to go as a run.
 
-use super::{LONGEST, Shrinker, without};
+use super::{LONGEST, Shrinker, Test, without};
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Deletes each run of choices, of each length from the longest to 1.
     pub(super) async fn delete_spans(&mut self) -> bool {
         let mut progress = false;

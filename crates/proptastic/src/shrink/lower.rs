@@ -1,11 +1,11 @@
 //! Lowering choices: each alone, two equal ones together, and two nearby ones swapped.
 
-use super::{STEPS, Shrinker};
+use super::{STEPS, Shrinker, Test};
 
 /// How far apart two choices may be for [`Shrinker::swap_closer`] to swap them.
 const NEARBY: usize = 8;
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Lowers each choice: to 0, else to the least failing value a binary search finds, then by
     /// halving it again while that still fails.
     pub(super) async fn lower_each(&mut self) -> bool {
