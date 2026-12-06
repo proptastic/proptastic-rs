@@ -194,3 +194,9 @@ ignores:
     code: 'if checked.insert(linearizer.history()) {'
     reason: 'Differs only in searching a history a run has already found to fit again: the search is deterministic, so it fits again, and only the time differs.'
     kind: equivalent
+  - id: m09696ab2
+    at: 'sync::atomics::fence, line 231'
+    change: '`std::sync::atomic::fence(order);` is removed'
+    code: 'std::sync::atomic::fence(order);'
+    reason: 'Differs only in the memory ordering a fence gives other threads, which no test can observe: a schedule runs one thread at a time, and off one, std''s fence on x86 and in tests orders nothing a test can see.'
+    kind: equivalent

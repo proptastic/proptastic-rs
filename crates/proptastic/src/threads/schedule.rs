@@ -364,8 +364,10 @@ impl Control {
     /// one that began first.
     fn time_out(&mut self) -> bool {
         let timed = self.waiting.iter().enumerate().filter_map(|(at, &thread)| {
-            let timed = self.waits[thread].signal?.timed?;
-            Some((timed, at))
+            let signal = self.waits[thread].signal;
+            signal
+                .and_then(|signal| signal.timed)
+                .map(|timed| (timed, at))
         });
         let Some((_, at)) = timed.min() else {
             return false;
@@ -380,15 +382,15 @@ impl Control {
     /// every one.
     fn notified(&mut self, condvar: u64, all: bool) {
         let waits = &mut self.waits;
-        let mut woken = 0;
+        let mut woken = false;
         self.waiting.retain(|&thread| {
             let on = waits[thread]
                 .signal
                 .is_some_and(|signal| signal.condvar == condvar);
-            let wakes = on && (all || woken == 0);
+            let wakes = on && (all || !woken);
             if wakes {
                 waits[thread].signal = None;
-                woken += 1;
+                woken = true;
             }
             !wakes
         });
