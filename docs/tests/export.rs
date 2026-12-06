@@ -118,7 +118,9 @@ fn the_export_is_every_snippet_and_capture() {
             &mut snippets,
         );
     }
-    let export = serde_json::json!({ "snippets": snippets, "outputs": outputs() });
+    // In the keys' order, as serde_json writes an object with `preserve_order` (which another
+    // crate of the workspace may turn on) and without it.
+    let export = serde_json::json!({ "outputs": outputs(), "snippets": snippets });
     let now = format!("{}\n", serde_json::to_string_pretty(&export).unwrap());
     let file = docs().join("rust.json");
     if std::fs::read_to_string(&file).unwrap_or_default() != now {
