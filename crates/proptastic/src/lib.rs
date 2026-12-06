@@ -27,6 +27,20 @@
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
+//! A failing property panics with the check's own message, then which property failed and how,
+//! the input that failed, and the line that pins it as an example, in Rust source:
+//!
+//! ```text
+//! sort_keeps_size failed after 2 tries (seed 0x1ba2e4772f7cf8cc)
+//!   counterexample: [0, -2147483648]
+//!           pin it: .example(vec![0_i32, i32::MIN])
+//!        failed at: tests/sort.rs:19:9
+//!            saved: target/proptastic/events/sort_keeps_size-1a2b3c4d.json
+//! ```
+//!
+//! So every value a property checks is a [`SourceForm`](trait@SourceForm): proptastic's own are,
+//! and `#[derive(SourceForm)]` makes a struct or an enum of yours one.
+//!
 //! The environment steers a run, never the code's settings alone: `PROPTASTIC_SEED=0x…` replays
 //! one (a `.seed(…)` in the code wins over it), `PROPTASTIC_TRIES` sets every property's tries,
 //! and a blank variable counts as not set.
@@ -37,19 +51,26 @@
 //! worth trying first are kept in `.proptastic/corpus/` beside the package, which is meant to be
 //! committed.
 
+// The derives name the library as `::proptastic`, which its own tests use them by too.
+extern crate self as proptastic;
+
 mod attempt;
 mod bug;
 mod domain;
 pub mod domains;
 mod files;
+mod form;
 mod found;
 mod identity;
 mod place;
 mod property;
+mod report;
 mod run;
 mod settings;
 mod shrink;
+mod shrinking;
 mod source;
+mod source_form;
 mod spans;
 mod typed;
 
@@ -59,6 +80,12 @@ pub use domains::{
     at_least, at_most, booleans, domain, domain_of, doubles, elements, greater_than, integers,
     less_than, lists, maps, one_of, optionals, sets, weighted,
 };
+pub use form::Form;
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
+/// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
+pub use proptastic_macros::SourceForm;
 pub use source::Source;
+pub use source_form::SourceForm;
+#[doc(hidden)]
+pub use source_form::unnamed_shape;

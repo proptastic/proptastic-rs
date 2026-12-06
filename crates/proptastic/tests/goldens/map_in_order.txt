@@ -1,0 +1,7 @@
+3 entries
+
+map_in_order failed after 1 try (seed 0x5eed)
+  shrunk counterexample: {0: false, 1: false, 2: false}
+                 pin it: .example(HashMap::from([(0_u8, false), (1_u8, false), (2_u8, false)]))
+              failed at: crates/proptastic/tests/report/cases.rs:118:22
+                  saved: $DIR/events/cases__map_in_order-582ebb6a.json

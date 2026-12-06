@@ -74,6 +74,9 @@ fn checked(
     (seen, ended)
 }
 
+/// Where `checked`'s check fails: its `assert!`.
+const CHECKED_AT: u32 = 72;
+
 fn event(dir: &Path) -> Event {
     events::read(&dir.join("out"), &id()).unwrap().unwrap()
 }
@@ -218,13 +221,39 @@ fn a_failure_saves_its_input_with_an_id_and_writes_its_event() {
     assert_eq!((failed.shrunk, failed.flaky), (true, false));
     assert_eq!(failed.example, None);
     let message = "digit 3";
+    let digit = 3;
     assert_eq!(failed.assertion.as_deref(), Some(message));
     assert_eq!(failure, format!("{message}\n\n{}", failed.rendered));
-    assert!(
-        failed.rendered.ends_with("(seed 0x1)"),
-        "{}",
-        failed.rendered
+    let events = events::file(&dir.join("out"), &self::id());
+    assert_eq!(
+        failed.rendered,
+        format!(
+            "{name} failed after {} (seed 0x1)\n  shrunk counterexample: {digit}\n                 pin \
+             it: .example({digit}_u64)\n              failed at: {}:{CHECKED_AT}:9\n                  \
+             saved: {}",
+            counted(tries, "try", "tries"),
+            file!(),
+            events.display(),
+            name = std::thread::current()
+                .name()
+                .unwrap()
+                .rsplit("::")
+                .next()
+                .unwrap(),
+        )
     );
+    assert_eq!(failed.counterexample.text, digit.to_string());
+    let value = events::Drawn {
+        name: None,
+        text: digit.to_string(),
+    };
+    assert_eq!(failed.counterexample.values, [value]);
+    assert_eq!(failed.pin, Some(format!(".example({digit}_u64)")));
+    let at = manifest::At {
+        path: file!().into(),
+        line: CHECKED_AT,
+    };
+    assert_eq!(failed.location, Some(at));
     assert_eq!(failed.statistics, Some(BTreeMap::new()));
     assert!(failed.duration_ms.is_some());
     // Not recorded unless asked.
@@ -240,9 +269,9 @@ fn the_saved_counterexample_runs_first_then_goes_once_it_passes() {
     let (again, ended) = checked(&dir, &[], |digit| digit >= 3);
     // The shrunk digit, first, then replayed and shrunk again.
     assert_eq!(again[..2], [3, 3]);
-    assert!(ended.unwrap_err().ends_with(
-        "the_saved_counterexample_runs_first_then_goes_once_it_passes failed on its saved \
-         counterexample (seed 0x1)"
+    assert!(ended.unwrap_err().contains(
+        "\n\nthe_saved_counterexample_runs_first_then_goes_once_it_passes failed on its saved \
+         counterexample (seed 0x1)\n  shrunk counterexample: "
     ));
     let failed = failed(&dir);
     assert_eq!((failed.id, failed.tries), (id, Some(0)));
@@ -273,6 +302,7 @@ fn with_replay_off_nothing_is_replayed_or_saved_but_the_id_is_said() {
 fn a_failing_example_writes_its_event_and_saves_nothing() {
     let dir = scratch();
     let property = for_all(Digits).example(1).example(4).via("issue 12");
+    let line = line!() + 1;
     let ended = property.run(settings(&dir, &[]), |digit| assert_ne!(digit, 4, "four"));
     let failure = ended.unwrap_err();
     let failed = failed(&dir);
@@ -280,11 +310,20 @@ fn a_failing_example_writes_its_event_and_saves_nothing() {
     assert_eq!((failed.id, failed.tries), (None, None));
     let message = failure.split("\n\n").next().unwrap();
     assert_eq!(failed.assertion.as_deref(), Some(message));
+    let events = events::file(&dir.join("out"), &id());
     assert!(
-        failed
-            .rendered
-            .ends_with("failed on example 2 of 2 (via \"issue 12\")")
+        failed.rendered.ends_with(&format!(
+            "failed on example 2 of 2 (via \"issue 12\")\n  counterexample: 4\n       failed at: \
+             {}:{}:59\n           saved: {}",
+            file!(),
+            line,
+            events.display()
+        )),
+        "{}",
+        failed.rendered
     );
+    assert_eq!(failed.counterexample.text, "4");
+    assert_eq!((failed.pin, failed.location.unwrap().line), (None, line));
     assert_eq!(saved(&dir), None);
     // As in Java, a property that fails on an example isn't recorded in the manifest.
     assert!(manifest::read(&dir.join("out")).unwrap().is_none());
@@ -381,7 +420,7 @@ fn an_entry_that_fails_is_said_to_be_from_the_corpus() {
     assert!(
         ended
             .unwrap_err()
-            .ends_with("failed after 1 try (seed 0x1)")
+            .contains("failed after 1 try (seed 0x1)\n  shrunk counterexample: 7\n")
     );
     let failed = failed(&dir);
     assert_eq!((failed.from_corpus, failed.tries), (Some(true), Some(1)));
@@ -396,6 +435,7 @@ fn a_recorded_failure_is_added_to_the_corpus() {
     // The input as shrunk.
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].choices.text(), "3/9");
+    assert_eq!(found[0].input, "3");
     assert!(!found[0].stale_under(&corpus::fingerprint(&digits_shape())));
     // A saved counterexample failing again isn't added again.
     std::fs::remove_file(kept(&dir).join(format!("{}.txt", found[0].hash))).unwrap();
@@ -561,6 +601,11 @@ fn with_shrinking_off_the_input_found_is_saved_and_said() {
     assert!(ended.unwrap_err().starts_with("digit 5\n\n"));
 }
 
+/// The line a flaky failure warns with.
+const FLAKY_LINE: &str = "\n  ! flaky: the same input passed and failed, so the result depends on \
+                          more than the input:\n    time, shared state, threads or iteration \
+                          order. A pinned example will be flaky too.";
+
 /// A property over digits seeded 1 whose check fails only on its first call, under `variables`.
 fn fails_once(dir: &Path, variables: &[(&str, &str)]) -> Result<(), String> {
     let mut calls = 0;
@@ -578,26 +623,23 @@ fn a_flaky_failure_is_said_saved_as_found_and_not_shrunk() {
     let dir = scratch();
     let failure = fails_once(&dir, &[]).unwrap_err();
     let name = "a_flaky_failure_is_said_saved_as_found_and_not_shrunk";
-    assert_eq!(
-        failure,
-        format!(
-            "digit 2\n\n{name} failed on try 1, then passed when that input ran again (seed \
-             0x1)\n  ! {FLAKY}"
-        )
+    let header = format!(
+        "digit 2\n\n{name} failed on try 1, then passed when that input ran again (seed 0x1)\n  \
+         counterexample: 2\n"
     );
+    assert!(failure.starts_with(&header), "{failure}");
+    assert!(failure.contains(FLAKY_LINE), "{failure}");
     assert_eq!(saved(&dir).unwrap().choices.text(), "2/9");
     let failed = failed(&dir);
     assert_eq!((failed.shrunk, failed.flaky), (false, true));
     assert_eq!((failed.shrink_steps, failed.tries), (Some(0), Some(1)));
     // The saved counterexample, run again, fails once more, then passes.
     let failure = fails_once(&dir, &[]).unwrap_err();
-    assert!(
-        failure.ends_with(&format!(
-            "{name} failed on its saved counterexample, then passed when it ran again (seed \
-             0x1)\n  ! {FLAKY}"
-        )),
-        "{failure}"
+    let header = format!(
+        "\n\n{name} failed on its saved counterexample, then passed when it ran again (seed 0x1)\n"
     );
+    assert!(failure.contains(&header), "{failure}");
+    assert!(failure.contains(FLAKY_LINE), "{failure}");
     assert!(
         failed
             .rendered

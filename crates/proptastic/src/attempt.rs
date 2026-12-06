@@ -7,7 +7,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::fmt::Debug;
+use std::fmt::{self, Debug, Display};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
@@ -67,35 +67,49 @@ pub(crate) enum Outcome {
     Failed(Failure),
 }
 
-/// How a try failed: the assertion's message, and where it panicked, `src/lib.rs:12:5`, or none
-/// for a check that returned an `Err`.
+/// What a failing try said: the assertion's message, and where it panicked, if it did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub message: String,
-    pub place: Option<String>,
+    pub at: Option<Place>,
 }
 
 impl Failure {
-    /// A failure the check returned, which has no place.
-    pub(crate) fn returned(message: String) -> Self {
+    /// A failure that says `message`, from no place: a check that returned its failure.
+    pub(crate) fn said(message: impl Into<String>) -> Self {
         Self {
-            message,
-            place: None,
+            message: message.into(),
+            at: None,
         }
+    }
+}
+
+/// Where a panic was raised: its file as cargo passed it to rustc, its line and its column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+impl Display for Place {
+    /// `tests/cart.rs:19:21`, as a panic names its place.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.column)
     }
 }
 
 thread_local! {
     static INSIDE_A_TRY: Cell<bool> = const { Cell::new(false) };
-    /// Where the last panic inside a try on this thread was, for the failure it becomes.
-    static PANICKED_AT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Where the try's panic was raised, as the hook saw it.
+    static PANICKED_AT: RefCell<Option<Place>> = const { RefCell::new(None) };
 }
 
 /// Runs `check` as one try, its panic caught and not printed.
 pub(crate) fn attempt<R: CheckResult>(check: impl FnOnce() -> R) -> Outcome {
     match caught(check) {
         Ok(returned) => returned.failure().map_or(Outcome::Passed, |message| {
-            Outcome::Failed(Failure::returned(message))
+            Outcome::Failed(Failure::said(message))
         }),
         Err(outcome) => outcome,
     }
@@ -108,26 +122,31 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Result<T, Outcome> {
     let outer = INSIDE_A_TRY.with(|inside| inside.replace(true));
     let result = panic::catch_unwind(AssertUnwindSafe(run));
     INSIDE_A_TRY.with(|inside| inside.set(outer));
-    let place = PANICKED_AT.with(RefCell::take);
+    let at = PANICKED_AT.with(RefCell::take);
     result.map_err(|payload| match payload.downcast_ref::<Rejected>() {
         Some(Rejected(by)) => Outcome::Discarded(by),
         None => Outcome::Failed(Failure {
             message: message(payload.as_ref()),
-            place,
+            at,
         }),
     })
 }
 
-/// Installs, once for the process, the hook that keeps a try's panic quiet and hands every other
-/// panic to the hook that was there before, so libtest's capture still holds it.
+/// Installs, once for the process, the hook that keeps a try's panic quiet, noting where it was
+/// raised, and hands every other panic to the hook that was there before, so libtest's capture
+/// still holds it.
 fn quiet_hook() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
         let previous = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
             if INSIDE_A_TRY.with(Cell::get) {
-                let place = info.location().map(ToString::to_string);
-                PANICKED_AT.with(|at| at.replace(place));
+                let at = info.location().map(|location| Place {
+                    file: location.file().to_string(),
+                    line: location.line(),
+                    column: location.column(),
+                });
+                PANICKED_AT.with(|place| place.replace(at));
             } else {
                 previous(info);
             }
@@ -161,7 +180,7 @@ mod tests {
         assert_eq!(attempt(|| Ok::<(), String>(())), Outcome::Passed);
     }
 
-    /// The message a failed try says, and none for any other.
+    /// What a failed try said; `None` for one that didn't fail.
     fn said(outcome: Outcome) -> Option<String> {
         match outcome {
             Outcome::Failed(failure) => Some(failure.message),
@@ -188,28 +207,37 @@ mod tests {
             said(attempt(|| -> () { panic::panic_any(7) })),
             Some("the check panicked with a value that isn't text".into())
         );
+        assert_eq!(said(attempt(|| ())), None);
     }
 
     #[test]
-    fn a_panic_s_failure_says_where_it_panicked() {
+    fn a_panic_s_failure_says_where_it_was_raised() {
+        let three = 3;
         let line = line!() + 1;
-        let outcome = attempt(|| -> () { panic!("here") });
-        let place = format!("{}:{line}:42", file!());
-        assert_eq!(
-            outcome,
-            Outcome::Failed(Failure {
-                message: "here".into(),
-                place: Some(place),
-            })
-        );
+        let outcome = attempt(|| assert!(three == 4, "sums"));
+        let at = Place {
+            file: file!().into(),
+            line,
+            column: 34,
+        };
+        assert_eq!(at.to_string(), format!("{}:{line}:34", file!()));
+        let failure = Failure {
+            message: "sums".into(),
+            at: Some(at),
+        };
+        assert_eq!(outcome, Outcome::Failed(failure));
+        // The place is taken with the failure, so the next try starts with none.
+        let outcome = attempt(|| Err::<(), _>("returned"));
+        assert_eq!(outcome, Outcome::Failed(Failure::said("\"returned\"")));
+        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded("assume")));
         assert_eq!(PANICKED_AT.with(RefCell::take), None);
     }
 
     #[test]
-    fn an_err_fails_the_try_with_its_debug_text_and_no_place() {
+    fn an_err_fails_the_try_with_its_debug_text() {
         assert_eq!(
             attempt(|| Err::<(), _>("too big")),
-            Outcome::Failed(Failure::returned("\"too big\"".into()))
+            Outcome::Failed(Failure::said("\"too big\""))
         );
     }
 

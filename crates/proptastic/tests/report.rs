@@ -1,0 +1,161 @@
+//! What a failure says, word for word, held against Java's layout (decisions 13 to 15, 19 to 21,
+//! 30, 31 and 35, R6): each case in `report/cases.rs` fails in a child process, as `cargo test` runs it, and its
+//! panic message is compared with `tests/goldens/<case>.txt`, so a change to the report is a diff
+//! a reviewer reads. The proptastic directory, a fresh one in the system's temporary directory,
+//! reads `$DIR` there.
+//!
+//! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
+//! print.
+
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::process::Command;
+
+#[path = "report/cases.rs"]
+mod cases;
+
+/// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
+/// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
+// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+#[cfg(test)]
+fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args([case, "--exact", "--ignored", "--test-threads=1"]);
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().into_owned();
+        if key.starts_with("PROPTASTIC_") || key == "COLUMNS" || key == "RUST_BACKTRACE" {
+            command.env_remove(key);
+        }
+    }
+    command
+        .env("PROPTASTIC_DIR", dir)
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false")
+        .envs(variables.iter().copied());
+    let output = command.output().unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    let after = printed.split_once("panicked at ").unwrap().1;
+    let message = after.split_once(":\n").unwrap().1;
+    let message = message
+        .split_once("\nnote: run with `RUST_BACKTRACE=1`")
+        .unwrap()
+        .0;
+    // The same text on every system: the events' directory as `$DIR/events/`, and the cases'
+    // file with `/` between its parts, where Windows writes `\`.
+    let events = format!("{}{MAIN_SEPARATOR}", dir.join("events").display());
+    message
+        .replace(&events, "$DIR/events/")
+        .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
+}
+
+/// A fresh proptastic directory for `case`.
+#[cfg(test)]
+fn scratch(case: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("proptastic-report-{case}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// Holds what `case` prints under `variables` against its golden, or writes it with `BLESS=1`.
+#[cfg(test)]
+fn golden(case: &str, variables: &[(&str, &str)]) {
+    let name = case.rsplit("::").next().unwrap();
+    let dir = scratch(name);
+    let message = failed(case, &dir, variables);
+    held(name, &message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `message` held against `case`'s golden, or written to it with `BLESS=1`.
+#[cfg(test)]
+fn held(case: &str, message: &str) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/goldens")
+        .join(format!("{case}.txt"));
+    if std::env::var_os("BLESS").is_some() {
+        std::fs::write(&file, format!("{message}\n")).unwrap();
+        return;
+    }
+    let golden = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(message, golden.trim_end_matches('\n'), "{case}");
+}
+
+#[test]
+fn a_failure_shows_its_input_its_pin_where_it_failed_and_its_event() {
+    golden("cases::one_draw", &[]);
+}
+
+#[test]
+fn several_draws_are_shown_one_after_another_and_pinned_as_a_tuple() {
+    golden("cases::several_draws", &[]);
+}
+
+#[test]
+fn a_tuple_struct_s_fields_are_named_in_a_comment() {
+    golden("cases::a_struct_and_a_tuple_struct", &[]);
+}
+
+#[test]
+fn an_input_with_no_source_form_pins_the_seed() {
+    golden("cases::no_source_form", &[]);
+}
+
+#[test]
+fn too_wide_every_fact_stacks_and_breaks_as_rustfmt_breaks_a_call() {
+    // Not shrunk, so the input stays too wide to fit.
+    golden("cases::too_wide", &[("PROPTASTIC_SHRINK", "false")]);
+}
+
+#[test]
+fn columns_sets_the_width() {
+    golden("cases::narrow", &[("COLUMNS", "40")]);
+}
+
+#[test]
+fn a_pinned_example_says_which_failed_and_pins_nothing() {
+    golden("cases::pinned_example", &[]);
+}
+
+#[test]
+fn a_check_that_returns_its_failure_says_no_place() {
+    golden("cases::returned_err", &[]);
+}
+
+#[test]
+fn with_events_off_nothing_is_said_to_be_saved() {
+    let dir = scratch("events_off");
+    let message = failed("cases::one_draw", &dir, &[("PROPTASTIC_EVENTS", "false")]);
+    assert!(!message.contains("saved:"), "{message}");
+    held("events_off", &message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_a_reader_can_t_see_is_escaped() {
+    golden("cases::escaped", &[]);
+}
+
+#[test]
+fn a_map_is_written_in_a_stable_order() {
+    golden("cases::map_in_order", &[]);
+}
+
+#[test]
+fn a_count_has_its_thousands_grouped() {
+    // Not shrunk, so the message is the failing call's, as found.
+    golden("cases::thousands", &[("PROPTASTIC_SHRINK", "false")]);
+}
+
+#[test]
+fn a_special_double_is_named_in_source() {
+    golden("cases::special_double", &[]);
+}
+
+#[test]
+fn the_saved_counterexample_fails_first_next_time() {
+    let dir = scratch("saved");
+    let replay = [("PROPTASTIC_REPLAY", "true")];
+    let first = failed("cases::one_draw", &dir, &replay);
+    assert!(first.contains(" failed after "), "{first}");
+    held("saved", &failed("cases::one_draw", &dir, &replay));
+    let _ = std::fs::remove_dir_all(&dir);
+}

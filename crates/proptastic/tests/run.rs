@@ -89,9 +89,15 @@ fn a_flaky_failure_says_so_and_isn_t_shrunk() {
     assert!(
         printed.contains(
             "call 3\n\nfails_once failed on try 3, then passed when that input ran again (seed \
-             0x5eed)\n  ! flaky: the same input passed and failed, so the result depends on more \
-             than the input:\n    time, shared state, threads or iteration order. A pinned \
-             example will be flaky too.\n"
+             0x5eed)\n  counterexample: 18\n"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(
+            "\n  ! flaky: the same input passed and failed, so the result depends on more than \
+             the input:\n    time, shared state, threads or iteration order. A pinned example \
+             will be flaky too.\n"
         ),
         "{printed}"
     );

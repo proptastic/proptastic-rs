@@ -1,8 +1,57 @@
 use std::cell::Cell;
 use std::fmt::Debug;
 
+use proptastic_files::choices::Choices;
+
 use super::*;
+use crate::attempt::Failure;
 use crate::{IntoDomain, integers, lists};
+
+/// What shrinking a failure left, with the input drawn again from its choices.
+struct Seen<T> {
+    value: Option<T>,
+    choices: Choices,
+    failure: Failure,
+    /// How the input failed as it was found.
+    original: Failure,
+    steps: u64,
+    shrunk: bool,
+    flaky: bool,
+}
+
+/// The input `choices` drew, failing with `failure`, as a random try found it, then replayed and
+/// shrunk when `shrinking`.
+fn shrinks<T, R: CheckResult>(
+    failure: Failure,
+    choices: &Choices,
+    shrinking: bool,
+    domain: &impl Domain<T>,
+    check: &mut impl FnMut(T) -> R,
+) -> Seen<T> {
+    let found = Found {
+        choices: choices.clone(),
+        seed: 1,
+        tries: 1,
+        discarded: 0,
+        from_corpus: false,
+        corpus: true,
+        saved: false,
+        failure: failure.clone(),
+        shrink_steps: 0,
+        shrunk: false,
+        flaky: false,
+    };
+    let found = shrunk(found, shrinking, domain, check);
+    Seen {
+        value: crate::attempt::caught(|| Source::replay(&found.choices).draw(domain)).ok(),
+        choices: found.choices,
+        failure: found.failure,
+        original: failure,
+        steps: found.shrink_steps,
+        shrunk: found.shrunk,
+        flaky: found.flaky,
+    }
+}
 
 /// How `check` fails on what `choices`, written as the files write them, draw from `domain`.
 fn failing<T, R: CheckResult>(
@@ -22,12 +71,12 @@ fn shrunk_from<T: Debug, D: IntoDomain<T>>(
     domain: D,
     choices: &str,
     fails: impl Fn(&T) -> bool,
-) -> Found<T> {
+) -> Seen<T> {
     let domain = domain.into_domain();
     let mut check = |value: T| assert!(!fails(&value), "fails on {value:?}");
     let choices = Choices::parse(choices).unwrap();
     let failure = failing(&domain, &choices, &mut check);
-    shrunk(failure, &choices, true, &domain, &mut check)
+    shrinks(failure, &choices, true, &domain, &mut check)
 }
 
 /// What the first failing try of a few seeds shrinks to under `domain`.
@@ -37,7 +86,7 @@ fn shrunk_at_random<T: Debug, D: IntoDomain<T>>(domain: D, fails: impl Fn(&T) ->
     for seed in 0..1_000 {
         let mut source = Source::random(seed);
         if let Outcome::Failed(failure) = tried(&mut source, &domain, &mut check) {
-            let found = shrunk(failure, &source.choices(), true, &domain, &mut check);
+            let found = shrinks(failure, &source.choices(), true, &domain, &mut check);
             return found.value.unwrap();
         }
     }
@@ -163,7 +212,7 @@ fn a_smaller_input_that_fails_otherwise_isn_t_taken() {
     };
     let choices = Choices::parse("5000").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
-    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    let found = shrinks(failure, &choices, true, &numbers, &mut check);
     assert_eq!(found.value, Some(1001));
     assert_eq!(found.failure.message, "too big: 1001");
     assert_eq!(found.original.message, "too big: 5000");
@@ -175,7 +224,7 @@ fn with_shrinking_off_the_input_is_as_found() {
     let mut check = |n: u32| assert!(n < 3, "{n}");
     let choices = Choices::parse("8/4294967295").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
-    let found = shrunk(failure.clone(), &choices, false, &numbers, &mut check);
+    let found = shrinks(failure.clone(), &choices, false, &numbers, &mut check);
     assert_eq!((found.value, found.choices), (Some(8), choices));
     assert_eq!((found.failure, found.original), (failure.clone(), failure));
     assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, false));
@@ -187,8 +236,8 @@ fn an_input_that_passes_when_it_runs_again_is_flaky_and_not_shrunk() {
     let calls = Cell::new(0);
     let mut check = |_: u32| calls.set(calls.get() + 1);
     let choices = Choices::parse("8").unwrap();
-    let failure = Failure::returned("once".into());
-    let found = shrunk(failure.clone(), &choices, true, &numbers, &mut check);
+    let failure = Failure::said("once");
+    let found = shrinks(failure.clone(), &choices, true, &numbers, &mut check);
     assert_eq!(calls.get(), 1);
     assert_eq!((found.value, found.failure), (Some(8), failure));
     assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, true));
@@ -206,7 +255,7 @@ fn fives_checked() -> usize {
     let choices = Choices::parse("9").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
     assert_eq!(
-        shrunk(failure, &choices, true, &numbers, &mut check).value,
+        shrinks(failure, &choices, true, &numbers, &mut check).value,
         Some(5)
     );
     fives.get()
@@ -224,7 +273,7 @@ fn a_shrunk_input_that_doesn_t_fail_again_is_dropped_for_the_one_found() {
     };
     let choices = Choices::parse("9").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
-    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    let found = shrinks(failure, &choices, true, &numbers, &mut check);
     assert_eq!(fives.get(), last);
     assert_eq!((found.value, found.choices.text()), (Some(9), "9"));
     assert_eq!((found.steps, found.shrunk, found.flaky), (0, false, false));
@@ -242,16 +291,8 @@ fn a_replay_that_fails_otherwise_shrinks_from_the_input_found() {
     };
     let choices = Choices::parse("9").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
-    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    let found = shrinks(failure, &choices, true, &numbers, &mut check);
     assert_eq!((found.value, found.shrunk), (Some(3), true));
-}
-
-#[test]
-fn an_input_that_can_t_be_drawn_again_has_no_value() {
-    let broken = crate::domain(|_: &mut Source| -> u32 { panic!("can't draw") });
-    let failure = Failure::returned("x".into());
-    let found = unshrunk(failure, &Choices::parse("4").unwrap(), &broken, false);
-    assert_eq!(found.value, None);
 }
 
 #[test]
@@ -267,7 +308,7 @@ fn a_shrunk_input_that_fails_otherwise_when_it_runs_again_is_dropped_for_the_one
     };
     let choices = Choices::parse("9").unwrap();
     let failure = failing(&numbers, &choices, &mut check);
-    let found = shrunk(failure, &choices, true, &numbers, &mut check);
+    let found = shrinks(failure, &choices, true, &numbers, &mut check);
     assert_eq!(
         (found.value, found.failure.message.as_str()),
         (Some(9), "9")

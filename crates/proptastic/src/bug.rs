@@ -1,7 +1,7 @@
 //! [`Bug`], which bug a failure is, so shrinking keeps the one it was given: a smaller input that
 //! fails some other way is another bug, and its counterexample would explain a failure nobody saw.
 
-use crate::attempt::Failure;
+use crate::attempt::{Failure, Place};
 
 /// A failure as a bug: where it panicked, none for a check that returned an `Err`, and its
 /// message with the values in it taken out.
@@ -11,7 +11,7 @@ use crate::attempt::Failure;
 /// type and share a place or a shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bug {
-    place: Option<String>,
+    place: Option<Place>,
     shape: String,
 }
 
@@ -19,7 +19,7 @@ impl Bug {
     /// The bug `failure` is.
     pub(crate) fn of(failure: &Failure) -> Self {
         Self {
-            place: failure.place.clone(),
+            place: failure.at.clone(),
             shape: shape(&failure.message),
         }
     }
@@ -139,9 +139,14 @@ mod tests {
     use super::*;
 
     fn panicked(message: &str, place: &str) -> Failure {
+        let (file, line) = place.split_once(':').unwrap();
         Failure {
             message: message.into(),
-            place: Some(place.into()),
+            at: Some(Place {
+                file: file.into(),
+                line: line.parse().unwrap(),
+                column: 1,
+            }),
         }
     }
 
@@ -163,18 +168,18 @@ mod tests {
 
     #[test]
     fn one_place_or_one_shape_is_one_bug() {
-        let here = Bug::of(&panicked("left: 3", "a.rs:1:1"));
-        assert!(here.same(&Bug::of(&panicked("other words", "a.rs:1:1"))));
-        assert!(here.same(&Bug::of(&panicked("left: 9", "b.rs:2:2"))));
-        assert!(!here.same(&Bug::of(&panicked("other words", "b.rs:2:2"))));
+        let here = Bug::of(&panicked("left: 3", "a.rs:1"));
+        assert!(here.same(&Bug::of(&panicked("other words", "a.rs:1"))));
+        assert!(here.same(&Bug::of(&panicked("left: 9", "b.rs:2"))));
+        assert!(!here.same(&Bug::of(&panicked("other words", "b.rs:2"))));
     }
 
     #[test]
     fn a_returned_failure_is_another_bug_than_a_panic_and_one_by_its_shape() {
-        let returned = Bug::of(&Failure::returned("TooBig(3)".into()));
-        assert!(!returned.same(&Bug::of(&panicked("TooBig(3)", "a.rs:1:1"))));
-        assert!(!Bug::of(&panicked("TooBig(3)", "a.rs:1:1")).same(&returned));
-        assert!(returned.same(&Bug::of(&Failure::returned("TooBig(40)".into()))));
-        assert!(!returned.same(&Bug::of(&Failure::returned("TooSmall".into()))));
+        let returned = Bug::of(&Failure::said("TooBig(3)"));
+        assert!(!returned.same(&Bug::of(&panicked("TooBig(3)", "a.rs:1"))));
+        assert!(!Bug::of(&panicked("TooBig(3)", "a.rs:1")).same(&returned));
+        assert!(returned.same(&Bug::of(&Failure::said("TooBig(40)"))));
+        assert!(!returned.same(&Bug::of(&Failure::said("TooSmall"))));
     }
 }

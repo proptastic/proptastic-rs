@@ -1,0 +1,476 @@
+//! [`SourceForm`], how a failure writes a value twice over (decision 30): for people on the
+//! counterexample line, `[0, -2147483648]`, and as the Rust source that builds it on the pin line,
+//! `vec![0_i32, i32::MIN]`, so the line compiles where it's pasted (the `literals` binding, E6).
+//! `Debug` isn't enough for either: a `Vec` debugs as `[0, 0]`, a `String` lacks its
+//! `.to_string()`, and a `HashMap` debugs in a different order each run.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Debug;
+
+use crate::form::Form;
+
+/// A value a failure can write: for people, and as the Rust source that builds it. Every value a
+/// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
+/// or an enum one, written as its literal, `Order { held: 0_i64, … }` or `Side::Buy`.
+///
+/// `impl SourceForm for Opaque {}` says a type has no source form: the failure shows it by its
+/// `Debug`, and pins the seed instead, `pin it: .seed(0x…)  // no source form for this input`.
+///
+/// ```
+/// use proptastic::{Form, SourceForm};
+///
+/// #[derive(Debug)]
+/// struct Cents(u64);
+///
+/// impl SourceForm for Cents {
+///     fn source_form(&self) -> Option<Form> {
+///         Some(Form::text(format!("Cents::parse(\"{}\")", self.0)))
+///     }
+/// }
+///
+/// assert_eq!(Cents(250).source_form().unwrap().flat(), "Cents::parse(\"250\")");
+/// ```
+pub trait SourceForm: Debug {
+    /// The Rust source that builds this value, or `None` when it has none.
+    fn source_form(&self) -> Option<Form> {
+        None
+    }
+
+    /// The value as a failure shows it to people: numbers as written, `50`, strings quoted and
+    /// escaped. Its `Debug` unless said.
+    fn shown(&self) -> Form {
+        Form::text(format!("{self:?}"))
+    }
+
+    /// Adds each type in this value, at any depth, whose source form doesn't name its fields,
+    /// as its declaration reads, `Point(i64, i64)`, in the order they first appear (decision 35).
+    #[doc(hidden)]
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        let _ = shapes;
+    }
+
+    /// The draws a tuple holds, each one apart; anything else is one draw.
+    #[doc(hidden)]
+    fn draws(&self) -> Vec<&dyn SourceForm>
+    where
+        Self: Sized,
+    {
+        vec![self]
+    }
+}
+
+/// Adds `shape` to `shapes` unless it's there, so each type is named once, where it first appears.
+#[doc(hidden)]
+pub fn unnamed_shape(shapes: &mut Vec<String>, shape: &str) {
+    if !shapes.iter().any(|seen| seen == shape) {
+        shapes.push(shape.to_string());
+    }
+}
+
+macro_rules! signed {
+    ($($integer:ident),*) => {$(
+        impl SourceForm for $integer {
+            fn source_form(&self) -> Option<Form> {
+                Some(Form::text(if *self == $integer::MIN {
+                    concat!(stringify!($integer), "::MIN").to_string()
+                } else {
+                    format!(concat!("{}_", stringify!($integer)), self)
+                }))
+            }
+
+            fn shown(&self) -> Form {
+                Form::text(self.to_string())
+            }
+        }
+    )*};
+}
+
+macro_rules! unsigned {
+    ($($integer:ident),*) => {$(
+        impl SourceForm for $integer {
+            fn source_form(&self) -> Option<Form> {
+                Some(Form::text(format!(concat!("{}_", stringify!($integer)), self)))
+            }
+
+            fn shown(&self) -> Form {
+                Form::text(self.to_string())
+            }
+        }
+    )*};
+}
+
+signed!(i8, i16, i32, i64, i128, isize);
+unsigned!(u8, u16, u32, u64, u128, usize);
+
+macro_rules! floats {
+    ($($float:ident),*) => {$(
+        impl SourceForm for $float {
+            fn source_form(&self) -> Option<Form> {
+                Some(Form::text(if self.is_nan() {
+                    concat!(stringify!($float), "::NAN").to_string()
+                } else if *self == $float::INFINITY {
+                    concat!(stringify!($float), "::INFINITY").to_string()
+                } else if *self == $float::NEG_INFINITY {
+                    concat!(stringify!($float), "::NEG_INFINITY").to_string()
+                } else {
+                    format!(concat!("{:?}_", stringify!($float)), self)
+                }))
+            }
+
+            fn shown(&self) -> Form {
+                Form::text(format!("{self:?}"))
+            }
+        }
+    )*};
+}
+
+floats!(f64, f32);
+
+impl SourceForm for bool {
+    fn source_form(&self) -> Option<Form> {
+        Some(self.shown())
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+impl SourceForm for () {
+    fn source_form(&self) -> Option<Form> {
+        Some(self.shown())
+    }
+
+    fn shown(&self) -> Form {
+        Form::text("()")
+    }
+}
+
+impl SourceForm for char {
+    fn source_form(&self) -> Option<Form> {
+        Some(self.shown())
+    }
+
+    fn shown(&self) -> Form {
+        let mut out = String::from('\'');
+        escaped(&mut out, *self, '\'');
+        out.push('\'');
+        Form::text(out)
+    }
+}
+
+impl SourceForm for &str {
+    fn source_form(&self) -> Option<Form> {
+        Some(self.shown())
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(quoted(self))
+    }
+}
+
+impl SourceForm for String {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("{}.to_string()", quoted(self))))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(quoted(self))
+    }
+}
+
+impl<T: SourceForm> SourceForm for Vec<T> {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::call("vec![", sources(self.iter())?, "]"))
+    }
+
+    fn shown(&self) -> Form {
+        Form::call("[", self.iter().map(T::shown).collect(), "]")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        self.iter().for_each(|item| item.unnamed(shapes));
+    }
+}
+
+impl<T: SourceForm> SourceForm for Option<T> {
+    fn source_form(&self) -> Option<Form> {
+        match self {
+            Some(inner) => Some(Form::call("Some(", vec![inner.source_form()?], ")")),
+            None => Some(Form::text("None")),
+        }
+    }
+
+    fn shown(&self) -> Form {
+        match self {
+            Some(inner) => Form::call("Some(", vec![inner.shown()], ")"),
+            None => Form::text("None"),
+        }
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        if let Some(inner) = self {
+            inner.unnamed(shapes);
+        }
+    }
+}
+
+impl<T: SourceForm> SourceForm for Box<T> {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::call("Box::new(", vec![(**self).source_form()?], ")"))
+    }
+
+    fn shown(&self) -> Form {
+        (**self).shown()
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        (**self).unnamed(shapes);
+    }
+}
+
+impl<T: SourceForm> SourceForm for BTreeSet<T> {
+    fn source_form(&self) -> Option<Form> {
+        set_source("BTreeSet", sources(self.iter())?)
+    }
+
+    fn shown(&self) -> Form {
+        Form::call("{", self.iter().map(T::shown).collect(), "}")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        self.iter().for_each(|item| item.unnamed(shapes));
+    }
+}
+
+impl<K: SourceForm, V: SourceForm> SourceForm for BTreeMap<K, V> {
+    fn source_form(&self) -> Option<Form> {
+        set_source("BTreeMap", entry_sources(self.iter())?)
+    }
+
+    fn shown(&self) -> Form {
+        Form::call("{", self.iter().map(shown_entry).collect(), "}")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        for (key, value) in self {
+            key.unnamed(shapes);
+            value.unnamed(shapes);
+        }
+    }
+}
+
+/// A set's items in a stable order, so a seed's failure reads the same byte for byte each run
+/// (B16): by how each is shown, a number's digits by their value.
+impl<T: SourceForm, S> SourceForm for HashSet<T, S> {
+    fn source_form(&self) -> Option<Form> {
+        set_source("HashSet", sources(in_order(self.iter()).into_iter())?)
+    }
+
+    fn shown(&self) -> Form {
+        let items = in_order(self.iter()).into_iter().map(T::shown).collect();
+        Form::call("{", items, "}")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        in_order(self.iter())
+            .into_iter()
+            .for_each(|item| item.unnamed(shapes));
+    }
+}
+
+/// A map's entries in a stable order, by how each key is shown (B16).
+impl<K: SourceForm, V: SourceForm, S> SourceForm for HashMap<K, V, S> {
+    fn source_form(&self) -> Option<Form> {
+        set_source(
+            "HashMap",
+            entry_sources(entries_in_order(self).into_iter())?,
+        )
+    }
+
+    fn shown(&self) -> Form {
+        let entries = entries_in_order(self)
+            .into_iter()
+            .map(shown_entry)
+            .collect();
+        Form::call("{", entries, "}")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        for (key, value) in entries_in_order(self) {
+            key.unnamed(shapes);
+            value.unnamed(shapes);
+        }
+    }
+}
+
+/// Each item's source, or `None` if any has none.
+fn sources<'a, T: SourceForm + 'a>(items: impl Iterator<Item = &'a T>) -> Option<Vec<Form>> {
+    items.map(T::source_form).collect()
+}
+
+/// Each entry's source as a pair, `(1_i64, true)`, or `None` if any part has none.
+fn entry_sources<'a, K: SourceForm + 'a, V: SourceForm + 'a>(
+    entries: impl Iterator<Item = (&'a K, &'a V)>,
+) -> Option<Vec<Form>> {
+    entries
+        .map(|(key, value)| {
+            let pair = vec![key.source_form()?, value.source_form()?];
+            Some(Form::call("(", pair, ")"))
+        })
+        .collect()
+}
+
+/// `Kind::new()` when empty, else `Kind::from([…])`.
+fn set_source(kind: &str, items: Vec<Form>) -> Option<Form> {
+    Some(if items.is_empty() {
+        Form::text(format!("{kind}::new()"))
+    } else {
+        let array = Form::call("[", items, "]");
+        Form::call(format!("{kind}::from("), vec![array], ")")
+    })
+}
+
+/// `key: value`, as a map's `Debug` shows an entry.
+fn shown_entry<K: SourceForm, V: SourceForm>((key, value): (&K, &V)) -> Form {
+    Form::field(format!("{}: ", key.shown().flat()), value.shown())
+}
+
+/// `items` in a stable order: by how each is shown.
+fn in_order<'a, T: SourceForm>(items: impl Iterator<Item = &'a T>) -> Vec<&'a T> {
+    let mut keyed: Vec<(String, &T)> = items.map(|item| (item.shown().flat(), item)).collect();
+    keyed.sort_by(|(a, _), (b, _)| natural(a, b));
+    keyed.into_iter().map(|(_, item)| item).collect()
+}
+
+/// A map's entries in a stable order: by how each key is shown.
+fn entries_in_order<K: SourceForm, V: SourceForm, S>(map: &HashMap<K, V, S>) -> Vec<(&K, &V)> {
+    let mut keyed: Vec<(String, (&K, &V))> = map
+        .iter()
+        .map(|entry| (entry.0.shown().flat(), entry))
+        .collect();
+    keyed.sort_by(|(a, _), (b, _)| natural(a, b));
+    keyed.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// `a` against `b` as a person orders them: runs of digits by their value, so `2` comes before
+/// `10`, and the rest character by character.
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (number_a, rest_a) = digits(a);
+            let (number_b, rest_b) = digits(b);
+            let by_value = number_a
+                .len()
+                .cmp(&number_b.len())
+                .then(number_a.cmp(number_b));
+            if by_value.is_ne() {
+                return by_value;
+            }
+            (a, b) = (rest_a, rest_b);
+        } else if x != y {
+            return x.cmp(&y);
+        } else {
+            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
+        }
+    }
+}
+
+/// The run of digits `text` starts with, its leading zeros dropped, and what follows it.
+fn digits(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (run, rest) = text.split_at(end);
+    let trimmed = run.trim_start_matches('0');
+    (trimmed, rest)
+}
+
+macro_rules! tuples {
+    ($(($($part:ident $index:tt),+)),*) => {$(
+        impl<$($part: SourceForm),+> SourceForm for ($($part,)+) {
+            fn source_form(&self) -> Option<Form> {
+                let parts = vec![$(self.$index.source_form()?),+];
+                Some(tuple(parts))
+            }
+
+            fn shown(&self) -> Form {
+                tuple(vec![$(self.$index.shown()),+])
+            }
+
+            fn unnamed(&self, shapes: &mut Vec<String>) {
+                $(self.$index.unnamed(shapes);)+
+            }
+
+            fn draws(&self) -> Vec<&dyn SourceForm> {
+                vec![$(&self.$index),+]
+            }
+        }
+    )*};
+}
+
+tuples!(
+    (A 0),
+    (A 0, B 1),
+    (A 0, B 1, C 2),
+    (A 0, B 1, C 2, D 3),
+    (A 0, B 1, C 2, D 3, E 4),
+    (A 0, B 1, C 2, D 3, E 4, F 5)
+);
+
+/// `(a, b)`, or `(a,)` for a tuple of one.
+fn tuple(parts: Vec<Form>) -> Form {
+    let close = if parts.len() == 1 { ",)" } else { ")" };
+    Form::call("(", parts, close)
+}
+
+/// `text` as a Rust string literal: quotes, backslashes and the characters a reader can't see
+/// escaped, so a drawn string can't reorder or hide what a person or an agent reads (decision 17).
+pub(crate) fn quoted(text: &str) -> String {
+    let mut out = String::from('"');
+    text.chars().for_each(|c| escaped(&mut out, c, '"'));
+    out.push('"');
+    out
+}
+
+/// `c` as it reads inside a literal closed by `quote`.
+fn escaped(out: &mut String, c: char, quote: char) {
+    match c {
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\t' => out.push_str("\\t"),
+        '\r' => out.push_str("\\r"),
+        _ if c == quote => {
+            out.push('\\');
+            out.push(c);
+        }
+        _ if invisible(c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+        _ => out.push(c),
+    }
+}
+
+/// A control character, or a format, bidi or separator character that hides or reorders text.
+// The contract's pinned Unicode table (decision 101) replaces this list with the strings slice
+// (RL3), which escapes every format, separator, private-use and unassigned character.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{61c}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+        )
+}
+
+#[cfg(test)]
+mod tests;

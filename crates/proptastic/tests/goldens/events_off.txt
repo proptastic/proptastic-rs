@@ -1,0 +1,6 @@
+1000 is too big
+
+one_draw failed after 3 tries (seed 0x5eed)
+  shrunk counterexample: 1000
+                 pin it: .example(1000_i32)
+              failed at: crates/proptastic/tests/report/cases.rs:39:20

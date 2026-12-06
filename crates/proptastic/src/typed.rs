@@ -21,6 +21,7 @@ pub(crate) struct Typed {
 
 impl Typed {
     /// Choices whose draws aren't known: no spans and no other forms.
+    #[cfg(test)]
     pub(crate) fn bare(choices: Vec<Choice>) -> Self {
         Self {
             choices,

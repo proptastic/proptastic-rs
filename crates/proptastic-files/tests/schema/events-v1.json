@@ -186,6 +186,36 @@
             }
           }
         },
+        "incomplete": {
+          "type": "array",
+          "description": "Each `require` label the tries couldn't tell at 64 times those asked (decision 107), in the order they were asked for; absent when every label was told, and from an edition before decision 107.",
+          "items": {
+            "type": "object",
+            "required": ["label", "held", "tries", "needs", "leans", "chance", "certainty"],
+            "properties": {
+              "label": { "type": "string" },
+              "held": { "type": "integer", "minimum": 0, "description": "The tries the label held on." },
+              "tries": { "type": "integer", "minimum": 1, "description": "The tries it was judged on." },
+              "needs": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "The percent `require` asked for." },
+              "leans": {
+                "enum": ["tooRare", "enough", "neither"],
+                "description": "Which side of the line, nine tenths of what was asked, the share is on; `neither` when a call that way would be wrong more often than not."
+              },
+              "chance": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The most chance the lean is wrong, as the certainty counts it: Chernoff and Hoeffding's bound times the run's 7 looks, at most 1."
+              },
+              "certainty": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 0.05,
+                "description": "The chance a call needed, `PROPTASTIC_CERTAINTY`."
+              }
+            }
+          }
+        },
         "model": {
           "type": "object",
           "description": "The model or spec the property followed, as its pass names it; absent when it followed none.",
@@ -435,6 +465,11 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "The reports the run wrote (decision 76), each file as typed from where the CLI was run; empty with `--report=none`. Absent from a CLI before decision 76."
+        },
+        "incomplete": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The properties that passed with a `require` label their tries couldn't tell (decision 107), by the manifest's ids; absent when there are none, and from a CLI before decision 107."
         },
         "durationMs": { "$ref": "#/$defs/durationMs" },
         "exitCode": {

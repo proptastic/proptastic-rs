@@ -74,6 +74,13 @@ pub trait Domain<T> {
         let _ = value;
         None
     }
+
+    /// Whether this domain is several draws, a tuple of them, whose values a failure shows one
+    /// after another rather than as one tuple.
+    #[doc(hidden)]
+    fn several(&self) -> bool {
+        false
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
@@ -88,6 +95,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
         (**self).plain_choices(value)
     }
+
+    fn several(&self) -> bool {
+        (**self).several()
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
@@ -101,6 +112,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
         (**self).plain_choices(value)
+    }
+
+    fn several(&self) -> bool {
+        (**self).several()
     }
 }
 
@@ -201,6 +216,10 @@ macro_rules! tuples {
                 let value = ($(source.draw_in(Label::Field, &self.0.$index),)+);
                 source.close(record);
                 value
+            }
+
+            fn several(&self) -> bool {
+                true
             }
         }
     )*};
