@@ -168,3 +168,23 @@ fn at_random_a_wide_index_reaches_past_64_bits() {
     let lean = wide.iter().filter(|n| **n <= 255).count();
     assert!(lean > 150, "{lean}");
 }
+
+#[test]
+fn a_wide_choice_past_its_bound_s_first_limb_is_bounded_by_any() {
+    let range = integers::<u128>().at_most((1 << 64) + 5);
+    let max = u64::MAX;
+    assert_eq!(replayed(range.clone(), "0 7"), (7, format!("0/1 7/{max}")));
+    assert_eq!(replayed(range, "1 7"), ((1 << 64) + 5, "1/1 5/5".into()));
+}
+
+#[test]
+fn at_random_a_wide_index_stays_within_its_bound() {
+    let bound = (1_u128 << 127) + 1;
+    let drawn = sampled(integers::<u128>().at_most(bound), 4, 3000);
+    assert!(drawn.iter().all(|n| *n <= bound));
+    let high = drawn.iter().filter(|n| **n > u128::from(u64::MAX)).count();
+    assert!(high > 500, "{high}");
+    // The bound one try in 16, and no more: a draw past it is drawn again, never cut to it.
+    let at_bound = drawn.iter().filter(|n| **n == bound).count();
+    assert!((120..280).contains(&at_bound), "{at_bound}");
+}

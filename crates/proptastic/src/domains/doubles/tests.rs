@@ -160,3 +160,16 @@ fn at_random_specials_come_up_about_one_try_in_16() {
     let ends = unit.iter().filter(|x| **x == 0.0).count();
     assert!(ends > 100, "{ends}");
 }
+
+#[test]
+fn a_range_of_one_number_draws_it() {
+    let one = doubles::<f64>().at_least(1.5).at_most(1.5);
+    assert_eq!(replayed(one, &format!("{UNIT}")).0, 1.5);
+}
+
+#[test]
+fn at_random_a_fraction_is_mostly_between_its_ends() {
+    let inside = sampled(doubles::<f64>().at_least(0.25).at_most(0.75), 23, 2000);
+    let between = inside.iter().filter(|x| **x > 0.25 && **x < 0.75).count();
+    assert!(between > 1500, "{between}");
+}

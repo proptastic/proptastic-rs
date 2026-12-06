@@ -126,7 +126,16 @@ rev here.
   only on a thread inside a try (RS1); `assume`'s discard, and `CheckResult`, which lets a check
   return `()` or a `Result`.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
-  `proptastic-files`' `Choices`, and `Domain`, which draws a value from them.
+  `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
+  draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,
+  which lets a range or a tuple go where a domain goes (R1, R3).
+- `domains`: the domains, each drawing the choices Java's draws for the same value, so a
+  counterexample's choices are one input in both editions. `whole` orders a range's integers from
+  0 outwards, 0, 1, -1, 2, -2…, by an unsigned key that keeps their order, so every width from
+  `i8` to `u128` draws by one law; `integers` and `doubles` bound them by the words of decision 8;
+  `sizes` reads `of_size(…)`; `collections` draws `Vec`, `HashSet`, `HashMap` and `Option`, a flag
+  before each element; `picks` has `booleans`, `elements`, `one_of` and `weighted`; `combinators`
+  the domains made from others, and `domain` and `domain_of` (R4).
 
 ## The files a run leaves
 

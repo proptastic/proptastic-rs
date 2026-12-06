@@ -181,17 +181,10 @@ impl<T: Integer> Integers<T> {
     fn bounded(self, word: String, min: T, max: T) -> Self {
         let written = format!("{}.{word}", self.said);
         if min.key() > max.key() {
-            panic!("{}", empty(&written, &self.base(), min, max));
+            let base = format!("integers::<{}>()", std::any::type_name::<T>());
+            panic!("{}", empty(&written, &base, min, max));
         }
         Self::between(min, max, written)
-    }
-
-    /// The domain's word without its bounds, `integers::<i32>()`.
-    fn base(&self) -> String {
-        match self.said.split_once(").") {
-            Some((base, _)) => format!("{base})"),
-            None => self.said.clone(),
-        }
     }
 
     /// The error for a bound past the type's end: `greater_than(i8::MAX)`.
