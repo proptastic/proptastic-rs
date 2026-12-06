@@ -1,0 +1,10 @@
+[package]
+name = "proptastic-derive"
+description = "Spike: derive Arbitrary and SourceForm, with no syn"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true

@@ -1,0 +1,10 @@
+[package]
+name = "demo"
+description = "Code under test for the showcase properties"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+proptastic = { path = "../proptastic" }

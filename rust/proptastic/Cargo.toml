@@ -1,0 +1,10 @@
+[package]
+name = "proptastic"
+description = "Spike: fluent property-based testing over a choice sequence"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+proptastic-derive = { path = "../proptastic-derive" }
