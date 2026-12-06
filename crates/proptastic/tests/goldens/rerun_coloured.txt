@@ -1,0 +1,8 @@
+1000 is too big
+
+[1mfailing[0m [1;31mfailed[0m after 4 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m1000[0m
+                 [2mpin it:[0m [36m.example(1000_i32)[0m
+              [2mfailed at:[0m [1mcrates/proptastic/tests/report/rerun.rs:15:42[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p proptastic --test report -- --exact rerun::failing[0m
+                  [2msaved:[0m [36m$DIR/events/proptastic__report_rerun__failing-33772523.json[0m

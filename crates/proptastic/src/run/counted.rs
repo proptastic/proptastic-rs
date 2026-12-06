@@ -42,6 +42,13 @@ impl Run {
         self
     }
 
+    /// With the command that runs its test alone, without the seed, which every rerun line
+    /// starts from; none where there's no such line.
+    pub(crate) fn rerunning(mut self, command: Option<String>) -> Self {
+        self.rerun = command;
+        self
+    }
+
     /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
     /// keeping the scores it says when it runs and isn't discarded.
     pub(super) fn one<T, R: CheckResult>(
@@ -104,7 +111,8 @@ impl Run {
             "{} failed a health check (seed {:#x})",
             self.identity.name, self.seeding.seed
         );
-        Err(health::failure(&header, &failed, self.width))
+        let rerun = self.rerun_fact(self.seeding.seed);
+        Err(self.painted(health::failure(&header, &failed, rerun, self.width)))
     }
 
     /// Whether each label `require` asked for came up often enough: more tries while that's
@@ -136,15 +144,15 @@ impl Run {
         if verdict.unsure.is_empty() {
             return Ok(None);
         }
-        println!("{}", self.incomplete(&verdict.unsure, ran)?);
+        println!("{}", self.painted(self.incomplete(&verdict.unsure, ran)?));
         Ok(Some(coverage::recorded(&verdict.unsure, self.certainty)))
     }
 
-    /// The failure for labels surely too rare: a fact for each, what to do, then the table.
-    // The rerun line comes with the rerun lines (RL8).
+    /// The failure for labels surely too rare: a fact for each, the rerun line, what to do, then
+    /// the table.
     fn too_rare(&self, labels: &[String], ran: u64) -> String {
         let counted = self.labels.borrow();
-        let facts: Vec<_> = labels
+        let mut facts: Vec<_> = labels
             .iter()
             .map(|label| {
                 let asked = counted
@@ -156,6 +164,7 @@ impl Run {
                 fact("too rare", told)
             })
             .collect();
+        facts.extend(self.rerun_fact(self.seeding.seed));
         let header = format!(
             "{} covered too little in {} tries (seed {:#x})",
             self.identity.name,
@@ -163,14 +172,14 @@ impl Run {
             self.seeding.seed
         );
         let report = block(&header, &facts, &[HINT], self.width);
-        format!("{report}\n\n{}", counted.table(ran))
+        self.painted(format!("{report}\n\n{}", counted.table(ran)))
     }
 
-    /// Labels still unsure at the cap: what a pass prints, or, with `PROPTASTIC_INCOMPLETE=fail`,
-    /// the property's failure with the `classify` table.
-    // The rerun line comes with the rerun lines (RL8).
+    /// Labels still unsure at the cap, and the rerun line: what a pass prints, or, with
+    /// `PROPTASTIC_INCOMPLETE=fail`, the property's failure with the `classify` table.
     fn incomplete(&self, labels: &[Unsure], ran: u64) -> Result<String, String> {
-        let facts = coverage::incomplete(labels, self.certainty);
+        let mut facts = coverage::incomplete(labels, self.certainty);
+        facts.extend(self.rerun_fact(self.seeding.seed));
         let fails = self.incomplete_fails;
         let header = format!(
             "{} {} incomplete after {} tries (seed {:#x})",
@@ -186,7 +195,8 @@ impl Run {
         let warnings: &[&str] = if fails { &[SETTLE] } else { &[SETTLE, TO_FAIL] };
         let report = block(&header, &facts, warnings, self.width);
         if fails {
-            return Err(format!("{report}\n\n{}", self.labels.borrow().table(ran)));
+            let table = self.labels.borrow().table(ran);
+            return Err(self.painted(format!("{report}\n\n{table}")));
         }
         Ok(report)
     }
@@ -194,7 +204,7 @@ impl Run {
     /// What a pass says on stdout before its statistics, if anything.
     pub(super) fn print_passed<T>(&self, tries: &Tries, domain: &impl Domain<T>) {
         if let Some(said) = self.pass_line(tries, domain) {
-            println!("{said}");
+            println!("{}", self.painted(said));
         }
     }
 
