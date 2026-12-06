@@ -50,11 +50,8 @@ impl<T> Mutex<T> {
     /// guard is dropped. On a schedule, it's a point first, and the wait is the schedule's: another
     /// thread goes on.
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
-        let scheduled = points::acquire(self.key, &self.shown);
-        let held = Held {
-            mutex: self,
-            scheduled,
-        };
+        points::acquire(self.key, &self.shown);
+        let held = Held { mutex: self };
         match self.data.lock() {
             Ok(guard) => Ok(MutexGuard { guard, held }),
             Err(poisoned) => Err(PoisonError::new(MutexGuard {
@@ -78,17 +75,14 @@ pub struct MutexGuard<'a, T> {
     held: Held<'a, T>,
 }
 
-/// A lock held, which the schedule hears is let go when this is dropped, if it was taken on one.
+/// A lock held, which the schedule hears is let go when this is dropped, when it's on one.
 struct Held<'a, T> {
     mutex: &'a Mutex<T>,
-    scheduled: bool,
 }
 
 impl<T> Drop for Held<'_, T> {
     fn drop(&mut self) {
-        if self.scheduled {
-            points::release(self.mutex.key, &self.mutex.shown);
-        }
+        points::release(self.mutex.key, &self.mutex.shown);
     }
 }
 

@@ -211,8 +211,7 @@ impl<S: Send + Sync + 'static> Threads<S> {
             if *schedules > MOST_SCHEDULES {
                 return Err(within);
             }
-            let result = scheduled(&self.steps, run, explorer);
-            let (result, back) = result.unwrap_or_else(|error| panic!("{error}"));
+            let (result, back) = scheduled(&self.steps, run, explorer);
             self.judge(run, result);
             within += 1;
             explorer = back;

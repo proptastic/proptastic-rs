@@ -14,6 +14,6 @@ overdrawn failed after 31 tries (seed 0x5eed)
     .example([thread([step("withdraw", 1_i64)]), thread([step("withdraw", 100_i64)])])
     // typed pins come from #[step_builder]
   failed at:
-    crates/proptastic/tests/report/threads.rs:109:10
+    crates/proptastic/tests/report/threads.rs:112:10
   saved:
     $DIR/events/proptastic__report_threads__overdrawn-62f0d555.json

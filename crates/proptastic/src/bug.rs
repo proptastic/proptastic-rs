@@ -212,6 +212,43 @@ mod tests {
         assert!(!broke("sums", "a.rs:1").same(&failed));
     }
 
+    /// A failure of steps on threads, keyed on `key`, saying `message`.
+    fn threaded(message: &str, key: Option<&str>) -> Failure {
+        let interleaving = crate::threads::Interleaving {
+            events: Vec::new(),
+            first: Vec::new(),
+            threads: Vec::new(),
+            locks: 0,
+            line: None,
+            key: key.map(str::to_string),
+        };
+        Failure {
+            steps: Some(Box::new(Played::Threads(interleaving))),
+            ..Failure::said(message)
+        }
+    }
+
+    #[test]
+    fn on_threads_what_went_wrong_keys_the_bug() {
+        let deadlock = Bug::of(&threaded(
+            "deadlock: thread 1 holds \"a\"",
+            Some("deadlock"),
+        ));
+        let other = Bug::of(&threaded(
+            "deadlock: thread 2 holds \"b\" and \"c\"",
+            Some("deadlock"),
+        ));
+        assert!(deadlock.same(&other));
+        let broke = Bug::of(&threaded(
+            "deadlock: thread 1 holds \"a\"",
+            Some("invariant sums"),
+        ));
+        assert!(!deadlock.same(&broke));
+        let failed = Bug::of(&threaded("deadlock: thread 1 holds \"a\"", None));
+        assert!(!deadlock.same(&failed));
+        assert!(failed.same(&Bug::of(&Failure::said("deadlock: thread 1 holds \"z\""))));
+    }
+
     #[test]
     fn a_returned_failure_is_another_bug_than_a_panic_and_one_by_its_shape() {
         let returned = Bug::of(&Failure::said("TooBig(3)"));

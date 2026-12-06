@@ -236,8 +236,7 @@ fn a_pinned_example_tries_every_schedule_and_prints_the_interleaving() {
     let report = failure
         .split_once("\n  saved:")
         .map_or(&*failure, |(report, _)| report);
-    assert_eq!(
-        report,
+    let expected = format!(
         "invariant \"never overdrawn\" broke after the threads' steps\n\n\
          a_pinned_example_tries_every_schedule_and_prints_the_interleaving failed on example 1 of \
          1\n  \
@@ -251,8 +250,10 @@ fn a_pinned_example_tries_every_schedule_and_prints_the_interleaving() {
          locks and unlocks\n         \
          locks and unlocks\n  \
          failed at:\n    \
-         crates/proptastic/src/threads/tests.rs:76:10"
+         {}:76:10",
+        file!().replace('\\', "/")
     );
+    assert_eq!(report.replace('\\', "/"), expected);
 }
 
 /// Two books, each with a lock; a move holds both, from the one it takes from.
@@ -331,10 +332,7 @@ fn a_step_s_own_failure_names_its_thread() {
         failure.starts_with("too much: 60\nstep 2 of thread 2 failed: withdraw(60)\n\n"),
         "{failure}"
     );
-    assert!(
-        failure.contains("crates/proptastic/src/threads/tests.rs:"),
-        "{failure}"
-    );
+    assert!(failure.contains(&format!("{}:", file!())), "{failure}");
 }
 
 #[test]
@@ -595,6 +593,161 @@ fn a_pass_on_threads_is_counted_as_runs_on_threads() {
 #[test]
 fn the_points_do_nothing_off_a_schedule() {
     assert!(!points::point("reads x"));
-    assert!(!points::acquire(u64::MAX, "\"x\""));
+    points::acquire(u64::MAX, "\"x\"");
     points::release(u64::MAX, "\"x\"");
+}
+
+/// Steps on one lock: taking it once, and taking it twice, which no thread can.
+fn relocks() -> SharedSteps<Mutex<()>> {
+    shared_steps(|| lock("a"))
+        .step("once", (), |a: &Mutex<()>, ()| drop(a.lock().unwrap()))
+        .step("twice", (), |a: &Mutex<()>, ()| {
+            let _first = a.lock().unwrap();
+            let _second = a.lock().unwrap();
+        })
+}
+
+#[test]
+fn a_deadlock_names_only_the_threads_that_wait_and_what_each_holds() {
+    let parts = vec![
+        thread([step("twice", ())]),
+        thread([step("once", ())]),
+        thread([]),
+    ];
+    let failure = played(relocks(), 3, pinned(parts)).unwrap_err();
+    assert!(
+        failure.starts_with(
+            "deadlock: thread 1 holds \"a\", waits for \"a\"; thread 2 holds nothing, waits for \
+             \"a\"\n"
+        ),
+        "{failure}"
+    );
+    let parts = vec![
+        thread([step("once", ())]),
+        thread([step("twice", ())]),
+        thread([]),
+    ];
+    let failure = played(relocks(), 3, pinned(parts)).unwrap_err();
+    assert!(
+        failure.starts_with("deadlock: thread 2 holds \"a\", waits for \"a\"\n"),
+        "{failure}"
+    );
+}
+
+/// Two locks: a step that holds one while it takes the other twice, a point between, and a step
+/// that takes the first.
+struct Pair {
+    a: Mutex<()>,
+    b: Mutex<()>,
+}
+
+fn pair() -> SharedSteps<Pair> {
+    shared_steps(|| Pair {
+        a: lock("a"),
+        b: lock("b"),
+    })
+    .step("both", (), |pair: &Pair, ()| {
+        let _b = pair.b.lock().unwrap();
+        drop(pair.a.lock().unwrap());
+        assert!(points::point("reads the pair"));
+        drop(pair.a.lock().unwrap());
+    })
+    .step("b", (), |pair: &Pair, ()| drop(pair.b.lock().unwrap()))
+}
+
+#[test]
+fn a_thread_waiting_for_a_lock_goes_on_only_once_that_lock_is_let_go() {
+    let parts = vec![thread([step("both", ())]), thread([step("b", ())])];
+    let claim = played(pair(), 2, pinned(parts)).unwrap();
+    assert!(
+        claim.starts_with(
+            "passed on 2 threads, 1 run (every schedule with up to 2 preemptions: 15) · no \
+             deadlock"
+        ),
+        "{claim}"
+    );
+}
+
+#[test]
+fn a_point_in_the_code_is_one_a_preemption_names() {
+    let gap = shared_steps(|| Account::new(100))
+        .step("withdraw", amounts(), |account: &Account, amount| {
+            assert!(points::point("reads the balance"));
+            let balance = account.balance();
+            if balance >= amount {
+                assert!(points::point("writes the balance"));
+                account.balance.fetch_sub(amount, Ordering::SeqCst);
+            }
+        })
+        .invariant("never overdrawn", |account| account.balance() >= 0);
+    let failure = played(gap, 2, pinned(withdrawals(&[&[60], &[60]]))).unwrap_err();
+    assert!(
+        failure.contains("paused before it writes the balance"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_stuck_thread_is_left_behind_and_the_others_kept_for_the_next_schedule() {
+    let sleepy =
+        shared_steps(|| ())
+            .step("nap", (), |(): &(), ()| ())
+            .step("sleep", (), |(): &(), ()| {
+                std::thread::sleep(Duration::from_millis(1_500));
+            });
+    let parts = vec![
+        thread([step("nap", ()), step("sleep", ())]),
+        thread([step("nap", ())]),
+    ];
+    let failure = stuck_after(Duration::from_millis(300), || {
+        played(sleepy, 2, pinned(parts))
+    });
+    let failure = failure.unwrap_err();
+    assert!(
+        failure.starts_with("thread 1 didn't come back to proptastic in 300 ms: "),
+        "{failure}"
+    );
+    assert_eq!(pool::idle(), 1);
+    let claim = played(held(), 2, |chain| chain.tries(2)).unwrap();
+    assert!(claim.starts_with("passed on 2 threads"), "{claim}");
+    assert_eq!(pool::idle(), 2);
+}
+
+#[test]
+fn a_step_s_name_is_its_own() {
+    let twice = caught(|| {
+        held().step("withdraw", (), |_: &Account, ()| ());
+    });
+    match twice {
+        Err(Outcome::Failed(failure)) => assert_eq!(
+            failure.message,
+            "proptastic: there's a step called \"withdraw\" already: a pin names a step by its name"
+        ),
+        other => panic!("{:?}", other.is_ok()),
+    }
+    let other = caught(|| {
+        held().step("deposit", (), |_: &Account, ()| ());
+    });
+    assert!(other.is_ok());
+}
+
+#[test]
+fn a_run_draws_each_step_as_a_span_of_its_flag_part_pick_and_argument() {
+    use proptastic_files::choices::Choice;
+    let choices: Vec<Choice> = [(1, 1), (2, 2), (0, 0), (4, 99), (0, 1), (6, 99)]
+        .into_iter()
+        .map(|(value, bound)| Choice { value, bound })
+        .collect();
+    let mut source = Source::spanned(&choices);
+    let run = source.draw_in(Label::Draw, &Threads::new(held(), 2).unwrap());
+    assert_eq!(run.threads[1].len(), 1);
+    assert_eq!(
+        source.drawn().spans.text(),
+        "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}}"
+    );
+    source.draw_in(Label::Field, &amounts());
+    assert_eq!(
+        source.drawn().spans.text(),
+        "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}} field[5,6)"
+    );
 }
