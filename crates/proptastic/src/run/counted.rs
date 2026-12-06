@@ -89,9 +89,6 @@ impl Run {
         entries: &[proptastic_files::corpus::Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<Option<Vec<Incomplete>>, String> {
-        if self.labels.borrow().required.is_empty() {
-            return Ok(None);
-        }
         let mut judge = Judge::new(self.certainty);
         let most = tries.count.limit.saturating_mul(MORE);
         let mut verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));

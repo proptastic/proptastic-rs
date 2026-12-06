@@ -77,6 +77,8 @@ fn none_held_in_a_hundred_is_the_chance_none_would() {
 fn a_share_far_above_is_enough_at_once() {
     assert_eq!(standing(50, 100, 0.10, 1e-9), Standing::Enough);
     assert_eq!(standing(9, 100, 0.10, 0.05), Standing::Unsure);
+    // A count on the threshold, 9 of 20 for half, is enough once a call can be made at all.
+    assert_eq!(standing(9, 20, 0.5, 7.0), Standing::Enough);
 }
 
 #[test]
@@ -92,6 +94,11 @@ fn a_call_is_made_at_the_level_and_not_above_it() {
     let at = 0.91_f64.powi(100) * 7.0;
     assert_eq!(standing(0, 100, 0.10, at * 1.000_001), Standing::TooRare);
     assert_eq!(standing(0, 100, 0.10, at * 0.999_999), Standing::Unsure);
+    // At the level exactly, the call is made.
+    let chance = chance(0, 100, TOLERANCE * 0.10);
+    let certainty = chance * f64::from(LOOKS);
+    assert_eq!(certainty / f64::from(LOOKS), chance);
+    assert_eq!(standing(0, 100, 0.10, certainty), Standing::TooRare);
 }
 
 /// How many runs ended each way.
@@ -173,6 +180,9 @@ fn no_tries_tell_nothing() {
     let mut judge = Judge::new(1e-9);
     let verdict = judge.look(&labels(&[("any", 10.0)], &[]), 0);
     assert_eq!(verdict, Verdict::default());
+    assert!(judge.enough.is_empty());
+    let verdict = judge.look(&labels(&[("any", 10.0)], &[("any", 0)]), 400);
+    assert_eq!(verdict.too_rare, ["any"]);
 }
 
 #[test]
@@ -198,6 +208,7 @@ fn an_unsure_label_leans_the_way_its_share_is_and_says_how_sure() {
     assert!(!over.leans_short);
     assert_eq!(over.leans(), Leans::Enough);
     let near = unsure("near", 9, 100, 10.0);
+    assert!(!near.leans_short);
     assert_eq!(near.chance, 1.0);
     assert_eq!(near.leans(), Leans::Neither);
     // At exactly even odds it still leans.

@@ -5,18 +5,9 @@
 /// A share as a percentage to three figures, rounded half up from the share's exact value, with no
 /// trailing zeros: 0.029513 is `2.95`, 0.1 is `10`, as Java's `BigDecimal` rounds it.
 pub(crate) fn exact(share: f64) -> String {
-    let percent = share * 100.0;
-    if percent <= 0.0 {
-        return "0".to_string();
-    }
     // Thirty places past the first digit fit in a u128, and are far more than a double's own.
-    let (digits, power) = scientific(&format!("{percent:.30e}"));
-    let (mut kept, mut power) = (half_up(digits, 28), power);
-    if kept == 1_000 {
-        kept = 100;
-        power += 1;
-    }
-    plain(kept, power - 2)
+    let (digits, power) = scientific(&format!("{:.30e}", share * 100.0));
+    plain(half_up(digits, 28), power - 2)
 }
 
 /// A percentage to one place, `71.0`, rounded half up from its shortest form, as Java's `%.1f`
@@ -79,31 +70,20 @@ fn half_up(digits: u128, dropped: u32) -> u128 {
 fn shifted(digits: u128, power: i32) -> u128 {
     match u32::try_from(power) {
         Ok(power) => digits * 10_u128.pow(power),
-        Err(_) if power < -38 => 0,
-        Err(_) => half_up(digits, power.unsigned_abs()),
+        // Ten to the 38th is the most a u128 holds, and past any shortest form's digits.
+        Err(_) => half_up(digits, power.unsigned_abs().min(38)),
     }
 }
 
 /// `kept` times ten to the `power`, written plainly with no trailing zeros: `2.95`, `10`, `0.002`.
 fn plain(kept: u128, power: i32) -> String {
-    let digits = kept.to_string();
-    let length = digits.len() as i32;
-    if power >= 0 {
-        return format!("{digits}{}", "0".repeat(power as usize));
-    }
-    let point = length + power;
-    let (whole, fraction) = if point > 0 {
-        let (whole, fraction) = digits.split_at(point as usize);
-        (whole.to_string(), fraction.to_string())
-    } else {
-        (
-            "0".to_string(),
-            format!("{}{digits}", "0".repeat((-point) as usize)),
-        )
-    };
+    let places = usize::try_from(-power).unwrap_or(0);
+    let zeros = usize::try_from(power).unwrap_or(0);
+    let digits = format!("{kept:0>width$}{}", "0".repeat(zeros), width = places + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - places);
     let fraction = fraction.trim_end_matches('0');
     if fraction.is_empty() {
-        whole
+        whole.to_string()
     } else {
         format!("{whole}.{fraction}")
     }
@@ -175,5 +155,8 @@ mod tests {
         assert_eq!(shifted(15, -1), 2);
         assert_eq!(shifted(14, -1), 1);
         assert_eq!(shifted(15, -40), 0);
+        assert_eq!(plain(0, -2), "0");
+        assert_eq!(plain(25, -3), "0.025");
+        assert_eq!(plain(7, 0), "7");
     }
 }

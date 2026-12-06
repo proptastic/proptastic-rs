@@ -244,6 +244,47 @@ fn a_share_unsure_at_the_tries_asked_for_draws_no_more_with_no_tries() {
 }
 
 #[test]
+fn a_share_surely_too_rare_fails_at_once_though_another_is_unsure() {
+    let dir = scratch();
+    let tries = Cell::new(0);
+    let ended = for_all(booleans()).seed(0x5eed).run(
+        settings(&dir, &[("PROPTASTIC_CERTAINTY", "0.05")]),
+        |_| {
+            tries.set(tries.get() + 1);
+            require(50, true, "always");
+            require(20, tries.get() % 11 == 0, "one in eleven");
+            require(10, false, "never");
+        },
+    );
+    assert_eq!(tries.get(), 100);
+    let failure = ended.unwrap_err();
+    // "never" is surely too rare at 100 tries, so the run draws no more for the label still unsure.
+    assert!(
+        failure.contains(
+            " covered too little in 100 tries (seed 0x5eed)\n  too rare: \"never\" in 0 of 100 \
+             tries (0%), needs 10%\n"
+        ),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_failure_while_drawing_more_for_a_share_fails_the_property() {
+    let dir = scratch();
+    let tries = Cell::new(0);
+    let ended = for_all(booleans())
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |_| {
+            tries.set(tries.get() + 1);
+            require(10, tries.get() % 11 == 0, "one in eleven");
+            assert!(tries.get() != 150, "try 150");
+        });
+    let failure = ended.unwrap_err();
+    assert!(failure.starts_with("try 150\n\n"), "{failure}");
+    assert!(failure.contains(" failed after 150 tries "), "{failure}");
+}
+
+#[test]
 fn every_label_counts_the_tries_that_ran_and_a_pass_records_them() {
     let dir = scratch();
     let ended = for_all(0..=9_u32)
@@ -251,13 +292,16 @@ fn every_label_counts_the_tries_that_ran_and_a_pass_records_them() {
         .tries(50)
         .run(settings(&dir, &[]), |digit| {
             classify(digit == 0, "zero");
+            classify(digit == 9, "nine");
             assume(digit != 9);
             classify(digit % 2 == 0, "even");
         });
     assert_eq!(ended, Ok(()));
     let passed = passed(&dir);
     let statistics = passed.statistics;
-    assert_eq!(statistics.len(), 2);
+    // A discarded try isn't counted, so "nine" never held on one that was.
+    assert_eq!(statistics.len(), 3);
+    assert_eq!(statistics["nine"], 0);
     let (zero, even) = (statistics["zero"], statistics["even"]);
     assert!(zero > 0 && even > zero && even < 50, "{zero} {even}");
     assert!(passed.discarded > 0);
@@ -439,6 +483,38 @@ fn corpus_entries_and_examples_aren_t_health_checked() {
             assume(number % 64 == 0);
         });
     assert_eq!((seen.get(), ended), (200, Ok(())));
+}
+
+/// A number, one choice up to 99.
+struct Hundred;
+
+impl Domain<u64> for Hundred {
+    fn draw(&self, source: &mut Source) -> u64 {
+        source.choice(99)
+    }
+}
+
+#[test]
+fn corpus_entries_aren_t_health_checked() {
+    // Ninety entries, each discarded, run first: were they counted, the window's first 100 draws
+    // would be nine tenths discarded.
+    let dir = scratch();
+    let kept = corpus::dir(&dir.join("corpus"), &id());
+    let shape = std::any::type_name::<Hundred>();
+    for number in 0..90 {
+        let choices = Choices::parse(&format!("{number}/99")).unwrap();
+        corpus::add(&kept, &choices, "", &corpus::fingerprint(shape)).unwrap();
+    }
+    let corpus = dir.join("corpus").display().to_string();
+    let seen = Cell::new(0);
+    let ended = for_all(Hundred).seed(0x5eed).run(
+        settings(&dir, &[("PROPTASTIC_CORPUS", &corpus)]),
+        |_| {
+            seen.set(seen.get() + 1);
+            assume(seen.get() > 90);
+        },
+    );
+    assert_eq!((seen.get(), ended), (190, Ok(())));
 }
 
 /// A digit, one choice up to 9, drawn in 1.1 seconds the first time.
