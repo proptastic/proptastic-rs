@@ -164,3 +164,33 @@ ignores:
     code: '.filter(|(thread, hand)| Some(*thread) != stuck && hand.back(wait))'
     reason: 'Differs only in how long a stuck schedule waits for its stuck thread before leaving it: a thread stuck past the 10 seconds stays stuck past 10 more, and one back in time would only be kept for the next schedule, which can''t change what any schedule does.'
     kind: equivalent
+  - id: md185d41e
+    at: 'threads::linearizer::Linearizer<''a, S>::may_go_next, line 131'
+    change: '`>` becomes `>=`'
+    code: '(0..self.calls.len()).all(|other| done & (1 << other) != 0 || self.calls[other].end > start)'
+    reason: 'Differs only when one step''s start or end is the same tick as another''s, and the schedule''s clock moves on at each start and end, so no two are the same.'
+    kind: unreachable
+  - id: ma5a9e785
+    at: 'threads::noorder::overlap, line 228'
+    change: '`<` becomes `<=`'
+    code: 'calls[outer].start < calls[inner].start && calls[inner].end < calls[outer].end'
+    reason: 'Differs only when one step''s start or end is the same tick as another''s, and the schedule''s clock moves on at each start and end, so no two are the same.'
+    kind: unreachable
+  - id: m5bb002e6
+    at: 'threads::noorder::overlap, line 228'
+    change: '`<` becomes `<=`'
+    code: 'calls[outer].start < calls[inner].start && calls[inner].end < calls[outer].end'
+    reason: 'Differs only when one step''s start or end is the same tick as another''s, and the schedule''s clock moves on at each start and end, so no two are the same.'
+    kind: unreachable
+  - id: ma11adb2d
+    at: 'threads::noorder::overlap, line 231'
+    change: '`<` becomes `<=`'
+    code: 'calls[first].start < calls[second].start && calls[second].start < calls[first].end'
+    reason: 'Differs only when one step''s start or end is the same tick as another''s, and the schedule''s clock moves on at each start and end, so no two are the same.'
+    kind: unreachable
+  - id: m9845796e
+    at: 'threads::Threads<S>::judge, line 278'
+    change: '`checked.insert(linearizer.history())` is always true'
+    code: 'if checked.insert(linearizer.history()) {'
+    reason: 'Differs only in searching a history a run has already found to fit again: the search is deterministic, so it fits again, and only the time differs.'
+    kind: equivalent

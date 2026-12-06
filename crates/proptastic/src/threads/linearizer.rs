@@ -398,6 +398,22 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_longer_order_found_later_is_closer() {
+        let steps = adds();
+        let run = run(&steps, 3);
+        let calls = [call(0, (0, 5), 5), call(1, (1, 4), 1), call(2, (2, 3), 3)];
+        let state = left(3);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        let closest = Closest {
+            fitted: vec!["add() → 1".into()],
+            call: Some(0),
+            got: "2".into(),
+            invariant: None,
+        };
+        assert_eq!(linearizer.check(), Ok(Some(closest)));
+    }
+
+    #[test]
     fn a_step_that_returned_before_another_started_goes_first() {
         let steps = adds();
         let run = run(&steps, 2);

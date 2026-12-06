@@ -497,7 +497,11 @@ mod tests {
         assert_eq!(listed(&orders, 1, 12), ["ab, then cd"]);
         assert_eq!(listed(&orders, 1, 11), ["ab, then cd"]);
         assert_eq!(listed(&orders, 1, 10), ["ab,", "  then cd"]);
+        let padded = [tried(&["a"], "x", false), tried(&["bbb"], "y", false)];
+        assert_eq!(listed(&padded, 2, 11), ["a,   then x", "bbb, then y"]);
+        assert_eq!(listed(&padded, 2, 10), ["a, then x", "bbb,", "  then y"]);
         let row = pieces(&tried(&["ab", "cd"], "ef", false));
+        assert_eq!(broken(&row, 12), ["ab, then cd,", "  then ef"]);
         assert_eq!(broken(&row, 16), ["ab, then cd,", "  then ef"]);
         assert_eq!(broken(&row, 15), ["ab, then cd,", "  then ef"]);
         assert_eq!(broken(&row, 11), ["ab,", "  then cd,", "  then ef"]);
