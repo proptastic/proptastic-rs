@@ -2,6 +2,10 @@
 //! property a run has started since the directory was made, the newest run of each, in order of
 //! `id` (decision 29). No host can tell a property from a plain test, so this is how the CLI knows
 //! which tests are properties, and where each `forAll` is (`at`).
+//!
+//! The Rust library records each property as it starts with [`record`]: one property a line, in
+//! order of `id`, each replacing the line its `id` had. Processes running at once, as nextest runs
+//! them, and libtest's threads, take turns under a lock on `properties.lock` beside it.
 
 use std::path::Path;
 
@@ -11,6 +15,9 @@ use crate::Error;
 
 /// The manifest's file name, in proptastic's directory.
 pub const FILE: &str = "properties.json";
+
+/// The lock writers take turns under, in proptastic's directory.
+pub const LOCK: &str = "properties.lock";
 
 /// The format and its major version.
 pub const SCHEMA: &str = "proptastic.manifest/v1";
@@ -112,6 +119,54 @@ pub fn read(dir: &Path) -> Result<Option<Manifest>, Error> {
         .map_err(|problem| Error::new(&file, problem))
 }
 
+/// Records `property` in the manifest in proptastic's directory `dir`, written by `edition`: in its
+/// place in order of `id`, over the line its `id` had, the rest kept as they were. A manifest that
+/// can't be read as one is written afresh. Writers take turns under [`LOCK`].
+pub fn record(dir: &Path, edition: Edition, property: &Property) -> Result<(), Error> {
+    record_taking(dir, edition, property, crate::lock::Lock::take)
+}
+
+/// [`record`], its turn taken by `take`.
+fn record_taking(
+    dir: &Path,
+    edition: Edition,
+    property: &Property,
+    take: impl Fn(&Path) -> Result<crate::lock::Lock, Error>,
+) -> Result<(), Error> {
+    crate::folder::create_dir_all(dir).map_err(|error| Error::new(dir, error.to_string()))?;
+    let _turn = take(&dir.join(LOCK))?;
+    let file = dir.join(FILE);
+    let kept = crate::read_if_there(&file)?.and_then(|text| parse(&text).ok());
+    let mut properties = kept.map_or_else(Vec::new, |manifest| manifest.properties);
+    properties.retain(|other| other.id != property.id);
+    properties.push(property.clone());
+    properties.sort_by(|a, b| a.id.cmp(&b.id));
+    let manifest = Manifest {
+        schema: SCHEMA.to_string(),
+        edition,
+        properties,
+    };
+    crate::replace(&file, &text(&manifest))
+}
+
+/// A manifest's text as the libraries write it: the schema and the edition, then each property on
+/// a line of its own, its fields in the contract's order.
+pub fn text(manifest: &Manifest) -> String {
+    let lines: Vec<String> = manifest.properties.iter().map(json).collect();
+    format!(
+        "{{\"schema\":{},\"edition\":{},\"properties\":[\n{}\n]}}\n",
+        json(&manifest.schema),
+        json(&manifest.edition),
+        lines.join(",\n")
+    )
+}
+
+/// `value` as JSON. serde_json fails only on a map whose keys aren't text, and nothing written here
+/// is a map.
+fn json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
 /// A manifest's text.
 pub fn parse(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest = serde_json::from_str(text)
@@ -128,6 +183,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const ONE: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","properties":[
 {"id":"sort::keeps_size","class":"sort","method":"keeps_size","signature":"keeps_size","key":"id.size","domains":"vecs(u8)","seed":"0x1","seeded":"chain","tries":0,"budget":"2s","profile":"nightly","at":null,"later":true}
@@ -158,6 +214,128 @@ mod tests {
                 .starts_with("isn't a manifest proptastic can read: ")
         );
         assert!(parse(&ONE.replace("\"chain\"", "\"guessed\"")).is_err());
+    }
+
+    fn property(id: &str) -> Property {
+        let mut property = parse(ONE).unwrap().properties.remove(0);
+        property.id = id.to_string();
+        property
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "proptastic-recording-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_manifest_is_written_a_property_a_line_as_it_is_read() {
+        let manifest = Manifest {
+            schema: SCHEMA.into(),
+            edition: Edition::Rust,
+            properties: vec![property("a::b"), property("a::c")],
+        };
+        let text = text(&manifest);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[0],
+            r#"{"schema":"proptastic.manifest/v1","edition":"rust","properties":["#
+        );
+        assert!(lines[1].starts_with(r#"{"id":"a::b","class":"sort","method":"#));
+        assert!(lines[1].ends_with(r#""at":null},"#), "{}", lines[1]);
+        assert!(lines[2].ends_with("null}"), "{}", lines[2]);
+        assert_eq!(lines[3..], ["]}"]);
+        assert!(text.ends_with("]}\n"));
+        assert_eq!(parse(&text).unwrap(), manifest);
+    }
+
+    #[test]
+    fn recording_a_property_puts_it_in_order_over_its_line() {
+        let dir = scratch("order");
+        record(&dir, Edition::Rust, &property("b")).unwrap();
+        record(&dir, Edition::Rust, &property("a")).unwrap();
+        assert_eq!(read_ids(&dir), ["a", "b"]);
+        let mut again = property("b");
+        again.seed = "0x2".into();
+        record(&dir, Edition::Rust, &again).unwrap();
+        let read = read(&dir).unwrap().unwrap();
+        let ids: Vec<&str> = read.properties.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+        assert_eq!(read.property("b").unwrap().seed, "0x2");
+        assert!(!dir.join(LOCK).exists());
+        std::fs::write(dir.join(FILE), "not a manifest").unwrap();
+        record(&dir, Edition::Rust, &property("c")).unwrap();
+        assert_eq!(read_ids(&dir), ["c"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn read_ids(dir: &Path) -> Vec<String> {
+        let manifest = read(dir).unwrap().unwrap();
+        manifest.properties.into_iter().map(|p| p.id).collect()
+    }
+
+    /// Records five properties of `thread`'s own.
+    fn record_five(dir: &Path, thread: usize) {
+        for each in 0..5 {
+            let id = format!("t{thread}::p{each}");
+            record(dir, Edition::Rust, &property(&id)).unwrap();
+        }
+    }
+
+    #[test]
+    fn threads_recording_at_once_each_keep_their_line() {
+        let dir = scratch("threads");
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let dir = dir.clone();
+                std::thread::spawn(move || record_five(&dir, thread))
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(read_ids(&dir).len(), 40);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_whose_turn_never_comes_is_an_error() {
+        let dir = scratch("no-turn");
+        std::fs::create_dir_all(&dir).unwrap();
+        let _held = crate::lock::Lock::take(&dir.join(LOCK)).unwrap();
+        let impatient = |file: &Path| {
+            let (stale, patience) = (Duration::from_secs(60), Duration::from_millis(10));
+            crate::lock::Lock::take_within(file, stale, patience)
+        };
+        let error = record_taking(&dir, Edition::Rust, &property("a"), impatient).unwrap_err();
+        assert_eq!(error.file, dir.join(LOCK));
+        assert!(!dir.join(FILE).exists());
+        drop(_held);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_that_can_t_be_written_is_an_error() {
+        let dir = scratch("unwritten");
+        std::fs::write(&dir, "a file where the directory should be").unwrap();
+        assert_eq!(
+            record(&dir, Edition::Rust, &property("a"))
+                .unwrap_err()
+                .file,
+            dir
+        );
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::create_dir_all(dir.join(FILE)).unwrap();
+        assert_eq!(
+            record(&dir, Edition::Rust, &property("a"))
+                .unwrap_err()
+                .file,
+            dir.join(FILE)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

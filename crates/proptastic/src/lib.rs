@@ -30,12 +30,21 @@
 //! The environment steers a run, never the code's settings alone: `PROPTASTIC_SEED=0x…` replays
 //! one (a `.seed(…)` in the code wins over it), `PROPTASTIC_TRIES` sets every property's tries,
 //! and a blank variable counts as not set.
+//!
+//! Each property leaves files for the `proptastic` command and for its next run, in
+//! `target/proptastic` in the workspace's target directory, or `PROPTASTIC_DIR`: its line in
+//! `properties.json`, its last event, and the input that failed, replayed first next time. Inputs
+//! worth trying first are kept in `.proptastic/corpus/` beside the package, which is meant to be
+//! committed.
 
 mod attempt;
 mod domain;
 pub mod domains;
+mod files;
 mod identity;
+mod place;
 mod property;
+mod run;
 mod settings;
 mod source;
 

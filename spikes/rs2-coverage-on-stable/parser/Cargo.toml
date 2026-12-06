@@ -1,0 +1,11 @@
+[package]
+name = "parser"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+# A user's crate under test: the callbacks reach its test binaries only through a dev-dependency,
+# as `proptastic-probes` would through `proptastic`.
+[dev-dependencies]
+probes = { path = "../probes" }

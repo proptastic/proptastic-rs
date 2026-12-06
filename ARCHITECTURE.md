@@ -11,7 +11,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
-| `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
+| `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core; domains, shrinking and the rest as their slices land |
@@ -113,9 +113,21 @@ rev here.
 `proptastic` is what users add to their tests: a property is a chain in a plain `#[test]`,
 `for_all(domain)…check(|x| …)`, run there and then. Its modules:
 
-- `property`: the chain, and the run it makes: the examples first, uncounted (decision 5), then
-  the random tries, each drawn from a stream mixed from the seed and the test function's name
-  (decision 12), and the failure's text, the assertion's message and the header (decision 13).
+- `property`: the chain, and the order its run takes, as Java's: stale corpus entries re-keyed,
+  the examples, the saved counterexample, the manifest's line, mutastic's record, the tries.
+- `run`: the run itself: the examples first, uncounted (decision 5); the counterexample the last
+  run saved, which fails again or goes; the corpus entries, counted among the tries but in the
+  `pr` profile or a replay; then the random tries, each drawn from a stream mixed from the seed and
+  the test function's name (decision 12), a draw an entry already ran skipped; and the failure's
+  text, the assertion's message and the header (decision 13). A failure saves its input, adds it
+  to the corpus when `PROPTASTIC_CORPUS_RECORD` says, and writes its event; a pass writes its own,
+  with `howSure` (decision 61).
+- `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
+  `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
+  replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
+  process.
+- `place`: proptastic's directory, `PROPTASTIC_DIR`, else `target/proptastic` in the workspace's
+  target directory, found from `CARGO_TARGET_DIR` or the test binary's path (E4).
 - `identity`: which test the property runs in, from the name libtest gives the test's thread
   (`path::name`), or the property's own `.id(…)` where there's none; `at` from `for_all`'s
   `#[track_caller]` (E2).
@@ -139,15 +151,19 @@ rev here.
 
 ## The files a run leaves
 
-`proptastic-files` reads what the library writes, and starts no process. The manifest, the
-events and the counterexamples are in proptastic's directory in the build's output, which
-`proptastic-hosts` will find; the corpus and the proposals are under the project. Each reader
-takes the directory it reads.
+`proptastic-files` reads what the library writes, writes it for the Rust library, and starts no
+process. The manifest, the events and the counterexamples are in proptastic's directory in the
+build's output, which `proptastic-hosts` will find; the corpus and the proposals are under the
+project. Each reader and writer takes the directory it reads or writes. A writer writes a whole
+file beside the old one and moves it into place, so a reader never sees half of one.
 
 - `manifest`: `properties.json`, every property a run started, and where its `forAll` is (`at`).
+  `record` puts a property's line in its place, test processes taking turns under `lock`'s lock
+  file: made with `create_new`, removed when dropped, and taken from a dead process by age, as
+  std's `File::lock` is past the library's MSRV.
 - `events`: each property's last event, `events/<name>.json`. An event is the CLI's run's when
   it started at or after the CLI started the host (`Event::started_since`), never by a file's
-  time.
+  time. `write` writes one, `Event::line` as its line.
 - `name`: the name of every file and folder named after a property, an event's, a
   counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
   (decision 90): safe on every system, and no other property's.
@@ -156,11 +172,14 @@ takes the directory it reads.
   An id is made once and kept (decision 67), so it's trusted, never worked out again from a
   property that may have been renamed; `id::compute` gives decision 52's id for a file that has
   none, from its `choices=` text as written. A file with a `format=` line or a malformed `id=` is
-  refused.
+  refused. `save` is the one place ids are made: saving the same choices again keeps the id.
 - `choices`: the choices' text, to the contract's grammar: read exactly, refused otherwise, and
   written with every bound.
 - `corpus`: each property's directory, its entries in the library's order, their hashes, and the
-  domains' fingerprint that marks one stale.
+  domains' fingerprint that marks one stale; `describe`, `add` and `rekey` keep it, and
+  `measured` writes mutastic's record of which entry caught which mutant.
+- `folder`: the project's `.proptastic/`, given its `.gitignore` the first time the CLI or the
+  library makes it (decision 97).
 - `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape, read leniently and
   written as `proptastic.proposals/v1` says (decision 68).
 
@@ -168,8 +187,9 @@ Within v1 the events and the manifest only gain fields, so the readers ignore a 
 know, and an event with a reason they don't know is `Event::Other`. The tests are stricter:
 `tests/schemas.rs` keeps a copy of each schema, checked against the pinned contract's SHA-256,
 closes every object in it, and reads every fixture through the crate and back to the same JSON;
-what the proposals' writer writes is the closed proposals schema's.
-`tests/java.rs` reads files the Java library wrote.
+what the proposals' writer writes is the closed proposals schema's, and what the library writes,
+in `proptastic`'s `tests/files.rs`, the closed events and manifest schemas'. `tests/java.rs` reads
+files the Java library wrote, and `tests/store.rs` saves each golden id and corpus name.
 
 ## The contract
 

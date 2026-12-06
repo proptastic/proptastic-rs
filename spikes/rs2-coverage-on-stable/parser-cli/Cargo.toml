@@ -1,0 +1,11 @@
+# A binary in the same workspace that uses the instrumented parser but not the probes, as a user's
+# own `main` would.
+[package]
+name = "parser-cli"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+parser = { path = "../parser" }
