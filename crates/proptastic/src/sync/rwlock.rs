@@ -348,4 +348,31 @@ mod tests {
         });
         assert_eq!(written[1], format!("poisons the write lock of {name}"));
     }
+
+    #[test]
+    fn on_a_schedule_a_try_std_refuses_lets_go_of_what_the_schedule_gave() {
+        let books = RwLock::new(0);
+        let name = books.ident.name();
+        let outside = books.write().unwrap();
+        let (ran, _, events) = alone(|| {
+            let read = matches!(books.try_read(), Err(TryLockError::WouldBlock));
+            let written = matches!(books.try_write(), Err(TryLockError::WouldBlock));
+            (read, written)
+        });
+        drop(outside);
+        assert_eq!(ran.ok(), Some((true, true)));
+        let (read, write) = (
+            format!("the read lock of {name}"),
+            format!("the write lock of {name}"),
+        );
+        assert_eq!(
+            events,
+            [
+                format!("locks {read}"),
+                format!("unlocks {read}"),
+                format!("locks {write}"),
+                format!("unlocks {write}"),
+            ]
+        );
+    }
 }

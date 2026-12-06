@@ -3,7 +3,7 @@
 use std::fmt::{self, Debug};
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
-use std::sync::{LockResult, PoisonError, TryLockError, TryLockResult};
+use std::sync::{LockResult, PoisonError};
 
 use crate::threads::locks::View;
 use crate::threads::points::{self, Ident};
@@ -48,23 +48,6 @@ impl<T: ?Sized> Mutex<T> {
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
         points::lock(&self.ident, View::Whole);
         self.guarded(self.data.lock())
-    }
-
-    /// Takes the lock if no thread holds it, without waiting. On a schedule, a point first.
-    pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, T>> {
-        if points::try_lock(&self.ident, View::Whole) == Some(false) {
-            return Err(TryLockError::WouldBlock);
-        }
-        match self.data.try_lock() {
-            Ok(guard) => Ok(self.guard(guard)),
-            Err(TryLockError::Poisoned(poisoned)) => Err(TryLockError::Poisoned(PoisonError::new(
-                self.guard(poisoned.into_inner()),
-            ))),
-            Err(TryLockError::WouldBlock) => {
-                points::unlock(&self.ident, View::Whole);
-                Err(TryLockError::WouldBlock)
-            }
-        }
     }
 
     /// Whether a thread panicked holding it.
@@ -178,10 +161,8 @@ mod tests {
         *held = ();
         assert_eq!(format!("{held:?}"), "()");
         assert!(account.data.try_lock().is_err());
-        assert!(matches!(account.try_lock(), Err(TryLockError::WouldBlock)));
         drop(held);
         assert!(account.data.try_lock().is_ok());
-        assert!(account.try_lock().is_ok());
     }
 
     #[test]
@@ -189,7 +170,7 @@ mod tests {
         let mut count = Mutex::new(1);
         *count.lock().unwrap() += 1;
         *count.get_mut().unwrap() += 1;
-        assert_eq!(*count.try_lock().unwrap(), 3);
+        assert_eq!(*count.lock().unwrap(), 3);
         assert_eq!(count.into_inner().unwrap(), 3);
         assert_eq!(*Mutex::<u8>::default().lock().unwrap(), 0);
         assert_eq!(*Mutex::from(7).lock().unwrap(), 7);
@@ -230,10 +211,6 @@ mod tests {
         assert!(account.is_poisoned());
         let poisoned = account.lock().unwrap_err();
         assert_eq!(*poisoned.into_inner(), 5);
-        let Err(TryLockError::Poisoned(poisoned)) = account.try_lock() else {
-            panic!("poisoned");
-        };
-        assert_eq!(*poisoned.into_inner(), 5);
         assert!(account.get_mut().is_err());
         account.clear_poison();
         assert!(!account.is_poisoned());
@@ -243,41 +220,9 @@ mod tests {
     #[test]
     fn on_a_schedule_taking_it_is_a_point_and_held_until_let_go() {
         let account = lock("account");
-        let (ran, said, events) = alone(|| {
-            let held = account.lock().unwrap();
-            let again = matches!(account.try_lock(), Err(TryLockError::WouldBlock));
-            drop(held);
-            let tried = account.try_lock().is_ok();
-            (again, tried)
-        });
-        assert_eq!(ran.ok(), Some((true, true)));
-        assert_eq!(
-            said,
-            [
-                "takes \"account\"",
-                "tries to take \"account\"",
-                "tries to take \"account\""
-            ]
-        );
-        assert_eq!(
-            events,
-            [
-                "locks \"account\"",
-                "unlocks \"account\"",
-                "locks \"account\"",
-                "unlocks \"account\""
-            ]
-        );
-    }
-
-    #[test]
-    fn on_a_schedule_a_try_std_refuses_lets_go_of_what_the_schedule_gave() {
-        let account = lock("account");
-        let outside = account.lock().unwrap();
-        let (ran, _, events) =
-            alone(|| matches!(account.try_lock(), Err(TryLockError::WouldBlock)));
-        drop(outside);
-        assert_eq!(ran.ok(), Some(true));
+        let (ran, said, events) = alone(|| drop(account.lock().unwrap()));
+        assert!(ran.is_ok());
+        assert_eq!(said, ["takes \"account\""]);
         assert_eq!(events, ["locks \"account\"", "unlocks \"account\""]);
     }
 

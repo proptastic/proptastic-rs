@@ -103,7 +103,10 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "handles (decision 105), planned with the step builder (E12)",
     ),
     ("Model", "models, RL17 (E15)"),
-    ("Points", "switch points, RL16 (R13)"),
+    (
+        "Points",
+        "R13: `proptastic::sync`'s types call the crate's own points, as no rewriter outside it does",
+    ),
     ("Probes", "coverage probes, RL19 (R14)"),
     ("Serial", "the `serials` feature, PD7 (E24)"),
     ("Spec", "TLA+ specs, RL18 (E18)"),
@@ -219,6 +222,169 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R3"),
         "`Form::text`, a literal a hand-written `SourceForm` writes",
     ),
+    (
+        "call_once",
+        Some("R13"),
+        "`Once::call_once`, std's, a point on a schedule",
+    ),
+    (
+        "call_once_force",
+        Some("R13"),
+        "`Once::call_once_force`, std's, a point on a schedule",
+    ),
+    (
+        "clear_poison",
+        Some("R13"),
+        "std's `clear_poison` on `Mutex` and `RwLock`",
+    ),
+    (
+        "compare_exchange",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "compare_exchange_weak",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fence",
+        Some("R13"),
+        "`atomic::fence`, std's, a point on a schedule",
+    ),
+    (
+        "fetch_add",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_and",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_max",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_min",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_nand",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_not",
+        Some("R13"),
+        "`AtomicBool::fetch_not`, std's, a point on a schedule",
+    ),
+    (
+        "fetch_or",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_sub",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_update",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "fetch_xor",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "get_mut",
+        Some("R13"),
+        "std's, on the locks and atomics, through the only reference",
+    ),
+    ("into_inner", Some("R13"), "std's, on the locks and atomics"),
+    ("is_completed", Some("R13"), "`Once::is_completed`, std's"),
+    (
+        "is_poisoned",
+        Some("R13"),
+        "std's `is_poisoned` on `Mutex` and `RwLock`",
+    ),
+    (
+        "load",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "new",
+        Some("R13"),
+        "std's constructors, each naming what it makes by its place",
+    ),
+    (
+        "notify_all",
+        Some("R13"),
+        "`Condvar::notify_all`, std's, a point on a schedule",
+    ),
+    (
+        "notify_one",
+        Some("R13"),
+        "`Condvar::notify_one`, std's, a point on a schedule",
+    ),
+    (
+        "read",
+        Some("R13"),
+        "`RwLock::read`, std's, a point on a schedule",
+    ),
+    (
+        "store",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "swap",
+        Some("R13"),
+        "an atomic's, std's, a point on a schedule",
+    ),
+    (
+        "timed_out",
+        Some("R13"),
+        "`WaitTimeoutResult::timed_out`, std's",
+    ),
+    (
+        "try_read",
+        Some("R13"),
+        "`RwLock::try_read`, std's, a point on a schedule",
+    ),
+    (
+        "try_write",
+        Some("R13"),
+        "`RwLock::try_write`, std's, a point on a schedule",
+    ),
+    (
+        "wait",
+        Some("R13"),
+        "`Condvar::wait`, std's, letting its lock go on a schedule",
+    ),
+    (
+        "wait_timeout",
+        Some("R13"),
+        "`Condvar::wait_timeout`, std's, timed out on a schedule when no thread can go on",
+    ),
+    (
+        "wait_timeout_while",
+        Some("R13"),
+        "`Condvar::wait_timeout_while`, std's",
+    ),
+    ("wait_while", Some("R13"), "`Condvar::wait_while`, std's"),
+    (
+        "write",
+        Some("R13"),
+        "`RwLock::write`, std's, a point on a schedule",
+    ),
     // Types beside the domains'.
     (
         "ByType",
@@ -280,6 +446,62 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("E13"),
         "the domain `.threads(n)` draws threads of steps from",
     ),
+    (
+        "Arc",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
+    (
+        "Condvar",
+        Some("R13"),
+        "std's, swapped in by `cfg(proptastic)`",
+    ),
+    (
+        "LockResult",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
+    (
+        "Once",
+        Some("R13"),
+        "std's, swapped in by `cfg(proptastic)`",
+    ),
+    (
+        "PoisonError",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
+    (
+        "RwLock",
+        Some("R13"),
+        "std's, swapped in by `cfg(proptastic)`",
+    ),
+    ("RwLockReadGuard", Some("R13"), "what `RwLock::read` holds"),
+    (
+        "RwLockWriteGuard",
+        Some("R13"),
+        "what `RwLock::write` holds",
+    ),
+    (
+        "TryLockError",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
+    (
+        "TryLockResult",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
+    (
+        "WaitTimeoutResult",
+        Some("R13"),
+        "what a timed wait gives, as std's can't be made outside std",
+    ),
+    (
+        "Weak",
+        Some("R13"),
+        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
+    ),
     // Modules.
     (
         "alphabets",
@@ -287,9 +509,14 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`alphabets::LOWERCASE`, the named alphabets",
     ),
     (
+        "atomic",
+        Some("R13"),
+        "`proptastic::sync::atomic`, std's atomics swapped in by `cfg(proptastic)`",
+    ),
+    (
         "sync",
-        Some("E14"),
-        "`proptastic::sync::Mutex`, which `lock(name)` returns",
+        Some("R13"),
+        "std's synchronisation, swapped in by `cfg(proptastic)`, and `lock(name)`'s `Mutex`",
     ),
 ];
 
@@ -430,5 +657,13 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R10",
         "src/steps/tests/built.rs#a_trait_s_methods_are_steps_pinned_as_their_own_calls",
+    ),
+    (
+        "E14",
+        "tests/races.rs#a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned",
+    ),
+    (
+        "R13",
+        "src/sync/atomics/tests.rs#on_a_schedule_each_operation_is_a_point_named_by_its_place",
     ),
 ];
