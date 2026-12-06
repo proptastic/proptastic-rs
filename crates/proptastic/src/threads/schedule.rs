@@ -39,6 +39,17 @@ thread_local! {
 /// failure on another thread, a thread stuck elsewhere.
 struct Abandoned;
 
+/// One step as a thread took it: which thread, which of its steps, from 1, when it started and
+/// returned on the schedule's clock, and how it went.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Call {
+    pub thread: usize,
+    pub number: usize,
+    pub start: u32,
+    pub end: u32,
+    pub took: Took,
+}
+
 /// How a schedule ended before every thread was done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Ended {
@@ -60,9 +71,10 @@ pub(crate) enum Ended {
     FirstBroke { number: usize, invariant: usize },
 }
 
-/// What a schedule did: its events, the state the threads left, how it ended if not with every
-/// thread done, the first steps it took, and how many locks it named.
+/// What a schedule did: the steps the threads took, its events, the state they left, how it ended
+/// if not with every thread done, the first steps it took, and how many locks it named.
 pub(crate) struct Scheduled<S> {
+    pub calls: Vec<Call>,
     pub events: Vec<Event>,
     pub state: Arc<S>,
     pub ended: Option<Ended>,
@@ -87,6 +99,9 @@ struct Control {
     /// The locks in the order the schedule met them.
     met: Vec<u64>,
     events: Vec<Event>,
+    calls: Vec<Call>,
+    /// When each step started and returned, in the order things happened.
+    clock: u32,
     /// Every pick made, so a thread that reaches no point for long is seen to be stuck.
     moves: u64,
     paused_at: String,
@@ -124,6 +139,7 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     let (first, ended) = taken_first(steps, run, &state);
     if ended.is_some() {
         let scheduled = Scheduled {
+            calls: Vec::new(),
             events: Vec::new(),
             state,
             ended,
@@ -169,7 +185,7 @@ fn taken_first<S: 'static>(
                 let number = taken.len();
                 return (taken, Some(Ended::FirstFailed { number, failure }));
             }
-            Took::Done | Took::Threw(_) => taken.push(index),
+            Took::Done | Took::Answer(_) | Took::Threw(_) => taken.push(index),
         }
         let broken = steps
             .invariants
@@ -192,6 +208,8 @@ impl Shared {
             names: HashMap::new(),
             met: Vec::new(),
             events: Vec::new(),
+            calls: Vec::new(),
+            clock: 0,
             moves: 0,
             paused_at: String::new(),
             over: false,
@@ -288,6 +306,7 @@ impl Shared {
     fn result<S>(&self, state: Arc<S>, first: Vec<usize>) -> (Scheduled<S>, Explorer) {
         let mut control = self.lock();
         let scheduled = Scheduled {
+            calls: std::mem::take(&mut control.calls),
             events: std::mem::take(&mut control.events),
             state,
             ended: control.ended.take(),
@@ -318,6 +337,12 @@ impl Control {
                 text: format!("paused before it {paused_at}"),
             });
         }
+    }
+
+    /// The clock's time now, which then moves on.
+    fn tick(&mut self) -> u32 {
+        self.clock += 1;
+        self.clock - 1
     }
 
     fn all_done(&self) -> bool {
@@ -408,36 +433,44 @@ impl Worker {
         drop(self.shared.decide(control, Some(self.thread), None));
     }
 
-    /// Its `number`th step; a failure ends the schedule.
+    /// Its `number`th step, timed on the schedule's clock; a failure ends the schedule.
     fn take<S>(&self, number: usize, job: Job<S>, state: &S) {
-        self.shared.lock().events.push(Event::Started {
-            thread: self.thread,
-            number,
-        });
+        let start = {
+            let mut control = self.shared.lock();
+            control.events.push(Event::Started {
+                thread: self.thread,
+                number,
+            });
+            control.tick()
+        };
         let took = job(state);
         let mut control = self.shared.lock();
         if control.over {
             abandon(control);
         }
-        match took {
-            Took::Failed(failure) => {
-                control.end(Some(Ended::Failed {
-                    thread: self.thread,
-                    number,
-                    failure,
-                }));
-                self.shared.turn.notify_all();
-                abandon(control);
-            }
-            took => {
-                if let Some(text) = took.shown() {
-                    control.events.push(Event::Ended {
-                        thread: self.thread,
-                        text,
-                    });
-                }
-            }
+        if let Took::Failed(failure) = took {
+            control.end(Some(Ended::Failed {
+                thread: self.thread,
+                number,
+                failure,
+            }));
+            self.shared.turn.notify_all();
+            abandon(control);
         }
+        if let Some(text) = took.shown() {
+            control.events.push(Event::Ended {
+                thread: self.thread,
+                text,
+            });
+        }
+        let end = control.tick();
+        control.calls.push(Call {
+            thread: self.thread,
+            number,
+            start,
+            end,
+            took,
+        });
     }
 
     /// A point before `at`, which a preemption here names: the schedule says which thread goes on,

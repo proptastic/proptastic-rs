@@ -108,4 +108,4 @@ pub use statistics::{classify, require};
 pub use steps::{Run, Step, Steps, step, steps, steps_of};
 pub use sync::lock;
 pub use targeting::{Score, target};
-pub use threads::{Part, SharedSteps, Threaded, Threads, first, shared_steps, thread};
+pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};

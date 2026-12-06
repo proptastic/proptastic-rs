@@ -393,3 +393,8 @@ fn a_pinned_example_on_threads_tries_every_schedule() {
 fn a_pass_on_threads_says_what_it_searched_and_how_sure() {
     printed_golden("threads::threads_pass", "threads_pass", &[]);
 }
+
+#[test]
+fn answers_no_order_gives_say_what_the_threads_saw_and_the_orders_tried() {
+    golden("threads::race", &[]);
+}

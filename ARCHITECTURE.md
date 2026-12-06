@@ -179,7 +179,12 @@ rev here.
   rest of `proptastic::sync` will. `interleaving` shows what a schedule that went wrong did, a
   column per thread, locks taken and let go with nothing between on one line, and pins it, `[first(
   […]), thread([…]), …]`. A failure's `Played` is one thread's `Trace` or an `Interleaving`; a
-  deadlock, a stuck thread or an invariant keys its bug.
+  deadlock, a stuck thread or an invariant keys its bug. `recorded` is `record(value)`, a slot on
+  the step's thread while it runs; `linearizer` is Wing and Gong's search for an order of a
+  schedule's steps that keeps real time and gives each step its ending one at a time, with Lowe's
+  cache keyed by the state's `PartialEq` when the steps are `.compared()` (the `stateEquality`
+  binding); `noorder` says why none fits (decision 111): what each thread saw, the orders tried,
+  the furthest four lined up, and which steps overlapped.
 - `sync`: `lock(name)`, a `Mutex` that reads as std's, its `lock` a `LockResult`; on a schedule it
   takes and lets go through `threads::points`, a point before each take, and isn't reentrant.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use proptastic::sync::Mutex;
 use proptastic::{
-    Domain, SharedSteps, assume, elements, first, for_all, integers, lock, shared_steps, step,
-    thread,
+    Domain, SharedSteps, assume, elements, first, for_all, integers, lock, record, shared_steps,
+    step, thread,
 };
 
 /// This file, as the failures name it.
@@ -158,4 +158,15 @@ fn threads_pass() {
         ])
         .seed(0x5eed)
         .check();
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn race() {
+    let withdrawals = shared_steps(|| Account::new(100)).step(
+        "withdraw",
+        amounts(),
+        |account: &Account, amount| record(account.withdraw(amount)),
+    );
+    for_all(withdrawals).threads(2).seed(0x90).check();
 }

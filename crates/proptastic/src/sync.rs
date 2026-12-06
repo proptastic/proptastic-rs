@@ -37,6 +37,17 @@ pub fn lock(name: &str) -> Mutex<()> {
     }
 }
 
+/// A lock named `name`, guarding `value`, as proptastic's own tests take one: `Mutex::new` comes
+/// with the rest of `proptastic::sync`, named by its place.
+#[cfg(test)]
+pub(crate) fn lock_of<T>(name: &str, value: T) -> Mutex<T> {
+    Mutex {
+        key: KEYS.fetch_add(1, Ordering::Relaxed),
+        shown: quoted(name),
+        data: std::sync::Mutex::new(value),
+    }
+}
+
 /// A lock proptastic schedules, made by [`lock`], guarding a `T`.
 pub struct Mutex<T> {
     key: u64,
