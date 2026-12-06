@@ -8,6 +8,60 @@ fn a_propertys_header_is_its_class_and_method() {
     );
     assert_eq!(header_of("Outer$Inner#holds(int)"), "Inner#holds");
     assert_eq!(header_of("Plain"), "Plain#");
+    assert_eq!(header_of("a.Sums#add(int, int)"), "Sums#add");
+}
+
+#[test]
+fn a_rust_propertys_header_is_its_module_and_function() {
+    assert_eq!(
+        header_of("bank account::tests::sort_keeps_size"),
+        "tests::sort_keeps_size"
+    );
+    assert_eq!(
+        header_of("bank::transfers a_transfer_keeps_the_total"),
+        "a_transfer_keeps_the_total"
+    );
+}
+
+/// A Rust project at `root`, run from `scope`.
+fn rust_project(root: &Path, scope: &Path) -> Project {
+    let workspace = proptastic_hosts::cargo::Workspace {
+        root: root.to_path_buf(),
+        target: root.join("target"),
+        proptastic: true,
+        packages: Vec::new(),
+    };
+    Project {
+        dir: scope.to_path_buf(),
+        host: Host::Cargo(workspace),
+    }
+}
+
+#[test]
+fn a_rust_propertys_source_is_from_its_workspaces_root() {
+    let root = std::env::temp_dir().join(format!("proptastic-example-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("bank/src")).unwrap();
+    std::fs::write(root.join("bank/src/lib.rs"), "").unwrap();
+    let project = rust_project(&root, &root.join("bank"));
+    let module = Module {
+        dir: root.join("bank"),
+        files: root.join("bank/out"),
+        path: String::new(),
+    };
+    assert_eq!(
+        source(&project, &module, "bank/src/lib.rs"),
+        Some(root.join("bank/src/lib.rs"))
+    );
+    assert_eq!(source(&project, &module, "bank/src/gone.rs"), None);
+    assert_eq!(source(&project, &module, "bank/src"), None);
+    assert_eq!(call(&project), "for_all");
+    let java = Project {
+        dir: root.clone(),
+        host: Host::Maven,
+    };
+    assert_eq!(call(&java), "forAll");
+    assert_eq!(source(&java, &module, "bank/src/lib.rs"), None);
+    std::fs::remove_dir_all(root).ok();
 }
 
 #[test]

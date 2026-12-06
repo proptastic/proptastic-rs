@@ -260,7 +260,7 @@ pub fn not_run_yet(dir: &Path, command: &str) -> Failure {
     let shown = dir.display().to_string();
     Code::EditionNotReleased.with(format!(
         "{shown} is a Rust project that depends on proptastic, and proptastic {command} doesn't \
-         run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+         run on cargo yet: of proptastic's commands, run and example do. To run its properties:\n  \
          proptastic run {}",
         proptastic_hosts::quoted(&shown)
     ))
@@ -543,7 +543,7 @@ mod tests {
             refused.message,
             format!(
                 "{0} is a Rust project that depends on proptastic, and proptastic fuzz doesn't \
-                 run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+                 run on cargo yet: of proptastic's commands, run and example do. To run its properties:\n  \
                  proptastic run {0}",
                 project.dir.display()
             )

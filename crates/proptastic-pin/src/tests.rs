@@ -65,15 +65,26 @@ fn a_chain_it_doesnt_edit_is_refused() {
         insert(example, 1, ".example(2)", "c1"),
         Err(Refused::ExampleSpans(2))
     );
-    for refused in [
-        Refused::NoForAll(None),
-        Refused::NoForAll(Some(String::new())),
-        Refused::SpansLines,
-        Refused::OneLine,
-        Refused::ExampleSpans(2),
-    ] {
-        assert!(!refused.said().is_empty());
-    }
+    assert_eq!(
+        Refused::NoForAll(Some(String::new())).said("for_all"),
+        "that line has no for_all( now: the code moved, or the chain is built elsewhere"
+    );
+    assert_eq!(
+        Refused::SpansLines.said("for_all"),
+        "its for_all(…) call spans more than one line"
+    );
+    assert_eq!(
+        Refused::OneLine.said("forAll"),
+        "its chain doesn't go on to a line of its own after forAll(…)"
+    );
+    assert_eq!(
+        Refused::NoForAll(None).said("forAll"),
+        "the file is shorter than that now"
+    );
+    assert_eq!(
+        Refused::ExampleSpans(2).said("forAll"),
+        "the .example(…) on line 2 spans more than one line"
+    );
 }
 
 #[test]
@@ -85,6 +96,11 @@ fn a_string_with_a_parenthesis_doesnt_close_the_call() {
     );
     let escaped = "forAll(strings().filter(s -> !s.equals(\"\\\")(\")))\n  .check(s -> {});\n";
     assert!(insert(escaped, 1, ".example('a')", "c1").is_ok());
+    let characters = "forAll(chars().filter(c -> c != ')' && c != '\\''))\n  .check(c -> {});\n";
+    assert_eq!(
+        insert(characters, 1, ".example('a')", "c1").map(|p| p.line),
+        Ok(2)
+    );
     let unclosed = "forAll(strings().example(\")\"\n  ).check(s -> {});\n";
     assert_eq!(
         insert(unclosed, 1, ".example(1)", "c1"),

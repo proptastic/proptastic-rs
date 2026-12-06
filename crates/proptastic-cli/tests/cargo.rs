@@ -644,3 +644,163 @@ fn nextest_exits_1_on_a_failure_and_replays_it() {
     );
     holds(&answered(&fixed, 0), "✓ 1 passed (1)");
 }
+
+/// A copy of the fixture, called `name`, in the fixture's target directory, for a case that edits
+/// its sources: its packages take the library by its whole path, as the copy is elsewhere.
+fn copied(name: &str) -> PathBuf {
+    let dir = target().join(name);
+    std::fs::remove_dir_all(&dir).ok();
+    copy(&fixture(), &dir);
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../proptastic");
+    let library = std::fs::canonicalize(library).unwrap();
+    for package in ["bank", "teller"] {
+        let manifest = dir.join(package).join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("../../../../../proptastic", &library.display().to_string());
+        std::fs::write(manifest, text).unwrap();
+    }
+    dir
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// The id of the counterexample the run saved, as `example` lists it.
+fn saved_id(dir: &Path) -> String {
+    let listed = answered(&proptastic(dir, &["example"], &[]), 0);
+    holds(&listed, "tests::a_fee_is_never_more_than_the_amount  0\n");
+    holds(&listed, "pin it: .example(0_i64)\n");
+    let id = listed.split_whitespace().find(|word| word.starts_with('c'));
+    id.unwrap().to_string()
+}
+
+/// The bank's fee property, its chain on two lines, so a pin has a line to go before.
+fn chain_on_two_lines(dir: &Path) -> PathBuf {
+    let lib = dir.join("bank/src/lib.rs");
+    let text = std::fs::read_to_string(&lib).unwrap().replace(
+        "for_all(0..1_000_000_i64).check(",
+        "for_all(0..1_000_000_i64)\n            .check(",
+    );
+    std::fs::write(&lib, text).unwrap();
+    lib
+}
+
+#[test]
+fn example_pins_a_counterexample_in_rust_source_and_takes_it_out() {
+    let _held = afresh();
+    let dir = copied("example-pinned");
+    let broken = [("BANK_BROKEN", "1")];
+    answered(&proptastic(&dir, &["run", "--format=concise"], &broken), 1);
+    let id = saved_id(&dir);
+
+    let one_line = proptastic(&dir, &["example", &id], &[]);
+    answered(&one_line, 1);
+    assert_eq!(
+        text(&one_line.stderr),
+        format!(
+            "proptastic: {id} wasn't pinned, as in bank/src/lib.rs:18, its chain doesn't go on to \
+             a line of its own after for_all(…): proptastic changed nothing. Paste this line into \
+             the chain of tests::a_fee_is_never_more_than_the_amount yourself:\n  \
+             .example(0_i64).via(\"proptastic: {id}\")\n"
+        )
+    );
+
+    let lib = chain_on_two_lines(&dir);
+    let before = std::fs::read_to_string(&lib).unwrap();
+    let pinned = answered(&proptastic(&dir, &["example", &id], &[]), 0);
+    let line = format!("            .example(0_i64).via(\"proptastic: {id}\")\n");
+    let after = std::fs::read_to_string(&lib).unwrap();
+    assert_eq!(
+        after,
+        before.replace(
+            "            .check(|amount|",
+            &format!("{line}            .check(|amount|")
+        )
+    );
+    assert_eq!(
+        pinned,
+        format!(
+            "pinned {id} in bank/src/lib.rs:19, tests::a_fee_is_never_more_than_the_amount:\n  \
+             .example(0_i64).via(\"proptastic: {id}\")\nand cargo test --no-fail-fast -p bank \
+             --lib -- --exact tests::a_fee_is_never_more_than_the_amount passes with it: the fix \
+             is in, and it stays checked first every run.\n\nTo take it out again:\n  proptastic \
+             example {id} --remove\n"
+        )
+    );
+    let left = answered(&proptastic(&dir, &["example"], &[]), 0);
+    holds(&left, "nothing is waiting");
+
+    answered(&proptastic(&dir, &["example", &id, "--remove"], &[]), 0);
+    assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn example_takes_out_a_pin_that_doesnt_compile_and_ci_pins_nothing() {
+    let _held = afresh();
+    let dir = copied("example-uncompiled");
+    answered(
+        &proptastic(&dir, &["run", "--format=concise"], &[("BANK_BROKEN", "1")]),
+        1,
+    );
+    let id = saved_id(&dir);
+    let lib = chain_on_two_lines(&dir);
+    let before = std::fs::read_to_string(&lib).unwrap();
+
+    let in_ci = proptastic(&dir, &["example", &id], &[("CI", "true")]);
+    answered(&in_ci, 1);
+    holds(
+        &text(&in_ci.stderr),
+        "CI is set, and CI doesn't edit source",
+    );
+    let proposing = ["example", &id, "--propose", "--reason=a fee of zero"];
+    answered(&proptastic(&dir, &proposing, &[("CI", "true")]), 0);
+    let proposals = dir.join(".proptastic/proposals.yaml");
+    let proposed = std::fs::read_to_string(&proposals).unwrap();
+    holds(
+        &proposed,
+        "  property: 'bank tests::a_fee_is_never_more_than_the_amount'\n",
+    );
+    holds(&proposed, "  at: 'bank/src/lib.rs:18'\n");
+    holds(&proposed, "  code: 'for_all(0..1_000_000_i64)'\n");
+    std::fs::write(
+        &proposals,
+        proposed.replace(".example(0_i64)", ".example(\"no fee\")"),
+    )
+    .unwrap();
+
+    let accepted = proptastic(&dir, &["example", &id, "--accept"], &[]);
+    answered(&accepted, 1);
+    let said = text(&accepted.stderr);
+    assert!(
+        said.starts_with(&format!(
+            "proptastic: the line pinning {id} in bank/src/lib.rs didn't compile, or the build \
+             failed before the property ran, so it was taken out again. Its last lines:\n"
+        )),
+        "{said}"
+    );
+    holds(
+        &said,
+        "\n  error: could not compile `bank` (lib test) due to 1 previous error\n",
+    );
+    assert!(
+        said.ends_with(&format!(
+            "To see why, pin it yourself and run:\n  .example(\"no fee\").via(\"proptastic: \
+             {id}\")\n  cargo test --no-run -p bank --lib\n"
+        )),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}

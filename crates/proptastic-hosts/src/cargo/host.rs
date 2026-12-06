@@ -5,6 +5,9 @@
 //! cargo runs the tests each time, so nothing is up to date, and `--no-fail-fast` runs every
 //! binary when one fails. The settings reach the tests as variables, which cargo passes on.
 //!
+//! `example` checks a pinned line compiles with `cargo test --no-run` and the property's own
+//! package and target, before it runs the property.
+//!
 //! Where nextest is installed, it runs the tests instead, [`super::nextest`]: the same build
 //! first, then `cargo nextest run` with the same packages and targets, and the properties chosen
 //! by its filterset. `--no-tests=warn` has it pass a run with no test in it, as cargo's does.
@@ -187,6 +190,21 @@ impl Host for Cargo {
         args.extend(self.selection());
         args.extend(cargos.cloned());
         Some(self.invocation(args))
+    }
+
+    /// The test binaries of the properties `chosen` alone, built and not run: `-p` and the target
+    /// of each, or the members in scope for a property no test's path names.
+    fn compile(&self, chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        let tests: Vec<(&str, &str)> = chosen
+            .iter()
+            .filter_map(|(_, property)| tested(property))
+            .collect();
+        let selection = if tests.is_empty() {
+            self.selection()
+        } else {
+            selected(&tests)
+        };
+        Some(self.invocation([words(&["test", "--no-run"]), selection].concat()))
     }
 
     /// The binary ids of the test binaries cargo said it built.

@@ -13,6 +13,11 @@
 //!
 //! With `CI` set, pinning and accepting are refused (`ci-refused`): CI doesn't edit source.
 //! Every action prints how to undo it.
+//!
+//! On a Rust project the chain starts with `for_all(…)`, in the file the manifest names from the
+//! workspace's root, and a chain in a macro or outside the test function is refused
+//! ([`proptastic_pin::rust`]). cargo compiles the property's own test binary first, `cargo test
+//! --no-run`, so a pinned line that doesn't compile is taken out before anything runs.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +32,7 @@ use tastic_output::{glyphs, paint};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
-use crate::project::{Project, Words};
+use crate::project::{Host, Project, Words};
 use crate::select::{self, Known};
 use crate::{Answer, Environment, explain, run};
 
@@ -67,12 +72,12 @@ pub fn example(asked: &Asked<'_>) -> Result<Answer, Failure> {
             .iter()
             .find(|p| p.id == id)
             .ok_or_else(|| not_proposed(id, &waiting, asked))?;
-        Pending::proposed(proposal, &known)?
+        Pending::proposed(proposal, &known, call(asked.project))?
     } else {
         let saved = waiting
             .saved(id)
             .ok_or_else(|| unknown_id(id, &waiting, asked))?;
-        Pending::saved(saved)?
+        Pending::saved(saved, call(asked.project))?
     };
     pin(&pending, &waiting, asked)
 }
@@ -249,8 +254,17 @@ fn one_line(text: &str) -> String {
 }
 
 /// The name a failure's header gives the property whose exact id is `id`:
-/// `com.example.SortTest#sortKeepsSize()` is `SortTest#sortKeepsSize`.
+/// `com.example.SortTest#sortKeepsSize()` is `SortTest#sortKeepsSize`, and a Rust property's,
+/// `bank account::tests::sort_keeps_size`, is `tests::sort_keeps_size`.
 fn header_of(id: &str) -> String {
+    if let Some((_, path)) = id.split_once(' ').filter(|_| !id.contains('#')) {
+        let mut parts = path.rsplit("::");
+        let function = parts.next().unwrap_or(path);
+        return match parts.next() {
+            Some(module) => format!("{module}::{function}"),
+            None => function.to_string(),
+        };
+    }
     let (class, method) = id.split_once('#').unwrap_or((id, ""));
     let class = class.rsplit(['.', '$']).next().unwrap_or(class);
     let method = method.split('(').next().unwrap_or(method);
@@ -266,7 +280,7 @@ fn dir_word(words: &Words) -> String {
     }
 }
 
-/// What a pin needs: the property, where its `forAll` is, the code on that line when it was
+/// What a pin needs: the property, where its `forAll` or `for_all` is, the code on that line when it was
 /// found, the pin line and the counterexample, and where it came from.
 struct Pending<'a> {
     id: String,
@@ -279,14 +293,14 @@ struct Pending<'a> {
 }
 
 impl<'a> Pending<'a> {
-    fn saved(saved: &Saved<'a>) -> Result<Pending<'a>, Failure> {
+    fn saved(saved: &Saved<'a>, call: &str) -> Result<Pending<'a>, Failure> {
         let property = &saved.known.1;
         let failed = saved.failed.as_ref();
         let Some(pin) = failed.and_then(|failed| failed.pin.clone()) else {
             return Err(no_pin_line(&saved.id, property.id.as_str()));
         };
         let Some(at) = property.at.clone() else {
-            return Err(where_unknown(&saved.id, &pin));
+            return Err(where_unknown(&saved.id, &pin, call));
         };
         Ok(Pending {
             id: saved.id.clone(),
@@ -300,7 +314,11 @@ impl<'a> Pending<'a> {
         })
     }
 
-    fn proposed(proposal: &Proposal, known: &'a [Known]) -> Result<Pending<'a>, Failure> {
+    fn proposed(
+        proposal: &Proposal,
+        known: &'a [Known],
+        call: &str,
+    ) -> Result<Pending<'a>, Failure> {
         let Some(owner) = known.iter().find(|(_, p)| p.id == proposal.property) else {
             return Err(Code::PinRefused.with(format!(
                 "{} was proposed for {}, which the manifests no longer have: it's gone or \
@@ -313,7 +331,7 @@ impl<'a> Pending<'a> {
             )));
         };
         let Some(at) = proposal.at.clone() else {
-            return Err(where_unknown(&proposal.id, &proposal.pin));
+            return Err(where_unknown(&proposal.id, &proposal.pin, call));
         };
         Ok(Pending {
             id: proposal.id.clone(),
@@ -346,7 +364,7 @@ fn refused_in_ci(id: &str, asked: &Asked<'_>) -> Result<(), Failure> {
 /// Pins `pending` in its source, checks it with `--replay`, and clears what's waiting for it.
 fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Result<Answer, Failure> {
     let (module, property) = pending.known;
-    let Some(file) = explain::source(&module.dir, &pending.at.path) else {
+    let Some(file) = source(asked.project, module, &pending.at.path) else {
         return Err(refused(
             pending,
             &format!("{} isn't there now", pending.at.path),
@@ -368,8 +386,10 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
             ),
         ));
     }
-    let pinned = proptastic_pin::insert(&before, line, &pending.pin, &pending.id)
-        .map_err(|why| refused(pending, &format!("in {shown}:{line}, {}", why.said())))?;
+    let pinned = inserted(asked.project, pending, &before, line).map_err(|why| {
+        let said = why.said(call(asked.project));
+        refused(pending, &format!("in {shown}:{line}, {said}"))
+    })?;
     write(&file, &pinned.text, &shown)?;
     let checked = checked(pending.known, asked)?;
     let Some(verdict) = checked.verdict else {
@@ -388,6 +408,42 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
         pinned.inserted.trim_start(),
         pending.id
     )))
+}
+
+/// `before`, the source, with `pending`'s line inserted in the chain on its line `line`: a Rust
+/// chain the property's own test function builds.
+fn inserted(
+    project: &Project,
+    pending: &Pending<'_>,
+    before: &str,
+    line: usize,
+) -> Result<proptastic_pin::Pinned, proptastic_pin::Refused> {
+    match project.host {
+        Host::Cargo(_) => {
+            let function = &pending.known.1.method;
+            proptastic_pin::rust::insert(before, line, &pending.pin, &pending.id, function)
+        }
+        Host::Gradle | Host::Maven => {
+            proptastic_pin::insert(before, line, &pending.pin, &pending.id)
+        }
+    }
+}
+
+/// The call a chain starts with in `project`'s edition: `for_all` in Rust, `forAll` in Java.
+fn call(project: &Project) -> &'static str {
+    match project.host {
+        Host::Cargo(_) => proptastic_pin::rust::CALL,
+        Host::Gradle | Host::Maven => proptastic_pin::JAVA,
+    }
+}
+
+/// The source file `path` names, of a property in `module`: a Rust property's from its
+/// workspace's root, where the library writes it from; a Java property's in its module.
+fn source(project: &Project, module: &Module, path: &str) -> Option<PathBuf> {
+    match &project.host {
+        Host::Cargo(workspace) => Some(workspace.root.join(path)).filter(|file| file.is_file()),
+        Host::Gradle | Host::Maven => explain::source(&module.dir, path),
+    }
 }
 
 fn quoted_code(code: &str) -> String {
@@ -416,9 +472,9 @@ fn no_pin_line(id: &str, property: &str) -> Failure {
     ))
 }
 
-fn where_unknown(id: &str, pin: &str) -> Failure {
+fn where_unknown(id: &str, pin: &str, call: &str) -> Failure {
     Code::PinRefused.with(format!(
-        "{id} wasn't pinned, as the manifest doesn't say where its forAll is: proptastic changed \
+        "{id} wasn't pinned, as the manifest doesn't say where its {call} is: proptastic changed \
          nothing. Paste this line into its chain yourself:\n  {}",
         proptastic_pin::pinned(pin, id)
     ))
@@ -437,10 +493,14 @@ struct Checked {
     tail: Vec<String>,
 }
 
-/// Runs `known` alone, replaying its examples only, and reads how the example did.
+/// Runs `known` alone, replaying its examples only, and reads how the example did; on a host that
+/// compiles the tests apart, compiles them first.
 fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
     let (module, property) = known;
     let host = run::host(asked.project, asked.environment, true)?;
+    if let Some(failed) = uncompiled(host.as_ref(), known, asked)? {
+        return Ok(failed);
+    }
     let invocation = host.only(&[(module, property)], &[], &[]);
     let ran = invocation.shown(&asked.environment.cwd);
     let start = Instant::from_system(std::time::SystemTime::now())
@@ -473,6 +533,32 @@ fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
         ran,
         tail: output.tail,
     })
+}
+
+/// Where `host` compiles a property's tests apart, `known`'s compiled: how it failed, when it
+/// did, with no verdict; `None` when it compiled, or the run compiles it.
+fn uncompiled(
+    host: &dyn proptastic_hosts::Host,
+    known: &Known,
+    asked: &Asked<'_>,
+) -> Result<Option<Checked>, Failure> {
+    let (module, property) = known;
+    let Some(compiling) = host.compile(&[(module, property)]) else {
+        return Ok(None);
+    };
+    let ran = compiling.shown(&asked.environment.cwd);
+    // Its last lines are quoted in proptastic's error, so they come without colour.
+    let plain = [Variable::Set(
+        "CARGO_TERM_COLOR".to_string(),
+        "never".to_string(),
+    )];
+    let output = process::run(&compiling, &plain, Output::Kept)
+        .map_err(|error| Code::Other.with(format!("couldn't run {ran}: {error}")))?;
+    Ok((!output.passed()).then_some(Checked {
+        verdict: None,
+        ran,
+        tail: output.tail,
+    }))
 }
 
 fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failure {
@@ -539,9 +625,9 @@ fn propose(
     let saved = waiting
         .saved(id)
         .ok_or_else(|| unknown_id(id, waiting, asked))?;
-    let pending = Pending::saved(saved)?;
+    let pending = Pending::saved(saved, call(asked.project))?;
     let (module, property) = saved.known;
-    let code = explain::source(&module.dir, &pending.at.path)
+    let code = source(asked.project, module, &pending.at.path)
         .and_then(|file| std::fs::read_to_string(file).ok())
         .and_then(|text| {
             let line = usize::try_from(pending.at.line).ok()?;
@@ -608,7 +694,7 @@ fn remove(
         )));
     }
     let mut changed = None;
-    for file in sources(known) {
+    for file in sources(asked.project, known) {
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
@@ -641,10 +727,10 @@ fn remove(
 }
 
 /// Each source file a property the manifests have is in, once.
-fn sources(known: &[Known]) -> Vec<PathBuf> {
+fn sources(project: &Project, known: &[Known]) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = known
         .iter()
-        .filter_map(|(module, property)| explain::source(&module.dir, &property.at.as_ref()?.path))
+        .filter_map(|(module, property)| source(project, module, &property.at.as_ref()?.path))
         .collect();
     files.sort();
     files.dedup();
@@ -665,7 +751,7 @@ fn prune(known: &[Known], waiting: &Waiting<'_>, asked: &Asked<'_>) -> Result<An
             return true;
         };
         let line = usize::try_from(at.line).unwrap_or(0);
-        explain::source(&module.dir, &at.path)
+        source(asked.project, module, &at.path)
             .and_then(|file| std::fs::read_to_string(file).ok())
             .and_then(|text| text.lines().nth(line.checked_sub(1)?).map(str::to_string))
             .is_some_and(|code| code.trim() == proposal.code.trim())
