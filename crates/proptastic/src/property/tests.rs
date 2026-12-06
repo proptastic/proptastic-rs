@@ -556,6 +556,7 @@ fn a_written_domain_s_other_arguments_are_dropped_however_they_nest() {
         "Vec<u8, i8>"
     );
     assert_eq!(unwritten("WrittenAs<u8>"), "u8");
+    assert_eq!(unwritten("p_q::WrittenAs<u8, F, G>"), "u8");
     assert_eq!(unwritten("p::WrittenAs<u8, F"), "p::WrittenAs<u8, F");
     assert_eq!(unwritten("Lists<u8>"), "Lists<u8>");
 }

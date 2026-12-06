@@ -166,6 +166,13 @@ fn written_draws_as_its_domain_does() {
     assert_eq!(written.plain_choices(&5), plain.plain_choices(&5));
     let weighted = crate::weighted(3, plain).written_as(u64::to_string);
     assert_eq!(weighted.weight(), 3);
+    assert!(!weighted.several());
+    assert_eq!(weighted.draws(), 1);
+    let pairs = (integers::<u8>(), integers::<u8>())
+        .into_domain()
+        .written_as(|pair| format!("{pair:?}"));
+    assert!(pairs.several());
+    assert_eq!(pairs.draws(), 2);
 }
 
 #[test]
@@ -177,4 +184,28 @@ fn a_written_tuple_is_shown_and_explained_as_its_draws_and_pinned_whole() {
     assert!(failed.contains("counterexample: 3, 0\n"), "{failed}");
     assert!(failed.contains("fails for any: value 2\n"), "{failed}");
     assert_eq!(pin(&failed), ".example(pair(3, 0))");
+}
+
+#[test]
+fn unshrunk_steps_that_fail_otherwise_when_written_keep_the_try_s_failure() {
+    let runs = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&runs);
+    let changing = for_all(
+        steps(move || {
+            counted.set(counted.get() + 1);
+            counted.get()
+        })
+        .step("add", written_cents(), |run, _: Cents| {
+            assert!(*run < 2, "written run");
+        })
+        .invariant("the first run only", |run| *run >= 2),
+    )
+    .seed(1);
+    let failed = changing
+        .played(settings(&[("PROPTASTIC_SHRINK", "false")]))
+        .unwrap_err();
+    assert!(
+        failed.starts_with("invariant \"the first run only\""),
+        "{failed}"
+    );
 }
