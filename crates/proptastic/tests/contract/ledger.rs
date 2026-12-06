@@ -196,12 +196,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R8"),
         "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
     ),
-    (
-        "Writes",
-        Some("R31"),
-        "a domain that says how its values are written, what `check` asks of a domain whose \
-         values aren't `SourceForm`s, and what `impl Writes<Version>` returns",
-    ),
     // Modules.
     (
         "alphabets",
@@ -303,6 +297,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E17",
         "tests/report.rs#a_string_long_in_bytes_shrinks_to_everyday_characters",
+    ),
+    (
+        "E21",
+        "src/search/tests.rs#an_armed_property_searches_in_place_of_its_tries_and_claims_no_pass",
     ),
     (
         "E23",
