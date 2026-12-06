@@ -497,3 +497,13 @@ fn the_line_is_drawn_until_the_last_worker_is_done_then_taken_away() {
     );
     assert!(drawn.text().ends_with("\r\x1b[2K"), "{:?}", drawn.text());
 }
+
+#[test]
+fn a_binary_that_ended_of_itself_has_its_stderr_read_to_its_end() {
+    let covered = covered(1);
+    // What it started writes to stderr after it's gone, its stdout already closed.
+    let script = "(exec >&-; sleep 0.3; echo late >&2) & exit 3";
+    searched_once(script, &covered, Duration::from_secs(2), QUICK);
+    let (_, tail) = take(&covered.shared.searched).host_failed.unwrap();
+    assert_eq!(tail, ["late"]);
+}
