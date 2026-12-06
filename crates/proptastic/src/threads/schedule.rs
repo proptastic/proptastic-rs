@@ -336,23 +336,46 @@ impl Shared {
         mut control: MutexGuard<'a, Control>,
         wait: Duration,
     ) -> MutexGuard<'a, Control> {
-        let mut seen = control.moves;
-        let mut left = 10;
+        let mut quiet = Quiet::since(control.moves);
         while !control.over {
-            control = self
+            let (woken, waited) = self
                 .turn
                 .wait_timeout(control, wait / 10)
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .0;
-            left = if control.moves == seen { left - 1 } else { 10 };
-            seen = control.moves;
-            if left == 0 {
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            control = woken;
+            if quiet.for_the_whole_wait(control.moves, waited.timed_out()) {
                 let stuck = stuck(control.running.unwrap_or_default(), wait);
                 control.end(Some(Ended::Stuck(stuck)));
                 self.turn.notify_all();
             }
         }
         control
+    }
+}
+
+/// How long a schedule has gone with no thread reaching a point, in tenths of the wait for one.
+/// Only a tenth that timed out counts, as a condition variable may wake with no notify: counting
+/// each wake as a tenth, a Windows runner found a thread stuck seconds into a 60-second wait.
+struct Quiet {
+    moves: u64,
+    tenths: u32,
+}
+
+impl Quiet {
+    /// Quiet since the schedule had made `moves` picks.
+    fn since(moves: u64) -> Self {
+        Self { moves, tenths: 0 }
+    }
+
+    /// Whether, now `moves` picks are made, after a tenth that `timed_out` or was woken, the whole
+    /// wait has gone with no point reached.
+    fn for_the_whole_wait(&mut self, moves: u64, timed_out: bool) -> bool {
+        if moves != self.moves {
+            *self = Self::since(moves);
+        } else if timed_out {
+            self.tenths += 1;
+        }
+        self.tenths == 10
     }
 }
 
@@ -756,6 +779,16 @@ pub(crate) fn alone<T>(run: impl FnOnce() -> T) -> (Result<T, Outcome>, Vec<Stri
     (result, said, events.collect())
 }
 
+impl Worker {
+    /// Wakes every thread waiting on the schedule, as a condition variable may with no notify, and
+    /// no thread moving on.
+    #[cfg(test)]
+    pub(crate) fn woken_for_nothing(&self) {
+        let _control = self.shared.lock();
+        self.shared.turn.notify_all();
+    }
+}
+
 /// Runs `run` with a thread counted stuck after `wait`, as proptastic's own tests of one do.
 #[cfg(test)]
 pub(crate) fn stuck_after<T>(wait: Duration, run: impl FnOnce() -> T) -> T {
@@ -831,6 +864,22 @@ mod tests {
         let short = Duration::from_millis(300);
         assert_eq!(stuck_after(short, || STUCK_AFTER.with(Cell::get)), short);
         assert_eq!(STUCK_AFTER.with(Cell::get), STUCK_IN_TESTS);
+    }
+
+    #[test]
+    fn only_ten_tenths_timed_out_in_a_row_with_no_move_are_the_whole_wait() {
+        let mut quiet = Quiet::since(3);
+        for _ in 0..100 {
+            assert!(!quiet.for_the_whole_wait(3, false));
+        }
+        for _ in 0..9 {
+            assert!(!quiet.for_the_whole_wait(3, true));
+        }
+        assert!(!quiet.for_the_whole_wait(4, true));
+        for _ in 0..9 {
+            assert!(!quiet.for_the_whole_wait(4, true));
+        }
+        assert!(quiet.for_the_whole_wait(4, true));
     }
 
     #[test]
