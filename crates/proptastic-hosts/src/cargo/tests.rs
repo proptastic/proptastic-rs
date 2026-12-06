@@ -165,8 +165,15 @@ fn listing(packages: Listed<'_>) -> String {
 #[test]
 fn the_whole_graph_is_read_only_when_the_members_cant_settle_it() {
     // The graph says the opposite of the members, so the answer shows which was read.
-    let cases: [(Listed<'_>, Listed<'_>, bool); 4] = [
+    let cases: [(Listed<'_>, Listed<'_>, bool); 7] = [
         (&[("app", &[LIBRARY])], &[], true),
+        (&[("app", &["serde", LIBRARY])], &[], true),
+        (&[("app", &[LIBRARY]), ("other", &["serde"])], &[], true),
+        (
+            &[("app", &[]), ("other", &["serde"])],
+            &[(LIBRARY, &[])],
+            true,
+        ),
         (&[(LIBRARY, &[])], &[], true),
         (&[("app", &[])], &[(LIBRARY, &[])], false),
         (
@@ -213,6 +220,20 @@ fn metadata_without_its_places_or_json_is_said() {
         assert!(message.starts_with(said), "{members}: {message}");
         std::fs::remove_dir_all(dir).ok();
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_graph_cargo_cant_read_is_said() {
+    let (dir, path) = stand_in(&listing(&[("app", &["serde"])]), "not json");
+    let Err(Unread::Failed(message)) = workspace(&dir, Some(&path)) else {
+        panic!("a graph that isn't JSON was read");
+    };
+    assert!(
+        message.starts_with("cargo metadata wrote no JSON"),
+        "{message}"
+    );
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[cfg(unix)]

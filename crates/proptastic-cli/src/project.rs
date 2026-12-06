@@ -684,6 +684,15 @@ mod tests {
                  proptastic fuzz <project directory> --edition=rust"
             )
         );
+        let swift_only = tree(&["Package.swift"]);
+        let swift_only_dir = swift_only.display().to_string();
+        assert_eq!(
+            find(&swift_only_dir, Some("rust"), &[], None)
+                .unwrap_err()
+                .code,
+            Code::NoProject
+        );
+        std::fs::remove_dir_all(swift_only).ok();
         let here = no_rust_project(".", &[]);
         assert!(here.message.starts_with("there's no Rust project here "));
         assert!(here.message.contains("\n  proptastic run <project"));
