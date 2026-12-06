@@ -90,15 +90,6 @@ impl Parts {
             },
         }
     }
-
-    /// How long it is, whichever way.
-    fn magnitude(self) -> Self {
-        if self.seconds < 0 {
-            self.negated()
-        } else {
-            self
-        }
-    }
 }
 
 /// A type of length of time `durations::<T>()` draws: std's [`Duration`], and with a feature, that
@@ -168,7 +159,7 @@ pub fn durations<T: Length>() -> Durations<T> {
     Durations::between(said, low, high)
 }
 
-/// The edges within `[low, high]`, each either way, the shortest first.
+/// The edges within `[low, high]`, each either way, the shortest first, as [`EDGES`] are.
 fn edges_within(low: Parts, high: Parts) -> Vec<Parts> {
     let either_way = EDGES.into_iter().flat_map(|edge| [edge, edge.negated()]);
     let mut edges: Vec<Parts> = Vec::new();
@@ -177,7 +168,6 @@ fn edges_within(low: Parts, high: Parts) -> Vec<Parts> {
             edges.push(signed);
         }
     }
-    edges.sort_by_key(|edge| edge.magnitude());
     edges
 }
 

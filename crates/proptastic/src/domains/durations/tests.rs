@@ -9,6 +9,15 @@ use crate::{any, for_all};
 
 const HOUR: u64 = 3_600;
 
+/// How long a length is, whichever way.
+fn magnitude(length: Parts) -> Parts {
+    if length.seconds < 0 {
+        length.negated()
+    } else {
+        length
+    }
+}
+
 /// The longest an unbounded length is: 73,414 days, less a nanosecond.
 const LONGEST_STD: Duration = Duration::new(73_414 * 86_400 - 1, 999_999_999);
 
@@ -152,7 +161,7 @@ fn the_edges_are_the_ones_within_the_bounds_the_shortest_first() {
 fn a_signed_length_s_edges_go_either_way_the_shortest_first() {
     let day = Parts::whole(DAY);
     let edges = Durations::<Duration>::between(String::new(), day.negated(), day).edges;
-    let magnitudes: Vec<Parts> = edges.iter().map(|edge| edge.magnitude()).collect();
+    let magnitudes: Vec<Parts> = edges.iter().map(|edge| magnitude(*edge)).collect();
     assert_eq!(edges.len(), 9);
     assert!(magnitudes.is_sorted());
     assert_eq!(edges[0], Parts::whole(0));
@@ -214,16 +223,11 @@ fn a_length_s_parts_count_a_nanosecond_on_and_back() {
             nanos: NANOS - 5
         }
     );
-    assert_eq!(
-        Parts {
-            seconds: 2,
-            nanos: 5
-        }
-        .negated()
-        .magnitude()
-        .seconds,
-        2
-    );
+    let back = Parts {
+        seconds: 2,
+        nanos: 5,
+    };
+    assert_eq!(back.negated().negated(), back);
     assert_eq!(second.negated(), Parts::whole(-1));
 }
 
@@ -272,6 +276,7 @@ fn an_edge_says_the_choices_its_value_is_drawn_from_plainly() {
         .at_least(Duration::new(2, 5))
         .at_most(Duration::new(2, 5));
     assert_eq!(narrow.plain_choices(&Duration::new(2, 5)), Some(vec![0]));
+    assert_eq!(replayed(&narrow, "").1, "0/0");
     assert_eq!(narrow.plain_choices(&Duration::new(2, 4)), None);
     let above = lengths()
         .at_least(Duration::new(2, 5))
@@ -283,6 +288,15 @@ fn an_edge_says_the_choices_its_value_is_drawn_from_plainly() {
         Some(vec![0, 1, 1])
     );
     assert_eq!(above.plain_choices(&Duration::new(3, 1)), None);
+}
+
+/// An edge drawn says to the source the choices that draw it plainly, so shrinking can leave it.
+#[test]
+fn an_edge_drawn_is_said_as_its_plain_choices() {
+    let mut source = Source::replay(&proptastic_files::choices::Choices::parse("1 3").unwrap());
+    assert_eq!(source.draw(lengths()), Duration::from_secs(23 * HOUR));
+    let plain = proptastic_files::choices::Choices::from(source.drawn().plain.unwrap());
+    assert_eq!(plain.text(), "0/0 82800/6342969599 0/1");
 }
 
 #[test]
