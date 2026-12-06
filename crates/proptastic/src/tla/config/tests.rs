@@ -193,3 +193,14 @@ fn a_constant_s_value_is_read_past_its_braces() {
     let plurals = config("PROPERTIES p CONSTRAINTS c ACTION_CONSTRAINTS a INVARIANT i");
     assert_eq!(plurals.invariants(), ["i"]);
 }
+
+#[test]
+fn a_braced_value_ends_at_its_brace() {
+    assert_eq!(
+        config("CONSTANTS S = {p}T = 1").values(),
+        [
+            ("S".to_string(), "{p}".to_string()),
+            ("T".into(), "1".into())
+        ]
+    );
+}

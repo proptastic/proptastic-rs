@@ -125,7 +125,12 @@ impl Work {
     pub(crate) fn new() -> Result<Self, String> {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let made = MADE.fetch_add(1, Ordering::Relaxed);
-        let name = format!("proptastic-tlc-{}-{made}", std::process::id());
+        // The time too, so a directory a process of the same id left behind isn't this one.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let name = format!("proptastic-tlc-{}-{made}-{now}", std::process::id());
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&path)
             .map_err(|error| format!("couldn't make {}: {error}", path.display()))?;

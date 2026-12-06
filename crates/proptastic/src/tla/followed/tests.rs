@@ -358,3 +358,22 @@ fn an_item_goes_on_over_lines_indented_past_its_bullet() {
     assert_eq!(tokens::of("_x")[0].text, "_x");
     assert_eq!(tokens::uncommented("(* a * b *)x"), "           x");
 }
+
+#[test]
+fn next_is_defined_at_the_start_of_a_line_and_a_bullet_is_first_on_its_own() {
+    let spec = "---- MODULE S ----\nOther ==\n  Next == Wrong\nNext == Right\n====\n";
+    assert!(of(spec, CONFIG).unwrap().module.contains("<<\"Right\">>"));
+    let shape = |next: &str| {
+        of(
+            &format!("---- MODULE S ----\nNext == {next}\n====\n"),
+            CONFIG,
+        )
+        .unwrap_err()
+    };
+    assert!(shape("(1)").starts_with("Next has `1` at line 2"));
+    // A bullet at the list's column that isn't first on its line isn't another item.
+    let inline = "---- MODULE S ----\nNext ==\n  \\/ A\n  \\/ B \\/ C\n====\n";
+    assert!(of(inline, CONFIG).unwrap().module.contains(
+        "((A /\\ last' = <<\"A\">>) \\/ ((B /\\ last' = <<\"B\">>) \\/ (C /\\ last' = <<\"C\">>)))"
+    ));
+}

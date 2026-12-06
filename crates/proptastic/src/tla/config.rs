@@ -243,7 +243,7 @@ fn assigned(constants: &str) -> Vec<(String, String)> {
             out.retain(|(known, _)| known != name);
             out.push((name.to_string(), value));
         }
-        rest = &rest[consumed.max(equals + 1)..];
+        rest = &rest[consumed..];
     }
     out
 }

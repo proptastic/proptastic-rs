@@ -310,3 +310,14 @@ fn a_function_whose_keys_changed_differs_as_a_whole() {
     assert_eq!(differences(&more, &less), ["f {A=1, B=2} → {A=1}"]);
     assert_eq!(differences(&less, &more), ["f {A=1} → {A=1, B=2}"]);
 }
+
+#[test]
+fn a_value_in_brackets_ends_with_its_bracket() {
+    assert_eq!(
+        read("(3 4)").unwrap_err(),
+        "not a TLA+ value: expected ')' at 3 of (3 4)"
+    );
+    let same = state(&[("f", read("(A :> 1 @@ B :> 2)").unwrap())]);
+    let other = state(&[("f", read("(A :> 1 @@ C :> 3)").unwrap())]);
+    assert_eq!(differences(&same, &other), ["f {A=1, B=2} → {A=1, C=3}"]);
+}

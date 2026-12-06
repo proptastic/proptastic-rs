@@ -154,3 +154,13 @@ fn every_state_must_keep_last_and_names_may_have_underscores() {
     assert!(!id("1a"));
     assert!(!id("a1"));
 }
+
+#[test]
+fn each_filled_state_is_an_initial_one() {
+    let text = [
+        node_line("1", "/\\\\ last = <<\\\"Init\\\">>", true),
+        node_line("2", "/\\\\ last = <<\\\"Init\\\">>", true),
+    ]
+    .join("\n");
+    assert_eq!(Graph::of("Spec", &text).unwrap().initial, ["1", "2"]);
+}
