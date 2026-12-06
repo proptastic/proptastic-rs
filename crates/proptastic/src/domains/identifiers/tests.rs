@@ -273,4 +273,9 @@ fn a_change_its_check_misses_is_passed_over_for_the_next() {
     let mut source = Source::replay(&choices);
     let refused = caught(|| mistype(&mut source, "A0", |_| true));
     assert_eq!(refused, Err(Outcome::Discarded("`.mistyped()`")));
+    // Each other digit is tried, but never the one drawn, even where the check would refuse it.
+    let mut source = Source::replay(&choices);
+    let all_but_itself = |typed: &str| typed != "A0";
+    let refused = caught(|| mistype(&mut source, "A0", all_but_itself));
+    assert_eq!(refused, Err(Outcome::Discarded("`.mistyped()`")));
 }
