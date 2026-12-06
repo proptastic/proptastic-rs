@@ -1,0 +1,18 @@
+attempt to multiply with overflow
+
+a_trade_s_value_is_its_quantity_times_its_price failed after 4 tries (seed 0x5eed)
+  shrunk counterexample:
+    Trade { symbol: "AAPL", side: Side::Buy, quantity: 3186, price_in_cents: 674038 }
+  pin it:
+    .example(Trade {
+        symbol: "AAPL".to_string(),
+        side: Side::Buy,
+        quantity: 3186_i32,
+        price_in_cents: 674038_i32,
+    })
+  failed at:
+    docs/src/trading.rs:23:9
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test domains -- --exact a_trade_s_value_is_its_quantity_times_its_price
+  saved:
+    target/proptastic/events/docs__domains_a_trade_s_value_is_its_quantity_times_its_price-4d3f3f39.json

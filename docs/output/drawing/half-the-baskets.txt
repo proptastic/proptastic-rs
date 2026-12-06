@@ -1,0 +1,11 @@
+half_the_longer_baskets_hold_twenty covered too little in 3,200 tries (seed 0x5eed)
+  too rare: "twenty items or more" in 1,239 of 3,200 tries (38.7%), needs 50%
+     rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test drawing -- --exact half_the_longer_baskets_hold_twenty
+  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own
+    or check one input you know every run: .example(…), in place of require
+
+  classify                tries
+  twenty items or more    1,239   38.7%  ███████▊
+
+  sizes          p50   p90   p99
+  the value       14    49    93
