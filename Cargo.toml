@@ -16,17 +16,26 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/proptastic/proptastic-rs"
+homepage = "https://proptastic.io"
 readme = "README.md"
 # The toolchain rust-toolchain.toml pins: the CLI is an application, built with one exact release,
 # so there is no older toolchain to hold it to. The library's crates, and `proptastic-files` they
 # write through, set their own: users build those with their own toolchain.
 rust-version = "1.100"
 
+[workspace.dependencies]
+# The library's crates, on crates.io, at one version: each release publishes all four
+# (.github/crates-publish.sh), and each names the others' exact version, so a `proptastic` never
+# meets a `proptastic-macros` that writes code for another, nor two `proptastic-probes` (`links`).
+# The release commit moves these with the workspace's version; Cargo refuses a pin the path's
+# version doesn't meet.
+proptastic-files = { path = "crates/proptastic-files", version = "=0.1.0" }
+proptastic-macros = { path = "crates/proptastic-macros", version = "=0.1.0" }
+proptastic-probes = { path = "crates/proptastic-probes", version = "=0.1.0" }
 # The family's crates, from mutastic-rs's repository at one commit, moved forward on purpose: the
 # command line (`tastic-cli`), the output kit (`tastic-output`) and the terminal
 # (`tastic-terminal`: Ctrl-C and the tab's progress for `fuzz` and `run`), at the same rev, as the
 # three depend on each other by path there. Moved to a tag before proptastic-rs releases.
-[workspace.dependencies]
 tastic-cli = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
 tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
 tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }

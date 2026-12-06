@@ -23,14 +23,15 @@ allow = [
 confidence-threshold = 0.9
 
 [licenses.private]
-# The workspace's own crates are `publish = false`: releases go to GitHub, not crates.io.
+# The command line's crates are `publish = false`: they ship as archives on GitHub. The library's
+# four, published, are checked like any dependency.
 ignore = true
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# A workspace crate's path dependency on another has no version; it's allowed only between crates
-# that aren't published. A registry dependency still needs one.
+# The command line's path dependencies on the workspace's crates have no version; that's allowed
+# only in crates that aren't published. A published crate's, and a registry dependency, need one.
 allow-wildcard-paths = true
 
 [sources]

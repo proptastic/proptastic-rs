@@ -5,14 +5,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
 # The library's (D1): users build it with their own toolchain.
 rust-version = "1.85"
-# Not on crates.io until Brian says so (RR1).
-publish = false
+readme = "README.md"
+keywords = ["property-testing", "testing", "derive"]
+categories = ["development-tools::testing", "development-tools::procedural-macro-helpers"]
+# On crates.io with the other three library crates, at the workspace's version (RR1). The code, its
+# README and the licence: the tests need the workspace, and the dry run in CI builds the package
+# alone, so a file outside this list that the build needs fails there, not at a release.
+include = ["src/**/*", "README.md", "LICENSE"]
 
 [lib]
 proc-macro = true
+
+# docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
+# systems have says which. `just docs-rs` builds the docs the same way, and CI holds it.
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]
 workspace = true
