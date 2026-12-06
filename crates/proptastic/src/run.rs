@@ -6,17 +6,19 @@
 //! writes its event; a pass writes its own ([`crate::files`]). With no tries asked for, as a replay
 //! asks (decision 53), no random try is drawn.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use proptastic_files::choices::Choices;
 use proptastic_files::corpus::{Against, Entry};
-use proptastic_files::events::{self, Event, Failed, HowSure, Passed, Stamp};
+use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed, Stamp};
 use proptastic_files::manifest::{self, At, Edition, Seeded};
 
 use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
 use crate::files::{Files, run_stamp, written};
 use crate::found::Found;
+use crate::health::Health;
 use crate::identity::Identity;
 use crate::property::fresh_seed;
 use crate::report::{self, Report, Said, Shown};
@@ -24,7 +26,10 @@ use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
 use crate::spans::Label;
+use crate::statistics::Labels;
 use crate::{Domain, Source, SourceForm};
+
+mod counted;
 
 /// At most this many discarded tries per try asked for before the property gives up.
 const DISCARDS_PER_TRY: u32 = 10;
@@ -78,6 +83,15 @@ struct Count {
     duplicates: u32,
 }
 
+/// The tries as they go: the random stream, the counts, the next corpus entry, and the health
+/// checks over the random draws.
+struct Tries {
+    stream: SplitMix64,
+    count: Count,
+    next: usize,
+    health: Health,
+}
+
 /// One run of a property: who it is, its seed and how many tries it makes, where its files go, and
 /// when it started.
 pub(crate) struct Run {
@@ -92,6 +106,16 @@ pub(crate) struct Run {
     pub shrink: bool,
     /// How wide a failure's lines may be.
     pub width: usize,
+    /// What the counted tries marked with `classify` and `require`, and the shares asked.
+    labels: RefCell<Labels>,
+    /// The health checks `.allow(…)` says are fine, each with why.
+    allowed: Vec<(&'static str, String)>,
+    /// Whether a pass prints what `classify` counted: `PROPTASTIC_STATISTICS`.
+    statistics: bool,
+    /// How sure a `require` call must be: `PROPTASTIC_CERTAINTY`.
+    certainty: f64,
+    /// Whether a `require` share still unsure at the cap fails the property.
+    incomplete_fails: bool,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -115,6 +139,11 @@ impl Run {
             budget: settings.budget,
             shrink: settings.shrink,
             width: settings.width,
+            labels: RefCell::default(),
+            allowed: Vec::new(),
+            statistics: settings.statistics,
+            certainty: settings.certainty,
+            incomplete_fails: settings.incomplete_fails,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -174,6 +203,7 @@ impl Run {
             },
             warnings: Vec::new(),
             message: &failed.message,
+            statistics: String::new(),
         };
         let event = |rendered: &str| {
             Event::Failed(Box::new(Failed {
@@ -273,50 +303,73 @@ impl Run {
         self.files.measured(&outcomes);
     }
 
-    /// The corpus entries, then the random tries, until one fails or the tries are made. A random
-    /// draw a corpus entry already ran isn't run again or counted.
+    /// The corpus entries, then the random tries, until one fails or the tries are made; then the
+    /// health checks, if the tries were too few to fill their window, and the shares `require`
+    /// asked for, which may draw more tries.
     pub(crate) fn tries<T: SourceForm, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
-        let mut stream = SplitMix64(stream_seed(self.seeding.seed, &self.identity.name));
-        let mut count = Count {
-            limit: self.limit(entries.len()),
-            ..Count::default()
+        let mut tries = Tries {
+            stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
+            count: Count {
+                limit: self.limit(entries.len()),
+                ..Count::default()
+            },
+            next: 0,
+            health: Health::new(self.allowed.clone()),
         };
-        let mut corpus = entries.iter();
-        while count.tried < count.limit {
-            let entry = corpus.next();
+        self.more(&mut tries, domain, entries, check)?;
+        if tries.health.waiting() {
+            self.healthy(&mut tries.health)?;
+        }
+        let incomplete = self.covered(&mut tries, domain, entries, check)?;
+        self.print_statistics(&tries.count);
+        let _ = self.files.event(&self.passed(&tries.count, incomplete));
+        Ok(())
+    }
+
+    /// The tries up to the limit, until one fails: the corpus entries left, then random ones. A
+    /// random draw a corpus entry already ran isn't run again or counted.
+    fn more<T: SourceForm, R: CheckResult>(
+        &self,
+        tries: &mut Tries,
+        domain: &impl Domain<T>,
+        entries: &[Entry],
+        check: &mut impl FnMut(T) -> R,
+    ) -> Result<(), String> {
+        while tries.count.tried < tries.count.limit {
+            let entry = entries.get(tries.next);
+            tries.next += usize::from(entry.is_some());
             if entry.is_none() && self.tries == 0 {
                 break;
             }
             let mut source = entry.map_or_else(
-                || Source::random(stream.next()),
+                || Source::random(tries.stream.next()),
                 |entry| Source::replay(&entry.choices),
             );
-            let outcome = match caught(|| source.draw(domain)) {
-                Ok(_) if entry.is_none() && already_ran(entries, &source) => None,
-                Ok(value) => Some(attempt(|| check(value))),
-                Err(outcome) => Some(outcome),
-            };
-            if outcome.is_none() && count.duplicate() {
+            let ran = |source: &Source| entry.is_none() && already_ran(entries, source);
+            let (outcome, drawing) = self.one(&mut source, ran, domain, check);
+            if outcome.is_none() && tries.count.duplicate() {
                 break;
             }
             let Some(outcome) = outcome else {
                 continue;
             };
-            count.from_corpus += u32::from(entry.is_some());
+            if entry.is_none() {
+                self.drew(&mut tries.health, &source, &outcome, drawing)?;
+            }
+            tries.count.from_corpus += u32::from(entry.is_some());
             let tried = Tried {
                 source: &source,
                 from_corpus: entry.is_some(),
             };
-            if let Some(found) = self.count(outcome, &mut count, tried)? {
+            if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
                 return Err(self.found(domain, check, found));
             }
         }
-        let _ = self.files.event(&self.passed(&count));
         Ok(())
     }
 
@@ -392,6 +445,7 @@ impl Run {
             },
             warnings: report::warnings(&found),
             message: &found.failure.message,
+            statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
         self.reported(&report, event)
@@ -436,7 +490,7 @@ impl Run {
 
     /// The pass's event: the tries, corpus entries among them, and how sure it is, from the tries
     /// drawn at random (decision 61).
-    fn passed(&self, count: &Count) -> Event {
+    fn passed(&self, count: &Count, incomplete: Option<Vec<Incomplete>>) -> Event {
         let random = count.tried.saturating_sub(count.from_corpus);
         Event::Passed(Box::new(Passed {
             stamp: self.stamp(),
@@ -446,15 +500,14 @@ impl Run {
             corpus: u64::from(count.from_corpus),
             profile: profile(self.profile),
             budget: None,
-            statistics: BTreeMap::new(),
+            statistics: self.labels.borrow().recorded(),
             sizes: None,
             targets: None,
             duration_ms: self.milliseconds(),
             how_sure: (random > 0).then(|| how_sure(random)),
             model: None,
             outcomes: None,
-            // `require` and its labels come with RL10.
-            incomplete: None,
+            incomplete,
         }))
     }
 
@@ -505,7 +558,7 @@ impl Run {
             flaky: found.flaky,
             pin: shown.pin(usize::MAX),
             fails_for_any: Some(Vec::new()),
-            statistics: Some(BTreeMap::new()),
+            statistics: Some(self.labels.borrow().recorded()),
             duration_ms: Some(self.milliseconds()),
             ..self.failing(&found.failure, shown, rendered)
         }))

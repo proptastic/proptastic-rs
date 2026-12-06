@@ -1,7 +1,8 @@
 //! What a failure says, word for word, held against Java's layout (decisions 13 to 15, 19 to 21,
 //! 30, 31 and 35, R6): each case in `report/cases.rs` fails in a child process, as `cargo test` runs it, and its
 //! panic message is compared with `tests/goldens/<case>.txt`, so a change to the report is a diff
-//! a reviewer reads. The proptastic directory, a fresh one in the system's temporary directory,
+//! a reviewer reads. The cases in `report/counted.rs` do the same for what `classify`, `require`
+//! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass. The proptastic directory, a fresh one in the system's temporary directory,
 //! reads `$DIR` there.
 //!
 //! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
@@ -12,6 +13,9 @@ use std::process::Command;
 
 #[path = "report/cases.rs"]
 mod cases;
+
+#[path = "report/counted.rs"]
+mod counted;
 
 /// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
 /// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
@@ -45,6 +49,42 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
     message
         .replace(&events, "$DIR/events/")
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
+        .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
+}
+
+/// Runs the ignored test `case`, which passes, alone in a child process, with its files in `dir`
+/// and its output not captured, under `variables`: what it printed of its own to stdout and to
+/// stderr.
+#[cfg(test)]
+fn printed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> (String, String) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args([
+        case,
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture",
+    ]);
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().into_owned();
+        if key.starts_with("PROPTASTIC_") || key == "COLUMNS" {
+            command.env_remove(key);
+        }
+    }
+    command
+        .env("PROPTASTIC_DIR", dir)
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false")
+        .envs(variables.iter().copied());
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    // libtest says the test's name before its output, and `ok` after.
+    let name = format!("test {case} ... ");
+    let after = stdout.split_once(&name).unwrap().1;
+    let own = after.split_once("ok\n").unwrap().0;
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (own.to_string(), stderr)
 }
 
 /// A fresh proptastic directory for `case`.
@@ -157,5 +197,71 @@ fn the_saved_counterexample_fails_first_next_time() {
     let first = failed("cases::one_draw", &dir, &replay);
     assert!(first.contains(" failed after "), "{first}");
     held("saved", &failed("cases::one_draw", &dir, &replay));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failure_ends_with_what_classify_counted() {
+    golden("counted::classified", &[]);
+}
+
+#[test]
+fn a_share_surely_too_rare_fails_with_each_label_and_the_table() {
+    golden("counted::too_rare", &[]);
+}
+
+#[test]
+fn an_incomplete_share_fails_when_asked() {
+    golden("counted::incomplete", &[("PROPTASTIC_INCOMPLETE", "fail")]);
+}
+
+#[test]
+fn a_failed_health_check_says_what_to_do() {
+    golden("counted::unhealthy", &[]);
+}
+
+/// Holds what the passing `case` prints to stdout under `variables` against its golden, or writes
+/// it with `BLESS=1`; and gives what it printed to stderr.
+#[cfg(test)]
+fn printed_golden(case: &str, golden: &str, variables: &[(&str, &str)]) -> String {
+    let dir = scratch(golden);
+    let (stdout, stderr) = printed(case, &dir, variables);
+    held(golden, stdout.trim_end_matches('\n'));
+    let _ = std::fs::remove_dir_all(&dir);
+    stderr
+}
+
+#[test]
+fn an_incomplete_share_is_said_under_the_pass() {
+    printed_golden("counted::incomplete", "incomplete_passes", &[]);
+}
+
+#[test]
+fn a_pass_prints_what_classify_counted_only_when_asked() {
+    let on = [("PROPTASTIC_STATISTICS", "on")];
+    printed_golden("counted::statistics_on_a_pass", "statistics_on_a_pass", &on);
+    let dir = scratch("statistics_off");
+    let (stdout, _) = printed("counted::statistics_on_a_pass", &dir, &[]);
+    assert_eq!(stdout, "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn slow_drawing_warns_on_stderr() {
+    let dir = scratch("slow");
+    let (stdout, stderr) = printed("counted::slow", &dir, &[]);
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with(
+            "proptastic: slow drew slowly: drawing its first 20 tries' values took 1."
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with(
+            " s, not counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")\n"
+        ),
+        "{stderr}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

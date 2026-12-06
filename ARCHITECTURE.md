@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files and the failure report; shrinking and the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require` and the health checks; shrinking and the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -123,6 +123,18 @@ rev here.
   shrunk (`shrinking`), then saves the shrunk input, draws it again from its choices to show it,
   adds it to the corpus as shown when `PROPTASTIC_CORPUS_RECORD` says, and writes its event with
   its report and the shrink steps; a pass writes its own, with `howSure` (decision 61).
+  `run::counted` is what a run counts besides passes and failures: each counted try's labels, the
+  health checks over its first random draws, and the shares `require` asked for, which draw more
+  tries while unsure.
+- `statistics`: `classify` and `require`, which mark the try that's running through a
+  thread-local, and the labels a run counted, in the order first used, as the `classify` table
+  prints them under a failure, or on a pass with `PROPTASTIC_STATISTICS` (decision 23).
+- `coverage`: the sequential test a `require` label is judged by (decision 107): nine tenths of
+  the share asked as the line, Chernoff and Hoeffding's bound at each of at most 7 looks, so a
+  label is too rare, enough, or, at 64 times the tries, incomplete.
+- `health`: the health checks (decision 46), `filter` and `large` failing the run and `slow`
+  warning, over the first 100 random draws, or all of them from 20; `.allow(…)`'s names.
+- `shares`: shares and chances written digit for digit as Java writes them.
 - `found`: a failing input as the run hands it to the report, where the search and shrinking meet
   what a failure says.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless

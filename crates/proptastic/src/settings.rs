@@ -25,6 +25,13 @@ const REDRAWS_BY_DEFAULT: u32 = 20;
 /// The most inputs a coverage-guided search keeps for a property, unless said.
 const FUZZ_KEEP_BY_DEFAULT: u32 = 1_000;
 
+/// How often `require` may call a share wrongly, about each label in a run, unless said: one in a
+/// billion, as Haskell's QuickCheck gives its coverage check (decision 107).
+pub(crate) const CERTAINTY_BY_DEFAULT: f64 = 1e-9;
+
+/// The loosest certainty `PROPTASTIC_CERTAINTY` takes.
+const CERTAINTY_AT_MOST: f64 = 0.05;
+
 /// How much a run spends, `PROPTASTIC_PROFILE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Profile {
@@ -47,7 +54,7 @@ pub(crate) enum Color {
 /// Every setting, as the environment gave it when the property started. The run's core acts on
 /// the seed, the tries and the profile; the rest wait for the slices that act on them: shrinking
 /// and redraws (RL5), colour and commands (RL8), the files, corpus and mutant's run (RL9),
-/// statistics (RL10) and explain (RL12).
+/// statistics and `require` (RL10) and explain (RL12).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Settings {
     pub seed: Option<u64>,
@@ -66,6 +73,11 @@ pub(crate) struct Settings {
     pub models: PathBuf,
     pub tlc: Option<PathBuf>,
     pub statistics: bool,
+    /// The most chance `require` may be wrong about a label: `PROPTASTIC_CERTAINTY`.
+    pub certainty: f64,
+    /// Whether a `require` share still unsure at the cap fails the property:
+    /// `PROPTASTIC_INCOMPLETE=fail`.
+    pub incomplete_fails: bool,
     pub color: Color,
     pub explain: bool,
     pub agent: bool,
@@ -117,6 +129,14 @@ impl Settings {
                 .unwrap_or_else(|| "models".into()),
             tlc: said.path("PROPTASTIC_TLC"),
             statistics: said.on("PROPTASTIC_STATISTICS"),
+            certainty: said.certainty()?,
+            incomplete_fails: said
+                .one_of(
+                    "PROPTASTIC_INCOMPLETE",
+                    &[("report", false), ("fail", true)],
+                    INCOMPLETE,
+                )?
+                .unwrap_or(false),
             color: said.color()?,
             explain: said.on("PROPTASTIC_EXPLAIN"),
             agent: said.on("PROPTASTIC_AGENT"),
@@ -142,6 +162,7 @@ impl Settings {
 
 const REDRAWS: &str = "how many times each value is drawn afresh, or 0 for none";
 const FUZZ_KEEP: &str = "the most inputs a search keeps for a property, or 0 for none";
+const INCOMPLETE: &str = "what a property does with a share require can't tell";
 const REKEY: &str = "whether stale corpus entries that still decode are written again";
 
 /// The environment as a lookup, read as the settings take their values.
@@ -242,6 +263,25 @@ impl Said<'_> {
                 })
             })
             .transpose()
+    }
+
+    /// A chance above 0 and at most 0.05, `1e-9` unless said.
+    fn certainty(&self) -> Result<f64, String> {
+        let Some(value) = self.text("PROPTASTIC_CERTAINTY") else {
+            return Ok(CERTAINTY_BY_DEFAULT);
+        };
+        value
+            .parse::<f64>()
+            .ok()
+            .filter(|chance| *chance > 0.0 && *chance <= CERTAINTY_AT_MOST)
+            .ok_or_else(|| {
+                refused(
+                    "PROPTASTIC_CERTAINTY",
+                    &value,
+                    "a chance above 0 and at most 0.05",
+                    "how often a require call may be wrong, such as 1e-9",
+                )
+            })
     }
 
     fn seed(&self) -> Result<Option<u64>, String> {

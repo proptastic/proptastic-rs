@@ -1,0 +1,4 @@
+statistics_on_a_pass passed 100 tries · 15 discarded
+  classify    tries
+  empty          12   12.0%  ██▍
+  long           66   66.0%  █████████████▎

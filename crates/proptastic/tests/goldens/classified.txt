@@ -1,0 +1,11 @@
+5 bytes
+
+classified failed after 1 try (seed 0x5eed)
+  shrunk counterexample: [0, 0, 0, 0, 0]
+                 pin it: .example(vec![0_u8, 0_u8, 0_u8, 0_u8, 0_u8])
+              failed at: crates/proptastic/tests/report/counted.rs:20:13
+                  saved: $DIR/events/counted__classified-04ff7d2f.json
+
+  classify    tries
+  empty           0    0.0%
+  long            1  100.0%  ████████████████████

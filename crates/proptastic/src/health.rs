@@ -1,0 +1,211 @@
+//! Health checks over a run's first 100 random draws, or all of them when it draws fewer, but not
+//! under 20 (decision 46): whether its domains draw what the check can use, before the tries are
+//! spent. Corpus entries and examples aren't counted.
+//!
+//! `filter`: more than 3 in 4 of those tries discarded, by a filter or an assumption, or more than
+//! 3 in 4 of the values filters drew rejected. `large`: more than 1 in 4 draws taking over 10,000
+//! choices. Each fails the run, as the same seed draws the same again. `slow`: drawing those
+//! values, not checking them, took over a second; it only warns, on stderr, as the same draws take
+//! longer on a busier machine. `.allow(name, reason)` says why one is fine, and it isn't made.
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use crate::coverage::fact;
+use crate::report::{Fact, block};
+use crate::shares::{grouped, one_place};
+
+/// The checks, by the names `.allow` takes.
+pub(crate) const CHECKS: [&str; 3] = ["filter", "large", "slow"];
+
+/// How many random draws the checks look at.
+const WINDOW: u64 = 100;
+
+/// The fewest draws judged, when a run draws fewer than the window.
+const FEWEST: u64 = 20;
+
+/// A draw of more choices than this is large.
+const LARGE: usize = 10_000;
+
+/// Drawing the window's values for longer than this is slow.
+const SLOW: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// The values filters drew in the draw being measured, and those they rejected.
+    static FILTERED: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
+}
+
+/// What one draw took: how long, the values filters drew, and those they rejected.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Drawing {
+    pub took: Duration,
+    pub filter_drew: u64,
+    pub filter_rejected: u64,
+}
+
+/// A value a filter drew in the draw being measured, kept or rejected.
+pub(crate) fn filtered(kept: bool) {
+    FILTERED.with(|filtered| {
+        if let Some((drew, rejected)) = filtered.get() {
+            filtered.set(Some((drew + 1, rejected + u64::from(!kept))));
+        }
+    });
+}
+
+/// `draw`, measured: what it returned, and what drawing took.
+pub(crate) fn measured<T>(draw: impl FnOnce() -> T) -> (T, Drawing) {
+    let outer = FILTERED.with(|filtered| filtered.replace(Some((0, 0))));
+    let started = Instant::now();
+    let drawn = draw();
+    let took = started.elapsed();
+    let mine = FILTERED.with(|filtered| filtered.replace(outer));
+    let (filter_drew, filter_rejected) = mine.unwrap_or((0, 0));
+    let drawing = Drawing {
+        took,
+        filter_drew,
+        filter_rejected,
+    };
+    (drawn, drawing)
+}
+
+/// The name `check` gives, if it's one of the checks; else what `.allow` says to it.
+pub(crate) fn named(check: &str) -> Result<&'static str, String> {
+    CHECKS
+        .into_iter()
+        .find(|name| *name == check)
+        .ok_or_else(|| {
+            format!(
+                "proptastic: .allow(…) names a health check, one of filter, large or slow, not \
+                 {check}"
+            )
+        })
+}
+
+/// One run's health checks: the checks allowed, each with why, and what the random draws so far
+/// took.
+#[derive(Debug, Default)]
+pub(crate) struct Health {
+    allowed: Vec<(&'static str, String)>,
+    draws: u64,
+    discarded: u64,
+    large: u64,
+    drawing: Duration,
+    filter_drew: u64,
+    filter_rejected: u64,
+    judged: bool,
+}
+
+impl Health {
+    pub(crate) fn new(allowed: Vec<(&'static str, String)>) -> Self {
+        Self {
+            allowed,
+            ..Self::default()
+        }
+    }
+
+    /// One random draw: how many choices it took, whether it was discarded, and what drawing it
+    /// took. None once the checks are judged.
+    pub(crate) fn count(&mut self, choices: usize, discarded: bool, drawing: Drawing) {
+        if self.judged {
+            return;
+        }
+        self.draws += 1;
+        self.discarded += u64::from(discarded);
+        self.large += u64::from(choices > LARGE);
+        self.drawing += drawing.took;
+        self.filter_drew += drawing.filter_drew;
+        self.filter_rejected += drawing.filter_rejected;
+    }
+
+    /// Whether the window is full, so the checks can be judged.
+    pub(crate) fn full(&self) -> bool {
+        !self.judged && self.draws >= WINDOW
+    }
+
+    /// Whether the checks still wait to be judged, past the fewest draws they're judged on.
+    pub(crate) fn waiting(&self) -> bool {
+        !self.judged && self.draws >= FEWEST
+    }
+
+    /// The checks failed, as facts, judged once.
+    pub(crate) fn judge(&mut self) -> Vec<Fact> {
+        self.judged = true;
+        let mut failed = Vec::new();
+        if !self.allows("filter") {
+            failed.extend(self.filter());
+        }
+        if self.large * 4 > self.draws && !self.allows("large") {
+            let value = format!(
+                "{} of the first {} draws took over {} choices each, over 1 in 4",
+                grouped(&self.large.to_string()),
+                grouped(&self.draws.to_string()),
+                grouped(&LARGE.to_string()),
+            );
+            failed.push(fact("large", value));
+        }
+        failed
+    }
+
+    fn allows(&self, check: &str) -> bool {
+        self.allowed.iter().any(|(allowed, _)| *allowed == check)
+    }
+
+    /// More than 3 in 4 draws discarded, or more than 3 in 4 of the values filters drew rejected:
+    /// either way, most of what's drawn is thrown away.
+    fn filter(&self) -> Option<Fact> {
+        if self.discarded * 4 > self.draws * 3 {
+            let value = format!(
+                "{} of the first {} tries were discarded, over 3 in 4",
+                grouped(&self.discarded.to_string()),
+                grouped(&self.draws.to_string()),
+            );
+            return Some(fact("filter", value));
+        }
+        if self.filter_drew >= FEWEST && self.filter_rejected * 4 > self.filter_drew * 3 {
+            let value = format!(
+                "filters rejected {} of the {} values they drew in the first {} tries, over 3 in 4",
+                grouped(&self.filter_rejected.to_string()),
+                grouped(&self.filter_drew.to_string()),
+                grouped(&self.draws.to_string()),
+            );
+            return Some(fact("filter", value));
+        }
+        None
+    }
+
+    /// The warning for a slow window, unless it's allowed.
+    pub(crate) fn slow(&self, property: &str) -> Option<String> {
+        if self.drawing <= SLOW || self.allows("slow") {
+            return None;
+        }
+        Some(format!(
+            "proptastic: {property} drew slowly: drawing its first {} tries' values took {} s, not \
+             counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")",
+            grouped(&self.draws.to_string()),
+            one_place(self.drawing.as_secs_f64()),
+        ))
+    }
+}
+
+/// The failure: a fact for each check failed, then what to do, `header` naming the property.
+// The rerun line comes with the rerun lines (RL8).
+pub(crate) fn failure(header: &str, failed: &[Fact], width: usize) -> String {
+    let mut hints: Vec<String> = failed
+        .iter()
+        .map(|fact| {
+            if fact.key == "filter" {
+                "build values that meet the filter, in place of discarding the rest".to_string()
+            } else {
+                "bound the sizes: .of_size(at_most(…)), .of_length(at_most(…)) or average_size(…)"
+                    .to_string()
+            }
+        })
+        .collect();
+    let first = failed.first().map_or("filter", |fact| fact.key);
+    hints.push(format!("or say why it's fine: .allow(\"{first}\", \"…\")"));
+    let hints: Vec<&str> = hints.iter().map(String::as_str).collect();
+    block(header, failed, &hints, width)
+}
+
+#[cfg(test)]
+mod tests;

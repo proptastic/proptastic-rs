@@ -296,8 +296,12 @@ fn giving_up_counts_the_tries_checked() {
         ),
         "{failure}"
     );
+    // A run allowed to discard still gives up (decision 46).
     let mut calls = 0;
-    let ended = for_all(Numbers).tries(200).run(settings(&[]), |_| {
+    let allowed = for_all(Numbers)
+        .tries(200)
+        .allow("filter", "it discards on purpose");
+    let ended = allowed.run(settings(&[]), |_| {
         calls += 1;
         assume(calls <= 3);
     });

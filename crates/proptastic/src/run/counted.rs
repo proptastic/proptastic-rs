@@ -1,0 +1,202 @@
+//! What a run counts besides its passes and failures: the labels `classify` and `require` mark, the
+//! health checks over its first random draws (decision 46), and whether the shares `require`
+//! asked for were met (decisions 45 and 107), each of which can end the run with no
+//! counterexample, as no one input is wrong.
+
+use proptastic_files::events::Incomplete;
+
+use super::{Count, Run, Tries, grouped};
+use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
+use crate::health::{self, Drawing, Health, measured};
+use crate::report::block;
+use crate::statistics;
+use crate::{Domain, Source, SourceForm};
+
+impl Run {
+    /// The run, with the health checks `allowed` says are fine, each with why.
+    pub(crate) fn allowing(mut self, allowed: Vec<(&'static str, String)>) -> Self {
+        self.allowed = allowed;
+        self
+    }
+
+    /// One try of `check` on what `source` draws from `domain`, counting the labels it marks when
+    /// it runs and isn't discarded: how it went, none when `ran` says a corpus entry already drew
+    /// it, and what drawing took.
+    pub(super) fn one<T, R: CheckResult>(
+        &self,
+        source: &mut Source,
+        ran: impl Fn(&Source) -> bool,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+    ) -> (Option<Outcome>, Drawing) {
+        let mut labels = self.labels.borrow_mut();
+        let ((outcome, drawing), held) = labels.counting(|| {
+            let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
+            let outcome = match drawn {
+                Ok(_) if ran(source) => None,
+                Ok(value) => Some(attempt(|| check(value))),
+                Err(outcome) => Some(outcome),
+            };
+            (outcome, drawing)
+        });
+        if outcome.as_ref().is_some_and(counts) {
+            labels.add(held);
+        }
+        (outcome, drawing)
+    }
+
+    /// A random draw, for the health checks, judged once their window is full.
+    pub(super) fn drew(
+        &self,
+        health: &mut Health,
+        source: &Source,
+        outcome: &Outcome,
+        drawing: Drawing,
+    ) -> Result<(), String> {
+        let discarded = !counts(outcome);
+        health.count(source.choices().len(), discarded, drawing);
+        if health.full() {
+            self.healthy(health)?;
+        }
+        Ok(())
+    }
+
+    /// Judges the health checks once, warning on stderr when drawing was slow, and failing the run
+    /// on any check it fails.
+    pub(super) fn healthy(&self, health: &mut Health) -> Result<(), String> {
+        let failed = health.judge();
+        if let Some(slow) = health.slow(&self.identity.name) {
+            eprintln!("{slow}");
+        }
+        if failed.is_empty() {
+            return Ok(());
+        }
+        let header = format!(
+            "{} failed a health check (seed {:#x})",
+            self.identity.name, self.seeding.seed
+        );
+        Err(health::failure(&header, &failed, self.width))
+    }
+
+    /// Whether each label `require` asked for came up often enough: more tries while that's
+    /// unsure, doubling up to 64 times those asked; a failure once a label is surely too rare; and
+    /// the labels still unsure at the cap, incomplete, as the pass's event records them.
+    pub(super) fn covered<T: SourceForm, R: CheckResult>(
+        &self,
+        tries: &mut Tries,
+        domain: &impl Domain<T>,
+        entries: &[proptastic_files::corpus::Entry],
+        check: &mut impl FnMut(T) -> R,
+    ) -> Result<Option<Vec<Incomplete>>, String> {
+        let mut judge = Judge::new(self.certainty);
+        let most = tries.count.limit.saturating_mul(MORE);
+        let mut verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));
+        while !verdict.unsure.is_empty()
+            && verdict.too_rare.is_empty()
+            && tries.count.limit < most
+            && self.tries > 0
+        {
+            tries.count.limit = most.min(tries.count.limit.saturating_mul(2));
+            self.more(tries, domain, entries, check)?;
+            verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));
+        }
+        let ran = u64::from(tries.count.tried);
+        if !verdict.too_rare.is_empty() {
+            return Err(self.too_rare(&verdict.too_rare, ran));
+        }
+        if verdict.unsure.is_empty() {
+            return Ok(None);
+        }
+        println!("{}", self.incomplete(&verdict.unsure, ran)?);
+        Ok(Some(coverage::recorded(&verdict.unsure, self.certainty)))
+    }
+
+    /// The failure for labels surely too rare: a fact for each, what to do, then the table.
+    // The rerun line comes with the rerun lines (RL8).
+    fn too_rare(&self, labels: &[String], ran: u64) -> String {
+        let counted = self.labels.borrow();
+        let facts: Vec<_> = labels
+            .iter()
+            .map(|label| {
+                let asked = counted
+                    .required
+                    .iter()
+                    .find(|(asked, _)| asked == label)
+                    .map_or(0.0, |(_, percent)| *percent);
+                let told = coverage::told(label, counted.count(label), ran, asked);
+                fact("too rare", told)
+            })
+            .collect();
+        let header = format!(
+            "{} covered too little in {} tries (seed {:#x})",
+            self.identity.name,
+            grouped(ran),
+            self.seeding.seed
+        );
+        let report = block(&header, &facts, &[HINT], self.width);
+        format!("{report}\n\n{}", counted.table(ran))
+    }
+
+    /// Labels still unsure at the cap: what a pass prints, or, with `PROPTASTIC_INCOMPLETE=fail`,
+    /// the property's failure with the `classify` table.
+    // The rerun line comes with the rerun lines (RL8).
+    fn incomplete(&self, labels: &[Unsure], ran: u64) -> Result<String, String> {
+        let facts = coverage::incomplete(labels, self.certainty);
+        let fails = self.incomplete_fails;
+        let header = format!(
+            "{} {} incomplete after {} tries (seed {:#x})",
+            self.identity.name,
+            if fails {
+                "failed: its coverage is"
+            } else {
+                "passed, but its coverage is"
+            },
+            grouped(ran),
+            self.seeding.seed
+        );
+        let warnings: &[&str] = if fails { &[SETTLE] } else { &[SETTLE, TO_FAIL] };
+        let report = block(&header, &facts, warnings, self.width);
+        if fails {
+            return Err(format!("{report}\n\n{}", self.labels.borrow().table(ran)));
+        }
+        Ok(report)
+    }
+
+    /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels to show: the header, then
+    /// the `classify` table, on stdout.
+    pub(super) fn print_statistics(&self, count: &Count) {
+        if let Some(printed) = self.pass_statistics(count) {
+            println!("{printed}");
+        }
+    }
+
+    /// What [`Run::print_statistics`] prints, if anything.
+    fn pass_statistics(&self, count: &Count) -> Option<String> {
+        let labels = self.labels.borrow();
+        if labels.is_empty() || !self.statistics {
+            return None;
+        }
+        let ran = u64::from(count.tried);
+        let header = statistics::passed(&self.identity.name, ran, u64::from(count.discarded));
+        Some(format!("{header}\n{}", labels.table(ran)))
+    }
+
+    /// What a failure after `tries` says of its labels: a blank line and the `classify` table, or
+    /// nothing when no try was labelled.
+    pub(super) fn failure_statistics(&self, tries: u64) -> String {
+        let labels = self.labels.borrow();
+        if labels.is_empty() {
+            return String::new();
+        }
+        format!("\n\n{}", labels.table(tries))
+    }
+}
+
+/// Whether a try that went this way is counted, as one that ran: not discarded.
+fn counts(outcome: &Outcome) -> bool {
+    !matches!(outcome, Outcome::Discarded(_))
+}
+
+#[cfg(test)]
+mod tests;

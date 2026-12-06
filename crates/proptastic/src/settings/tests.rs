@@ -38,6 +38,8 @@ fn every_setting_has_its_default_when_none_is_set() {
         models: PathBuf::from("models"),
         tlc: None,
         statistics: false,
+        certainty: 1e-9,
+        incomplete_fails: false,
         color: Color::Auto,
         explain: false,
         agent: false,
@@ -69,6 +71,8 @@ fn a_blank_setting_counts_as_not_set() {
         "PROPTASTIC_MODELS",
         "PROPTASTIC_TLC",
         "PROPTASTIC_STATISTICS",
+        "PROPTASTIC_CERTAINTY",
+        "PROPTASTIC_INCOMPLETE",
         "PROPTASTIC_COLOR",
         "PROPTASTIC_EXPLAIN",
         "PROPTASTIC_AGENT",
@@ -102,6 +106,8 @@ fn every_setting_is_read_from_its_variable() {
         ("PROPTASTIC_MODELS", "specs"),
         ("PROPTASTIC_TLC", "tla2tools.jar"),
         ("PROPTASTIC_STATISTICS", "on"),
+        ("PROPTASTIC_CERTAINTY", "0.001"),
+        ("PROPTASTIC_INCOMPLETE", "fail"),
         ("PROPTASTIC_COLOR", "never"),
         ("PROPTASTIC_EXPLAIN", "true"),
         ("PROPTASTIC_AGENT", "1"),
@@ -128,6 +134,8 @@ fn every_setting_is_read_from_its_variable() {
         models: "specs".into(),
         tlc: Some("tla2tools.jar".into()),
         statistics: true,
+        certainty: 0.001,
+        incomplete_fails: true,
         color: Color::Never,
         explain: true,
         agent: true,
@@ -404,4 +412,30 @@ fn a_list_reads_as_a_sentence() {
     assert_eq!(listed(&["a"]), "a");
     assert_eq!(listed(&["a", "b"]), "a or b");
     assert_eq!(listed(&["a", "b", "c"]), "a, b or c");
+}
+
+#[test]
+fn the_certainty_is_a_chance_above_0_and_at_most_0_05() {
+    assert_eq!(set(&[("PROPTASTIC_CERTAINTY", "0.05")]).certainty, 0.05);
+    assert_eq!(set(&[("PROPTASTIC_CERTAINTY", "1e-300")]).certainty, 1e-300);
+    for refused in ["0", "0.0500001", "-0.01", "often", "NaN"] {
+        assert_eq!(
+            error(&[("PROPTASTIC_CERTAINTY", refused)]),
+            format!(
+                "proptastic: PROPTASTIC_CERTAINTY is {refused}, and takes a chance above 0 and at \
+                 most 0.05: how often a require call may be wrong, such as 1e-9"
+            )
+        );
+    }
+}
+
+#[test]
+fn an_incomplete_share_is_reported_or_fails() {
+    assert!(!set(&[("PROPTASTIC_INCOMPLETE", "report")]).incomplete_fails);
+    assert!(set(&[("PROPTASTIC_INCOMPLETE", "fail")]).incomplete_fails);
+    assert_eq!(
+        error(&[("PROPTASTIC_INCOMPLETE", "warn")]),
+        "proptastic: PROPTASTIC_INCOMPLETE is warn, and takes report or fail: what a property \
+         does with a share require can't tell"
+    );
 }

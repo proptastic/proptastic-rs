@@ -57,13 +57,20 @@ impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
         let filter = source.open(Label::Filter);
         for _ in 0..FILTER_ATTEMPTS {
             let value = source.draw_in(Label::Attempt, &self.domain);
-            if (self.keep)(&value) {
+            if kept(&self.keep, &value) {
                 source.close(filter);
                 return value;
             }
         }
         reject("a filter")
     }
+}
+
+/// Whether `keep` keeps `value`, counted for the health checks.
+fn kept<T>(keep: &impl Fn(&T) -> bool, value: &T) -> bool {
+    let kept = keep(value);
+    crate::health::filtered(kept);
+    kept
 }
 
 /// A value from the domain another value picks: made by [`Domain::flat_map`].

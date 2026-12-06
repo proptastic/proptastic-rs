@@ -1,0 +1,9 @@
+too_rare covered too little in 400 tries (seed 0x5eed)
+  too rare: "five hundred" in 0 of 400 tries (0%), needs 10%
+  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own
+    or check one input you know every run: .example(…), in place of require
+
+  classify           tries
+  under a hundred      190   47.5%  █████████▌
+  five hundred           0    0.0%
+  over 990              25    6.3%  █▎
