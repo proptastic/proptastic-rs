@@ -6,9 +6,11 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::Location;
+use std::rc::Rc;
 
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
+use crate::following::Following;
 use crate::identity::{Identity, checked_id};
 use crate::report::Shows;
 use crate::rerun;
@@ -17,6 +19,7 @@ use crate::search::armed::Armed;
 use crate::settings::{Refused, Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
 
+mod follows;
 mod stateful;
 mod threaded;
 
@@ -36,6 +39,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         exhaustively: false,
         stateful: false,
         threaded: false,
+        unreachable: Vec::new(),
         at: Location::caller(),
     }
 }
@@ -54,6 +58,9 @@ pub struct Property<T, D> {
     stateful: bool,
     /// Whether its steps run on threads, `.threads(n)`.
     threaded: bool,
+    /// The outcomes of the model it follows that `.unreachable` says its draws can't reach, and
+    /// why.
+    unreachable: Vec<(String, String)>,
     at: &'static Location<'static>,
 }
 
@@ -185,14 +192,29 @@ impl<T, D: Domain<T>> Property<T, D> {
         self,
         settings: Result<Settings, String>,
         armed: fn(&Settings, &Identity) -> Option<Armed>,
+        check: impl FnMut(T) -> R,
+    ) -> Result<u32, String>
+    where
+        T: Shows,
+    {
+        self.ran_with(settings, armed, check, None)
+    }
+
+    /// The property run as [`Property::ran_armed`] runs it, following the model `following`, if
+    /// any, whose floor is checked after the tries ([`crate::following`]).
+    pub(crate) fn ran_with<R: CheckResult>(
+        self,
+        settings: Result<Settings, String>,
+        armed: fn(&Settings, &Identity) -> Option<Armed>,
         mut check: impl FnMut(T) -> R,
+        following: Option<Rc<Following>>,
     ) -> Result<u32, String>
     where
         T: Shows,
     {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
-        let run = self.started(&settings)?;
+        let run = self.started(&settings)?.following(following);
         let armed = armed(&settings, &run.identity).and_then(Armed::ready);
         run.rekey(&self.domain);
         let before = run

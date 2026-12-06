@@ -1,0 +1,7 @@
+does not follow model LeapYear 1.2.0 (command)
+model LeapYear said false, code said true (outcome common)
+
+does_not_follow failed after 1 try (seed 0x5eed)
+  shrunk counterexample: 2
+                 pin it: .example(2_u32)
+                  saved: $DIR/events/proptastic__report_follows__does_not_follow-586ea583.json
