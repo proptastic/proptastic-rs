@@ -1,0 +1,17 @@
+deadlock: thread 1 holds Mutex made at transfers.rs:16, waits for Mutex made at transfers.rs:15; thread 2 holds Mutex made at transfers.rs:15, waits for Mutex made at transfers.rs:16
+
+deadlock failed after 3 tries (seed 0x1)
+  shrunk steps:
+    thread 1                                                    thread 2
+    1. move_one(false)
+         locks Mutex made at transfers.rs:16
+         paused before it takes Mutex made at transfers.rs:15
+                                                                1. move_one(true)
+                                                                     locks Mutex made at transfers.rs:15
+                                                                     waits for Mutex made at transfers.rs:16
+         waits for Mutex made at transfers.rs:15
+  pin it:
+    .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
+    // typed pins come from #[step_builder]
+  saved:
+    $DIR/events/proptastic__races_transfers__deadlock-e2621122.json

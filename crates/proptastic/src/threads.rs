@@ -8,7 +8,9 @@
 //! step from its thread to before the threads by lowering one choice to 0.
 //!
 //! Only one thread runs at a time, and proptastic switches only at points it sees: before each
-//! step but a thread's first, and before each [`lock`](crate::lock) is taken. A schedule fails, in
+//! step but a thread's first, before each [`lock`](crate::lock) is taken, and at each operation on
+//! [`proptastic::sync`](crate::sync)'s types, which the code under test takes in place of std's by
+//! `cfg(proptastic)`. A schedule fails, in
 //! this order: on a deadlock, named lock by lock; on a thread that doesn't come back to a point in
 //! 10 seconds; on a step's own failure on its thread; and on an invariant broken on the state the
 //! threads left. A failure shows the interleaving, a column per thread ([`Interleaving`]), and pins
@@ -19,11 +21,12 @@
 mod explorer;
 mod interleaving;
 mod linearizer;
+pub(crate) mod locks;
 mod noorder;
 pub(crate) mod points;
 mod pool;
 mod recorded;
-mod schedule;
+pub(crate) mod schedule;
 mod script;
 mod searched;
 

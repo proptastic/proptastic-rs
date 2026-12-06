@@ -12,7 +12,7 @@
 //! left running, holding the state, and said so.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::panic;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -20,9 +20,16 @@ use std::time::Duration;
 use super::Threaded;
 use super::explorer::Explorer;
 use super::interleaving::Event;
+use super::locks::{Locks, View};
+use super::points::Ident;
 use super::pool;
 use super::script::{Job, SharedSteps, Took};
+#[cfg(test)]
+use crate::attempt::Outcome;
 use crate::attempt::{Failure, caught};
+
+/// What a lock let go as a panic unwinds does: poisons it, as std's does.
+pub(crate) const POISONS: &str = "poisons";
 
 /// How long a running thread may go without reaching a point.
 pub(crate) const STUCK: Duration = Duration::from_secs(10);
@@ -72,7 +79,7 @@ pub(crate) enum Ended {
 }
 
 /// What a schedule did: the steps the threads took, its events, the state they left, how it ended
-/// if not with every thread done, the first steps it took, and how many locks it named.
+/// if not with every thread done, the first steps it took, and how many locks its events name.
 pub(crate) struct Scheduled<S> {
     pub calls: Vec<Call>,
     pub events: Vec<Event>,
@@ -82,22 +89,38 @@ pub(crate) struct Scheduled<S> {
     pub locks: usize,
 }
 
-/// Where each thread is: waiting for a lock, done, or running or able to.
+/// Where each thread is: waiting for a lock, for a notify, done, or running or able to.
 #[derive(Debug, Default)]
 struct Waits {
-    lock: Option<u64>,
+    lock: Option<(u64, View)>,
+    signal: Option<Signal>,
+    /// Whether its last wait for a notify ended as its time ran out.
+    timed_out: bool,
     done: bool,
+}
+
+/// A wait for a notify on a condition variable, `timed` when its time can run out.
+#[derive(Debug, Clone, Copy)]
+struct Signal {
+    condvar: u64,
+    timed: Option<Duration>,
+}
+
+/// How a lock is taken: as a lock, said in the interleaving, or as a [`Once`](crate::sync::Once)
+/// running, which only its point and its waits say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Taking {
+    Lock,
+    Once,
 }
 
 /// The schedule's state, which only the thread holding its mutex reads or changes.
 struct Control {
     running: Option<usize>,
     waits: Vec<Waits>,
-    /// Which thread holds each lock: none holds one twice, as `lock` isn't reentrant.
-    holdings: HashMap<u64, usize>,
-    names: HashMap<u64, String>,
-    /// The locks in the order the schedule met them.
-    met: Vec<u64>,
+    /// The threads waiting for a notify, in the order they began to.
+    waiting: Vec<usize>,
+    locks: Locks,
     events: Vec<Event>,
     calls: Vec<Call>,
     /// When each step started and returned, in the order things happened.
@@ -105,6 +128,9 @@ struct Control {
     /// Every pick made, so a thread that reaches no point for long is seen to be stuck.
     moves: u64,
     paused_at: String,
+    /// Every point reached, in proptastic's own tests.
+    #[cfg(test)]
+    said: Vec<String>,
     over: bool,
     ended: Option<Ended>,
     explorer: Explorer,
@@ -206,14 +232,15 @@ impl Shared {
         let control = Control {
             running: None,
             waits: (0..threads).map(|_| Waits::default()).collect(),
-            holdings: HashMap::new(),
-            names: HashMap::new(),
-            met: Vec::new(),
+            waiting: Vec::new(),
+            locks: Locks::default(),
             events: Vec::new(),
             calls: Vec::new(),
             clock: 0,
             moves: 0,
             paused_at: String::new(),
+            #[cfg(test)]
+            said: Vec::new(),
             over: false,
             ended: None,
             explorer,
@@ -240,7 +267,10 @@ impl Shared {
         from: Option<usize>,
     ) -> MutexGuard<'a, Control> {
         control.moves += 1;
-        let options = control.options(from);
+        let mut options = control.options(from);
+        if options.is_empty() && control.time_out() {
+            options = control.options(from);
+        }
         if options.is_empty() {
             let deadlock = (!control.all_done()).then(|| Ended::Deadlock(control.deadlock()));
             control.end(deadlock);
@@ -306,22 +336,71 @@ impl Control {
     /// What the schedule did, and its explorer, taken out of it.
     fn result<S>(&mut self, state: Arc<S>, first: Vec<usize>) -> (Scheduled<S>, Explorer) {
         let scheduled = Scheduled {
+            locks: named_locks(&self.events),
             calls: std::mem::take(&mut self.calls),
             events: std::mem::take(&mut self.events),
             state,
             ended: self.ended.take(),
             first,
-            locks: self.met.len(),
         };
         (scheduled, std::mem::take(&mut self.explorer))
     }
 
     /// The threads that could go on: `from` first, when it's running and could.
     fn options(&self, from: Option<usize>) -> Vec<usize> {
-        let others = (0..self.waits.len()).filter(|&thread| {
-            Some(thread) != from && !self.waits[thread].done && self.waits[thread].lock.is_none()
-        });
+        let others =
+            (0..self.waits.len()).filter(|&thread| Some(thread) != from && self.able(thread));
         from.into_iter().chain(others).collect()
+    }
+
+    /// Whether `thread` could go on: not done, nor waiting for a lock or a notify.
+    fn able(&self, thread: usize) -> bool {
+        let waits = &self.waits[thread];
+        !waits.done && waits.lock.is_none() && waits.signal.is_none()
+    }
+
+    /// When no thread could go on, the timed wait for a notify that would run out first ends, as
+    /// no time passes on a schedule but what the waits say: whether one did. Of those as long, the
+    /// one that began first.
+    fn time_out(&mut self) -> bool {
+        let timed = self.waiting.iter().enumerate().filter_map(|(at, &thread)| {
+            let timed = self.waits[thread].signal?.timed?;
+            Some((timed, at))
+        });
+        let Some((_, at)) = timed.min() else {
+            return false;
+        };
+        let thread = self.waiting.remove(at);
+        self.waits[thread].signal = None;
+        self.waits[thread].timed_out = true;
+        true
+    }
+
+    /// Ends the waits of the threads waiting for a notify on `condvar`: the first to begin, or
+    /// every one.
+    fn notified(&mut self, condvar: u64, all: bool) {
+        let waits = &mut self.waits;
+        let mut woken = 0;
+        self.waiting.retain(|&thread| {
+            let on = waits[thread]
+                .signal
+                .is_some_and(|signal| signal.condvar == condvar);
+            let wakes = on && (all || woken == 0);
+            if wakes {
+                waits[thread].signal = None;
+                woken += 1;
+            }
+            !wakes
+        });
+    }
+
+    /// The lock `key` let go: each thread waiting for it can go on to try again.
+    fn freed(&mut self, key: u64) {
+        for wait in &mut self.waits {
+            if wait.lock.is_some_and(|(lock, _)| lock == key) {
+                wait.lock = None;
+            }
+        }
     }
 
     /// `next` goes on, saying where `from`, the thread that was running, paused, if it could have
@@ -364,44 +443,22 @@ impl Control {
             .iter()
             .enumerate()
             .filter_map(|(thread, wait)| {
-                let lock = wait.lock?;
+                let waits = match (wait.lock, wait.signal) {
+                    (Some((key, view)), _) => format!("waits for {}", self.locks.seen(key, view)),
+                    (None, Some(signal)) => format!(
+                        "awaits a notify on {} no thread will give",
+                        self.locks.name(signal.condvar)
+                    ),
+                    (None, None) => return None,
+                };
                 Some(format!(
-                    "thread {} holds {}, waits for {}",
+                    "thread {} holds {}, {waits}",
                     thread + 1,
-                    self.held(thread),
-                    self.name(lock)
+                    self.locks.held(thread)
                 ))
             })
             .collect();
         format!("deadlock: {}", stuck.join("; "))
-    }
-
-    /// The locks `thread` holds, in the order the schedule met them: `"London" and "Paris"`, or
-    /// `nothing`.
-    fn held(&self, thread: usize) -> String {
-        let held: Vec<&str> = self
-            .met
-            .iter()
-            .filter(|key| self.holdings.get(key) == Some(&thread))
-            .map(|key| self.name(*key))
-            .collect();
-        if held.is_empty() {
-            "nothing".to_string()
-        } else {
-            held.join(" and ")
-        }
-    }
-
-    fn name(&self, key: u64) -> &str {
-        self.names.get(&key).map_or("a lock", String::as_str)
-    }
-
-    /// The lock `key`, shown as `shown`, met by this schedule.
-    fn named(&mut self, key: u64, shown: &str) {
-        if !self.names.contains_key(&key) {
-            self.met.push(key);
-            self.names.insert(key, shown.to_string());
-        }
     }
 }
 
@@ -474,6 +531,8 @@ impl Worker {
     /// perhaps this one.
     pub(crate) fn point(&self, at: &str) {
         let mut control = self.shared.lock();
+        #[cfg(test)]
+        control.said.push(at.to_string());
         control.paused_at = at.to_string();
         drop(
             self.shared
@@ -481,47 +540,146 @@ impl Worker {
         );
     }
 
-    /// Takes the lock `key`, shown as `shown`, waiting while any thread holds it, this one too, as
-    /// a lock isn't reentrant: a point first, where another thread may go on.
-    pub(crate) fn acquire(&self, key: u64, shown: &str) {
-        self.point(&format!("takes {shown}"));
+    /// Takes `lock` as `view`, waiting while it isn't free, as a lock isn't reentrant, so a thread
+    /// taking one it holds waits for ever: a point first, where another thread may go on.
+    pub(crate) fn acquire(&self, lock: &Ident, view: View, taking: Taking) {
+        let key = lock.key();
         let mut control = self.shared.lock();
-        control.named(key, shown);
-        while control.holdings.contains_key(&key) {
+        control.locks.named(key, || lock.name());
+        let point = match taking {
+            Taking::Lock => format!("takes {}", control.locks.seen(key, view)),
+            Taking::Once => format!("runs {}", control.locks.name(key)),
+        };
+        drop(control);
+        self.point(&point);
+        let control = self.taken(self.shared.lock(), key, view);
+        if taking == Taking::Lock {
+            self.held(control, key, view, "locks");
+        }
+    }
+
+    /// Takes the lock `key` as `view` once it's free, waiting while it isn't.
+    fn taken<'a>(
+        &'a self,
+        mut control: MutexGuard<'a, Control>,
+        key: u64,
+        view: View,
+    ) -> MutexGuard<'a, Control> {
+        while !control.locks.free(key, view) {
+            let text = format!("waits for {}", control.locks.seen(key, view));
             control.events.push(Event::Detail {
                 thread: self.thread,
-                text: format!("waits for {shown}"),
+                text,
             });
-            control.waits[self.thread].lock = Some(key);
+            control.waits[self.thread].lock = Some((key, view));
             control = self.shared.decide(control, Some(self.thread), None);
         }
-        control.holdings.insert(key, self.thread);
+        control.locks.take(key, view, self.thread);
+        control
+    }
+
+    /// Says this thread `verb` the lock `key`, seen as `view`: `locks`, `unlocks`, `poisons`.
+    fn held(&self, mut control: MutexGuard<'_, Control>, key: u64, view: View, verb: &'static str) {
+        let lock = control.locks.seen(key, view);
         control.events.push(Event::Held {
             thread: self.thread,
-            verb: "locks",
-            lock: shown.to_string(),
+            verb,
+            lock,
         });
     }
 
-    /// Lets the lock `key` go: a thread waiting for it can go on again. A thread unwinding from a
-    /// schedule that's over lets go of nothing.
-    pub(crate) fn release(&self, key: u64, shown: &str) {
+    /// Tries to take `lock` as `view`, which is taken only if it's free: whether it was. A point
+    /// first, where another thread may go on.
+    pub(crate) fn try_acquire(&self, lock: &Ident, view: View) -> bool {
+        let key = lock.key();
         let mut control = self.shared.lock();
-        if control.over {
+        control.locks.named(key, || lock.name());
+        let point = format!("tries to take {}", control.locks.seen(key, view));
+        drop(control);
+        self.point(&point);
+        let mut control = self.shared.lock();
+        if !control.locks.free(key, view) {
+            return false;
+        }
+        control.locks.take(key, view, self.thread);
+        self.held(control, key, view, "locks");
+        true
+    }
+
+    /// Lets `lock` go: a thread waiting for it can go on again. One let go as a panic unwinds
+    /// poisons it, as std's does, when held alone, which the interleaving says. A thread unwinding
+    /// from a schedule that's over lets go of nothing.
+    pub(crate) fn release(&self, lock: &Ident, view: View, taking: Taking) {
+        let key = lock.key();
+        let mut control = self.shared.lock();
+        if control.over || !control.locks.let_go(key, self.thread) {
             return;
         }
-        control.holdings.remove(&key);
-        for wait in &mut control.waits {
-            if wait.lock == Some(key) {
-                wait.lock = None;
-            }
+        control.freed(key);
+        let poisons = std::thread::panicking() && view != View::Read;
+        let verb = if poisons { POISONS } else { "unlocks" };
+        if taking == Taking::Lock {
+            self.held(control, key, view, verb);
         }
-        control.events.push(Event::Held {
-            thread: self.thread,
-            verb: "unlocks",
-            lock: shown.to_string(),
-        });
     }
+
+    /// Waits on `condvar` for a notify, letting `mutex` go until one comes, or, when `timed`, until
+    /// no thread could go on, as its time would run out; then takes `mutex` again. Whether its time
+    /// ran out.
+    pub(crate) fn wait(&self, condvar: &Ident, mutex: &Ident, timed: Option<Duration>) -> bool {
+        let (key, waited) = (mutex.key(), condvar.key());
+        let mut control = self.shared.lock();
+        control.locks.named(waited, || condvar.name());
+        control.locks.named(key, || mutex.name());
+        if control.locks.let_go(key, self.thread) {
+            control.freed(key);
+        }
+        let text = format!("waits on {}", control.locks.name(waited));
+        control.events.push(Event::Detail {
+            thread: self.thread,
+            text,
+        });
+        control.waits[self.thread].signal = Some(Signal {
+            condvar: waited,
+            timed,
+        });
+        control.waiting.push(self.thread);
+        control = self.shared.decide(control, Some(self.thread), None);
+        let timed_out = std::mem::take(&mut control.waits[self.thread].timed_out);
+        let mut control = self.taken(control, key, View::Whole);
+        let text = format!("locks {} again", control.locks.name(key));
+        control.events.push(Event::Detail {
+            thread: self.thread,
+            text,
+        });
+        timed_out
+    }
+
+    /// Notifies `condvar`, waking the thread that began to wait on it first, or each that waits:
+    /// a point first, where another thread may go on.
+    pub(crate) fn notify(&self, condvar: &Ident, all: bool) {
+        let key = condvar.key();
+        let mut control = self.shared.lock();
+        control.locks.named(key, || condvar.name());
+        let verb = if all { "notifies all on" } else { "notifies" };
+        let point = format!("{verb} {}", control.locks.name(key));
+        drop(control);
+        self.point(&point);
+        self.shared.lock().notified(key, all);
+    }
+}
+
+/// How many locks `events` say a thread took or let go: a `Condvar` or a `Once` is no lock there,
+/// and an `RwLock`'s read and write locks are two.
+fn named_locks(events: &[Event]) -> usize {
+    let held: HashSet<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Held { lock, .. } => Some(lock.as_str()),
+            _ => None,
+        })
+        .collect();
+    held.len()
 }
 
 /// Ends this thread's part in a schedule that's over, letting the schedule go as it unwinds.
@@ -533,9 +691,9 @@ fn abandon(_control: MutexGuard<'_, Control>) -> ! {
 fn stuck(thread: usize, wait: Duration) -> String {
     format!(
         "thread {} didn't come back to proptastic in {}: it's waiting on something proptastic \
-         doesn't schedule (a lock not from lock(…), a sleep, another thread), or it never ends. \
-         Take its locks from lock(…). It's left running, holding the state, as a thread can't be \
-         stopped from outside",
+         doesn't schedule (a lock not from proptastic::sync, a channel, a sleep, another \
+         thread), or it never ends. Take its locks from proptastic::sync. It's left running, \
+         holding the state, as a thread can't be stopped from outside",
         thread + 1,
         shown(wait)
     )
@@ -549,6 +707,26 @@ fn shown(wait: Duration) -> String {
     } else {
         format!("{millis} ms")
     }
+}
+
+/// What `run` did as the one thread of a schedule, as proptastic's own tests see it: what it gave,
+/// or how it unwound, and the points it reached and its events, each as a column says it.
+#[cfg(test)]
+pub(crate) fn alone<T>(run: impl FnOnce() -> T) -> (Result<T, Outcome>, Vec<String>, Vec<String>) {
+    let shared = Arc::new(Shared::new(1, Explorer::new(0)));
+    shared.lock().running = Some(0);
+    let worker = Worker { shared, thread: 0 };
+    let before = CURRENT.with(|current| current.replace(Some(worker.clone())));
+    let result = caught(run);
+    CURRENT.with(|current| current.replace(before));
+    let mut control = worker.shared.lock();
+    let said = std::mem::take(&mut control.said);
+    let events = control.events.iter().map(|event| match event {
+        Event::Started { number, .. } => format!("starts {number}"),
+        Event::Detail { text, .. } | Event::Ended { text, .. } => text.clone(),
+        Event::Held { verb, lock, .. } => format!("{verb} {lock}"),
+    });
+    (result, said, events.collect())
 }
 
 /// Runs `run` with a thread counted stuck after `wait`, as proptastic's own tests of one do.
@@ -596,17 +774,20 @@ mod tests {
     #[test]
     fn a_thread_unwinding_from_a_schedule_that_s_over_lets_go_of_nothing() {
         let worker = worker(2);
+        let lock = Ident::given("a");
+        let key = lock.key();
         {
             let mut control = worker.shared.lock();
-            control.holdings.insert(7, 0);
-            control.waits[1].lock = Some(7);
+            control.locks.take(key, View::Whole, 0);
+            control.waits[1].lock = Some((key, View::Whole));
             control.over = true;
         }
-        worker.release(7, "\"a\"");
-        let control = worker.shared.lock();
+        worker.release(&lock, View::Whole, Taking::Lock);
+        let mut control = worker.shared.lock();
         assert!(control.events.is_empty());
-        assert_eq!(control.holdings.get(&7), Some(&0));
-        assert_eq!(control.waits[1].lock, Some(7));
+        assert!(!control.locks.free(key, View::Whole));
+        assert_eq!(control.waits[1].lock, Some((key, View::Whole)));
+        assert!(control.locks.let_go(key, 0));
     }
 
     #[test]
@@ -623,5 +804,98 @@ mod tests {
         assert!(said.ends_with(
             "It's left running, holding the state, as a thread can't be stopped from outside"
         ));
+    }
+
+    /// A schedule's state with `threads` threads, each waiting for a notify as `waits` says, in
+    /// that order: on which condition, and for how long.
+    fn waiting(threads: usize, waits: &[(usize, u64, Option<u64>)]) -> Control {
+        let shared = Shared::new(threads, Explorer::new(0));
+        let mut control = shared.control.into_inner().unwrap();
+        for &(thread, condvar, millis) in waits {
+            control.waits[thread].signal = Some(Signal {
+                condvar,
+                timed: millis.map(Duration::from_millis),
+            });
+            control.waiting.push(thread);
+        }
+        control
+    }
+
+    #[test]
+    fn when_no_thread_can_go_on_the_timed_wait_that_would_end_first_ends() {
+        let mut control = waiting(
+            4,
+            &[
+                (0, 1, Some(5)),
+                (1, 1, None),
+                (2, 2, Some(1)),
+                (3, 1, Some(1)),
+            ],
+        );
+        assert!(control.options(None).is_empty());
+        assert!(control.time_out());
+        assert_eq!(control.options(None), [2]);
+        assert!(control.waits[2].timed_out && !control.waits[3].timed_out);
+        assert!(control.time_out());
+        assert_eq!(control.options(None), [2, 3]);
+        assert!(control.time_out());
+        assert_eq!(control.options(None), [0, 2, 3]);
+        assert!(!control.time_out());
+        assert_eq!(control.waiting, [1]);
+        assert!(!control.waits[1].timed_out);
+    }
+
+    #[test]
+    fn a_notify_wakes_the_first_to_wait_on_its_condition_or_every_one() {
+        let mut control = waiting(4, &[(2, 1, None), (0, 2, None), (1, 1, None), (3, 1, None)]);
+        control.notified(1, false);
+        assert_eq!(control.options(None), [2]);
+        assert_eq!(control.waiting, [0, 1, 3]);
+        control.notified(1, true);
+        assert_eq!(control.options(None), [1, 2, 3]);
+        assert_eq!(control.waiting, [0]);
+        control.notified(3, true);
+        assert_eq!(control.waiting, [0]);
+        assert!(!control.waits[1].timed_out);
+    }
+
+    #[test]
+    fn a_wait_lets_its_lock_go_and_ends_on_a_notify_not_timed_out() {
+        let worker = worker(2);
+        let (mutex, condvar) = (Ident::given("m"), Ident::given("c"));
+        {
+            let mut control = worker.shared.lock();
+            control.locks.take(mutex.key(), View::Whole, 0);
+            control.waits[1].lock = Some((mutex.key(), View::Whole));
+        }
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| caught(|| worker.wait(&condvar, &mutex, None)));
+            let mut control = worker.shared.lock();
+            while control.running != Some(1) {
+                control = worker.shared.turn.wait(control).unwrap();
+            }
+            // The lock it held let go, so thread 2, waiting for it, may go on.
+            assert_eq!(control.waits[1].lock, None);
+            assert!(control.locks.free(mutex.key(), View::Whole));
+            control.notified(condvar.key(), false);
+            control.running = Some(0);
+            worker.shared.turn.notify_all();
+            drop(control);
+            assert_eq!(waiter.join().unwrap().ok(), Some(false));
+        });
+        let control = worker.shared.lock();
+        assert_eq!(
+            control.events,
+            [
+                Event::Detail {
+                    thread: 0,
+                    text: "waits on \"c\"".into()
+                },
+                Event::Detail {
+                    thread: 0,
+                    text: "locks \"m\" again".into()
+                }
+            ]
+        );
     }
 }
