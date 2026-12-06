@@ -35,22 +35,12 @@ pub(crate) const POISONS: &str = "poisons";
 /// How long a running thread may go without reaching a point.
 pub(crate) const STUCK: Duration = Duration::from_secs(10);
 
-/// How long one may in proptastic's own unit tests, which run beside hundreds of others: on a
-/// loaded runner a thread has gone unscheduled for more than [`STUCK`]. A thread that never comes
-/// back still fails, only later; the tests of a stuck thread set their own with [`stuck_after`].
-#[cfg(test)]
-const STUCK_IN_TESTS: Duration = Duration::from_secs(60);
-
 thread_local! {
     /// The schedule and thread this thread takes steps for, while it does.
     static CURRENT: RefCell<Option<Worker>> = const { RefCell::new(None) };
-    /// How long a thread may go without reaching a point: [`STUCK`], or in proptastic's own tests
-    /// [`STUCK_IN_TESTS`], or shorter in its tests of a stuck thread, set on the thread that runs
-    /// the schedules.
-    #[cfg(not(test))]
+    /// How long a thread may go without reaching a point: [`STUCK`], or shorter in proptastic's
+    /// tests of a stuck thread, set on the thread that runs the schedules.
     static STUCK_AFTER: Cell<Duration> = const { Cell::new(STUCK) };
-    #[cfg(test)]
-    static STUCK_AFTER: Cell<Duration> = const { Cell::new(STUCK_IN_TESTS) };
 }
 
 /// What a thread taking steps unwinds with when its schedule has ended another way: a deadlock, a
@@ -858,12 +848,12 @@ mod tests {
     }
 
     #[test]
-    fn a_user_s_thread_is_stuck_after_10_seconds_and_a_test_s_after_its_own_limit() {
+    fn a_thread_is_stuck_after_10_seconds_unless_a_test_sets_its_own() {
         assert_eq!(STUCK, Duration::from_secs(10));
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK_IN_TESTS);
+        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
         let short = Duration::from_millis(300);
         assert_eq!(stuck_after(short, || STUCK_AFTER.with(Cell::get)), short);
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK_IN_TESTS);
+        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
     }
 
     #[test]
