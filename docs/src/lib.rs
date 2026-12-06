@@ -7,4 +7,5 @@ pub mod bill;
 pub mod calendar;
 pub mod patterns;
 pub mod shared_account;
+pub mod stateful;
 pub mod trading;

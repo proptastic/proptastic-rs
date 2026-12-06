@@ -1,0 +1,16 @@
+a covered withdrawal is paid
+step 2 failed: withdraw(1)
+
+a_withdrawal_the_purse_covers_is_paid failed after 2 tries (seed 0x1)
+  shrunk steps:
+    1. deposit(1)
+    2. withdraw(1)
+  pin it:
+    .example([step("deposit", 1_i64), step("withdraw", 1_i64)])
+    // typed pins come from #[step_builder]
+  failed at:
+    docs/tests/stateful.rs:97:9
+  rerun:
+    PROPTASTIC_SEED=0x1 cargo test -p docs --test stateful -- --exact purse::a_withdrawal_the_purse_covers_is_paid
+  saved:
+    target/proptastic/events/docs__stateful_purse__a_withdrawal_the_purse_covers_is_paid-2d2dd028.json

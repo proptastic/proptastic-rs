@@ -1,0 +1,20 @@
+invariant "money is conserved" broke after step 3: transfer(account1, account1, 1)
+
+accounts_opened_as_needed_keep_the_books failed after 19 tries (seed 0x1)
+  shrunk steps:
+    1. let account1 = open()
+    2. deposit(account1, 1)
+    3. transfer(account1, account1, 1)    ← holds 2, should hold 1
+  pin it:
+    .example([
+        step("open", ()),
+        step("deposit", (handle("account", 1), 1_i64)),
+        step("transfer", (handle("account", 1), handle("account", 1), 1_i64)),
+    ])
+    // typed pins come from #[step_builder]
+  failed at:
+    docs/tests/stateful.rs:231:14
+  rerun:
+    PROPTASTIC_SEED=0x1 cargo test -p docs --test stateful -- --exact made::accounts_opened_as_needed_keep_the_books
+  saved:
+    target/proptastic/events/docs__stateful_made__accounts_opened_as_needed_keep_the_books-2fd28bf1.json
