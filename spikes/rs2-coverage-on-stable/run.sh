@@ -239,7 +239,15 @@ for toolchain in $toolchains; do
   t=$(echo "$toolchain" | tr -d .)
   for scenario in cov-$t cov-release-$t; do
     expect "$scenario edges" '[1-9]*' "$(fact "$scenario" edges)"
-    expect "$scenario pcs match counters" true "$(fact "$scenario" pcs_match_counters)"
+    # link.exe may pad between the parts of a section, so on Windows there can be a few more
+    # counters than PC-table entries: a fact there, a check elsewhere.
+    if [ -n "$exe" ]; then
+      printf 'fact\t%s\t-\t%s\n' "$scenario pcs match counters" \
+        "$(fact "$scenario" pcs_match_counters) ($(fact "$scenario" edges) counters, $(fact "$scenario" pcs) pcs)" \
+        >> "$out/checks.tsv"
+    else
+      expect "$scenario pcs match counters" true "$(fact "$scenario" pcs_match_counters)"
+    fi
     expect "$scenario unit test edges" '[1-9]*' "$(fact "$scenario" unit_test_edges)"
     expect "$scenario distinct inputs" '9 of 9' "$(fact "$scenario" distinct_inputs_reached)"
     expect "$scenario other threads count" true "$(fact "$scenario" another_thread_moves_counters)"

@@ -38,18 +38,23 @@ The pieces:
   - one unit test.
 - `parser-cli` is a binary in the same workspace that uses the parser but not the probes.
 
-Checked on Linux x86_64, 5 Dec 2026, with:
-- rustc 1.85.0, linking with GNU ld;
-- rustc 1.100.0, linking with rust-lld;
-- rustc 1.102.0-nightly (2026-11-11), for comparison.
+Checked on 5 and 6 Dec 2026, with rustc 1.85.0, rustc 1.100.0, and nightly 1.102.0 for comparison,
+on three systems:
+- Linux x86_64 here: GNU ld on 1.85.0, rust-lld on 1.100.0. All 106 checks passed, on two runs from
+  scratch.
+- macOS aarch64 (ld64), on `macos-latest` in the workflow. All 106 passed.
+- Windows x86_64 MSVC (link.exe), on `windows-latest` in the workflow. All passed once the probes
+  defined the section bounds (below). There the counters-against-PC-table check is a fact, not a
+  check.
 
-All 106 checks passed, on two runs from scratch.
+The numbers below are Linux's unless a system is named. The other systems' counts differ by a few
+per cent.
 
 ## The flags work on stable
 
 Every flag is a stable `-C` option: `-C passes=sancov-module` and `-C llvm-args=…`. Neither
-nightly nor `RUSTC_BOOTSTRAP` is needed (`run.sh` unsets it). The three toolchains gave the same answers,
-except for `-Z`.
+nightly nor `RUSTC_BOOTSTRAP` is needed (`run.sh` unsets it). The three toolchains gave the same
+answers on all three systems, except for `-Z`.
 
 `-Cpasses=sancov-module` is written `sancov` below, and the `-sanitizer-coverage-…` llvm-args by
 their last words.
@@ -84,6 +89,15 @@ compiled into the caller. In a debug build its `match` on the ordering calls
 `__sanitizer_cov_trace_switch`, which calls `fetch_add` again. An optimised build happened to run,
 but only by luck. The wrapper skips the probes crate by name.
 
+**On Windows the probes also define the sections' bounds.** At first, link.exe failed every
+instrumented binary with `unresolved external symbol __start___sancov_cntrs`. It named
+`__stop___sancov_cntrs` and the two `__sancov_pcs` symbols beside it. ELF linkers make those symbols for a section and
+ld64 has its own. link.exe makes none. It does sort a section's parts named `.SCOV$<suffix>` by
+suffix. So, as compiler-rt's runtime does, the probes put a `u64` marker in `.SCOV$CA` and
+`.SCOV$CZ` around the compiler's `.SCOV$CM` counters, and in `.SCOVP$A` and `.SCOVP$Z` around the
+PC table. LLVM skips the start marker's 8 bytes. With those, everything links and runs. That is a
+fifth `unsafe` place, `#[cfg(all(windows, target_env = "msvc"))]`.
+
 ## Through the wrapper, on the workspace's crates only
 
 The wrapper adds `-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3` and the three
@@ -106,21 +120,30 @@ std and the dependencies are never handed to it.
 | The doctest, with `RUSTDOCFLAGS=-Clink-arg=<rlib>` | Passes | Passes |
 | The same test without the passes (`RS2_SANCOV=off`, or no wrapper) | 0 counters, 0 modules | 0 counters, 0 modules |
 
-1. **The test binary links and the callbacks fire, on both toolchains:**
+1. **The test binary links and the callbacks fire, on both toolchains and all three systems:**
    - `__sanitizer_cov_8bit_counters_init` and `__sanitizer_cov_pcs_init` run before `main`;
-   - the PC table has one entry for each counter;
+   - the PC table has one entry for each counter, except on Windows;
    - its function-entry flag marks each function's first block.
 
-   On ELF, all of a binary's instrumented code arrives as **one region**. The modules' constructors
-   share a COMDAT, the linker keeps one, and it is handed the merged section's bounds. So there is
-   one call, not one for each codegen unit. Not checked on Mach-O or COFF.
+   All of a binary's instrumented code arrives as **one region**, the merged section, on every
+   system, but it arrives a different number of times:
+   - **Linux:** once. The modules' constructors share a COMDAT, and the linker keeps one.
+   - **Windows:** once.
+   - **macOS:** once for each codegen unit, 137 times in 1.85.0's debug test binary, with the
+     same bounds each time. Counted naively, that made 604,718 counters out of 4,414.
+
+   So the probes skip a region they already have. **On Windows the counters can run a few
+   entries past the PC table:** 3,552 counters against 3,551 entries, and 2,088 against 2,082 in
+   release. link.exe pads between a section's parts, so counter `i` and PC-table entry `i` are not
+   guaranteed to describe the same block there. Counters still work; PCs as ids need care.
 2. **Any instrumented binary has to link the callbacks.** A test binary does, through its
    dependency on the library. But cargo also builds the package's binaries for its integration
    tests (`CARGO_BIN_EXE_*`), and those, its doctests and any instrumented build script don't. Two
    ways round it, both tried:
    - Handing the linker the probes' rlib as `-Clink-arg=<path>` works for binaries
      (`RS2_LINK_PROBES` in the wrapper) and for doctests (`RUSTDOCFLAGS`). It worked with both GNU
-     ld and lld. The linker takes from an archive only what is still undefined.
+     ld and lld, and with ld64 and link.exe in the workflow. The linker takes from an archive only
+     what is still undefined.
    - Not instrumenting build scripts or proc macros at all.
 3. **Without the passes there are no counters,** and the library can tell: `probes::counters()` is
    empty. That is the signal to fall back to rounds.
@@ -137,10 +160,11 @@ std and the dependencies are never handed to it.
 |---|---|---|
 | Inputs of different shapes reach different edge sets | 9 of 9 | 9 of 9 |
 | The same input, 32 times from one call site | 1 edge set | 1 edge set |
-| The same input from another call site in the test | Differs | Differs |
+| The same input from another call site in the test | Differs (on macOS and Windows, sometimes) | Differs |
 | Another thread running instrumented code moves the counters | Yes | Yes |
 | A loop's counter after 100, 255, 256, 257, 300 and 512 turns | 99, 254, 255, 0, 43, 255 | the same |
 | PC-table entries whose code the linker dropped (the address resolves to 1) | 55 (1.100.0), 78 (1.85.0) | 20, 8 |
+| The edges each of 9 fixed inputs reached, across runs and builds | The same on Linux. On macOS and Windows, 2 edges differ in one or two of the inputs that copy bytes | not measured |
 
 1. **The counters wrap; they don't saturate.** An edge taken 256 times in an input reads 0, as if
    never reached. Decision 66 says counters saturate at 255, but sanitizer coverage's inline
@@ -154,11 +178,15 @@ std and the dependencies are never handed to it.
    are the call site's edges, not the parser's: symbolised, they were in the test's own closure.
 
    In the library, the loop is a dependency and isn't instrumented, so every input is run through
-   one call site. While writing this, a debug build once also showed `core::ub_checks`'
-   overlap check branching on which of two addresses was higher. std's inlined and generic code
-   is compiled into the workspace's crates, so it is instrumented with them. 32 tries since have
-   always matched.
-4. **Some PC-table entries point at nothing.** Their code was dropped by `--gc-sections` or
+   one call site.
+4. **A debug build's coverage isn't quite a function of the input.** std's inlined and generic
+   code is compiled into the workspace's crates, so it is instrumented with them. That includes
+   `core::ub_checks`' overlap check for `copy_nonoverlapping`, which branches on which of two
+   addresses is higher; symbolised, that was the edge that moved while writing this. On macOS and
+   Windows, the inputs that copy bytes (`to_vec`) reached 2 different edges out of 16 to 86 from
+   one run or build to the next. A search keeps an input for such an edge now and then, which
+   wastes a little but is never wrong.
+5. **Some PC-table entries point at nothing.** Their code was dropped by `--gc-sections` or
    merged, but their counters stay. They can never be reached, so "edges loaded" must leave them
    out.
 
@@ -191,13 +219,14 @@ std and the dependencies are never handed to it.
 
 | Across | PC offsets from `parse` | Raw PCs | Counter count | Edges each fixed input reached |
 |---|---|---|---|---|
-| Two runs of one build | Same | **Differ** (ASLR) | Same | Same |
-| Two builds of the same code, in fresh target directories | Same | — | Same | Same |
+| Two runs of one build | Same | **Differ** (ASLR) on Linux and macOS; the same on Windows, which moves an image once for each boot | Same | Same on Linux; 2 edges differ on macOS (debug, above) |
+| Two builds of the same code, in fresh target directories | Same | — | Same | Same on Linux; 2 edges differ on macOS and Windows |
 | 1.85.0 against 1.100.0 | — | — | 4,332 against 3,747 | — |
 
 1. **A counter's index is stable for one build, and across builds of the same code with the same
-   toolchain.** The raw PCs move with each run, so an id must be a PC relative to the binary (here,
-   to `parse`) or just the counter's index.
+   toolchain.** That held on all three systems. The raw PCs move with each run, so an id must be
+   a PC relative to the binary (here, to `parse`) or just the counter's index. On Windows only
+   the index is safe, as the PC table can fall out of step with the counters.
 2. **Ids are not decision 66's.** That hashes the class, the method and the place among the
    method's probes, so the ids survive an edit elsewhere. Sanitizer coverage numbers counters in
    link order, so any change to the code, the toolchain or the profile renumbers them. The
@@ -221,6 +250,14 @@ not the nanoseconds.
 | Also `trace-compares`, not armed | 653 (1.8x) | 91 (1.2x) |
 | Also armed, with every counter reset and read each try | 8,629 (24x) | 433 (5.8x) |
 
+The workflow's runners, as ratios to the build without the passes, debug then release:
+
+| Build | macOS | Windows |
+|---|---|---|
+| Counters and PC table | 1.04x, 0.98x | 1.07x, 1.00x |
+| Also `trace-compares`, not armed | 1.77x, 1.02x | 2.00x, 1.07x |
+| Also armed and read | 22x, 5.2x | 21x, 3.3x |
+
 1. **The counters cost nothing measurable.**
 2. **Trace-compares costs a call for each comparison, even when it isn't armed:** 1.2x in release,
    1.8x in debug, where bounds and overflow checks are comparisons too.
@@ -232,24 +269,26 @@ not the nanoseconds.
 ## What the later slices take
 
 **RL19 (coverage probes, `proptastic-probes`).**
-- Build it as `probes` is here. It is the one crate with `unsafe`, in four places:
+- Build it as `probes` is here. It is the one crate with `unsafe`, in five places:
   - `#[unsafe(no_mangle)]` on each callback;
   - turning the counters' bounds into a `'static` slice;
   - the same for the PC table's;
-  - reading `trace_switch`'s case table.
+  - reading `trace_switch`'s case table;
+  - on Windows MSVC, the section markers.
 - Its safe API:
   - `counters()`, `snapshot()` and `reached()`;
   - `pc_table()` and `reset()`;
   - `arm_compares()` and `take_compares()`.
 - Define every comparison callback, the switch, and both init callbacks. Never instrument the crate
-  itself.
+  itself. Skip a region already registered, as macOS hands it over once for each codegen unit.
 - Give it `links = "proptastic-probes"`, so two versions can't both define the symbols. That is
   not checked here.
 - Features are a counter's index and its bucket, from a count that wraps at 256. Write decision
   66's saturation into the binding as a difference.
 - "Edges loaded" is the counters, less the PC-table entries the linker dropped. It includes std
   code inlined into the workspace's crates, so it is a larger denominator than the user's code
-  alone. Ids are counter indexes, stable for one build.
+  alone. Ids are counter indexes, stable for one build. Don't pair counter `i` with PC `i` on
+  Windows.
 - E22's coverage binding:
   - instrument level 3, with `inline-8bit-counters`, `pc-table` and `trace-compares`;
   - do it on the workspace's own crates;
@@ -289,14 +328,13 @@ user's code, and the CLI should say that its edges are the workspace's.
 
 ## Not checked here
 
-- **macOS and Windows.** The [workflow](../../.github/workflows/rs2-spike.yml) runs `run.sh` on
-  `macos-latest` (aarch64, ld64) and `windows-latest` (MSVC, link.exe), with 1.85.0, 1.100.0 and
-  nightly. Its artifact holds the same files as on Linux.
-  - The checks that are most likely to differ are where the counters live (Mach-O's
-    `__DATA,__sancov_cntrs`, COFF's `.SCOV$CM`) and the dropped-entry count.
-  - So is whether ld64 and link.exe take an rlib as `-Clink-arg`.
+- **macOS and Windows by hand.** Both were checked only on the workflow's runners, `macos-latest`
+  (aarch64) and `windows-latest` (x86_64 MSVC). Not checked:
+  - an Intel Mac;
+  - Windows on the GNU target or on ARM;
+  - Linux on aarch64.
 
-  For the Mac check by hand:
+  To run it on a Mac by hand:
 
   ```sh
   rustup toolchain install 1.85.0 1.100.0
