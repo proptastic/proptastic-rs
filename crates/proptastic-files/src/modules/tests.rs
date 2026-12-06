@@ -134,17 +134,32 @@ fn what_isn_t_a_module_of_its_own_file_is_passed_over() {
             (
                 "src/main.rs",
                 "mod inline {\n}\nmod gone;\nmod r#type;\n#[path = \"x.rs\"]\nfn f() {}\nmod after;\n\
-                 #[unclosed\nmod a b;\npub(in crate::x mod odd;\nmod ;\n",
+                 #[unclosed\nmod a b;\nmod a-b;\nmod my_mod;\npub(in crate::x mod odd;\nmod ;\n\
+                 #[pathless] mod plain;\n#[path = x.rs] mod bare;\n#[path = \"x.rs] mod open;\n",
             ),
             ("src/type.rs", ""),
             ("src/after.rs", ""),
+            ("src/a b.rs", ""),
+            ("src/a-b.rs", ""),
+            ("src/my_mod.rs", ""),
+            ("src/plain.rs", ""),
+            ("src/bare.rs", ""),
+            ("src/open.rs", ""),
             ("src/x.rs", ""),
             ("src/inline.rs", ""),
         ],
     );
     assert_eq!(
         within(&dir, "src/main.rs"),
-        ["src/after.rs", "src/main.rs", "src/type.rs"]
+        [
+            "src/after.rs",
+            "src/bare.rs",
+            "src/main.rs",
+            "src/my_mod.rs",
+            "src/open.rs",
+            "src/plain.rs",
+            "src/type.rs"
+        ]
     );
     assert!(reached(&dir.join("src/none.rs")).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
@@ -174,4 +189,14 @@ fn a_path_is_normal_without_asking_the_file_system() {
     ] {
         assert_eq!(normal(Path::new(path)), PathBuf::from(expected), "{path}");
     }
+}
+
+#[test]
+fn a_file_with_no_directory_or_no_stem_declares_nothing() {
+    let declared = Declared {
+        name: "tests".to_string(),
+        path: None,
+    };
+    assert_eq!(found(Path::new("/"), true, &declared), None);
+    assert_eq!(found(Path::new("src/.."), false, &declared), None);
 }

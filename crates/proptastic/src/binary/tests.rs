@@ -169,6 +169,37 @@ fn a_binary_named_as_its_library_owns_the_modules_its_root_declares() {
 }
 
 #[test]
+fn a_file_no_binary_of_its_name_holds_is_the_library_s_whatever_their_order() {
+    let dir = package(
+        "tabled",
+        "hexyl",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"hexyl\"\n[[bin]]\nname = \"hexyl\"\npath = \"src/main.rs\"\n",
+            ),
+            ("src/lib.rs", "mod colors;\n"),
+            ("src/colors.rs", ""),
+            ("src/notes.rs", ""),
+            ("src/main.rs", "fn main() {}\n"),
+        ],
+    );
+    let binary = "hexyl-0123456789abcdef";
+    for (file, id) in [
+        ("crates/hexyl/src/colors.rs", "hexyl"),
+        ("crates/hexyl/src/notes.rs", "hexyl"),
+        ("crates/hexyl/src/main.rs", "hexyl::bin/hexyl"),
+    ] {
+        assert_eq!(
+            id_in("hexyl", &dir, binary, file).as_deref(),
+            Some(id),
+            "{file}"
+        );
+    }
+    remove(&dir);
+}
+
+#[test]
 fn a_package_s_own_binary_is_spelled_as_cargo_toml_spells_the_package() {
     let dir = package(
         "own",
@@ -262,7 +293,8 @@ fn a_package_s_targets_are_its_tables_then_its_layout_at_roots_no_table_has() {
     );
     let manifest = "[package]\nname = \"vault\"\n[lib]\nname = \"vault_core\"\n\
                     [[bin]]\nname = \"night\"\n[[bin]]\nname = \"vault\"\n[[bin]]\n\
-                    name = \"gone\"\n[[test]]\npath = \"tests/nameless.rs\"\n\
+                    name = \"gone\"\n[[bin]]\nname = \"tool\"\npath = \"tools/tool.rs\"\n\
+                    path = \"tools/other.rs\"\n[[test]]\npath = \"tests/nameless.rs\"\n\
                     [dependencies]\nname = \"no\"\n";
     let targets: Vec<(Kind, String, PathBuf)> = targets::targets(&dir, "vault", manifest)
         .into_iter()
@@ -276,6 +308,7 @@ fn a_package_s_targets_are_its_tables_then_its_layout_at_roots_no_table_has() {
             target(Kind::Bin, "night", "src/bin/night/main.rs"),
             target(Kind::Bin, "vault", "src/main.rs"),
             target(Kind::Bin, "gone", "src/bin/gone.rs"),
+            target(Kind::Bin, "tool", "tools/tool.rs"),
             target(Kind::Bin, "audit", "src/bin/audit.rs"),
             target(Kind::Test, "flows", "tests/flows.rs"),
         ]

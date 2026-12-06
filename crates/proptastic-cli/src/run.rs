@@ -713,6 +713,50 @@ mod tests {
         assert_eq!(cargo.files(), PathBuf::from("/files"));
     }
 
+    /// A property of the manifest's, by its id and class.
+    fn property(id: &str, class: &str) -> Property {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "class": class, "method": "m", "signature": "m", "key": id,
+            "domains": "", "seed": "0x1", "seeded": "random", "tries": 100,
+            "budget": null, "profile": "local", "at": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_a_property_with_a_binary_the_build_didnt_make_is_unmade() {
+        let workspace = proptastic_hosts::cargo::Workspace {
+            root: PathBuf::from("/w"),
+            target: PathBuf::from("/w/target"),
+            proptastic: true,
+            packages: Vec::new(),
+        };
+        let cargo = Cargo::at(workspace, Path::new("/w"), None);
+        let module = Module {
+            dir: PathBuf::from("/w"),
+            files: PathBuf::from("/w/target/proptastic"),
+            path: String::new(),
+        };
+        let known: Vec<Known> = [
+            ("time::integration a", "time::integration"),
+            ("time::tests b", "time::tests"),
+            ("leap-february", "time::tests"),
+        ]
+        .map(|(id, class)| (module.clone(), property(id, class)))
+        .to_vec();
+        let chosen: Vec<&Known> = known.iter().collect();
+        let unmade = Unmade::of(&cargo, &chosen, vec!["time::tests".to_string()]);
+        assert_eq!(
+            unmade.properties,
+            [(
+                "time::integration a".to_string(),
+                "time::integration".to_string()
+            )]
+        );
+        assert_eq!(unmade.built, ["time::tests"]);
+        assert_eq!(Unmade::default().said(), Vec::<String>::new());
+    }
+
     #[test]
     fn a_rust_project_is_run_by_nextest_where_cargo_nextest_runs() {
         let workspace = proptastic_hosts::cargo::Workspace {
