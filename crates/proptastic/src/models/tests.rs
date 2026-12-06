@@ -373,3 +373,27 @@ fn a_lake_that_fails_or_can_t_run_fails_the_build() {
     std::fs::write(models.path.join("lean/lakefile.toml"), "").unwrap();
     assert!(built(&place(&models.path, None), &lakes).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_graph_that_can_t_be_written_beside_its_spec_fails_the_build() {
+    // A `java` that dumps an empty graph where TLC is told to.
+    let dumps = "while [ \"$1\" != dot,actionlabels ]; do shift; done; : > \"$2.dot\"";
+    let (_bin, java) = java(dumps);
+    let models = copied(&["Counter"]);
+    std::fs::remove_file(models.path.join("tla/Counter.dot")).unwrap();
+    std::fs::create_dir(models.path.join("tla/Counter.dot")).unwrap();
+    let place = Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
+    };
+    let refused = built(&place, &no_lake()).unwrap_err();
+    let committed = models.path.join("tla/Counter.dot");
+    assert!(
+        refused.starts_with(&format!(
+            "proptastic: couldn't write {}: ",
+            committed.display()
+        )),
+        "{refused}"
+    );
+}

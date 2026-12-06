@@ -342,3 +342,8 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'let work = Work::new()?;'
     reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: ma0aa880d
+    at: 'tla::tlc::printed, line 75'
+    change: '`?` becomes `.unwrap()`'
+    code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
+    reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'
