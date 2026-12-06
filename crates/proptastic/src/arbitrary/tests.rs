@@ -180,14 +180,16 @@ fn a_collection_draws_in_its_span_each_element_in_its_own() {
 
 #[test]
 fn a_span_ends_where_its_draw_does() {
-    let (_, spans) = spanned(
-        any::<(Option<u8>, Result<u8, u8>, Vec<u8>, (u8,), u8)>(),
-        "1/1 1/255 0/1 1/255 0/1 1/255 1/255",
-    );
+    let choices = Choices::parse("1/1 1/255 0/1 1/255 0/1 1/255 1/255").unwrap();
+    let mut source = Source::spanned(choices.choices());
+    source.draw(any::<Option<u8>>());
+    let _ = source.draw(any::<Result<u8, u8>>());
+    source.draw(any::<Vec<u8>>());
+    source.draw(any::<(u8,)>());
+    source.draw(any::<u8>());
     assert_eq!(
-        spans,
-        "record[0,7){field[0,2){optional[0,2)} field[2,4){variant[2,4)} \
-         field[4,5){list[4,5)} field[5,6){record[5,6){field[5,6)}} field[6,7)}"
+        source.drawn().spans.text(),
+        "optional[0,2) variant[2,4) list[4,5) record[5,6){field[5,6)}"
     );
 }
 
