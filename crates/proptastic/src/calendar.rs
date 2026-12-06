@@ -4,12 +4,16 @@
 //! type is only a conversion to and from a [`Day`].
 
 mod allowed;
+mod date_times;
 mod dates;
 mod edges;
+mod offsets;
+mod times;
 
 use std::fmt;
 
 pub(crate) use allowed::AllowedDays;
+pub(crate) use dates::Days;
 
 /// What a counterexample shrinks toward: Monday 1 January 2001, ISO week 2001-W01-1, in no leap
 /// year and no century (the contract's `calendar.anchor`).

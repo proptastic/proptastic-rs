@@ -300,7 +300,15 @@ fn the_nearest_allowed_day_is_the_earlier_of_two_as_near() {
     assert_eq!(thursdays.nearest(first.plus(4)), 1);
     assert_eq!(thursdays.nearest(first.plus(-9)), 0);
     assert_eq!(thursdays.nearest(first.plus(99)), 4);
+    assert_eq!(thursdays.nearest(first.plus(10)), 1);
     assert!(thursdays.has(first.plus(14)));
+    let mondays_and_wednesdays =
+        AllowedDays::listed(first, first.plus(30), |day| [0, 2].contains(&day.weekday()));
+    let tuesday = Day::of(2026, 1, 6);
+    assert_eq!(
+        mondays_and_wednesdays.at(mondays_and_wednesdays.nearest(tuesday)),
+        tuesday.plus(-1)
+    );
     assert!(!thursdays.has(first.plus(15)));
     let every = AllowedDays::Every {
         first,
@@ -424,4 +432,15 @@ fn a_refined_domain_draws_only_its_allowed_days() {
     );
     let both = days(ALL, &[weekdays(), mondays_only()]);
     assert!(sampled(both, 1, 2_000).iter().all(|day| day.weekday() == 0));
+}
+
+/// A day whose next day is the last allowed, in the next month, settles across the month's end.
+#[test]
+fn a_day_settling_into_the_next_month_on_the_last_day_is_an_edge() {
+    let january = AllowedDays::listed(Day::of(2026, 1, 1), Day::of(2026, 2, 1), |_| true);
+    let classes = edges::of(&january, ANCHOR);
+    assert_eq!(
+        classes.last().unwrap(),
+        &[Day::of(2026, 1, 30), Day::of(2026, 1, 31)]
+    );
 }
