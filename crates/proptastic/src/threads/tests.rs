@@ -905,9 +905,12 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_part_pick_and_argument() {
         source.drawn().spans.text(),
         "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}}"
     );
+    // Drawn as a part of a domain of one's own, the steps' span ends where they do.
+    let mut source = Source::spanned(&choices);
+    source.draw(Threads::new(held(), 2).unwrap());
     source.draw_in(Label::Field, &amounts());
     assert_eq!(
         source.drawn().spans.text(),
-        "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}} field[5,6)"
+        "steps[0,5){step[0,4){argument[3,4)}} field[5,6)"
     );
 }

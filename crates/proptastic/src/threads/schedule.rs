@@ -283,16 +283,16 @@ impl Shared {
         wait: Duration,
     ) -> MutexGuard<'a, Control> {
         let mut seen = control.moves;
-        let mut idle = 0;
+        let mut left = 10;
         while !control.over {
             control = self
                 .turn
                 .wait_timeout(control, wait / 10)
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
-            idle = if control.moves == seen { idle + 1 } else { 0 };
+            left = if control.moves == seen { left - 1 } else { 10 };
             seen = control.moves;
-            if idle >= 10 {
+            if left == 0 {
                 let stuck = stuck(control.running.unwrap_or_default(), wait);
                 control.end(Some(Ended::Stuck(stuck)));
                 self.turn.notify_all();
@@ -562,6 +562,51 @@ pub(crate) fn stuck_after<T>(wait: Duration, run: impl FnOnce() -> T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thread 0 of a schedule of `threads` threads, its turn now.
+    fn worker(threads: usize) -> Worker {
+        let shared = Arc::new(Shared::new(threads, Explorer::new(0)));
+        shared.lock().running = Some(0);
+        Worker { shared, thread: 0 }
+    }
+
+    #[test]
+    fn a_step_s_own_failure_ends_the_schedule_and_its_thread() {
+        let worker = worker(1);
+        let job: Job<()> = Box::new(|_| Took::Failed(Failure::said("too much")));
+        assert!(caught(|| worker.take(1, job, &())).is_err());
+        let control = worker.shared.lock();
+        let failed = Ended::Failed {
+            thread: 0,
+            number: 1,
+            failure: Failure::said("too much"),
+        };
+        assert_eq!(control.ended, Some(failed));
+        assert_eq!(
+            control.events,
+            [Event::Started {
+                thread: 0,
+                number: 1
+            }]
+        );
+        assert!(control.calls.is_empty());
+    }
+
+    #[test]
+    fn a_thread_unwinding_from_a_schedule_that_s_over_lets_go_of_nothing() {
+        let worker = worker(2);
+        {
+            let mut control = worker.shared.lock();
+            control.holdings.insert(7, 0);
+            control.waits[1].lock = Some(7);
+            control.over = true;
+        }
+        worker.release(7, "\"a\"");
+        let control = worker.shared.lock();
+        assert!(control.events.is_empty());
+        assert_eq!(control.holdings.get(&7), Some(&0));
+        assert_eq!(control.waits[1].lock, Some(7));
+    }
 
     #[test]
     fn a_wait_is_said_in_seconds_or_milliseconds() {
