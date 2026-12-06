@@ -1,0 +1,22 @@
+invariant "get() is the model's i" broke after step 4: increment()
+
+the_counter_follows_its_model failed after 14 tries (seed 0x5eed)
+  shrunk steps:
+    1. increment()
+    2. increment()
+    3. increment()
+    4. increment()    ← get() = 0, model i = 4
+  pin it:
+    .example([
+        step("increment", ()),
+        step("increment", ()),
+        step("increment", ()),
+        step("increment", ()),
+    ])
+    // typed pins come from #[step_builder]
+  failed at:
+    docs/tests/following.rs:50:10
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test following -- --exact the_counter_follows_its_model
+  saved:
+    target/proptastic/events/docs__following_the_counter_follows_its_model-7c86ada7.json

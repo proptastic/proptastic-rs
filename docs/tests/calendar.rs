@@ -1,18 +1,22 @@
 //! proptastic.io's models and how-sure examples: a calendar that forgets every 400th year, with
 //! the leap-year rule as a model, a binary of this crate's (`src/bin/leap-model.rs`).
 
-use docs::calendar::is_leap;
+use docs::calendar::{fixed, is_leap};
 use proptastic::{Domain, Model, command, for_all, integers};
 
+// snippet: how-sure-years
 /// Years from 1 to 3,000.
 fn years() -> impl Domain<u32> {
     integers::<u32>().at_least(1).at_most(3_000)
 }
+// end snippet
 
+// snippet: how-sure-edges
 /// Years from 1 to 3,000, with the rule's edges drawn often.
 fn years_and_centuries() -> impl Domain<u32> {
     years().edges([100, 400, 1900, 2000])
 }
+// end snippet
 
 /// The leap-year rule as a model with two outcomes, leap and common: `src/bin/leap-model.rs`.
 fn leap_model() -> Model {
@@ -26,10 +30,58 @@ fn by_rule() -> Model {
 
 /// Run with PROPTASTIC_TRIES=10, then 100: how sure a pass is.
 #[ignore = "the site shows what it prints, run by its test with a number of tries"]
+// snippet: how-sure-follows
 #[test]
 fn calendar_follows_the_model() {
     for_all(years()).follows(leap_model(), is_leap);
 }
+// end snippet
+
+// snippet: how-sure-this-century
+/// The years the app is used in: this century's.
+fn years_this_century() -> impl Domain<u32> {
+    integers::<u32>().at_least(2001).at_most(2099)
+}
+
+#[ignore = "its page shows what it prints, run by its test"]
+#[test]
+fn this_century() {
+    let model = leap_model();
+    for_all(years_this_century())
+        .tries(1_000)
+        .follows(model, is_leap);
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: how-sure-by-rule
+#[test]
+fn this_century_by_rule() {
+    let model = by_rule();
+    for_all(years_this_century())
+        .tries(1_000)
+        .follows(model, is_leap);
+}
+// end snippet
+
+#[ignore = "its page shows what it prints, run by its test"]
+#[test]
+fn every_case_fixed() {
+    for_all(years_and_centuries())
+        .tries(1_000)
+        .follows(by_rule(), fixed::is_leap);
+}
+
+#[ignore = "its page shows what it prints, run by its test"]
+// snippet: how-sure-every-year
+#[test]
+fn every_year() {
+    for_all(years())
+        .examples(1..=3_000)
+        .tries(0)
+        .follows(leap_model(), fixed::is_leap);
+}
+// end snippet
 
 #[ignore = "fails on purpose: the site shows its failure"]
 #[test]
@@ -48,15 +100,36 @@ mod support;
 const COLOURED: (&str, &str) = ("PROPTASTIC_COLOR", "always");
 
 #[test]
-fn the_failure_is_the_sites() {
+fn the_failures_are_the_pages() {
+    use support::Failing;
     support::failures(
         "calendar",
-        &[support::Failing {
-            name: "every-case",
-            test: "every_case",
-            seed: "0x5eed",
-            under: &[COLOURED],
-        }],
+        &[
+            Failing {
+                name: "every-case",
+                test: "every_case",
+                seed: "0x5eed",
+                under: &[COLOURED],
+            },
+            Failing {
+                name: "every-case-plain",
+                test: "every_case",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "ten-thousand-tries",
+                test: "calendar_follows_the_model",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_TRIES", "10000")],
+            },
+            Failing {
+                name: "this-century-by-rule",
+                test: "this_century_by_rule",
+                seed: "0x5eed",
+                under: &[],
+            },
+        ],
     );
 }
 
@@ -77,6 +150,49 @@ fn the_passes_are_the_sites() {
                 test: "calendar_follows_the_model",
                 seed: "0x5eed",
                 under: &[COLOURED, ("PROPTASTIC_TRIES", "100")],
+            },
+            // The docs' pages show them plain.
+            Passing {
+                name: "ten-tries-plain",
+                test: "calendar_follows_the_model",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_TRIES", "10")],
+            },
+            Passing {
+                name: "a-hundred-tries-plain",
+                test: "calendar_follows_the_model",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_TRIES", "100")],
+            },
+            Passing {
+                name: "a-thousand-tries",
+                test: "calendar_follows_the_model",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_TRIES", "1000")],
+            },
+            Passing {
+                name: "a-thousand-tries-explained",
+                test: "calendar_follows_the_model",
+                seed: "0x5eed",
+                under: &[("PROPTASTIC_TRIES", "1000"), ("PROPTASTIC_EXPLAIN", "1")],
+            },
+            Passing {
+                name: "this-century",
+                test: "this_century",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Passing {
+                name: "every-case-fixed",
+                test: "every_case_fixed",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Passing {
+                name: "every-year",
+                test: "every_year",
+                seed: "0x5eed",
+                under: &[],
             },
         ],
     );

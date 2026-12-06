@@ -1,0 +1,3 @@
+followed model Calendar.is_leap 1.0.0 on 100 tries (command) · outcomes leap 33 · common 67
+  how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/
