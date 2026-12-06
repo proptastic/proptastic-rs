@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 
 use proptastic_files::choices::{Choice, Choices};
 
+use crate::domains::{CHARACTER_BOUND, EVERYDAY};
 use crate::spans::Spans;
 
 /// A try's choices, each with the bound it was drawn under, and what the shrinker knows of them.
@@ -47,15 +48,31 @@ impl Typed {
 
 /// Whether `a` is simpler than `b`: ordered by their plain choices, so the smallest value wins
 /// however it was found; between the same values drawn two ways, the one with no edge, then by
-/// their own choices (Java's decisions 43 and 80).
-// Decision 43 first counts characters past printable ASCII; the Rust edition draws no strings yet,
-// so no choice is one.
+/// their own choices (Java's decisions 43 and 80). Each is ordered by its characters past
+/// printable ASCII first, the fewer the simpler, then shortlex: so `"aaaaaa"` is simpler than
+/// `"aa😀"`, though it takes more choices (decision 43).
 pub(crate) fn simpler(a: &Typed, b: &Typed) -> bool {
-    match shortlex(a.plain(), b.plain()) {
+    match order(a.plain(), b.plain()) {
         Ordering::Equal if a.edged() != b.edged() => !a.edged(),
-        Ordering::Equal => shortlex(&a.choices, &b.choices) == Ordering::Less,
+        Ordering::Equal => order(&a.choices, &b.choices) == Ordering::Less,
         by_value => by_value == Ordering::Less,
     }
+}
+
+/// Fewer characters past printable ASCII, then shortlex.
+fn order(a: &[Choice], b: &[Choice]) -> Ordering {
+    unusual(a).cmp(&unusual(b)).then_with(|| shortlex(a, b))
+}
+
+/// Whether `choice` is a character past printable ASCII, as strings draw them: a character's
+/// choice is known by its bound, and its value is its place in strings' order.
+pub(crate) fn is_unusual(choice: &Choice) -> bool {
+    choice.bound == CHARACTER_BOUND && choice.value >= EVERYDAY
+}
+
+/// How many of `choices` are characters past printable ASCII.
+fn unusual(choices: &[Choice]) -> usize {
+    choices.iter().filter(|choice| is_unusual(choice)).count()
 }
 
 /// Fewer choices first, then the lower value at the first place they differ.
@@ -131,6 +148,50 @@ mod tests {
         assert!(simpler(&low, &high));
         assert!(!simpler(&high, &low));
         assert!(!simpler(&low, &low.clone()));
+    }
+
+    #[test]
+    fn fewer_characters_past_printable_ascii_are_simpler_however_many_choices() {
+        let character = CHARACTER_BOUND;
+        // "aaaaaa" against "aa😀": more choices, but every character an everyday one.
+        let everyday = Typed::bare(under(character, &[0; 6]));
+        let emoji = Typed::bare(under(character, &[0, 0, 126_464]));
+        assert!(simpler(&everyday, &emoji));
+        assert!(!simpler(&emoji, &everyday));
+        // The last everyday character, `~`, is everyday; the first control isn't.
+        let tilde = Typed::bare(under(character, &[EVERYDAY - 1, 0]));
+        let control = Typed::bare(under(character, &[EVERYDAY]));
+        assert!(simpler(&tilde, &control));
+        assert!(is_unusual(&Choice {
+            value: EVERYDAY,
+            bound: character
+        }));
+        assert!(!is_unusual(&Choice {
+            value: EVERYDAY - 1,
+            bound: character
+        }));
+        // A choice of another bound is no character, however high.
+        assert!(!is_unusual(&Choice {
+            value: EVERYDAY,
+            bound: character - 1
+        }));
+        let numbers = Typed::bare(under(character - 1, &[500]));
+        assert!(simpler(&numbers, &everyday));
+    }
+
+    #[test]
+    fn between_the_same_values_drawn_two_ways_characters_count_first() {
+        let character = CHARACTER_BOUND;
+        let edge = Typed {
+            plain: Some(under(9, &[1])),
+            ..Typed::bare(under(character, &[0, 0, 0]))
+        };
+        let other = Typed {
+            plain: Some(under(9, &[1])),
+            ..Typed::bare(under(character, &[200]))
+        };
+        assert!(simpler(&edge, &other));
+        assert!(!simpler(&other, &edge));
     }
 
     #[test]

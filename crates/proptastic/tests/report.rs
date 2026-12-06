@@ -189,6 +189,11 @@ fn what_a_reader_can_t_see_is_escaped() {
 }
 
 #[test]
+fn a_string_long_in_bytes_shrinks_to_everyday_characters() {
+    golden("cases::bytes_long", &[]);
+}
+
+#[test]
 fn a_map_is_written_in_a_stable_order() {
     golden("cases::map_in_order", &[]);
 }
