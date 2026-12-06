@@ -1,0 +1,40 @@
+# proptastic
+
+*Say what must hold for every input, and proptastic finds the input where it doesn't.*
+
+An example-based test checks the inputs you thought of. A property says what must hold for every
+input, and proptastic draws input after input, shrinks a failure to the smallest input that still
+fails, prints the line that pins it as an example, and gives you the seed that replays it.
+
+```sh
+cargo add proptastic --dev
+```
+
+A property is a chain inside a plain `#[test]`, so `cargo test` and nextest run it as they run
+any other test:
+
+```rust
+use proptastic::{for_all, integers, lists};
+
+#[test]
+fn sorting_keeps_every_element() {
+    for_all(lists(integers::<i32>())).check(|list| {
+        let mut sorted = list.clone();
+        sorted.sort();
+        assert_eq!(sorted.len(), list.len());
+    });
+}
+```
+
+When it fails, you get the check's own message, the smallest input that fails, the `.example(…)`
+that pins it, and the command that runs the test again from its seed.
+
+This is the Rust edition of proptastic, held to the same contract as the
+[Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
+same `proptastic` command to run, search and explain your properties.
+
+- [Documentation](https://docs.proptastic.io/)
+- [API reference](https://docs.rs/proptastic)
+- [The command line and the other crates](https://github.com/proptastic/proptastic-rs)
+
+Builds on Rust 1.85 and later. Licensed under the [Apache License 2.0](LICENSE).

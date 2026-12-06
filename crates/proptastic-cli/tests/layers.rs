@@ -15,6 +15,8 @@ use serde_json::Value;
 
 /// The layers, top first; a crate may use those in the layers below its own.
 const LAYERS: &[&[&str]] = &[
+    // The docs' code, as a reader's tests: the library's users.
+    &["docs", "sort"],
     &["proptastic-cli"],
     &["proptastic-hosts", "proptastic-pin"],
     &["proptastic"],

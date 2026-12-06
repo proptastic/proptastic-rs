@@ -1,0 +1,53 @@
+#!/bin/sh
+# Checks each library crate's public API against its last release on crates.io with
+# cargo-semver-checks: a change that would break a user's build needs a major version, so it fails
+# here, in the pull request that makes it, rather than in a user's `cargo update`.
+#
+# The baseline is each crate's newest release at 1.0 or later. Below that there's nothing to hold
+# a crate to: the 0.0.1 on crates.io only holds the name (D2), and proptastic-rs's own versions
+# before 1.1.0 were never published. So until 1.1.0 is on crates.io each crate says so and passes;
+# from the run after it's published, each is checked, with nothing to switch on by hand. A version
+# the same as the baseline's, between releases, is checked as a minor one: additions pass, breaks
+# fail. The release commit that moves to a new major version is the one place a break passes.
+#
+#   sh .github/crates-semver.sh
+set -eu
+
+crates="proptastic-files proptastic-probes proptastic-macros proptastic"
+agent="proptastic-rs CI (https://github.com/proptastic/proptastic-rs)"
+
+cargo semver-checks --version > /dev/null 2>&1 || {
+  echo "crates-semver: cargo-semver-checks isn't installed: cargo install --locked cargo-semver-checks" >&2
+  exit 2
+}
+
+# The newest release of NAME at 1.0 or later, from crates.io's index, not yanked and not a
+# pre-release; empty when there's none, or no crate of that name. Anything but an answer stops the
+# run, rather than pass a check it couldn't make.
+baseline() {
+  index="https://index.crates.io/$(printf '%s' "$1" | cut -c1-2)/$(printf '%s' "$1" | cut -c3-4)/$1"
+  file=$(mktemp)
+  code=$(curl -sS -o "$file" -w '%{http_code}' --max-time 30 -A "$agent" "$index") || code=none
+  case $code in
+    200)
+      sed -n 's/.*"vers":"\([0-9]*\.[0-9]*\.[0-9]*\)".*"yanked":false.*/\1/p' "$file" |
+        grep -v '^0\.' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+      ;;
+    404) ;;
+    *)
+      echo "crates-semver: crates.io's index answered $code for $1, so its last release isn't known: run it again" >&2
+      rm -f "$file"
+      exit 1
+      ;;
+  esac
+  rm -f "$file"
+}
+
+for crate in $crates; do
+  release=$(baseline "$crate")
+  if [ -z "$release" ]; then
+    echo "$crate: no release at 1.0 or later on crates.io yet, so nothing to check its API against"
+  else
+    cargo semver-checks check-release --package "$crate" --baseline-version "$release"
+  fi
+done

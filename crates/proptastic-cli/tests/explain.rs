@@ -328,3 +328,70 @@ fn a_property_it_doesnt_know_is_said_with_the_close_name() {
         stdout(&elsewhere)
     );
 }
+
+/// What a run before `followsTheLeapYearRule` was renamed from `leapYearsFollowTheRule`, at the
+/// same line, left: the old name's manifest line, and its pass, started `started`.
+fn renamed_from(dir: &Path, started: &str) {
+    use proptastic_files::events;
+    let files = dir.join("build/proptastic");
+    let manifest = files.join("properties.json");
+    let lines = std::fs::read_to_string(&manifest).unwrap();
+    let now = lines
+        .lines()
+        .find(|line| line.contains("#followsTheLeapYearRule()\""))
+        .unwrap();
+    let old = now.replace("followsTheLeapYearRule", "leapYearsFollowTheRule");
+    std::fs::write(&manifest, lines.replace(now, &format!("{now}\n{old}"))).unwrap();
+    let event = events::file(&files, "calendar.CalendarTest#followsTheLeapYearRule()");
+    let passed = std::fs::read_to_string(event)
+        .unwrap()
+        .replace("followsTheLeapYearRule", "leapYearsFollowTheRule")
+        .replace("2026-12-03T07:02:19.397Z", started);
+    let old_event = events::file(&files, "calendar.CalendarTest#leapYearsFollowTheRule()");
+    std::fs::write(old_event, passed).unwrap();
+}
+
+#[test]
+fn a_property_renamed_since_its_last_run_is_said_not_to_have_run() {
+    let dir = project("renamed");
+    renamed_from(&dir, "2026-12-01T09:00:00.000Z");
+    let listed = stdout(&proptastic(&dir, &["explain"], &[]));
+    assert!(
+        listed.contains(
+            " CalendarTest#leapYearsFollowTheRule      didn't run: \
+             CalendarTest#followsTheLeapYearRule is at its line now · calendar/CalendarTest.java:13\n"
+        ),
+        "{listed}"
+    );
+    let card = proptastic(&dir, &["explain", "leapYearsFollowTheRule"], &[]);
+    assert_eq!(card.status.code(), Some(0), "{}", stderr(&card));
+    let card = stdout(&card);
+    assert!(card.contains("NOT RUN"), "{card}");
+    assert!(
+        card.contains(
+            "last run: none since CalendarTest#followsTheLeapYearRule took its line, and this \
+             test is named nowhere in its file\n"
+        ),
+        "{card}"
+    );
+    assert!(
+        card.contains("its last event, from 2026-12-01T09:00:00.000Z, is from before\n"),
+        "{card}"
+    );
+    assert!(
+        card.contains(" Next: proptastic explain 'CalendarTest#followsTheLeapYearRule'\n"),
+        "{card}"
+    );
+    assert!(!dir.join("host-args.txt").exists());
+}
+
+#[test]
+fn a_property_that_ran_after_the_one_at_its_line_keeps_its_last_run() {
+    let dir = project("renamed-back");
+    renamed_from(&dir, "2026-12-04T09:00:00.000Z");
+    let listed = stdout(&proptastic(&dir, &["explain"], &[]));
+    assert!(
+        listed.contains(" CalendarTest#leapYearsFollowTheRule      passed 100 tries"),
+        "{listed}"
+    );
+}

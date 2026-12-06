@@ -22,7 +22,7 @@
 //! ```
 //!
 //! The file is the contract's `proptastic.proposals/v1` (decision 68), whose schema describes the
-//! document as it reads. [`write`] writes it as that decision says: a `- id:` line, then the other
+//! document as it reads. [`write()`] writes it as that decision says: a `- id:` line, then the other
 //! keys in the schema's order, each value in single quotes with a quote inside doubled, but `id`
 //! and `found`, which need none; `at` and `code` together, or neither. [`parse`] reads more than
 //! that, leniently: a key it doesn't know is skipped, as within v1 a proposal only gains keys.
@@ -60,7 +60,7 @@ pub struct Proposal {
     pub reason: String,
 }
 
-/// The first line [`write`] writes.
+/// The first line [`write()`] writes.
 pub const HEADER: &str =
     "# Examples proposed for a person to accept: proptastic example ID --accept";
 

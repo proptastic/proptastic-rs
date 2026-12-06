@@ -1,0 +1,17 @@
+[package]
+name = "docs"
+description = "The Rust code proptastic's docs show, compiled and run, and what it prints"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dev-dependencies]
+proptastic = { path = "../crates/proptastic" }
+# The export's JSON, `docs/rust.json`.
+serde_json = "1"
+
+[lints]
+workspace = true

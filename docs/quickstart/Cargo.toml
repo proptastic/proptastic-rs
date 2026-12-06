@@ -1,0 +1,14 @@
+# The quickstart's project: a sort with a bug, its example test, and the property that finds it.
+[package]
+name = "sort"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dev-dependencies]
+proptastic = { path = "../../crates/proptastic" }
+
+[lints]
+workspace = true

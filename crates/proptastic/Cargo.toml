@@ -5,19 +5,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
 # A library users build with their own toolchain: the first with edition 2024 (D1), held by
 # `just msrv`, not the toolchain the CLI pins.
 rust-version = "1.85"
-# Not on crates.io until Brian says so (RR1).
-publish = false
+readme = "README.md"
+keywords = ["property-testing", "testing", "fuzzing", "shrinking", "quickcheck"]
+categories = ["development-tools::testing"]
+# On crates.io with the other three library crates, at the workspace's version (RR1). The code, its
+# README and the licence: the tests need the workspace, and the dry run in CI builds the package
+# alone, so a file outside this list that the build needs fails there, not at a release.
+include = ["src/**/*", "README.md", "LICENSE"]
 
 [dependencies]
 # The choices' text, and later every file the library writes, through the crate the CLI reads them
 # with, so the two never disagree (D12).
-proptastic-files = { path = "../proptastic-files" }
+proptastic-files.workspace = true
 # `#[derive(SourceForm)]`, re-exported: users depend on this crate alone.
-proptastic-macros = { path = "../proptastic-macros" }
+proptastic-macros.workspace = true
 # A model's JSON is serde's data model, written by proptastic's own JSON, never serde_json's, so
 # its whole numbers are exact at any size without `arbitrary_precision` (the `modelJson` binding,
 # E15). No `derive`: the person's own types derive it. Already in the tree through
@@ -29,7 +34,7 @@ sha2 = "0.10"
 # The coverage-guided search reads the counters and comparisons of sanitizer coverage through it
 # (RL20), and a test binary has its callbacks through this dependency, so an instrumented build of
 # it links.
-proptastic-probes = { path = "../proptastic-probes" }
+proptastic-probes.workspace = true
 # `strings().matching(regex)` reads the `regex` crate's own syntax with the parser that crate uses,
 # and checks each draw with that crate (E16, decision 42): a regex engine and its parser are no
 # small dependency to build in-house. Without the crate's default features, which only speed it up.
@@ -51,6 +56,11 @@ jsonschema = { version = "0.30", default-features = false }
 regex = "1"
 serde_json = "1"
 sha2 = "0.10"
+
+# docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
+# systems have says which. `just docs-rs` builds the docs the same way, and CI holds it.
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]
 workspace = true
