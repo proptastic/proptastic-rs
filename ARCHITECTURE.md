@@ -14,15 +14,15 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG` and how sure a pass is; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
-| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
+| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
-`proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
-CLI reads what the library writes, never its code. `proptastic-probes` sits below the library and
-uses nothing: the library's search will read coverage through it, and the CLI's `fuzz` will build
-by its wrapper rules.
+`proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
+library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
+the library and uses nothing: the library's search reads coverage through it, and so every test
+binary links its callbacks, and the CLI's `fuzz` will build by its wrapper rules.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
@@ -165,6 +165,27 @@ rev here.
   each try takes a label's best try in turn and changes one to three of its choices
   (`mutations`, Java's `Mutations.changed`), from `splittable`, Java's `SplittableRandom` value for
   value, keyed on the run's seed; only the random tries count toward how sure a pass is.
+- `search`: the coverage-guided search inside `check` (decision 69, D6), in place of the random
+  tries when `fuzz` arms it through the process's environment (`armed`, R15: `PROPTASTIC_FUZZ`
+  names the property's id, `PROPTASTIC_FUZZ_SEED` the seed; `PROPTASTIC_BUDGET` and
+  `PROPTASTIC_TRIES` end it, as does a `STOP` line on stdin). It answers in protocol 1's words on
+  stdout (decision 70): `STARTED`, or `NOT-READY` where the binary has no counters, and the
+  property runs its tries as a round; `PROGRESS` each second; `FOUND`, `SEARCHED`, or `ERROR` for
+  an example or saved counterexample that failed first. It runs what the last search kept
+  (`.proptastic/fuzz/<name>/`) and the corpus first, then kept inputs changed (`changes`, Java's
+  `Mutations`) or one in sixteen fresh, an input kept for each new feature (`proptastic-probes`'
+  `Features`). The loop is this crate's code, but the draw's generic code is compiled into the
+  user's crate and instrumented with it, so the counters are reset before the draw and the
+  comparisons armed only around the check (`run::checked`). `dictionary` counts the values the
+  check compared with across inputs, the constant of a comparison with one, and one input in
+  three takes one of the 16 most counted, as written or byte-swapped, into an integer's choice as
+  the choice that draws it, from the range `Source` noted for it (`domains::Whole`'s encodings),
+  else as it fits the choice's bound (decision 71; R23: no string comparisons). `probes` is the
+  one door to the counters, which the tests stand a hand-made coverage in for (`fake`);
+  `run::searched` saves a failure as any other, its header `failed after <n> tries of a search`,
+  writes no pass's event, and keeps what it kept in the fuzz-only area. `tests/searched.rs` builds
+  `tests/fixture` with sanitizer coverage and finds its bug behind four compared bytes in a few
+  thousand tries, where 20,000 random tries miss it.
 - `explain`: which draws of a shrunk failure mattered (decision 60). Each draw's own choices are
   found by drawing the tuple apart (`Domain::draw_apart`, hidden, from `Apart`'s sources); each in
   turn is drawn afresh `PROPTASTIC_REDRAWS` times from a stream of its own, the others held, and a
@@ -241,8 +262,10 @@ rev here.
 - `log`: `PROPTASTIC_LOG`'s tab-separated line, appended for each property run.
 - `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
   source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
-  and a note naming a tuple struct's fields (decision 35); `Form`, a value written out, broken
-  over lines as rustfmt breaks a call when it's too wide.
+  and a note naming a tuple struct's fields (decision 35); `written`, the values a domain's
+  `.written_as(…)` noted while a failure's pin line is written, found again by their type and how
+  they're shown wherever they end up (decision 95); `Form`, a value written out, broken over lines
+  as rustfmt breaks a call when it's too wide.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
@@ -351,6 +374,9 @@ file beside the old one and moves it into place, so a reader never sees half of 
 - `corpus`: each property's directory, its entries in the library's order, their hashes, and the
   domains' fingerprint that marks one stale; `describe`, `add` and `rekey` keep it, and
   `measured` writes mutastic's record of which entry caught which mutant.
+- `fuzz`: the inputs a coverage-guided search kept, `.proptastic/fuzz/<name>/`, each a
+  `choices=` line in a file named by its choices' hash, as the Java worker writes them; at most
+  `PROPTASTIC_FUZZ_KEEP`, the least useful dropped first (decision 99).
 - `folder`: the project's `.proptastic/`, given its `.gitignore` the first time the CLI or the
   library makes it (decision 97).
 - `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape, read leniently and

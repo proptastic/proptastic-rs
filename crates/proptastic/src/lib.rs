@@ -84,6 +84,7 @@ mod property;
 mod report;
 mod rerun;
 mod run;
+mod search;
 mod settings;
 mod shares;
 mod shrink;

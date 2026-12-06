@@ -8,6 +8,7 @@
 use proptastic_files::choices::{Choice, Choices};
 
 use crate::attempt::caught;
+use crate::domains::Whole;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
 use crate::typed::{Forms, Typed};
@@ -36,6 +37,9 @@ pub struct Source {
     checking: bool,
     /// The sizes its sized values came out, for the run's statistics (decision 100).
     sizes: Drawing,
+    /// Each integer drawn in one choice: where the choice is, and how its range turns a number
+    /// into it, for a search's dictionary (decision 71).
+    encodings: Vec<(usize, Whole)>,
 }
 
 impl Source {
@@ -76,6 +80,7 @@ impl Source {
             as_edges: Forms::default(),
             checking: false,
             sizes: Drawing::default(),
+            encodings: Vec::new(),
         }
     }
 
@@ -114,6 +119,17 @@ impl Source {
     /// The sizes the sized values drawn so far came out.
     pub(crate) fn sizes(&self) -> &[Drawn] {
         self.sizes.drawn()
+    }
+
+    /// Notes that the choice at `at` is an integer's index in `whole`.
+    pub(crate) fn encoded(&mut self, at: usize, whole: Whole) {
+        self.encodings.push((at, whole));
+    }
+
+    /// The integers drawn in one choice, each where its choice is and how its range turns a
+    /// number into it.
+    pub(crate) fn encodings(&self) -> &[(usize, Whole)] {
+        &self.encodings
     }
 
     /// Where the next choice goes: the place a draw starts.

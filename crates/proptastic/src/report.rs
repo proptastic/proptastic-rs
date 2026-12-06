@@ -108,7 +108,7 @@ impl Shown {
         value.unnamed(&mut unnamed);
         Self {
             draws: draws.iter().map(|draw| draw.shown()).collect(),
-            source: value.source_form(),
+            source: value.pinned(),
             unnamed,
             fails_for_any: Vec::new(),
             steps: false,
@@ -313,6 +313,9 @@ pub(crate) fn header(name: &str, found: &Found) -> String {
         )
     } else if found.saved {
         format!("{name} failed on its saved counterexample (seed {seed:#x})")
+    } else if found.searched {
+        let tries = counted(found.tries, "try", "tries");
+        format!("{name} failed after {tries} of a search (seed {seed:#x})")
     } else {
         let tries = counted(found.tries, "try", "tries");
         format!("{name} failed after {tries} (seed {seed:#x})")

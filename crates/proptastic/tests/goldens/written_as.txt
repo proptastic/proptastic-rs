@@ -1,0 +1,7 @@
+small
+
+written_as failed after 1 try (seed 0x5eed)
+  shrunk counterexample: Opaque(0)
+                 pin it: .example(Opaque::parse("0"))
+              failed at: crates/proptastic/tests/report/cases.rs:168:28
+                  saved: $DIR/events/proptastic__report_cases__written_as-f2ca7b85.json

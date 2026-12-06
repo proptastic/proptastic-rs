@@ -13,6 +13,7 @@ use crate::identity::{Identity, checked_id};
 use crate::report::Shows;
 use crate::rerun;
 use crate::run::{Example, Run, Seeding};
+use crate::search::armed::Armed;
 use crate::settings::{Refused, Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
 
@@ -166,10 +167,24 @@ impl<T, D: Domain<T>> Property<T, D> {
     }
 
     /// The property run under `settings`, as [`Property::run`] runs it: what it failed with, or,
-    /// on a pass, how many random tries passed, which say how sure it is.
+    /// on a pass, how many random tries passed, which say how sure it is. When `fuzz` armed a
+    /// search for it in this process, it searches in place of its random tries.
     pub(crate) fn ran<R: CheckResult>(
         self,
         settings: Result<Settings, String>,
+        check: impl FnMut(T) -> R,
+    ) -> Result<u32, String>
+    where
+        T: Shows,
+    {
+        self.ran_armed(settings, Armed::taken, check)
+    }
+
+    /// The property run under `settings`, searching where `armed` says a search is armed for it.
+    pub(crate) fn ran_armed<R: CheckResult>(
+        self,
+        settings: Result<Settings, String>,
+        armed: fn(&Settings, &Identity) -> Option<Armed>,
         mut check: impl FnMut(T) -> R,
     ) -> Result<u32, String>
     where
@@ -177,6 +192,29 @@ impl<T, D: Domain<T>> Property<T, D> {
     {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
+        let run = self.started(&settings)?;
+        let armed = armed(&settings, &run.identity).and_then(Armed::ready);
+        run.rekey(&self.domain);
+        let before = run
+            .examples(self.examples, self.domain.several(), &mut check)
+            .and_then(|()| run.saved(&self.domain, &mut check));
+        if let Err(failed) = before {
+            if let Some(armed) = &armed {
+                armed.failed_before(&run.identity.name, &failed);
+            }
+            return Err(failed);
+        }
+        run.manifest();
+        let entries = run.files.entries();
+        run.matrix(&self.domain, &entries, &mut check);
+        match armed {
+            Some(armed) => run.search(&armed, &self.domain, &entries, &mut check),
+            None => run.tries(&self.domain, &entries, &mut check),
+        }
+    }
+
+    /// The run of this property under `settings`, once it knows who it is.
+    fn started(&self, settings: &Settings) -> Result<Run, String> {
         let seen = Seen::here();
         let identity = self.identity(&seen)?;
         // A seed the chain fixes wins over the rerun line's, so there's none.
@@ -188,25 +226,18 @@ impl<T, D: Domain<T>> Property<T, D> {
                 seen.nextest.is_some(),
             ),
         };
-        let run = Run::new(
+        Ok(Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),
             settings.tries(self.tries),
-            &settings,
+            settings,
             shape::<D>(),
         )
-        .allowing(self.allowed)
+        .allowing(self.allowed.clone())
         .exhaustively(self.exhaustively)
         .stateful(self.stateful)
         .threaded(self.threaded)
-        .rerunning(rerun);
-        run.rekey(&self.domain);
-        run.examples(self.examples, self.domain.several(), &mut check)?;
-        run.saved(&self.domain, &mut check)?;
-        run.manifest();
-        let entries = run.files.entries();
-        run.matrix(&self.domain, &entries, &mut check);
-        run.tries(&self.domain, &entries, &mut check)
+        .rerunning(rerun))
     }
 }
 
@@ -238,7 +269,51 @@ impl<T, D> Property<T, D> {
 // A domain will say its own shape, `integers(0..=9)`, once each can describe itself: its type
 // names the domains and their element types, not yet their bounds.
 fn shape<D>() -> String {
-    std::any::type_name::<D>().to_string()
+    unwritten(std::any::type_name::<D>())
+}
+
+/// `name` with each `WrittenAs<D, F>` in it read as its `D`: saying how to write a domain's values
+/// changes neither what it draws nor its shape, so no corpus entry goes stale (decision 95).
+fn unwritten(name: &str) -> String {
+    const WRITTEN: &str = "WrittenAs<";
+    let mut name = name.to_string();
+    while let Some(at) = name.find(WRITTEN) {
+        let open = at + WRITTEN.len();
+        let Some((first, close)) = first_argument(&name[open..]) else {
+            break;
+        };
+        let path = name[..at]
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+            .map_or(0, |before| before + 1);
+        name = format!(
+            "{}{}{}",
+            &name[..path],
+            &name[open..open + first],
+            &name[open + close..]
+        );
+    }
+    name
+}
+
+/// In `arguments`, a type's generic arguments after its `<`: where the first ends, and where the
+/// `>` that closes them ends; none when nothing closes them.
+fn first_argument(arguments: &str) -> Option<(usize, usize)> {
+    let mut depth = 0_usize;
+    let mut first = None;
+    let mut previous = ' ';
+    for (at, c) in arguments.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            // a function pointer's arrow, `fn(u8) -> u8`
+            '>' if previous == '-' => {}
+            '>' if depth == 0 => return Some((first.unwrap_or(at), at + 1)),
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 && first.is_none() => first = Some(at),
+            _ => {}
+        }
+        previous = c;
+    }
+    None
 }
 
 /// A property needs its tries' panics caught, which `panic = "abort"` can't do.
