@@ -97,6 +97,36 @@ pub struct Passed {
     /// Each of the model's outcomes, or a spec's actions, with what the tries reached.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcomes: Option<Vec<Outcome>>,
+    /// Each `require` label the tries couldn't tell (decision 107), in the order asked for; absent
+    /// when every label was told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incomplete: Option<Vec<Incomplete>>,
+}
+
+/// A `require` label the tries couldn't tell either way (decision 107).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Incomplete {
+    pub label: String,
+    /// The tries the label held on.
+    pub held: u64,
+    /// The tries it was judged on.
+    pub tries: u64,
+    /// The percent `require` asked for.
+    pub needs: f64,
+    pub leans: Leans,
+    /// The most chance the lean is wrong, at most 1.
+    pub chance: f64,
+    /// The chance a call needed, `PROPTASTIC_CERTAINTY`.
+    pub certainty: f64,
+}
+
+/// Which side of nine tenths of what was asked a label's share is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Leans {
+    TooRare,
+    Enough,
+    Neither,
 }
 
 /// The 50th, 90th and 99th percentiles, by nearest rank, of a sized draw's sizes (decision 100).
