@@ -92,9 +92,12 @@ fn failed(case: &str, dir: &Path) -> String {
         .split_once("\nnote: run with `RUST_BACKTRACE=1`")
         .unwrap()
         .0;
-    // The same text on every system: the events' directory as `$DIR/events/`.
+    // The same text on every system: the events' directory as `$DIR/events/`, and the file a
+    // panic was in with `/` between its parts, where Windows writes `\`.
     let events = format!("{}{MAIN_SEPARATOR}", dir.join("events").display());
-    message.replace(&events, "$DIR/events/")
+    message
+        .replace(&events, "$DIR/events/")
+        .replace(poisoned::FILE, &poisoned::FILE.replace('\\', "/"))
 }
 
 /// A fresh proptastic directory for `case`'s `run`th run.

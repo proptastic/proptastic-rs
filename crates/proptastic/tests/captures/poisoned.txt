@@ -5,11 +5,11 @@ poisoned failed on example 1 of 1
   steps:
     thread 1                                              thread 2
     1. spend(2)
-         locks and unlocks Mutex made at poisoned.rs:14
+         locks and unlocks Mutex made at poisoned.rs:17
                                                           1. spend(2)
-                                                               locks Mutex made at poisoned.rs:14
-                                                               poisons Mutex made at poisoned.rs:14
+                                                               locks Mutex made at poisoned.rs:17
+                                                               poisons Mutex made at poisoned.rs:17
   failed at:
-    crates/proptastic/tests/races/poisoned.rs:21:9
+    crates/proptastic/tests/races/poisoned.rs:24:9
   saved:
     $DIR/events/proptastic__races_poisoned__poisoned-fd6c0e43.json

@@ -4,6 +4,9 @@
 use crate::sync::Mutex;
 use proptastic::{for_all, integers, shared_steps, step, thread};
 
+/// This file, as the failure's `failed at:` names it.
+pub const FILE: &str = file!();
+
 pub struct Purse {
     coins: Mutex<u64>,
 }
