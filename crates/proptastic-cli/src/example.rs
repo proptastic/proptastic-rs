@@ -422,11 +422,14 @@ fn indented(code: &str) -> String {
         .map(|line| line.len() - line.trim_start().len())
         .min()
         .unwrap_or(0);
-    let moved: Vec<&str> = lines
+    let moved: Vec<String> = lines
         .iter()
-        .map(|line| line.get(indent..).unwrap_or(""))
+        .map(|line| match line.get(indent..).unwrap_or("") {
+            "" => String::new(),
+            line => format!("  {line}"),
+        })
         .collect();
-    moved.join("\n  ")
+    moved.join("\n").trim_start().to_string()
 }
 
 /// `before`, the source, with `pending`'s line inserted in the chain on its line `line`: a Rust
