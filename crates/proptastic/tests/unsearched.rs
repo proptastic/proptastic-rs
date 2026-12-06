@@ -49,6 +49,8 @@ fn a_search_s_seed_that_isnt_one_is_refused() {
         .unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{said}");
-    let refused = "proptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed.";
+    // The property's own refusal, on a line of its own, not a panic about it.
+    let refused = "\nproptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed. Seeds are 0x \
+                   and hex digits, as failures print them.\n  PROPTASTIC_FUZZ_SEED=0x5eed\n";
     assert!(said.contains(refused), "{said}");
 }
