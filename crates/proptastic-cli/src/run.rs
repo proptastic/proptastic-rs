@@ -646,3 +646,29 @@ fn not_included(classes: &[String]) -> Vec<String> {
         select::listed(names.iter().map(String::as_str))
     )]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
+        let workspace = proptastic_hosts::cargo::Workspace {
+            root: PathBuf::from("/w"),
+            target: PathBuf::from("/w/target"),
+            proptastic: true,
+            packages: Vec::new(),
+        };
+        let project = Project {
+            dir: PathBuf::from("/w/bank"),
+            host: project::Host::Cargo(workspace),
+        };
+        let environment = Environment::with(&[("PROPTASTIC_DIR", "/files")]);
+        let Ok(cargo) = host(&project, &environment, true) else {
+            panic!("no host for a Rust project");
+        };
+        assert_eq!(cargo.name(), "cargo");
+        assert_eq!(cargo.files(), PathBuf::from("/files"));
+    }
+}

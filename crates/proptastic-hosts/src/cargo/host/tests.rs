@@ -57,11 +57,37 @@ fn the_members_in_scope_are_those_under_it_or_every_one() {
     assert_eq!(names(&cargo("", None)), ["bank", "teller"]);
     assert_eq!(names(&cargo("bank", None)), ["bank"]);
     assert_eq!(names(&cargo("bank/src", None)), ["bank", "teller"]);
+    let root = cargo("", None);
+    assert!(root.owns(&property("bank tests::total", "bank tests")));
     let bank = cargo("bank", None);
     assert!(bank.owns(&property("bank tests::total", "bank tests")));
     assert!(bank.owns(&property("bank::transfers keeps", "bank::transfers")));
     assert!(bank.owns(&property("totals", "bank")));
     assert!(!bank.owns(&property("teller::bin/teller prints", "teller::bin/teller")));
+}
+
+#[test]
+fn the_members_in_a_directory_of_several_are_those_under_it() {
+    let root = PathBuf::from("/w");
+    let mut workspace = workspace(&root);
+    for (name, dir) in [
+        ("bank", "crates/bank"),
+        ("teller", "crates/teller"),
+        ("tool", "tools/tool"),
+    ] {
+        workspace.packages.retain(|package| package.name != name);
+        workspace.packages.push(Package {
+            name: name.to_string(),
+            dir: root.join(dir),
+        });
+    }
+    let crates = Cargo::at(workspace, &root.join("crates"), None);
+    let names: Vec<&str> = crates.members().iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["bank", "teller"]);
+    assert_eq!(
+        args(&crates.everything(&[])),
+        "test --no-fail-fast -p bank -p teller"
+    );
 }
 
 #[test]
@@ -120,6 +146,10 @@ fn the_properties_chosen_run_in_one_call_each_exact() {
         args(&cargo("", None).only(&pairs[..1], &[], &build)),
         "test --no-fail-fast -p bank --lib --release -- --nocapture --exact tests::total"
     );
+    assert_eq!(
+        args(&cargo("", None).only(&pairs[..1], &[], &build[..1])),
+        "test --no-fail-fast -p bank --lib --release -- --exact tests::total"
+    );
 }
 
 #[test]
@@ -133,8 +163,9 @@ fn a_property_runs_when_it_has_a_path_and_its_binary_was_built() {
         "executable": "/w/target/debug/deps/transfers-0123",
     })
     .to_string();
-    let built = cargo.built(&format!("{said}\n{{\"reason\":\"build-finished\"}}\n"));
+    let mut built = cargo.built(&format!("{said}\n{{\"reason\":\"build-finished\"}}\n"));
     assert_eq!(built, ["bank::transfers"]);
+    built.push("teller".to_string());
     assert!(cargo.runs(
         &property("bank::transfers keeps", "bank::transfers"),
         &built

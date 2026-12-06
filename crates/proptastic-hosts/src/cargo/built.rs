@@ -100,6 +100,18 @@ mod tests {
         .to_string()
     }
 
+    /// `message` without the field at `path`.
+    fn without(message: &str, path: &[&str]) -> String {
+        let mut message: Value = serde_json::from_str(message).unwrap();
+        let (last, within) = path.split_last().unwrap();
+        let mut held = &mut message;
+        for key in within {
+            held = &mut held[*key];
+        }
+        held.as_object_mut().unwrap().remove(*last);
+        message.to_string()
+    }
+
     #[test]
     fn each_test_binary_is_named_as_nextest_names_it() {
         let output = [
@@ -145,6 +157,17 @@ mod tests {
                 "executable": null,
             })
             .to_string(),
+            serde_json::json!({
+                "reason": "compiler-message",
+                "manifest_path": "/w/bank/Cargo.toml",
+                "target": { "kind": ["lib"], "name": "bank" },
+                "profile": { "test": true },
+                "executable": "/w/target/debug/deps/bank-0123",
+            })
+            .to_string(),
+            without(&built("bank", "lib", "bank", true), &["manifest_path"]),
+            without(&built("bank", "lib", "bank", true), &["target", "kind"]),
+            without(&built("bank", "lib", "bank", true), &["target", "name"]),
         ]
         .join("\n");
         assert_eq!(

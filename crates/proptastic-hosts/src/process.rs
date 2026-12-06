@@ -78,30 +78,24 @@ pub fn read(
     variables: &[Variable],
     output: Output,
 ) -> std::io::Result<(Ran, String)> {
-    let mut command = command(invocation, variables)?;
     let errors = match output {
         Output::Shown => Stdio::inherit(),
         Output::Kept => Stdio::piped(),
     };
-    let mut child = command.stdout(Stdio::piped()).stderr(errors).spawn()?;
-    let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
-    let reader = child.stderr.take().map(|err| {
-        let tail = Arc::clone(&tail);
-        std::thread::spawn(move || hold(Box::new(err), &tail))
-    });
-    let mut said = Vec::new();
-    if let Some(mut out) = child.stdout.take() {
-        out.read_to_end(&mut said)?;
-    }
-    let status = child.wait()?;
-    if let Some(reader) = reader {
-        let _ = reader.join();
-    }
+    let said = command(invocation, variables)?
+        .stdout(Stdio::piped())
+        .stderr(errors)
+        .output()?;
+    let errors = String::from_utf8_lossy(&said.stderr);
+    let lines: Vec<&str> = errors.lines().collect();
     let ran = Ran {
-        exit: status.code(),
-        tail: held(&tail),
+        exit: said.status.code(),
+        tail: lines[lines.len().saturating_sub(TAIL)..]
+            .iter()
+            .map(|line| (*line).to_string())
+            .collect(),
     };
-    Ok((ran, String::from_utf8_lossy(&said).into_owned()))
+    Ok((ran, String::from_utf8_lossy(&said.stdout).into_owned()))
 }
 
 /// `invocation` as a command, with `variables` on top of this process's own and no input.
@@ -266,13 +260,36 @@ mod tests {
             (ran.exit, ran.tail, said.as_str()),
             (Some(0), vec![], "out\n")
         );
-        let missing = Invocation {
+        let none = Invocation {
             program: vec![],
             args: vec![],
             dir: PathBuf::from("."),
             elsewhere: "-p",
         };
+        assert!(read(&none, &[], Output::Kept).is_err());
+        let missing = Invocation {
+            program: vec!["/no/such/cargo".into()],
+            ..none
+        };
         assert!(read(&missing, &[], Output::Kept).is_err());
+    }
+
+    #[test]
+    fn a_read_errors_tail_is_its_last_lines_once_the_last_writer_is_done() {
+        // stdout closes at once, and the program exits, but a process it started writes to stderr
+        // a second later: the tail waits for it, and holds the last lines.
+        let (ran, said) = read(
+            &sh(
+                "exec 1>&-; (i=0; while [ $i -lt 25 ]; do echo e$i >&2; i=$((i+1)); done; \
+                 sleep 1; echo late >&2) & exit 0",
+            ),
+            &[],
+            Output::Kept,
+        )
+        .unwrap();
+        let mut last: Vec<String> = (6..25).map(|i| format!("e{i}")).collect();
+        last.push("late".to_string());
+        assert_eq!((said.as_str(), ran.tail), ("", last));
     }
 
     #[test]

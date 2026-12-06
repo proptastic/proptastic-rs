@@ -14,10 +14,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::Mutex;
-
-/// The real cases share the fixture's target directory, and run one at a time.
-static FIXTURE: Mutex<()> = Mutex::new(());
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-bank")
@@ -100,16 +96,22 @@ const FEE: &str = "bank tests::a_fee_is_never_more_than_the_amount";
 const TRANSFER: &str = "bank::transfers a_transfer_keeps_the_total";
 const RECEIPT: &str = "teller::bin/teller tests::a_receipt_shows_the_amount";
 
-/// The fixture's files and corpus, from a run before, gone: the next run is its first.
-fn afresh() {
+/// The fixture, held for one case until it's dropped, its files and corpus from a run before
+/// gone, so the next run is its first. The cases share the fixture's target directory, so they
+/// take turns under a lock on a file there, which holds across processes too, as mutastic runs
+/// each test in a process of its own.
+fn afresh() -> std::fs::File {
+    std::fs::create_dir_all(target()).unwrap();
+    let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
+    lock.lock().unwrap();
     std::fs::remove_dir_all(target().join("proptastic")).ok();
     std::fs::remove_dir_all(target().join("corpus")).ok();
+    lock
 }
 
 #[test]
 fn a_first_run_registers_the_properties_and_later_runs_choose_them() {
-    let _one = FIXTURE.lock().unwrap_or_else(|held| held.into_inner());
-    afresh();
+    let _held = afresh();
     let first = proptastic(&fixture(), &["run", "--format=concise"], &[]);
     let said = answered(&first, 0);
     holds(&said, " Properties  ✓ 3 passed (3)\n");
@@ -169,8 +171,7 @@ fn a_first_run_registers_the_properties_and_later_runs_choose_them() {
 
 #[test]
 fn a_members_directory_runs_its_own_properties() {
-    let _one = FIXTURE.lock().unwrap_or_else(|held| held.into_inner());
-    afresh();
+    let _held = afresh();
     answered(
         &proptastic(&fixture(), &["run", "--format=concise"], &[]),
         0,
@@ -196,8 +197,7 @@ fn a_members_directory_runs_its_own_properties() {
 
 #[test]
 fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
-    let _one = FIXTURE.lock().unwrap_or_else(|held| held.into_inner());
-    afresh();
+    let _held = afresh();
     let broken = [("BANK_BROKEN", "1")];
     let first = proptastic(&fixture(), &["run", "--format=full"], &broken);
     let said = answered(&first, 1);
@@ -245,9 +245,8 @@ fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
 }
 
 #[test]
-fn a_name_no_property_has_is_said_with_the_close_one() {
-    let _one = FIXTURE.lock().unwrap_or_else(|held| held.into_inner());
-    afresh();
+fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
+    let _held = afresh();
     answered(
         &proptastic(&fixture(), &["run", "--format=concise"], &[]),
         0,
@@ -263,6 +262,13 @@ fn a_name_no_property_has_is_said_with_the_close_one() {
         "proptastic: there's no property a_transfer_keeps_the_totl. There's one called \
          a_transfer_keeps_the_total.\n  proptastic run --only=a_transfer_keeps_the_total\n"
     );
+    let at = proptastic(
+        &fixture().join("bank"),
+        &["run", "--at=tests/transfers.rs:5", "--format=jsonl"],
+        &[],
+    );
+    let events = json_lines(answered(&at, 0).as_bytes());
+    assert_eq!(events[0]["chosen"], serde_json::json!([TRANSFER]));
     let other = proptastic(&fixture(), &["explain", TRANSFER], &[]);
     answered(&other, 2);
     assert!(
@@ -299,23 +305,22 @@ fn stand_in(name: &str, built: &str) -> (PathBuf, String) {
 "#;
     std::fs::create_dir_all(dir.join("target/proptastic")).unwrap();
     std::fs::write(dir.join("target/proptastic/properties.json"), manifest).unwrap();
+    // `FAKE_GONE` takes the stand-in away once it's read the workspace, and `FAKE_INTERRUPT`
+    // has it send proptastic a Ctrl-C as it builds; it runs on a PATH of its own directory alone.
     let cargo = format!(
         "#!/bin/sh\nhere={dir}\nprintf '%s\\n' \"$*\" >> \"$here/ran.txt\"\ncase \"$1\" in\n  \
-         metadata) cat \"$here/metadata.json\" ;;\n  test)\n    case \"$*\" in\n      \
-         *--no-run*) cat \"$here/built.json\"; echo 'error[E0425]: cannot find value' >&2; \
-         exit \"${{FAKE_BUILD_EXIT:-0}}\" ;;\n    esac ;;\nesac\n",
+         metadata) /bin/cat \"$here/metadata.json\"; [ -n \"$FAKE_GONE\" ] && /bin/rm \"$0\" ;;\n  \
+         test)\n    case \"$*\" in\n      *--no-run*) /bin/cat \"$here/built.json\"; \
+         [ -n \"$FAKE_INTERRUPT\" ] && kill -INT $PPID; \
+         echo 'error[E0425]: cannot find value' >&2; exit \"${{FAKE_BUILD_EXIT:-0}}\" ;;\n    \
+         esac ;;\nesac\nexit 0\n",
         dir = dir.display()
     );
     let program = dir.join("bin/cargo");
     std::fs::write(&program, cargo).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!(
-        "{}:{}",
-        dir.join("bin").display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    (dir, path)
+    (dir.clone(), dir.join("bin").display().to_string())
 }
 
 #[test]
@@ -363,5 +368,82 @@ fn a_property_whose_binary_wasnt_built_doesnt_run() {
     );
     let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
     assert!(!ran.contains("--exact"), "{ran}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_first_run_with_no_property_says_none_called_for_all() {
+    let (dir, path) = stand_in("none", "");
+    std::fs::remove_dir_all(dir.join("target/proptastic")).unwrap();
+    let none = proptastic(&dir, &["run", "--format=agent"], &[("PATH", &path)]);
+    answered(&none, 2);
+    assert_eq!(
+        text(&none.stderr),
+        "proptastic: cargo test --no-fail-fast --workspace ran every test, and none was a \
+         property: no test called for_all, so there's nothing for proptastic to run.\n"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// cargo's message that it built `bank::transfers`.
+const TRANSFERS_BUILT: &str = r#"{"reason":"compiler-artifact","manifest_path":"MANIFEST","target":{"kind":["test"],"name":"transfers"},"profile":{"test":true},"executable":"/x/transfers-0123"}"#;
+
+/// A stand-in whose build says it built `bank::transfers`.
+fn transfers_built(name: &str) -> (PathBuf, String) {
+    let (dir, path) = stand_in(name, "");
+    let manifest = dir.join("bank/Cargo.toml").display().to_string();
+    let built = TRANSFERS_BUILT.replace("MANIFEST", &manifest);
+    std::fs::write(dir.join("built.json"), format!("{built}\n")).unwrap();
+    (dir, path)
+}
+
+#[test]
+fn a_build_that_fails_runs_nothing_though_it_built_the_binary() {
+    let (dir, path) = transfers_built("built-failing");
+    let failed = proptastic(
+        &dir,
+        &["run", "--format=jsonl"],
+        &[("PATH", &path), ("FAKE_BUILD_EXIT", "101")],
+    );
+    answered(&failed, 3);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("--exact"), "{ran}");
+    std::fs::remove_dir_all(dir).ok();
+    let (dir, path) = transfers_built("built-passing");
+    let passed = proptastic(&dir, &["run", "--format=jsonl"], &[("PATH", &path)]);
+    answered(&passed, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(
+        &ran,
+        "test --no-fail-fast -p bank --test transfers -- --exact keeps",
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ctrl_c_while_cargo_builds_stops_the_run() {
+    let (dir, path) = transfers_built("interrupted");
+    let stopped = proptastic(
+        &dir,
+        &["run", "--format=concise"],
+        &[("PATH", &path), ("FAKE_INTERRUPT", "1")],
+    );
+    answered(&stopped, 130);
+    holds(&text(&stopped.stderr), "proptastic: stopped with Ctrl-C");
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("--exact"), "{ran}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_cargo_that_cant_start_for_the_build_is_said() {
+    let (dir, path) = stand_in("gone", "");
+    let gone = proptastic(&dir, &["run"], &[("PATH", &path), ("FAKE_GONE", "1")]);
+    answered(&gone, 2);
+    holds(
+        &text(&gone.stderr),
+        "proptastic: couldn't run cargo test --no-run --message-format=json-render-diagnostics \
+         --workspace: ",
+    );
     std::fs::remove_dir_all(dir).ok();
 }
