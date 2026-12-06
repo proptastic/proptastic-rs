@@ -1,7 +1,7 @@
-//! The chain: `for_all(domain)`, then `.example`, `.examples`, `.via`, `.tries`, `.seed`, `.id`
-//! and `.allow` in any order, and `.check`, which runs the property there and then ([`crate::run`]): its
-//! examples first, then its saved counterexample and corpus, then its random tries, each drawn from
-//! a stream keyed on the run's seed and the test's name.
+//! The chain: `for_all(domain)`, then `.example`, `.examples`, `.via`, `.tries`, `.seed`, `.id`,
+//! `.allow` and `.exhaustively` in any order, and `.check`, which runs the property there and then
+//! ([`crate::run`]): its examples first, then its saved counterexample and corpus, then its random
+//! tries, each drawn from a stream keyed on the run's seed and the test's name, or every value.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -26,6 +26,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         seed: None,
         id: None,
         allowed: Vec::new(),
+        exhaustively: false,
         at: Location::caller(),
     }
 }
@@ -39,6 +40,7 @@ pub struct Property<T, D> {
     seed: Option<u64>,
     id: Option<String>,
     allowed: Vec<(&'static str, String)>,
+    exhaustively: bool,
     at: &'static Location<'static>,
 }
 
@@ -80,6 +82,15 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// (decision 11).
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = Some(seed);
+        self
+    }
+
+    /// Runs every value the domain draws, once each, in place of random tries, so a pass has
+    /// checked them all: `for_all((sides(), booleans())).exhaustively()`. The values come simplest
+    /// first, after any corpus entries, and the seed draws nothing. Draws with more than 100,000
+    /// values, such as a list or an unbounded number, are refused (decision 47).
+    pub fn exhaustively(mut self) -> Self {
+        self.exhaustively = true;
         self
     }
 
@@ -146,7 +157,8 @@ impl<T, D: Domain<T>> Property<T, D> {
             &settings,
             shape::<D>(),
         )
-        .allowing(self.allowed);
+        .allowing(self.allowed)
+        .exhaustively(self.exhaustively);
         run.rekey(&self.domain);
         run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;

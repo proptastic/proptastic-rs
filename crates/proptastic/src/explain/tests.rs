@@ -1,0 +1,172 @@
+use super::*;
+use std::fmt::Debug;
+
+use crate::{IntoDomain, assume, domain, integers, lists};
+
+/// The places of `domain`'s draws that fail whatever their value under `check`, which fails as it
+/// does on `shrunk`, drawn from the choices `text`, each draw drawn afresh `redraws` times from
+/// seed `0x5eed`.
+fn free_of<T: PartialEq + Debug, R: CheckResult>(
+    domain: &impl Domain<T>,
+    mut check: impl FnMut(T) -> R,
+    (shrunk, text): (T, &str),
+    redraws: u32,
+) -> Vec<usize> {
+    let choices = Choices::parse(text).unwrap();
+    let drawn = Source::replay(&choices).draw(domain);
+    assert_eq!(drawn, shrunk, "{text} draws the shrunk input");
+    let Outcome::Failed(failure) = attempt(|| check(drawn)) else {
+        panic!("the shrunk input passes");
+    };
+    let property = Checked {
+        domain,
+        check: &mut check,
+        bug: Bug::of(&failure),
+    };
+    free(property, &choices, 0x5eed, redraws)
+}
+
+#[test]
+fn each_draw_s_own_choices_are_found_in_order() {
+    let pair = (0..=1_000_u32, lists(0..=1_u8)).into_domain();
+    let shrunk = Choices::parse("100/1000 1/1 1/1 1/1 0/1 0/1").unwrap();
+    let segments: Vec<String> = segments(&pair, &shrunk)
+        .iter()
+        .map(|segment| segment.text().to_string())
+        .collect();
+    assert_eq!(segments, ["100/1000", "1/1 1/1 1/1 0/1 0/1"]);
+    let one: Vec<String> = segments_text(&(0..=9_u8).into_domain(), "7/9");
+    assert_eq!(one, ["7/9"]);
+}
+
+/// Each draw's own choices in `text`, as text.
+fn segments_text<T>(domain: &impl Domain<T>, text: &str) -> Vec<String> {
+    segments(domain, &Choices::parse(text).unwrap())
+        .iter()
+        .map(|segment| segment.text().to_string())
+        .collect()
+}
+
+#[test]
+fn a_draw_that_plays_no_part_is_named() {
+    let pair = (0..=1_000_u32, 0..=1_000_u32).into_domain();
+    let check = |(cents, _note): (u32, u32)| assert!(cents < 100, "too dear");
+    assert_eq!(
+        free_of(&pair, check, ((100, 0), "100/1000 0/1000"), 20),
+        [1]
+    );
+}
+
+#[test]
+fn draws_that_each_matter_are_not_named() {
+    let pair = (0..=9_u8, 0..=9_u8).into_domain();
+    let check = |(first, second): (u8, u8)| assert_ne!(first, second);
+    assert_eq!(
+        free_of(&pair, check, ((0, 0), "0/9 0/9"), 20),
+        Vec::<usize>::new()
+    );
+}
+
+#[test]
+fn another_kind_of_failure_means_the_draw_mattered() {
+    let pair = (0..=1_000_u32, 0..=1_u32).into_domain();
+    let check = |(cents, divisor): (u32, u32)| {
+        assert!(divisor != 0, "no divisor");
+        assert!(cents > 1_000, "too cheap");
+    };
+    assert_eq!(free_of(&pair, check, ((0, 1), "0/1000 1/1"), 20), [0]);
+    // A check that returns its failure fails as one bug for each shape of error.
+    #[derive(Debug)]
+    enum Wrong {
+        NoDivisor,
+        TooCheap,
+    }
+    let returned = |(cents, divisor): (u32, u32)| {
+        if divisor == 0 {
+            return Err(Wrong::NoDivisor);
+        }
+        if cents <= 1_000 {
+            return Err(Wrong::TooCheap);
+        }
+        Ok(())
+    };
+    assert_eq!(free_of(&pair, returned, ((0, 1), "0/1000 1/1"), 20), [0]);
+}
+
+#[test]
+fn a_property_that_fails_whatever_its_input_names_every_draw() {
+    let triple = (0..=9_u8, lists(0..=9_u8), integers::<i64>()).into_domain();
+    let check = |_: (u8, Vec<u8>, i64)| -> () { panic!("always") };
+    assert_eq!(
+        free_of(
+            &triple,
+            check,
+            ((0, vec![], 0), "0/9 0/1 0/18446744073709551615"),
+            20
+        ),
+        [0, 1, 2]
+    );
+    let one = (0..=9_u8).into_domain();
+    assert_eq!(
+        free_of(&one, |_| -> () { panic!("always") }, (0, "0/9"), 20),
+        [0]
+    );
+}
+
+#[test]
+fn no_redraws_say_nothing() {
+    let pair = (0..=9_u8, 0..=9_u8).into_domain();
+    let check = |_: (u8, u8)| -> () { panic!("always") };
+    assert_eq!(
+        free_of(&pair, check, ((0, 0), "0/9 0/9"), 0),
+        Vec::<usize>::new()
+    );
+    // One redraw counted is half of one, rounded up.
+    assert_eq!(free_of(&pair, check, ((0, 0), "0/9 0/9"), 1), [0, 1]);
+}
+
+#[test]
+fn rejected_tries_aren_t_counted_and_fewer_than_half_counted_say_nothing() {
+    let pair = (0..=1_000_u32, 0..=1_000_u32).into_domain();
+    // Drawn afresh, the first is under 4 about one try in three, so too few tries are counted to
+    // name it, though each that counts fails.
+    let check = |(first, _): (u32, u32)| -> () {
+        assume(first < 4);
+        panic!("always");
+    };
+    assert_eq!(free_of(&pair, check, ((0, 0), "0/1000 0/1000"), 20), [1]);
+    // Under 501 about two tries in three: enough to name it.
+    let check = |(first, _): (u32, u32)| -> () {
+        assume(first < 501);
+        panic!("always");
+    };
+    assert_eq!(free_of(&pair, check, ((0, 0), "0/1000 0/1000"), 20), [0, 1]);
+}
+
+#[test]
+fn a_draw_that_fails_or_is_rejected_as_it_s_drawn_is_judged_too() {
+    // Drawn afresh, a big number fails as it's drawn: another bug, so the draw mattered.
+    let digits = domain(|source| {
+        let digit = source.draw(0..=255_u8);
+        assert!(digit < 10, "not a digit");
+        digit
+    });
+    let pair = (digits, 0..=9_u8).into_domain();
+    let check = |_: (u8, u8)| -> () { panic!("always") };
+    assert_eq!(free_of(&pair, check, ((0, 0), "0/255 0/9"), 20), [1]);
+    // A filter that rejects most of what it draws is a try not counted.
+    let rare = integers::<u64>().filter(|n| *n == 7);
+    let pair = (rare, 0..=9_u8).into_domain();
+    let check = |_: (u64, u8)| -> () { panic!("always") };
+    assert_eq!(
+        free_of(&pair, check, ((7, 0), "7/18446744073709551615 0/9"), 20),
+        [1]
+    );
+}
+
+#[test]
+fn draws_are_named_by_place_or_as_the_value() {
+    assert_eq!(named(&[0, 2], 3), ["value 1", "value 3"]);
+    assert_eq!(named(&[0], 1), ["the value"]);
+    assert_eq!(named(&[], 2), Vec::<String>::new());
+}

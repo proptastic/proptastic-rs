@@ -1,0 +1,7 @@
+exact_share covered too little in 20 tries (seed 0x5eed)
+  too rare: "one" in 1 of 20 tries (5%), needs 10%
+  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own
+    or check one input you know every run: .example(…), in place of require
+
+  classify    tries
+  one             1    5.0%  █

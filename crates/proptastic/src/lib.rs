@@ -59,11 +59,14 @@ mod bug;
 mod coverage;
 mod domain;
 pub mod domains;
+mod exhaustive;
+mod explain;
 mod files;
 mod form;
 mod found;
 mod health;
 mod identity;
+mod mutations;
 mod place;
 mod property;
 mod report;
@@ -75,7 +78,9 @@ mod shrinking;
 mod source;
 mod source_form;
 mod spans;
+mod splittable;
 mod statistics;
+mod targeting;
 mod typed;
 
 pub use attempt::{CheckResult, assume};
@@ -84,6 +89,8 @@ pub use domains::{
     at_least, at_most, booleans, domain, domain_of, doubles, elements, greater_than, integers,
     less_than, lists, maps, one_of, optionals, sets, weighted,
 };
+#[doc(hidden)]
+pub use explain::Apart;
 pub use form::Form;
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
@@ -94,3 +101,4 @@ pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
 pub use statistics::{classify, require};
+pub use targeting::{Score, target};

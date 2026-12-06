@@ -115,7 +115,7 @@ fn simulate(share: f64, asked: f64, certainty: f64) -> Outcomes {
     let mut outcomes = Outcomes::default();
     for seed in 0..RUNS {
         let mut random = SplitMix64(seed);
-        let mut judge = Judge::new(certainty);
+        let mut judge = Judge::new(certainty, false);
         let (mut held, mut tried) = (0, 0);
         let mut limit = TRIES;
         loop {
@@ -167,7 +167,7 @@ fn a_clear_shortfall_always_fails_and_a_share_clearly_met_always_passes() {
 
 #[test]
 fn a_label_called_enough_stays_so() {
-    let mut judge = Judge::new(1e-9);
+    let mut judge = Judge::new(1e-9, false);
     let verdict = judge.look(&labels(&[("half", 10.0)], &[("half", 50)]), 100);
     assert_eq!(verdict, Verdict::default());
     // Fewer now than would be enough, but it was called.
@@ -177,7 +177,7 @@ fn a_label_called_enough_stays_so() {
 
 #[test]
 fn no_tries_tell_nothing() {
-    let mut judge = Judge::new(1e-9);
+    let mut judge = Judge::new(1e-9, false);
     let verdict = judge.look(&labels(&[("any", 10.0)], &[]), 0);
     assert_eq!(verdict, Verdict::default());
     assert!(judge.enough.is_empty());
@@ -187,7 +187,7 @@ fn no_tries_tell_nothing() {
 
 #[test]
 fn each_label_is_judged_on_its_own_count() {
-    let mut judge = Judge::new(1e-9);
+    let mut judge = Judge::new(1e-9, false);
     let asked = [("rare", 10.0), ("unsure", 10.0), ("common", 10.0)];
     let counts = [("rare", 0), ("unsure", 36), ("common", 200)];
     let verdict = judge.look(&labels(&asked, &counts), 400);

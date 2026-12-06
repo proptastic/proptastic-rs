@@ -2,7 +2,9 @@
 //! 30, 31 and 35, R6): each case in `report/cases.rs` fails in a child process, as `cargo test` runs it, and its
 //! panic message is compared with `tests/goldens/<case>.txt`, so a change to the report is a diff
 //! a reviewer reads. The cases in `report/counted.rs` do the same for what `classify`, `require`
-//! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass. The proptastic directory, a fresh one in the system's temporary directory,
+//! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass, and those
+//! in `report/explored.rs` for what `.exhaustively()` and the explain phase say (decisions 47 and
+//! 60). The proptastic directory, a fresh one in the system's temporary directory,
 //! reads `$DIR` there.
 //!
 //! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
@@ -16,6 +18,9 @@ mod cases;
 
 #[path = "report/counted.rs"]
 mod counted;
+
+#[path = "report/explored.rs"]
+mod explored;
 
 /// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
 /// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
@@ -50,6 +55,7 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
         .replace(&events, "$DIR/events/")
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
+        .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
 }
 
 /// Runs the ignored test `case`, which passes, alone in a child process, with its files in `dir`
@@ -250,7 +256,8 @@ fn a_pass_prints_what_classify_counted_only_when_asked() {
 fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");
     let (stdout, stderr) = printed("counted::slow", &dir, &[]);
-    assert_eq!(stdout, "");
+    let hint = "slow passed 20 tries · this draws 10 values: .exhaustively() checks them all\n";
+    assert_eq!(stdout, hint);
     // At least the 1.2 s the draws sleep, and more on a busy machine.
     let took = stderr
         .strip_prefix("proptastic: slow drew slowly: drawing its first 20 tries' values took ")
@@ -264,4 +271,39 @@ fn slow_drawing_warns_on_stderr() {
         "{stderr}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failure_names_the_draws_that_fail_whatever_their_value() {
+    golden("explored::fails_for_any", &[]);
+}
+
+#[test]
+fn a_property_that_fails_whatever_its_input_names_every_draw() {
+    golden("explored::fails_whatever_its_input", &[]);
+}
+
+#[test]
+fn every_value_fails_on_the_first_that_fails() {
+    golden("explored::every_value_fails", &[]);
+}
+
+#[test]
+fn draws_with_too_many_values_are_refused_naming_the_most() {
+    golden("explored::too_many_values", &[]);
+}
+
+#[test]
+fn a_share_of_every_value_is_too_rare_with_no_bound() {
+    golden("explored::exact_share", &[]);
+}
+
+#[test]
+fn a_pass_of_every_value_says_so_and_what_it_discarded() {
+    printed_golden("explored::every_value_passes", "every_value_passes", &[]);
+}
+
+#[test]
+fn a_random_pass_over_few_values_says_how_to_check_them_all() {
+    printed_golden("explored::few_values", "few_values", &[]);
 }

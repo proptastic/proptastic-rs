@@ -53,7 +53,7 @@ pub(crate) enum Color {
 
 /// Every setting, as the environment gave it when the property started. The run's core acts on
 /// the seed, the tries and the profile; the rest wait for the slices that act on them: shrinking
-/// and redraws (RL5), colour and commands (RL8), the files, corpus and mutant's run (RL9),
+/// (RL5), redraws (RL11), colour and commands (RL8), the files, corpus and mutant's run (RL9),
 /// statistics and `require` (RL10) and explain (RL12).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Settings {

@@ -294,8 +294,9 @@ fn with_replay_off_nothing_is_replayed_or_saved_but_the_id_is_said() {
     std::fs::remove_file(&kept.file).unwrap();
     checked(&dir, &off, |digit| digit >= 3).1.unwrap_err();
     assert_eq!(saved(&dir), None);
-    let digit = again[again.len() - 1];
-    assert_eq!(failed(&dir).id, Some(compute(&id(), &format!("{digit}/9"))));
+    let failed = failed(&dir);
+    let digit = &failed.counterexample.text;
+    assert_eq!(failed.id, Some(compute(&id(), &format!("{digit}/9"))));
 }
 
 #[test]
@@ -386,8 +387,9 @@ fn draws_that_find_nothing_new_stop_ten_times_the_tries_over() {
     let property = for_all(&counted).seed(1);
     let pr = [("PROPTASTIC_PROFILE", "pr"), ("PROPTASTIC_TRIES", "3")];
     property.run(settings(&dir, &pr), |_| ()).unwrap();
-    // The 10 entries, then 131 draws an entry ran: one more than ten times the 13 tries.
-    assert_eq!(counted.0.get(), 10 + 131);
+    // The 10 entries, then 131 draws an entry ran: one more than ten times the 13 tries; then the
+    // 10 values the pass counts to say it could check them all.
+    assert_eq!(counted.0.get(), 10 + 131 + 10);
     assert_eq!(passed(&dir).tries, 10);
 }
 
@@ -671,3 +673,5 @@ fn with_no_tries_a_discarded_entry_draws_nothing_at_random() {
     let passed = passed(&dir);
     assert_eq!((passed.tries, passed.discarded, passed.corpus), (1, 1, 2));
 }
+
+mod explored;

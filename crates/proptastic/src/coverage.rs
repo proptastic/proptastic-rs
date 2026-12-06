@@ -91,17 +91,21 @@ pub(crate) struct Verdict {
     pub unsure: Vec<Unsure>,
 }
 
-/// One run's judging: how sure a call must be, and the labels already called enough, which stay
-/// so.
+/// One run's judging: how sure a call must be, whether the tries were every value the draws can
+/// take, and the labels already called enough, which stay so.
 pub(crate) struct Judge {
     certainty: f64,
+    exact: bool,
     enough: Vec<String>,
 }
 
 impl Judge {
-    pub(crate) fn new(certainty: f64) -> Self {
+    /// `exact` when the tries are every value the draws can take: a share below what was asked is
+    /// then too rare, with no bound, as nothing was sampled (decision 47).
+    pub(crate) fn new(certainty: f64, exact: bool) -> Self {
         Self {
             certainty,
+            exact,
             enough: Vec::new(),
         }
     }
@@ -117,13 +121,26 @@ impl Judge {
                 continue;
             }
             let held = labels.count(label);
-            match standing(held, tries, asked / 100.0, self.certainty) {
+            match self.standing(held, tries, asked / 100.0) {
                 Standing::Enough => self.enough.push(label.clone()),
                 Standing::TooRare => verdict.too_rare.push(label.clone()),
                 Standing::Unsure => verdict.unsure.push(unsure(label, held, tries, *asked)),
             }
         }
         verdict
+    }
+}
+
+impl Judge {
+    /// `held` of `tries` against `share` asked: exactly, over every value, else at one look.
+    fn standing(&self, held: u64, tries: u64, share: f64) -> Standing {
+        if !self.exact {
+            standing(held, tries, share, self.certainty)
+        } else if (held as f64 / tries as f64) < share {
+            Standing::TooRare
+        } else {
+            Standing::Enough
+        }
     }
 }
 
