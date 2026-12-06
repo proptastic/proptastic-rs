@@ -50,7 +50,7 @@ fn the_settings_chain() {
 #[test]
 fn two_draws() {
     // snippet: cheatsheet-two-draws
-    for_all((integers::<i32>(), integers::<i32>())) // two draws, or more
+    for_all((integers::<i32>(), integers::<i32>())) // two draws
         .example((0, 1)) // a value for each
         .check(|(one, two)| assert_eq!(one.max(two), two.max(one)));
     // end snippet
@@ -62,6 +62,11 @@ fn the_domains_draw_what_they_say() {
     struct Trade {
         code: String,
         quantity: i64,
+    }
+    impl Trade {
+        fn new(code: String, quantity: i64) -> Self {
+            Self { code, quantity }
+        }
     }
     // snippet: cheatsheet-domains
     let counts = integers::<i64>().at_least(1).at_most(1_000);
@@ -76,10 +81,10 @@ fn the_domains_draw_what_they_say() {
     let small = integers::<i64>().filter(|number| *number < 100);
     let mixed = one_of((weighted(3, evens), small));
     let parts = (codes.clone(), counts.clone());
-    let trades = domain_of(parts, |(code, quantity)| Trade { code, quantity });
+    let trades = domain_of(parts, |(code, n)| Trade::new(code, n));
     let typed = any::<Trade>().with(Trade::QUANTITY, counts);
-    let lengths = integers::<usize>().at_most(5);
-    let sized = lengths.flat_map(move |size| lists(sides.clone()).of_size(size));
+    let sizes = integers::<usize>().at_most(5);
+    let sized = sizes.flat_map(|n| lists(sides.clone()).of_size(n));
     // end snippet
     for_all((prices, baskets, tags, stock, notes, mixed))
         .tries(50)
@@ -178,7 +183,7 @@ fn the_bank_keeps_its_books_pinned() {
 // snippet: cheatsheet-threads
 fn a_counter() -> SharedSteps<Counter> {
     shared_steps(|| Counter::new(lock("counter")))
-        .step("next", (), |counter: &Counter, ()| record(counter.next()))
+        .step("next", (), |c: &Counter, ()| record(c.next()))
 }
 // end snippet
 

@@ -13,9 +13,9 @@ pub trait Banking {
     #[handle("account")]
     fn open(&mut self) -> u64;
 
-    fn deposit(&mut self, #[handle("account")] account: u64, amount: i64);
+    fn deposit(&mut self, #[handle("account")] to: u64, n: i64);
 
-    fn withdraw(&mut self, #[handle("account")] account: u64, amount: i64);
+    fn withdraw(&mut self, #[handle("account")] from: u64, n: i64);
 }
 // end snippet
 
@@ -32,12 +32,12 @@ impl Banking for Bank {
         account
     }
 
-    fn deposit(&mut self, account: u64, amount: i64) {
-        *self.balances.entry(account).or_default() += amount;
+    fn deposit(&mut self, to: u64, n: i64) {
+        *self.balances.entry(to).or_default() += n;
     }
 
-    fn withdraw(&mut self, account: u64, amount: i64) {
-        *self.balances.entry(account).or_default() -= amount;
+    fn withdraw(&mut self, from: u64, n: i64) {
+        *self.balances.entry(from).or_default() -= n;
     }
 }
 
