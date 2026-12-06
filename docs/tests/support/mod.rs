@@ -65,8 +65,49 @@ pub struct Failing<'a> {
 /// `docs/output/<page>/<name>.txt`. A capture of the page's that no test here makes fails, so one
 /// can't go stale.
 pub fn failures(page: &str, failing: &[Failing]) {
+    failures_and_on_nextest(page, failing, &[]);
+}
+
+/// One property that fails on purpose, run by cargo-nextest itself, for a page that shows what
+/// `cargo nextest run` prints.
+pub struct OnNextest<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The package whose test it is.
+    pub package: &'a str,
+    /// The ignored test that fails, by its name.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+}
+
+/// [`failures`], and each of `on_nextest` run by `cargo nextest run`, held as `failing` are.
+/// Where nextest isn't installed its captures are kept as they are, unless
+/// `PROPTASTIC_TEST_NEXTEST=required`, as CI's Linux job sets, where that fails.
+pub fn failures_and_on_nextest(page: &str, failing: &[Failing], on_nextest: &[OnNextest]) {
     let dir = docs().join("output").join(page);
     let mut kept = BTreeSet::new();
+    for OnNextest {
+        name,
+        package,
+        test,
+        seed,
+    } in on_nextest
+    {
+        kept.insert(format!("{name}.txt"));
+        let Some(printed) = run_on_nextest(package, test, seed) else {
+            eprintln!("{page}/{name} isn't checked: cargo-nextest isn't installed");
+            continue;
+        };
+        let message = message_of(&printed).unwrap_or_else(|| {
+            panic!("{page}/{name} didn't fail on nextest, so a page can't show it:\n{printed}")
+        });
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &message,
+            &format!("{page}/{name}"),
+        );
+    }
     for Failing {
         name,
         test,
@@ -280,6 +321,62 @@ fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str])
         .output()
         .unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// `cargo nextest run` running the ignored test `test` of `package` alone with the seed `seed`,
+/// its output not captured: what it and the test printed, or none where nextest isn't installed.
+/// It builds in a target directory of its own, as this run's holds cargo's lock, and with none
+/// of the flags a coverage run adds; its files go to `target/proptastic`, as [`run_alone`]'s do.
+fn run_on_nextest(package: &str, test: &str, seed: &str) -> Option<String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let installed = Command::new(&cargo)
+        .args(["nextest", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !installed {
+        let required = std::env::var_os("PROPTASTIC_TEST_NEXTEST").is_some_and(|v| v == "required");
+        assert!(
+            !required,
+            "PROPTASTIC_TEST_NEXTEST=required, and cargo-nextest isn't installed"
+        );
+        return None;
+    }
+    let mut command = Command::new(&cargo);
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().into_owned();
+        let coverage = key.starts_with("CARGO_LLVM_COV")
+            || key.starts_with("LLVM_PROFILE")
+            || ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTDOCFLAGS"].contains(&&*key);
+        let jobs = ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"].contains(&&*key);
+        if key.starts_with("PROPTASTIC_")
+            || key.starts_with("NEXTEST")
+            || UNSET.contains(&&*key)
+            || coverage
+            || jobs
+        {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root())
+        .env(
+            "CARGO_TARGET_DIR",
+            root().join("target").join("docs-nextest"),
+        )
+        .env("PROPTASTIC_DIR", root().join("target").join("proptastic"))
+        .env("PROPTASTIC_SEED", seed)
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false")
+        .args(["nextest", "run", "--locked", "-p", package])
+        .args(["--run-ignored", "only", "--no-capture", "--no-fail-fast"])
+        .args(["-E", &format!("test(={test})")])
+        .output()
+        .unwrap();
+    Some(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
 }
 
 /// The panic's message in what a test binary printed, the workspace's root taken off its paths
