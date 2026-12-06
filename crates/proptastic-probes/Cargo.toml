@@ -5,11 +5,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
+homepage.workspace = true
 # The library will depend on it (RL20), so it builds on the library's MSRV, held by `just msrv`.
 rust-version = "1.85"
-# Not on crates.io until Brian says so (RR1).
-publish = false
+readme = "README.md"
+keywords = ["fuzzing", "coverage", "sancov", "testing"]
+categories = ["development-tools::testing"]
+# On crates.io with the other three library crates, at the workspace's version (RR1). The code, its
+# README and the licence: the tests need the workspace, and the dry run in CI builds the package
+# alone, so a file outside this list that the build needs fails there, not at a release.
+include = ["src/**/*", "build.rs", "README.md", "LICENSE"]
 # The callbacks are C symbols, so two versions of this crate in one build would define each twice
 # and fail at the link. `links` makes Cargo refuse that first, and say why; it needs a build script.
 links = "proptastic-probes"
@@ -20,6 +25,11 @@ build = "build.rs"
 [[test]]
 name = "instrumented"
 harness = false
+
+# docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
+# systems have says which. `just docs-rs` builds the docs the same way, and CI holds it.
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.rust]
 # The family's one exception to the workspace's `forbid` besides tastic-terminal (D13): the

@@ -36,6 +36,9 @@
 //! **The counters are the process's,** not a thread's: every thread running instrumented code moves
 //! them, so a search runs one property in a process of its own.
 
+// On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 mod callbacks;
 #[cfg(all(windows, target_env = "msvc"))]
 mod coff;
