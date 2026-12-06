@@ -94,8 +94,8 @@ fn within(text: &str) -> Within {
         last: [Token::Other, Token::Other, Token::Other],
     };
     let mut at = 0;
-    while at < text.len() {
-        at = scan.step(text, at);
+    while let Some(c) = text[at..].chars().next() {
+        at = scan.step(text, at, c);
     }
     let function = scan.open.iter().rev().find_map(|frame| match frame {
         Frame::Function(name) => Some(name.clone()),
@@ -108,45 +108,47 @@ fn within(text: &str) -> Within {
 }
 
 impl Scan {
-    /// Reads what starts at `at` in `text`, and says where the next thing starts.
-    fn step(&mut self, text: &str, at: usize) -> usize {
+    /// Reads what starts at `at` in `text`, `c`, and says where the next thing starts. Comments,
+    /// strings and characters are passed over as whitespace is: none comes between a macro's
+    /// name and its `!`, or `fn` and the function's name.
+    fn step(&mut self, text: &str, at: usize, c: char) -> usize {
         let rest = &text[at..];
-        let Some(c) = rest.chars().next() else {
-            return text.len();
-        };
         if let Some(skipped) = skipped(rest) {
-            if !rest.starts_with('/') {
-                self.push(Token::Other);
-            }
             return at + skipped;
         }
         if c.is_alphabetic() || c == '_' {
             return at + self.word(rest, at);
         }
         match c {
-            '!' if !rest.starts_with("!=") => self.push(Token::Bang(at)),
             '(' | '[' | '{' => self.opened(c),
             ')' | ']' | '}' => {
                 self.open.pop();
-                self.push(Token::Other);
             }
-            ';' => {
-                if self.signature.as_ref().map(|(_, depth)| *depth) == Some(self.open.len()) {
-                    self.signature = None;
-                }
-                self.push(Token::Other);
-            }
-            _ if c.is_whitespace() => {}
-            _ => self.push(Token::Other),
+            ';' => self.declared(),
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            self.push(if c == '!' {
+                Token::Bang(at)
+            } else {
+                Token::Other
+            });
         }
         at + c.len_utf8()
+    }
+
+    /// A `;` at the depth a function's name was read at ends a declaration with no body, a
+    /// trait's `fn deposit(&mut self);`.
+    fn declared(&mut self) {
+        if self.signature.as_ref().map(|(_, depth)| *depth) == Some(self.open.len()) {
+            self.signature = None;
+        }
     }
 
     /// Reads the word at the start of `rest`, at `at`: a raw string, or a name. A name after
     /// `fn` is a function's, whose body is the next `{` at the same depth.
     fn word(&mut self, rest: &str, at: usize) -> usize {
         if let Some(skipped) = raw_string(rest) {
-            self.push(Token::Other);
             return skipped;
         }
         let length = rest
@@ -174,7 +176,6 @@ impl Scan {
             }
         };
         self.open.push(frame);
-        self.push(Token::Other);
     }
 
     /// Whether a bracket opening now is a macro's: a name then `!` before it, `assert!(` or
@@ -225,7 +226,7 @@ fn skipped(rest: &str) -> Option<usize> {
 fn block_comment(rest: &str) -> usize {
     let mut depth = 0usize;
     let mut at = 0;
-    while at < rest.len() {
+    while let Some(c) = rest[at..].chars().next() {
         if rest[at..].starts_with("/*") {
             depth += 1;
             at += 2;
@@ -236,10 +237,10 @@ fn block_comment(rest: &str) -> usize {
                 return at;
             }
         } else {
-            at += rest[at..].chars().next().map_or(1, char::len_utf8);
+            at += c.len_utf8();
         }
     }
-    rest.len()
+    at
 }
 
 /// How far into `rest`, a string's text after its opening `"`, its closing `"` ends.

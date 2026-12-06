@@ -280,8 +280,8 @@ fn dir_word(words: &Words) -> String {
     }
 }
 
-/// What a pin needs: the property, where its `forAll` or `for_all` is, the code on that line when it was
-/// found, the pin line and the counterexample, and where it came from.
+/// What a pin needs: the property, where its `forAll` or `for_all` is, the code on that line when
+/// it was found, the pin line and the counterexample, and where it came from.
 struct Pending<'a> {
     id: String,
     known: &'a Known,

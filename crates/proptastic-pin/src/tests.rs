@@ -96,7 +96,7 @@ fn a_string_with_a_parenthesis_doesnt_close_the_call() {
     );
     let escaped = "forAll(strings().filter(s -> !s.equals(\"\\\")(\")))\n  .check(s -> {});\n";
     assert!(insert(escaped, 1, ".example('a')", "c1").is_ok());
-    let characters = "forAll(chars().filter(c -> c != ')' && c != '\\''))\n  .check(c -> {});\n";
+    let characters = "forAll(chars().filter(c -> c != '(' && c != '\\''))\n  .check(c -> {});\n";
     assert_eq!(
         insert(characters, 1, ".example('a')", "c1").map(|p| p.line),
         Ok(2)

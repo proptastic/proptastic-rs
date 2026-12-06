@@ -286,9 +286,53 @@ fn unclosed_things_run_to_the_end() {
     assert_eq!(raw_string("r#\"open"), Some(7));
     assert_eq!(raw_string("b\"open"), Some(6));
     assert_eq!(raw_string("r#x"), None);
+    assert_eq!(raw_string("br\"\\\" x\""), Some(5));
+    assert_eq!(raw_string("cr\"\\\" x\""), Some(5));
     assert_eq!(raw_string("bx"), None);
     assert_eq!(block_comment("/* a */ b"), 7);
     assert_eq!(string_end("a\\\"b\" c"), 5);
     assert_eq!(call_offset("a\nfor_all(1)\n", 2), Some(2));
     assert_eq!(call_offset("a\n", 2), None);
+}
+
+/// What the end of `text` is within, said as the function, empty for none, and whether it's in
+/// a macro.
+fn at_end(text: &str) -> (String, bool) {
+    let within = within(text);
+    (within.function.unwrap_or_default(), within.in_macro)
+}
+
+#[test]
+fn a_bang_is_a_macros_only_straight_after_its_name() {
+    assert_eq!(at_end("fn f() { if !("), ("f".to_string(), false));
+    assert_eq!(at_end("fn f() { if !done { "), ("f".to_string(), false));
+    assert_eq!(at_end("fn f() { let y = x*("), ("f".to_string(), false));
+    assert_eq!(at_end("fn f() { if x != (1) { "), ("f".to_string(), false));
+    assert_eq!(at_end("fn f() { cases!("), ("f".to_string(), true));
+    assert_eq!(
+        at_end("cases! /* the cases */ {\n fn f() { "),
+        ("f".to_string(), true)
+    );
+}
+
+#[test]
+fn a_function_is_named_by_the_word_after_fn() {
+    assert_eq!(at_end("fn f() { fn _g() { "), ("_g".to_string(), false));
+    assert_eq!(
+        at_end("fn declared();\nconst X: () = { "),
+        (String::new(), false)
+    );
+    assert_eq!(at_end("fn f(x: [u8; { 2 }]) { "), ("f".to_string(), false));
+    assert_eq!(
+        at_end("fn f() { let a = r\"\\\"; fn g() { "),
+        ("g".to_string(), false)
+    );
+    assert_eq!(
+        at_end("fn f() { let a = '\\''; fn g() { "),
+        ("g".to_string(), false)
+    );
+    assert_eq!(
+        at_end("fn f() { let a = \"\"; fn g() { "),
+        ("g".to_string(), false)
+    );
 }
