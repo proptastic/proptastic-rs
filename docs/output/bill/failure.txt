@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+[1msplitting_a_bill_keeps_every_cent[0m [1;31mfailed[0m after 1 try (seed [36m0x3a9b3a170143cbac[0m)
+  [2mshrunk counterexample:[0m [1m1, 2[0m
+                 [2mpin it:[0m [36m.example((1_u64, 2_u32))[0m
+              [2mfailed at:[0m [1mdocs/tests/bill.rs:29:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x3a9b3a170143cbac cargo test -p docs --test bill -- --exact splitting_a_bill_keeps_every_cent[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__bill_splitting_a_bill_keeps_every_cent-22af7767.json[0m

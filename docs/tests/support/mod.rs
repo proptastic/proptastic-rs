@@ -81,10 +81,57 @@ pub fn failures(page: &str, failing: &[Failing]) {
     stale(&dir, &kept, page);
 }
 
+/// One property that passes and prints what it found, run for a page.
+pub struct Passing<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The ignored test, by its path in this test binary.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+    /// The variables it runs under, beyond cargo's: a number of tries, say.
+    pub under: &'a [(&'a str, &'a str)],
+}
+
+/// Runs each of `passing` alone in a child process, its output not captured, and holds what it
+/// printed of its own to `docs/output/<page>/<name>.txt`. A page's passes go in a directory of
+/// their own, as each directory's captures are one test's.
+pub fn passes(page: &str, passing: &[Passing]) {
+    let dir = docs().join("output").join(page);
+    let mut kept = BTreeSet::new();
+    for Passing {
+        name,
+        test,
+        seed,
+        under,
+    } in passing
+    {
+        let printed = run_alone_with(test, seed, under, &["--nocapture"]);
+        // libtest says the test's name before its output, and `ok` after.
+        let own = printed
+            .split_once(&format!("test {test} ... "))
+            .and_then(|(_, after)| after.split_once("ok\n"))
+            .map(|(own, _)| own)
+            .unwrap_or_else(|| panic!("{page}/{name} didn't pass:\n{printed}"));
+        hold(
+            &dir.join(format!("{name}.txt")),
+            own,
+            &format!("{page}/{name}"),
+        );
+        kept.insert(format!("{name}.txt"));
+    }
+    stale(&dir, &kept, page);
+}
+
 /// The test binary itself, running the ignored test `test` alone with the seed `seed`, as cargo
 /// runs it: what it printed. Its files go to `target/proptastic`, where a reader's go, wherever
 /// this run's binaries were built (`cargo llvm-cov` builds them elsewhere).
 fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
+    run_alone_with(test, seed, under, &[])
+}
+
+/// [`run_alone`], with more of libtest's arguments.
+fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str]) -> String {
     let mut command = Command::new(std::env::current_exe().unwrap());
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
@@ -99,6 +146,7 @@ fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
         .env("PROPTASTIC_REPLAY", "false")
         .envs(under.iter().copied())
         .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .args(more)
         .output()
         .unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned()
@@ -111,7 +159,29 @@ fn message_of(printed: &str) -> Option<String> {
     let message = after.split_once(":\n")?.1;
     let message = message.split_once("\nnote: run with `RUST_BACKTRACE=1`")?.0;
     let root = format!("{}{}", root().display(), std::path::MAIN_SEPARATOR);
-    Some(format!("{}\n", message.replace(&root, "")))
+    Some(format!("{}\n", fenced(&message.replace(&root, ""))))
+}
+
+/// `message` with the agent format's fence token, random each run, shown as `0badc0de`, as the
+/// Java edition's docs show it.
+fn fenced(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some(at) = rest.find("proptastic-data ") {
+        let (before, after) = rest.split_at(at + "proptastic-data ".len());
+        out.push_str(before);
+        match after.split_once(">>") {
+            Some((token, _))
+                if token.len() == 8 && token.chars().all(|c| c.is_ascii_hexdigit()) =>
+            {
+                out.push_str("0badc0de");
+                rest = &after[8..];
+            }
+            _ => rest = after,
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Holds `file` to `now`, or writes it when the docs are being written.

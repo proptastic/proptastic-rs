@@ -1,0 +1,8 @@
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+[1msplitting_a_bill_keeps_every_cent[0m [1;31mfailed[0m on example 1 of 1
+  [2mcounterexample:[0m [1m1, 2[0m
+       [2mfailed at:[0m [1mdocs/tests/bill.rs:50:17[0m
+           [2msaved:[0m [36mtarget/proptastic/events/docs__bill_pinned__splitting_a_bill_keeps_every_cent-325c0593.json[0m
