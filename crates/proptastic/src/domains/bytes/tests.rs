@@ -70,6 +70,7 @@ fn plain_choices_are_none_outside_the_size() {
     assert_eq!(sized.plain_choices(&vec![]), None);
     assert_eq!(sized.plain_choices(&vec![1, 2, 3]), None);
     assert_eq!(sized.plain_choices(&vec![7]), Some(vec![0, 7, 0]));
+    assert_eq!(sized.plain_choices(&vec![7, 9]), Some(vec![0, 7, 1, 9]));
 }
 
 #[test]
@@ -92,8 +93,9 @@ fn at_random_bytes_keep_their_size_and_come_up_at_each_edge() {
 
 #[test]
 fn a_byte_string_and_its_bytes_have_spans() {
-    let mut source = Source::spanned(Choices::parse("0 1 7 1 9 0").unwrap().choices());
+    let mut source = Source::spanned(Choices::parse("0 1 7 1 9 0 1").unwrap().choices());
     source.draw(bytes());
+    source.flag(0.5);
     let spans = source.drawn().spans.text();
     assert_eq!(spans, "bytes[0,6){element[1,3) element[3,5)}");
     let mut edge = Source::spanned(Choices::parse("1 0").unwrap().choices());
