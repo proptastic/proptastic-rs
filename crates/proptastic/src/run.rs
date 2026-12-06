@@ -28,6 +28,7 @@ use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
 use crate::found::Found;
 use crate::health::Health;
+use crate::how_sure::{self, Unit};
 use crate::identity::Identity;
 use crate::log;
 use crate::property::fresh_seed;
@@ -688,11 +689,11 @@ impl Run {
     }
 
     /// What a pass counts: tries, a stateful test's runs, or runs on threads.
-    fn unit(&self) -> &'static str {
+    fn unit(&self) -> Unit {
         match (self.stateful, self.threaded) {
-            (_, true) => "threadedRuns",
-            (true, false) => "runs",
-            (false, false) => "tries",
+            (_, true) => Unit::ThreadedRuns,
+            (true, false) => Unit::Runs,
+            (false, false) => Unit::Tries,
         }
     }
 
@@ -888,11 +889,11 @@ fn random(tries: &Tries) -> u32 {
 
 /// The numbers the `how sure:` line is worked from, for `passed` random tries none failed, counted
 /// in `unit`: the share of tries drawn this way that may fail, at 95% confidence (decision 41).
-fn how_sure(passed: u32, unit: &str) -> HowSure {
+fn how_sure(passed: u32, unit: Unit) -> HowSure {
     HowSure {
         passed: u64::from(passed),
-        unit: unit.to_string(),
-        bound: 1.0 - 0.05_f64.powf(1.0 / f64::from(passed)),
+        unit: unit.json().to_string(),
+        bound: how_sure::bound(passed),
     }
 }
 

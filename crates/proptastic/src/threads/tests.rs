@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::schedule::stuck_after;
 use super::*;
 use crate::attempt::{Outcome, caught};
+use crate::how_sure::Pointed;
 use crate::settings::Settings;
 use crate::sync::{Mutex, lock, lock_of};
 use crate::{Property, assume, elements, for_all, integers, record, step};
@@ -117,7 +118,7 @@ fn played<S: Send + Sync + 'static>(
 ) -> Result<String, String> {
     let dir = scratch();
     let property = chain(for_all(steps).threads(threads).seed(0x5eed));
-    let ended = property.played(settings(&dir, &[]));
+    let ended = property.played(settings(&dir, &[]), &Pointed::new());
     let _ = std::fs::remove_dir_all(&dir);
     ended
 }
@@ -151,7 +152,7 @@ fn an_account_that_holds_its_lock_passes_saying_what_it_searched() {
     assert_eq!(
         sure,
         "  how sure: 0 of 30 runs failed, so under 9.6% of runs drawn this way fail it (95% \
-         confidence)"
+         confidence)\n       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/"
     );
 }
 
@@ -258,7 +259,7 @@ fn a_pinned_example_tries_every_schedule_and_prints_the_interleaving() {
          locks and unlocks\n         \
          locks and unlocks\n  \
          failed at:\n    \
-         {}:76:10",
+         {}:77:10",
         file!().replace('\\', "/")
     );
     assert_eq!(report.replace('\\', "/"), expected);
@@ -585,7 +586,9 @@ fn each_part_takes_two_steps_on_average_and_at_most_five() {
 fn a_pass_on_threads_is_counted_as_runs_on_threads() {
     let dir = scratch();
     let property = for_all(held()).threads(2).seed(1).tries(3);
-    let claim = property.played(settings(&dir, &[])).unwrap();
+    let claim = property
+        .played(settings(&dir, &[]), &Pointed::new())
+        .unwrap();
     assert!(claim.contains("how sure: 0 of 3 runs failed"), "{claim}");
     let events = std::fs::read_dir(dir.join("out").join("events")).unwrap();
     let events: Vec<String> = events
@@ -916,17 +919,54 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_part_pick_and_argument() {
 }
 
 #[test]
+fn explained_a_pass_on_threads_says_how_sure_at_length_and_points_to_the_guide_once() {
+    let dir = scratch();
+    let explain = [("PROPTASTIC_EXPLAIN", "on")];
+    let pointed = Pointed::new();
+    let first = for_all(held()).threads(2).seed(1).tries(3);
+    let first = first.played(settings(&dir, &explain), &pointed).unwrap();
+    let (_, told) = first
+        .split_once("\n  how sure: 0 of 3 runs failed")
+        .unwrap();
+    let facts: Vec<&str> = told
+        .lines()
+        .filter(|line| !line.starts_with("      ") || line.trim_start().starts_with("why:"))
+        .filter_map(|line| line.trim_start().split_once(": "))
+        .map(|(key, _)| key)
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            "the runs",
+            "the schedules",
+            "the bound",
+            "drawn this way",
+            "edge cases",
+            "shrinking",
+            "why"
+        ],
+        "{first}"
+    );
+    let second = for_all(held()).threads(2).seed(1).tries(3);
+    let second = second.played(settings(&dir, &[]), &pointed).unwrap();
+    assert!(second.ends_with("(95% confidence)"), "{second}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn in_colour_a_pass_on_threads_is_painted() {
     let dir = scratch();
     let always = [("PROPTASTIC_COLOR", "always")];
     let property = for_all(held()).threads(2).seed(1).tries(3);
-    let claim = property.played(settings(&dir, &always)).unwrap();
+    let claim = property
+        .played(settings(&dir, &always), &Pointed::new())
+        .unwrap();
     assert!(
         claim.starts_with("\u{1b}[32mpassed\u{1b}[0m on "),
         "{claim}"
     );
     let plain = for_all(held()).threads(2).seed(1).tries(3);
-    let plain = plain.played(settings(&dir, &[])).unwrap();
+    let plain = plain.played(settings(&dir, &[]), &Pointed::new()).unwrap();
     assert_eq!(crate::colour::stripped(&claim), plain);
     let _ = std::fs::remove_dir_all(&dir);
 }

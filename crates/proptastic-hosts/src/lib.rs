@@ -19,6 +19,9 @@ pub mod gradle;
 pub mod maven;
 pub mod process;
 pub mod runtime;
+#[cfg(test)]
+#[cfg(unix)]
+mod script;
 
 /// A build tool that runs a project's tests: where proptastic's files are in each module, and the
 /// commands that run every test or only the properties chosen, forced to run where the build would
