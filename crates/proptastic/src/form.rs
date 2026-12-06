@@ -65,6 +65,26 @@ impl Form {
         })
     }
 
+    /// This, then `suffix` after its last bracket, as a comment follows a call: `open()  //
+    /// keeps account1, account2`.
+    pub(crate) fn followed_by(self, suffix: &str) -> Self {
+        match self.0 {
+            Node::Text(text) => Self::text(text + suffix),
+            Node::Items {
+                open,
+                items,
+                close,
+                spaced,
+            } => Self(Node::Items {
+                open,
+                items,
+                close: close + suffix,
+                spaced,
+            }),
+            Node::Field { prefix, value } => Self::field(prefix, value.followed_by(suffix)),
+        }
+    }
+
     /// On one line, however long.
     pub fn flat(&self) -> String {
         match &self.0 {
@@ -224,5 +244,20 @@ mod tests {
         let wide = vec_of(vec![Form::text("\"é\""), Form::text("\"ü\"")]);
         assert_eq!(wide.render(0, 0, 14), "vec![\"é\", \"ü\"]");
         assert_eq!(wide.render(1, 0, 14), "vec![\n    \"é\",\n    \"ü\",\n]");
+    }
+
+    #[test]
+    fn a_comment_follows_a_form_s_last_bracket() {
+        let keeps = "  // keeps account1, account2";
+        let call = Form::call("open(", vec![Form::text("1")], ")").followed_by(keeps);
+        assert_eq!(call.flat(), "open(1)  // keeps account1, account2");
+        let order = Form::fields("Order", vec![Form::field("held: ", Form::text("0"))]);
+        assert_eq!(order.followed_by(" // x").flat(), "Order { held: 0 } // x");
+        assert_eq!(
+            Form::text("Op::Pay").followed_by(" // x").flat(),
+            "Op::Pay // x"
+        );
+        let field = Form::field("let a1 = ", Form::call("open(", vec![], ")"));
+        assert_eq!(field.followed_by(" // x").flat(), "let a1 = open() // x");
     }
 }

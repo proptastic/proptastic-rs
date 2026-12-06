@@ -412,6 +412,21 @@ fn an_enum_s_steps_pin_as_its_values_with_no_note() {
 }
 
 #[test]
+fn a_step_shows_the_handles_it_kept_and_pins_them_by_their_numbers() {
+    golden("stateful::handles_by_name", &[]);
+}
+
+#[test]
+fn a_step_builder_s_handles_pin_by_its_references_and_note_their_use() {
+    golden("stateful::handles_built", &[]);
+}
+
+#[test]
+fn a_handle_the_first_steps_kept_is_drawn_on_the_threads() {
+    golden("threads::handles_on_threads", &[]);
+}
+
+#[test]
 fn a_deadlock_is_named_lock_by_lock_and_shown_as_the_interleaving() {
     golden("threads::deadlock", &[]);
 }

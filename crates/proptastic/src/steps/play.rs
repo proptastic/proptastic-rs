@@ -1,13 +1,15 @@
 //! A run of steps taken on a new state (decision 32): every invariant checked at the start and
-//! after each step taken; a step whose precondition doesn't hold, or that rejects its arguments
-//! with `assume`, skipped; and the first invariant to break, or step to fail, ending the run with
-//! its [`Trace`].
+//! after each step taken; a step whose precondition doesn't hold, that rejects its arguments
+//! with `assume`, or that drew a handle that isn't live, skipped; and the first invariant to
+//! break, or step to fail, ending the run with its [`Trace`]. The run keeps its own handles, so
+//! a step's handles are its own run's values (decision 105).
 
 use std::panic::{self, Location};
 
 use super::trace::{self, Ending, Said, Trace};
 use super::{Played, Steps};
 use crate::attempt::{Failure, Outcome, Place, Traced, caught};
+use crate::handles::Pool;
 
 /// A try's steps, as drawn before any is taken, or as `.example([…])` pins them: what a stateful
 /// property's check plays on a new state. Its steps are taken once, as they take their arguments.
@@ -35,8 +37,9 @@ pub(crate) struct Drawn<S> {
     pub take: Take<S>,
 }
 
-/// A step with its arguments, taken once: what its `Err` said, if it returned one.
-pub(crate) type Take<S> = Box<dyn FnOnce(&mut S) -> Option<String>>;
+/// A step with its arguments, taken once, each handle its value from the run's pool: what its
+/// `Err` said, if it returned one; none when it isn't taken, as a handle it drew isn't live.
+pub(crate) type Take<S> = Box<dyn FnOnce(&mut S, &Pool) -> Option<Option<String>>>;
 
 /// How taking one step went.
 enum Took {
@@ -52,17 +55,20 @@ impl<S: 'static> Steps<S> {
     /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches.
     pub(crate) fn play(&self, run: Run<S>) {
         let mut state = (self.start)();
+        let pool = Pool::default();
         let mut taken = Vec::new();
         self.holds(&state, &taken);
         for drawn in run.steps {
             if !self.kinds[drawn.kind].allows(&state) {
                 continue;
             }
-            match took(caught(|| (drawn.take)(&mut state))) {
+            let (outcome, kept) = pool.taking(|| caught(|| (drawn.take)(&mut state, &pool)));
+            let said = drawn.said.keeping(&kept);
+            match took(outcome) {
                 Took::Done => {}
                 Took::Skipped => continue,
                 Took::Failed(failure, ending) => {
-                    taken.push(drawn.said);
+                    taken.push(said);
                     let steps = self.trace(taken, &state, ending);
                     unwind(Failure {
                         steps: Some(Box::new(Played::Alone(steps))),
@@ -70,7 +76,7 @@ impl<S: 'static> Steps<S> {
                     });
                 }
             }
-            taken.push(drawn.said);
+            taken.push(said);
             self.holds(&state, &taken);
         }
     }
@@ -111,12 +117,12 @@ impl<S: 'static> Steps<S> {
 /// How a step went, from what taking it returned or how it unwound: a returned `Err` is `threw`,
 /// a panic is `failed`, as a failed `assert!` can't be told from an `unwrap()` (the `threw`
 /// binding).
-fn took(taken: Result<Option<String>, Outcome>) -> Took {
+fn took(taken: Result<Option<Option<String>>, Outcome>) -> Took {
     match taken {
-        Ok(None) => Took::Done,
-        Ok(Some(error)) => Took::Failed(Failure::said(error), Ending::Threw),
+        Ok(Some(None)) => Took::Done,
+        Ok(Some(Some(error))) => Took::Failed(Failure::said(error), Ending::Threw),
         Err(Outcome::Failed(failure)) => Took::Failed(failure, Ending::Failed),
-        Err(_) => Took::Skipped,
+        Ok(None) | Err(_) => Took::Skipped,
     }
 }
 

@@ -2,12 +2,12 @@
 //! and 109): kept in a file of their own, so the lines their failures name move only when a case
 //! does.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use proptastic::sync::Mutex;
 use proptastic::{
-    Domain, SharedSteps, assume, elements, first, for_all, integers, lock, record, shared_steps,
-    step, thread,
+    Domain, SharedSteps, assume, elements, first, for_all, handles, integers, lock, record,
+    shared_steps, step, thread,
 };
 
 /// This file, as the failures name it.
@@ -202,4 +202,40 @@ fn alongside_second() {
         .threads(2)
         .tries(5)
         .check();
+}
+
+/// Three accounts of 100, opened in turn, paid out of by withdrawals that check, then take.
+struct Branch {
+    opened: AtomicUsize,
+    accounts: Vec<Account>,
+}
+
+#[cfg(test)]
+fn branch() -> SharedSteps<Branch> {
+    let accounts = handles::<usize>("account");
+    let opened = accounts.clone();
+    let branch = || Branch {
+        opened: AtomicUsize::new(0),
+        accounts: (0..3).map(|_| Account::new(100)).collect(),
+    };
+    shared_steps(branch)
+        .step("open", (), move |branch: &Branch, ()| {
+            opened.keep(branch.opened.fetch_add(1, Ordering::SeqCst) % 3);
+        })
+        .step(
+            "withdraw",
+            (accounts, amounts()),
+            |branch: &Branch, (account, amount)| {
+                branch.accounts[account].withdraw(amount);
+            },
+        )
+        .invariant("never overdrawn", |branch| {
+            branch.accounts.iter().all(|account| account.balance() >= 0)
+        })
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn handles_on_threads() {
+    for_all(branch()).threads(2).seed(0x5eed).check();
 }

@@ -17,6 +17,12 @@
 //! each thread's steps, `.example([thread([step("withdraw", 60_i64)]), thread([…])])`, a pin
 //! holding no schedule: a pinned example runs every schedule too. Nothing but the 10 seconds
 //! depends on time, so the same seed gives the same report, byte for byte.
+//!
+//! Steps that draw handles or from the state (decisions 105, 106 and 109) draw on a state the
+//! first steps are taken on as they're drawn, so a step drawn after them, first or on a thread,
+//! draws from what they left; a thread's steps are drawn on it and not taken. Each schedule takes
+//! the first steps keeping their handles, and each thread's step takes its handles' values as the
+//! first steps left them: what a step on a thread keeps or drops, no other step sees.
 
 mod explorer;
 mod interleaving;
@@ -39,7 +45,9 @@ use schedule::{Ended, Scheduled, scheduled};
 pub use script::{SharedSteps, shared_steps};
 pub(crate) use searched::Searched;
 
+use crate::argument::Drawing;
 use crate::attempt::{Failure, Place, Traced};
+use crate::handles::Pool;
 use crate::report::{Shown, Shows, WIDTH_BY_DEFAULT};
 use crate::run::counted;
 use crate::source_form::quoted;
@@ -48,7 +56,7 @@ use crate::steps::{Played, Step};
 use crate::{Domain, Source};
 use explorer::Explorer;
 use linearizer::Linearizer;
-use script::Drawn;
+use script::{Drawn, Took};
 use searched::Bound;
 
 /// The most preemptions a schedule makes.
@@ -379,7 +387,8 @@ fn interleaving<S>(
         first: result
             .first
             .iter()
-            .map(|&index| run.first[index].said.clone())
+            .zip(&result.kept)
+            .map(|(&index, kept)| run.first[index].said.clone().keeping(kept))
             .collect(),
         threads: run
             .threads
@@ -410,11 +419,14 @@ fn place(at: &std::panic::Location<'_>) -> Place {
 }
 
 /// The runs: steps drawn one after another, as a stateful run's are, each with the part it's in
-/// drawn before it, 0 for the first steps, else its thread's number (decision 109).
+/// drawn before it, 0 for the first steps, else its thread's number (decision 109). Steps that
+/// draw from what the run has done draw on a state the first steps are taken on as they're
+/// drawn; a thread's are drawn on it too, and not taken.
 fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) -> Threaded<S> {
     let mut parts: Vec<Vec<Drawn<S>>> = (0..=count).map(|_| Vec::new()).collect();
     let average = AVERAGE * (count + 1) as f64;
     let another = average / (average + 1.0);
+    let mut first = steps.as_it_goes().then(|| FirstDrawing::new(steps));
     let span = source.open(Label::Steps);
     for _ in 0..LONGEST * (count + 1) {
         let flag = source.mark();
@@ -424,9 +436,13 @@ fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) 
         // A step's span is its flag, its part, its pick and its arguments, deleted as one.
         let step = source.open_at(Label::Step, flag);
         let part = source.choice(count as u64) as usize;
-        let drawn = steps.drawn(source);
+        let drawing = first.as_ref().map(FirstDrawing::drawing);
+        let drawn = steps.drawn(source, drawing.as_ref(), part == 0);
         source.close(step);
         if parts[part].len() < LONGEST {
+            if let (0, Some(first)) = (part, first.as_mut()) {
+                first.take(steps, &drawn);
+            }
             parts[part].push(drawn);
         }
     }
@@ -435,6 +451,45 @@ fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) 
     Threaded {
         first,
         threads: parts,
+    }
+}
+
+/// The state the first steps are taken on as they're drawn, until one fails, and the handles they
+/// kept.
+struct FirstDrawing<S> {
+    state: S,
+    pool: Pool,
+    failed: bool,
+}
+
+impl<S: 'static> FirstDrawing<S> {
+    /// A new state of `steps`, with no handles kept.
+    fn new(steps: &SharedSteps<S>) -> Self {
+        Self {
+            state: (steps.start)(),
+            pool: Pool::default(),
+            failed: false,
+        }
+    }
+
+    /// What a step drawn now draws from.
+    fn drawing(&self) -> Drawing<'_, S> {
+        Drawing {
+            state: &self.state,
+            pool: &self.pool,
+        }
+    }
+
+    /// Takes the first step `drawn`, unless one before it failed: its failure comes up when the
+    /// run is played, and the steps after it draw on the state it left.
+    fn take(&mut self, steps: &SharedSteps<S>, drawn: &Drawn<S>) {
+        if self.failed {
+            return;
+        }
+        let (took, _) = self
+            .pool
+            .taking(|| steps.job(drawn, &self.pool)(&self.state));
+        self.failed = matches!(took, Took::Failed(_));
     }
 }
 

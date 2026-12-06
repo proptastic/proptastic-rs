@@ -1,0 +1,185 @@
+//! Handles and arguments drawn from the state on threads (decision 109): drawn on the state the
+//! first steps leave, the first steps taken as they're drawn, a thread's steps not.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+use super::*;
+use crate::{from_state, handle, handles};
+
+/// A bank of four accounts, opened in turn, each paid 100 when it opens; its withdrawals check
+/// the balance, then take, letting go of the lock between.
+struct Bank {
+    lock: Mutex<()>,
+    opened: AtomicUsize,
+    balances: [AtomicI64; 4],
+}
+
+impl Bank {
+    fn new() -> Self {
+        Self {
+            lock: lock("bank"),
+            opened: AtomicUsize::new(0),
+            balances: Default::default(),
+        }
+    }
+
+    fn open(&self) -> usize {
+        let account = self.opened.fetch_add(1, Ordering::SeqCst) % 4;
+        self.balances[account].store(100, Ordering::SeqCst);
+        account
+    }
+
+    fn withdraw(&self, account: usize, amount: i64) {
+        let balance = &self.balances[account];
+        let covered = {
+            let _held = self.lock.lock().unwrap();
+            balance.load(Ordering::SeqCst) >= amount
+        };
+        if covered {
+            let _held = self.lock.lock().unwrap();
+            balance.fetch_sub(amount, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The bank's steps: `open` keeps each account; `withdraw` draws one.
+fn bank() -> SharedSteps<Bank> {
+    let accounts = handles::<usize>("account");
+    let opened = accounts.clone();
+    shared_steps(Bank::new)
+        .step("open", (), move |bank: &Bank, ()| {
+            opened.keep(bank.open());
+        })
+        .step(
+            "withdraw",
+            (accounts, amounts()),
+            |bank: &Bank, (account, amount)| bank.withdraw(account, amount),
+        )
+        .invariant("never overdrawn", |bank| {
+            bank.balances
+                .iter()
+                .all(|balance| balance.load(Ordering::SeqCst) >= 0)
+        })
+}
+
+#[test]
+fn a_handle_the_first_steps_kept_is_drawn_on_the_threads() {
+    let failure = played(bank(), 2, |chain| chain.tries(200)).unwrap_err();
+    assert!(
+        failure.contains("\n    first\n    1. let account1 = open()\n"),
+        "{failure}"
+    );
+    assert!(
+        failure.contains("thread([step(\"withdraw\", (handle(\"account\", 1), "),
+        "{failure}"
+    );
+    assert!(
+        failure.contains("first([step(\"open\", ())]),"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_pinned_handle_is_its_schedule_s_and_one_never_kept_is_skipped() {
+    let parts = |number: usize| {
+        let withdraw = move || step("withdraw", (handle("account", number), 60_i64));
+        vec![
+            first([step("open", ())]),
+            thread([withdraw()]),
+            thread([withdraw()]),
+        ]
+    };
+    let failure = played(bank(), 2, pinned(parts(1))).unwrap_err();
+    assert!(
+        failure.starts_with("invariant \"never overdrawn\" broke after the threads' steps\n"),
+        "{failure}"
+    );
+    let skipped = played(bank(), 2, pinned(parts(2)));
+    assert!(skipped.is_ok(), "{skipped:?}");
+}
+
+#[test]
+fn a_handle_kept_on_a_thread_is_drawn_by_no_other_step() {
+    let opened = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&opened);
+    let accounts = handles::<usize>("account");
+    let keeping = accounts.clone();
+    let threads_only = shared_steps(Bank::new)
+        .step("open", (), move |bank: &Bank, ()| {
+            keeping.keep(bank.open());
+        })
+        .step("withdraw", accounts, move |_: &Bank, _| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+    let parts = vec![
+        thread([step("open", ())]),
+        thread([step("withdraw", handle("account", 1))]),
+    ];
+    assert!(played(threads_only, 2, pinned(parts)).is_ok());
+    assert_eq!(opened.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_argument_from_the_state_draws_on_what_the_first_steps_left() {
+    let paid = shared_steps(|| Account::new(0))
+        .step("deposit", amounts(), |account: &Account, amount| {
+            account.balance.fetch_add(amount, Ordering::SeqCst);
+        })
+        .step(
+            "spend",
+            from_state(|account: &Account| {
+                integers::<i64>().at_least(0).at_most(account.balance())
+            }),
+            |account: &Account, amount| {
+                account.withdraw(amount);
+            },
+        )
+        .invariant("never overdrawn", |account| account.balance() >= 0);
+    assert!(played(paid, 2, |chain| chain.tries(50)).is_ok());
+}
+
+#[test]
+fn a_first_step_whose_precondition_doesn_t_hold_draws_no_arguments() {
+    let never = shared_steps(Bank::new)
+        .step("withdraw", handles::<usize>("account"), |_: &Bank, _| ())
+        .when(|_| false);
+    let threads = Threads::new(never, 1).unwrap();
+    let shown = |steps: &[Drawn<Bank>]| -> Vec<String> {
+        steps.iter().map(|drawn| drawn.said.shown.flat()).collect()
+    };
+    let mut both = 0;
+    for seed in 0..10 {
+        let run = threads.draw(&mut Source::random(seed));
+        // A first step draws no handle; one on a thread draws, its precondition checked when
+        // it's taken.
+        assert_eq!(shown(&run.first), vec!["withdraw()"; run.first.len()]);
+        let on_the_thread = vec!["withdraw(account0)"; run.threads[0].len()];
+        assert_eq!(shown(&run.threads[0]), on_the_thread);
+        both += usize::from(!run.first.is_empty() && !run.threads[0].is_empty());
+    }
+    assert!(both > 0);
+}
+
+#[test]
+fn a_first_step_that_fails_while_drawing_leaves_the_rest_drawn() {
+    let accounts = handles::<usize>("account");
+    let keeping = accounts.clone();
+    let failing = shared_steps(Bank::new)
+        .step("open", (), move |bank: &Bank, ()| {
+            let account = keeping.keep(bank.open());
+            assert!(account > 0, "the first account is the bank's");
+        })
+        .step("withdraw", accounts, |_: &Bank, _| ());
+    let failure = played(failing, 2, |chain| chain.tries(100)).unwrap_err();
+    assert!(
+        failure.starts_with(
+            "the first account is the bank's\nstep 1 of the first steps failed: open()\n"
+        ),
+        "{failure}"
+    );
+    assert!(
+        failure.contains("\n    first\n    1. let account1 = open()\n"),
+        "{failure}"
+    );
+}

@@ -1,11 +1,13 @@
-//! `#[step_builder]`: a trait of steps read from its tokens, and the two types it gets beside it
-//! (decision 38). `BankingSteps`, the steps, has a typed method per step that takes a domain per
-//! argument and calls the trait's method on the state; `BankingStep` has a function per step that
-//! pins it, as a failure's `pin it:` line writes it. A method that can't be a step is refused, at
-//! its own tokens.
+//! `#[step_builder]`: a trait of steps read from its tokens, and what it gets beside it (decisions
+//! 38 and 105). `BankingSteps`, the steps, has a typed method per step that takes an argument's
+//! domain per argument and calls the trait's method on the state; `banking_step` has a function
+//! per step that pins it, as a failure's `pin it:` line writes it, and a reference for each name
+//! of handles, `account(1)`, which `BankingStep` has too. A method that can't be a step is
+//! refused, at its own tokens.
 
 use std::collections::HashSet;
 
+use crate::handles::{self, Marked, Named};
 use crate::tree::{Delim, Tree, split_commas, unadorned, written};
 
 /// The most arguments a step takes, as a tuple of domains does.
@@ -23,7 +25,7 @@ pub(crate) struct Refusal<'a> {
 }
 
 impl<'a> Refusal<'a> {
-    fn at(tree: &'a Tree, why: impl Into<String>) -> Self {
+    pub(crate) fn at(tree: &'a Tree, why: impl Into<String>) -> Self {
         Self {
             at: Some(tree),
             why: why.into(),
@@ -39,20 +41,30 @@ pub(crate) struct StepTrait {
     pub steps: Vec<StepMethod>,
 }
 
-/// A step: the method's name, its arguments, and whether it returns something, which the step
-/// returns as its check does.
+/// A step: the method's name, its arguments, whether it returns something, which the step returns
+/// as its check does, and the handles it keeps what it returns as, with `#[handle("…")]`.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct StepMethod {
     pub name: String,
     pub arguments: Vec<Argument>,
     pub returns: bool,
+    pub keeps: Option<Keeps>,
 }
 
-/// One argument of a step: its name, or `argument2` by its place for `_`, and its type as written.
+/// The handles a step keeps what it returns as: their name, and the type returned.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Keeps {
+    pub handles: String,
+    pub ty: String,
+}
+
+/// One argument of a step: its name, or `argument2` by its place for `_`, its type as written,
+/// and the handles it's drawn from, when `#[handle("…")]` marks it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Argument {
     pub name: String,
     pub ty: String,
+    pub handle: Option<String>,
 }
 
 /// The types `#[step_builder]` writes beside the trait `item` declares, or every reason it can't.
@@ -126,12 +138,17 @@ fn steps<'a>(name: &str, body: &'a [Tree]) -> Result<Vec<StepMethod>, Vec<Refusa
     let mut steps = Vec::new();
     let mut refusals = Vec::new();
     let mut seen = HashSet::new();
-    for method in items(body).into_iter().filter_map(method) {
+    let methods: Vec<Method<'a>> = items(body).into_iter().filter_map(method).collect();
+    for method in &methods {
         let taken = !seen.insert(method.name.clone());
-        match step(name, &method, taken) {
+        match step(name, method, taken) {
             Ok(step) => steps.push(step),
             Err(refusal) => refusals.push(refusal),
         }
+    }
+    match named_handles(&methods) {
+        Ok(named) => refusals.extend(handles::refused(&named, &seen)),
+        Err(more) => refusals.extend(more),
     }
     if refusals.is_empty() {
         Ok(steps)
@@ -156,6 +173,8 @@ fn items(body: &[Tree]) -> Vec<&[Tree]> {
 /// A required method, as its tokens split it; a default method, or anything else, is none.
 #[derive(Debug)]
 struct Method<'a> {
+    /// Its attributes, `#[handle("account")]` among them.
+    attributes: &'a [Tree],
     /// What comes before `fn`: `async`, `unsafe`.
     qualifiers: &'a [Tree],
     name: String,
@@ -166,12 +185,14 @@ struct Method<'a> {
     receiver: &'a [Tree],
     /// Each parameter after it.
     parameters: Vec<&'a [Tree]>,
-    returns: bool,
+    /// The type it returns, as written, empty when it returns nothing.
+    returned: String,
 }
 
 /// The method `item` declares, if it's one with no body that takes `self`: one without is the
 /// type's, not the state's.
 fn method(item: &[Tree]) -> Option<Method<'_>> {
+    let attributes = handles::attributes(item);
     let item = unadorned(item);
     if matches!(item.last(), Some(Tree::Group(Delim::Brace, _))) {
         return None;
@@ -196,14 +217,44 @@ fn method(item: &[Tree]) -> Option<Method<'_>> {
         return None;
     }
     Some(Method {
+        attributes,
         qualifiers: &item[..keyword],
         name: name.clone(),
         name_token,
         generics: after.first().filter(|tree| tree.is_punct('<')),
         receiver,
         parameters: parameters.to_vec(),
-        returns: rest.first().is_some_and(|tree| tree.is_punct('-')),
+        returned: handles::returned(rest),
     })
+}
+
+/// Each place `methods` name handles, with its type: a step's method that keeps what it returns,
+/// and an argument drawn from them; or why one can't be read.
+fn named_handles<'a>(methods: &[Method<'a>]) -> Result<Vec<Named<'a>>, Vec<Refusal<'a>>> {
+    let mut named = Vec::new();
+    let mut refusals = Vec::new();
+    for method in methods {
+        let returned = (method.returned.clone(), method.attributes);
+        let arguments = method.parameters.iter().map(|parameter| {
+            let ty = match parameter.iter().position(|tree| tree.is_punct(':')) {
+                Some(colon) => written(&parameter[colon + 1..]),
+                None => String::new(),
+            };
+            (ty, handles::attributes(parameter))
+        });
+        for (ty, attributes) in std::iter::once(returned).chain(arguments) {
+            match handles::marked(attributes) {
+                Some(Ok(marked)) if !ty.is_empty() => named.push(Named { marked, ty }),
+                Some(Err(refusal)) => refusals.push(refusal),
+                Some(Ok(_)) | None => {}
+            }
+        }
+    }
+    if refusals.is_empty() {
+        Ok(named)
+    } else {
+        Err(refusals)
+    }
 }
 
 /// `method` as a step of the trait `name`, or why it can't be one; `taken` when a step before it
@@ -253,8 +304,28 @@ fn step<'a>(name: &str, method: &Method<'a>, taken: bool) -> Result<StepMethod, 
     Ok(StepMethod {
         name: method.name.clone(),
         arguments,
-        returns: method.returns,
+        returns: !method.returned.is_empty(),
+        keeps: keeps(method)?,
     })
+}
+
+/// The handles `method` keeps what it returns as, when `#[handle("…")]` marks it; refused when it
+/// returns nothing to keep.
+fn keeps<'a>(method: &Method<'a>) -> Result<Option<Keeps>, Refusal<'a>> {
+    let Some(Ok(Marked { name, at })) = handles::marked(method.attributes) else {
+        return Ok(None);
+    };
+    if method.returned.is_empty() {
+        let why = format!(
+            "#[handle({name:?})] keeps what a step returns, and {} returns nothing",
+            method.name
+        );
+        return Err(Refusal::at(at, why));
+    }
+    Ok(Some(Keeps {
+        handles: name,
+        ty: method.returned.clone(),
+    }))
 }
 
 /// Why a step can't be what `tree` makes it, if it's a qualifier that refuses it.
@@ -283,8 +354,13 @@ fn by_reference(receiver: &[Tree]) -> bool {
 fn argument<'a>(
     trait_name: &str,
     index: usize,
-    parameter: &'a [Tree],
+    marked: &'a [Tree],
 ) -> Result<Argument, Refusal<'a>> {
+    let parameter = handles::unmarked(marked);
+    let handle = match handles::marked(handles::attributes(marked)) {
+        Some(Ok(marked)) => Some(marked.name),
+        _ => None,
+    };
     let [Tree::Ident(name), colon, ty @ ..] = parameter else {
         return Err(written_as(parameter));
     };
@@ -302,6 +378,7 @@ fn argument<'a>(
     Ok(Argument {
         name,
         ty: written(ty),
+        handle,
     })
 }
 
@@ -375,6 +452,7 @@ mod tests {
         let argument = |name: &str, ty: &str| Argument {
             name: name.into(),
             ty: ty.into(),
+            handle: None,
         };
         assert_eq!(read.visibility, "pub");
         assert_eq!(read.name, "Banking");
@@ -385,16 +463,19 @@ mod tests {
                     name: "deposit".into(),
                     arguments: vec![argument("to", "String"), argument("amount", "i64")],
                     returns: false,
+                    keeps: None,
                 },
                 StepMethod {
                     name: "withdraw".into(),
                     arguments: vec![argument("from", "String"), argument("amount", "i64")],
                     returns: true,
+                    keeps: None,
                 },
                 StepMethod {
                     name: "reset".into(),
                     arguments: Vec::new(),
                     returns: false,
+                    keeps: None,
                 },
                 StepMethod {
                     name: "open".into(),
@@ -403,6 +484,7 @@ mod tests {
                         argument("argument2", "HashMap<u8, u8>")
                     ],
                     returns: false,
+                    keeps: None,
                 },
             ]
         );

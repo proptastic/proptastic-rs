@@ -61,6 +61,7 @@ extern crate self as proptastic;
 
 mod agent;
 mod arbitrary;
+mod argument;
 mod attempt;
 mod binary;
 mod bug;
@@ -74,6 +75,7 @@ mod files;
 mod following;
 mod form;
 mod found;
+mod handles;
 mod health;
 mod how_sure;
 mod identity;
@@ -106,6 +108,9 @@ mod typed;
 #[doc(hidden)]
 pub use arbitrary::Variant;
 pub use arbitrary::{Arbitrary, ByType, Field, Parts, any};
+#[doc(hidden)]
+pub use argument::Drawing;
+pub use argument::{Argument, FromState, from_state};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};
 pub use domains::{
@@ -116,6 +121,9 @@ pub use domains::{
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;
+#[doc(hidden)]
+pub use handles::Pool;
+pub use handles::{Handles, Kept, handle, handles};
 pub use json::Set;
 pub use model::{LeanModel, Model, command, lean};
 pub use property::{Property, for_all};
@@ -125,17 +133,25 @@ pub use proptastic_files::choices::{Choice, Choices};
 pub use proptastic_macros::Arbitrary;
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
 pub use proptastic_macros::SourceForm;
-/// Makes typed steps of a trait's methods (decision 38): on `trait Banking`, it writes
-/// `BankingSteps` beside it, the steps, with a method for each of the trait's that takes a domain
-/// for each of its arguments and calls it on the state; and `BankingStep`, a function for each that
-/// pins it, as a failure's `pin it:` line writes it: `.example([BankingStep::withdraw(…), …])`. A
-/// step renamed, or whose arguments change, then breaks its test and its pins when they compile,
-/// not when they run. Steps written by hand, [`steps`], are as good, and mix with these.
+/// Makes typed steps of a trait's methods (decisions 38 and 105): on `trait Banking`, it writes
+/// `BankingSteps` beside it, the steps, with a method for each of the trait's that takes an
+/// [`Argument`] for each of its arguments, a domain or `from_state(…)`, and calls it on the state;
+/// and `banking_step`, a function for each step that pins it, as a failure's `pin it:` line writes
+/// it, `.example([withdraw(…), …])`, noted with the `use` it needs; `BankingStep` has the same
+/// functions, `BankingStep::withdraw(…)`. A step renamed, or whose arguments change, then breaks
+/// its test and its pins when they compile, not when they run. Steps written by hand, [`steps`],
+/// are as good, and mix with these.
 ///
 /// Each method without a body that takes `&mut self` or `&self` is a step, its arguments drawn and
 /// shrunk exactly as the same step written by hand; one that returns `Result<(), E>` threw when it
 /// returns an `Err`, as a step by hand does. `BankingSteps` has `.when(…)`, `.invariant(…)`,
 /// `.show()` and `.step(…)` as [`Steps`] has, and `for_all(…)` takes it.
+///
+/// `#[handle("account")]` marks [`handles`]: on a method, the step keeps what it returns; on an
+/// argument, the step draws one the run kept, and its method takes no domain for it. Then
+/// `banking_step` and `BankingStep` have a reference for each name, `account(1)`, which their pins
+/// take where a step drew one: `.example([open(), deposit(account(1), 1_i64)])`. A name that isn't
+/// a word a number can follow, is a keyword or a step's, or has two types, is a compile error.
 ///
 /// ```
 /// use proptastic::{elements, for_all, integers, step_builder};
@@ -165,6 +181,8 @@ pub use proptastic_macros::SourceForm;
 ///     }
 /// }
 ///
+/// use banking_step::*;
+///
 /// let people = || elements(["alice".to_string(), "bob".to_string()]);
 /// let amounts = || integers::<i64>().at_least(1).at_most(100);
 /// let bank = BankingSteps::steps(Accounts::default)
@@ -173,10 +191,47 @@ pub use proptastic_macros::SourceForm;
 ///     .invariant("no balance below zero", |bank| bank.balances.values().all(|b| *b >= 0));
 /// for_all(bank)
 ///     .id("no_balance_goes_below_zero")
-///     .example([
-///         BankingStep::deposit("alice".to_string(), 5),
-///         BankingStep::withdraw("alice".to_string(), 9),
-///     ])
+///     .example([deposit("alice".to_string(), 5), withdraw("alice".to_string(), 9)])
+///     .check();
+/// ```
+///
+/// With handles:
+///
+/// ```
+/// use proptastic::{for_all, integers, step_builder};
+///
+/// #[step_builder]
+/// trait Branching {
+///     #[handle("account")]
+///     fn open(&mut self) -> usize;
+///     fn deposit(&mut self, #[handle("account")] account: usize, amount: i64);
+/// }
+///
+/// #[derive(Debug, Default)]
+/// struct Branch {
+///     balances: Vec<i64>,
+/// }
+///
+/// impl Branching for Branch {
+///     fn open(&mut self) -> usize {
+///         self.balances.push(0);
+///         self.balances.len() - 1
+///     }
+///
+///     fn deposit(&mut self, account: usize, amount: i64) {
+///         self.balances[account] += amount;
+///     }
+/// }
+///
+/// use branching_step::*;
+///
+/// let branch = BranchingSteps::steps(Branch::default)
+///     .open()
+///     .deposit(integers::<i64>().at_least(1).at_most(100))
+///     .invariant("no balance below zero", |branch| branch.balances.iter().all(|b| *b >= 0));
+/// for_all(branch)
+///     .id("deposits_keep_balances_up")
+///     .example([open(), deposit(account(1), 5)])
 ///     .check();
 /// ```
 ///
@@ -203,6 +258,17 @@ pub use proptastic_macros::SourceForm;
 /// }
 ///
 /// let pin = BankingStep::deposit(1);
+/// ```
+///
+/// Nor does a handles' name that isn't a word a number can follow:
+///
+/// ```compile_fail
+/// # use proptastic::step_builder;
+/// #[step_builder]
+/// trait Branching {
+///     #[handle("account1")]
+///     fn open(&mut self) -> u64;
+/// }
 /// ```
 pub use proptastic_macros::step_builder;
 pub use source::Source;
