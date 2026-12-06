@@ -1,0 +1,412 @@
+//! Steps on threads (decisions 39, 40 and 109): `for_all(steps).threads(n)` over
+//! [`shared_steps`], each try's steps drawn for the threads, and some to take first, then run on
+//! every schedule with at most 2 preemptions, fewest first, up to 1,000 a try.
+//!
+//! Each try draws one run of steps, each with its part drawn before it: 0 for the steps taken first
+//! on one thread, else its thread's number; each part 2 steps on average and at most 5, a step
+//! drawn for a full part not taken. So shrinking deletes steps, simplifies arguments, and moves a
+//! step from its thread to before the threads by lowering one choice to 0.
+//!
+//! Only one thread runs at a time, and proptastic switches only at points it sees: before each
+//! step but a thread's first, and before each [`lock`](crate::lock) is taken. A schedule fails, in
+//! this order: on a deadlock, named lock by lock; on a thread that doesn't come back to a point in
+//! 10 seconds; on a step's own failure on its thread; and on an invariant broken on the state the
+//! threads left. A failure shows the interleaving, a column per thread ([`Interleaving`]), and pins
+//! each thread's steps, `.example([thread([step("withdraw", 60_i64)]), thread([…])])`, a pin
+//! holding no schedule: a pinned example runs every schedule too. Nothing but the 10 seconds
+//! depends on time, so the same seed gives the same report, byte for byte.
+
+mod explorer;
+mod interleaving;
+pub(crate) mod points;
+mod pool;
+mod schedule;
+mod script;
+mod searched;
+
+use std::panic;
+
+pub(crate) use interleaving::Interleaving;
+use schedule::{Ended, Scheduled, scheduled};
+pub use script::{SharedSteps, shared_steps};
+pub(crate) use searched::Searched;
+
+use crate::attempt::{Failure, Place, Traced};
+use crate::report::{Shown, Shows};
+use crate::run::counted;
+use crate::shares;
+use crate::source_form::quoted;
+use crate::spans::Label;
+use crate::steps::{Played, Step};
+use crate::{Domain, Source};
+use explorer::Explorer;
+use script::Drawn;
+use searched::Bound;
+
+/// The most preemptions a schedule makes.
+pub(crate) const BOUND: usize = 2;
+
+/// The most schedules a try runs.
+pub(crate) const MOST_SCHEDULES: usize = 1_000;
+
+/// The steps a part of a try takes on average: the first steps, and each thread's.
+const AVERAGE: f64 = 2.0;
+
+/// The most steps a part takes: the first steps, or a thread.
+const LONGEST: usize = 5;
+
+/// The most threads.
+const MOST: usize = 8;
+
+/// A stateful test's steps on threads, `for_all(steps).threads(n)`: the domain of its tries' runs.
+pub struct Threads<S> {
+    steps: SharedSteps<S>,
+    count: usize,
+}
+
+impl<S> Clone for Threads<S> {
+    fn clone(&self) -> Self {
+        Self {
+            steps: self.steps.clone(),
+            count: self.count,
+        }
+    }
+}
+
+/// A try's steps on threads, as drawn or pinned: those taken first, on one thread, then each
+/// thread's. A run is played on every schedule, each time from the same arguments.
+pub struct Threaded<S> {
+    first: Vec<Drawn<S>>,
+    threads: Vec<Vec<Drawn<S>>>,
+}
+
+/// A run with no interleaving to show: how many steps it drew, first and on each thread.
+impl<S> Shows for Threaded<S> {
+    fn showing(&self, _several: bool) -> Shown {
+        let threads: Vec<String> = self
+            .threads
+            .iter()
+            .map(|steps| steps.len().to_string())
+            .collect();
+        Shown::described(format!(
+            "{} first, then {} steps",
+            self.first.len(),
+            threads.join(" and ")
+        ))
+    }
+}
+
+/// One thread's steps, in order, for `.example([…])` on steps run on threads, a `thread(…)` for
+/// each thread: `thread([step("withdraw", 60_i64)])`, as a failure's `pin it:` line gives them.
+pub fn thread(steps: impl IntoIterator<Item = Step>) -> Part {
+    Part {
+        first: false,
+        steps: steps.into_iter().collect(),
+    }
+}
+
+/// The steps taken on one thread before the threads start, for `.example([…])` on steps run on
+/// threads, before the `thread(…)`s: `first([step("deposit", 100_i64)])` (decision 109).
+pub fn first(steps: impl IntoIterator<Item = Step>) -> Part {
+    Part {
+        first: true,
+        steps: steps.into_iter().collect(),
+    }
+}
+
+/// Steps pinned for one part of a run on threads, made by [`thread`] or [`first`].
+pub struct Part {
+    first: bool,
+    steps: Vec<Step>,
+}
+
+impl<S: 'static> Threads<S> {
+    /// `steps` on `count` threads, refused past 1 to 8.
+    pub(crate) fn new(steps: SharedSteps<S>, count: usize) -> Result<Self, String> {
+        if !(1..=MOST).contains(&count) {
+            return Err(format!(
+                "proptastic: .threads(n) takes 1 to {MOST} threads: {count}"
+            ));
+        }
+        Ok(Self { steps, count })
+    }
+
+    /// These steps, refused when there's no step to take.
+    pub(crate) fn ready(&self) -> Result<Self, String> {
+        if self.steps.kinds.is_empty() {
+            return Err(
+                "proptastic: shared_steps(…) needs at least one .step(…) to take".to_string(),
+            );
+        }
+        Ok(self.clone())
+    }
+
+    /// The run `.example([…])` pins: perhaps a `first(…)`, then a `thread(…)` for each thread.
+    #[track_caller]
+    pub(crate) fn pinned(&self, parts: Vec<Part>) -> Threaded<S> {
+        let mut parts = parts.into_iter().peekable();
+        let first = match parts.next_if(|part| part.first) {
+            Some(part) => self.steps.pinned(part.steps),
+            None => Vec::new(),
+        };
+        let parts: Vec<Part> = parts.collect();
+        if parts.iter().any(|part| part.first) {
+            panic!("proptastic: first([…]) goes before the thread([…])s, once");
+        }
+        if parts.len() != self.count {
+            panic!(
+                "proptastic: an example of steps on {} threads is {} thread([…])s: {} given",
+                self.count,
+                self.count,
+                parts.len()
+            );
+        }
+        let threads = parts
+            .into_iter()
+            .map(|part| self.steps.pinned(part.steps))
+            .collect();
+        Threaded { first, threads }
+    }
+}
+
+impl<S: Send + Sync + 'static> Threads<S> {
+    /// Plays `run` on every schedule within the bound, fewest preemptions first, failing on the
+    /// first that goes wrong, and tells `searched` what it searched: each bound's search runs every
+    /// schedule within it, the fewer preemptions' among them, so a run that reaches the cap partway
+    /// through a bound has searched in full only the bound before it.
+    pub(crate) fn play(&self, run: Threaded<S>, searched: &mut Searched) {
+        let mut schedules = 0;
+        let mut full = Bound {
+            bound: None,
+            schedules: 0,
+        };
+        for bound in 0..=BOUND {
+            match self.within(&run, bound, &mut schedules) {
+                Ok(within) => {
+                    full = Bound {
+                        bound: Some(bound),
+                        schedules: within,
+                    };
+                }
+                Err(within) => {
+                    let cut = full.bound.map_or(within, |_| full.schedules);
+                    searched.add(Bound {
+                        schedules: cut,
+                        ..full
+                    });
+                    return;
+                }
+            }
+        }
+        searched.add(full);
+    }
+
+    /// Plays `run` on every schedule with up to `bound` preemptions, each counted in `schedules`:
+    /// how many there were, or, once the count passes the cap, how many ran.
+    fn within(&self, run: &Threaded<S>, bound: usize, schedules: &mut usize) -> Result<u64, u64> {
+        let mut explorer = Explorer::new(bound);
+        let mut within = 0;
+        loop {
+            *schedules += 1;
+            if *schedules > MOST_SCHEDULES {
+                return Err(within);
+            }
+            let (result, back) = scheduled(&self.steps, run, explorer);
+            self.judge(run, result);
+            within += 1;
+            explorer = back;
+            if !explorer.next() {
+                return Ok(within);
+            }
+        }
+    }
+
+    /// Fails, with the interleaving, when the schedule ended before every thread was done, or left
+    /// the state breaking an invariant.
+    fn judge(&self, run: &Threaded<S>, result: Scheduled<S>) {
+        let shown = |line, key| Interleaving {
+            events: result.events.clone(),
+            first: result
+                .first
+                .iter()
+                .map(|&index| run.first[index].said.clone())
+                .collect(),
+            threads: run
+                .threads
+                .iter()
+                .map(|steps| steps.iter().map(|drawn| drawn.said.clone()).collect())
+                .collect(),
+            locks: result.locks,
+            line,
+            key,
+        };
+        if let Some(ended) = result.ended.clone() {
+            let (failure, line, key) = self.ended(run, &result.first, ended);
+            unwind(failure, shown(line, key));
+        }
+        let broken = self
+            .steps
+            .invariants
+            .iter()
+            .find(|invariant| !(invariant.holds)(&result.state));
+        if let Some(invariant) = broken {
+            let failure = Failure {
+                message: format!(
+                    "invariant {} broke after the threads' steps",
+                    quoted(&invariant.name)
+                ),
+                at: Some(place(invariant.at)),
+                steps: None,
+            };
+            unwind(
+                failure,
+                shown(None, Some(format!("invariant {}", invariant.name))),
+            );
+        }
+    }
+
+    /// What a schedule that ended early fails with: its failure, the line naming the step whose
+    /// own failure it was, and what keys the bug when it isn't the step's.
+    fn ended(
+        &self,
+        run: &Threaded<S>,
+        first: &[usize],
+        ended: Ended,
+    ) -> (Failure, Option<String>, Option<String>) {
+        let said = |drawn: &Drawn<S>| drawn.said.shown.flat();
+        match ended {
+            Ended::Deadlock(message) => (Failure::said(message), None, Some("deadlock".into())),
+            Ended::Stuck(message) => (Failure::said(message), None, Some("stuck".into())),
+            Ended::Error(message) => (Failure::said(message), None, Some("error".into())),
+            Ended::Failed {
+                thread,
+                number,
+                failure,
+            } => {
+                let step = said(&run.threads[thread][number - 1]);
+                let line = format!("step {number} of thread {} failed: {step}", thread + 1);
+                (failure, Some(line), None)
+            }
+            Ended::FirstFailed { number, failure } => {
+                let step = said(&run.first[first[number - 1]]);
+                let line = format!("step {number} of the first steps failed: {step}");
+                (failure, Some(line), None)
+            }
+            Ended::FirstBroke { number, invariant } => {
+                let invariant = &self.steps.invariants[invariant];
+                let failure = Failure {
+                    message: format!(
+                        "invariant {} broke after step {number} of the first steps",
+                        quoted(&invariant.name)
+                    ),
+                    at: Some(place(invariant.at)),
+                    steps: None,
+                };
+                (failure, None, Some(format!("invariant {}", invariant.name)))
+            }
+        }
+    }
+
+    /// `passed on 2 threads, 100 runs (every schedule with up to 2 preemptions: 4,812) · no
+    /// deadlock · held "…"`: what a pass searched and checked (decision 40), then, when any random
+    /// run ran, how sure it is of runs drawn as these were (decision 37).
+    pub(crate) fn claim(&self, searched: &Searched, random: u32) -> String {
+        let mut checks = vec!["no deadlock".to_string()];
+        if !self.steps.invariants.is_empty() {
+            let names: Vec<String> = self
+                .steps
+                .invariants
+                .iter()
+                .map(|invariant| quoted(&invariant.name))
+                .collect();
+            checks.push(format!("held {}", names.join(", ")));
+        }
+        let claim = format!(
+            "passed on {}, {} ({}) · {}",
+            counted(self.count as u64, "thread", "threads"),
+            counted(searched.runs(), "run", "runs"),
+            searched.said(),
+            checks.join(" · ")
+        );
+        match how_sure(random) {
+            Some(line) => format!("{claim}\n{line}"),
+            None => claim,
+        }
+    }
+}
+
+/// `how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95%
+/// confidence)`, or nothing when no random run ran (decision 37): `1 - 0.05^(1/n)`, rounded up.
+fn how_sure(random: u32) -> Option<String> {
+    if random == 0 {
+        return None;
+    }
+    let bound = 1.0 - 0.05_f64.powf(1.0 / f64::from(random));
+    Some(format!(
+        "  how sure: 0 of {} failed, so under {}% of runs drawn this way fail it (95% confidence)",
+        counted(u64::from(random), "run", "runs"),
+        shares::under(bound)
+    ))
+}
+
+/// Ends the try with `failure` and the interleaving that did it.
+fn unwind(failure: Failure, interleaving: Interleaving) -> ! {
+    panic::panic_any(Traced(Failure {
+        steps: Some(Box::new(Played::Threads(interleaving))),
+        ..failure
+    }))
+}
+
+/// Where an invariant was given, as a failure names its place.
+fn place(at: &std::panic::Location<'_>) -> Place {
+    Place {
+        file: at.file().to_string(),
+        line: at.line(),
+        column: at.column(),
+    }
+}
+
+/// The runs: steps drawn one after another, as a stateful run's are, each with the part it's in
+/// drawn before it, 0 for the first steps, else its thread's number (decision 109).
+fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) -> Threaded<S> {
+    let mut parts: Vec<Vec<Drawn<S>>> = (0..=count).map(|_| Vec::new()).collect();
+    let average = AVERAGE * (count + 1) as f64;
+    let another = average / (average + 1.0);
+    let span = source.open(Label::Steps);
+    for _ in 0..LONGEST * (count + 1) {
+        let flag = source.mark();
+        if !source.flag(another) {
+            break;
+        }
+        // A step's span is its flag, its part, its pick and its arguments, deleted as one.
+        let step = source.open_at(Label::Step, flag);
+        let part = source.choice(count as u64) as usize;
+        let drawn = steps.drawn(source);
+        source.close(step);
+        if parts[part].len() < LONGEST {
+            parts[part].push(drawn);
+        }
+    }
+    source.close(span);
+    let first = parts.remove(0);
+    Threaded {
+        first,
+        threads: parts,
+    }
+}
+
+impl<S: 'static> Domain<Threaded<S>> for Threads<S> {
+    fn draw(&self, source: &mut Source) -> Threaded<S> {
+        drawn(&self.steps, self.count, source)
+    }
+}
+
+/// Steps over a shared state, before `.threads(n)` says on how many: on one.
+impl<S: 'static> Domain<Threaded<S>> for SharedSteps<S> {
+    fn draw(&self, source: &mut Source) -> Threaded<S> {
+        drawn(self, 1, source)
+    }
+}
+
+#[cfg(test)]
+mod tests;

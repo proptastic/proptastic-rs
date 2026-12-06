@@ -158,3 +158,9 @@ ignores:
     code: 'if unsigned.wrapping_add(most).wrapping_sub(remainder) >= 0 {'
     reason: 'Differs only when unsigned + (bound - 1) - remainder wraps to exactly 0. A remainder is never more than the number it is of, so the sum is at least bound - 1 and below 2^32 (2^64 for a long): it can wrap negative, but never to 0.'
     kind: equivalent
+  - id: mca800b23
+    at: 'threads::pool::kept, line 58'
+    change: '`Some(*thread) != stuck` is always true'
+    code: '.filter(|(thread, hand)| Some(*thread) != stuck && hand.back(wait))'
+    reason: 'Differs only in how long a stuck schedule waits for its stuck thread before leaving it: a thread stuck past the 10 seconds stays stuck past 10 more, and one back in time would only be kept for the next schedule, which can''t change what any schedule does.'
+    kind: equivalent

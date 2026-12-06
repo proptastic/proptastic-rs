@@ -31,14 +31,14 @@ use play::Drawn;
 pub use play::Run;
 #[cfg(test)]
 pub(crate) use trace::Ending;
-use trace::Said;
-pub(crate) use trace::Trace;
+pub(crate) use trace::{Said, TYPED_PINS, Trace};
 
 use crate::attempt::CheckResult;
 use crate::form::Form;
 use crate::report::{Shown, Shows};
 use crate::source_form::quoted;
 use crate::spans::Label;
+use crate::threads::Interleaving;
 use crate::{Domain, IntoDomain, Source, SourceForm};
 
 /// The most steps a try takes.
@@ -136,9 +136,9 @@ pub fn step<A: Any>(name: &str, arguments: A) -> Step {
 
 /// One step pinned by its name, made by [`step`].
 pub struct Step {
-    name: String,
-    arguments: Box<dyn Any>,
-    gives: &'static str,
+    pub(crate) name: String,
+    pub(crate) arguments: Box<dyn Any>,
+    pub(crate) gives: &'static str,
 }
 
 /// A stateful test's steps, its preconditions and its invariants, made by [`steps`] or
@@ -424,7 +424,7 @@ impl<S> Shows for Run<S> {
 
 /// A named step as a failure shows it, `deposit("alice", 1)`, and pins it, `step("deposit",
 /// ("alice".to_string(), 1_i64))`.
-fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
+pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
     let shown = arguments.draws().iter().map(|draw| draw.shown()).collect();
     let source = arguments
         .source_form()
@@ -435,9 +435,44 @@ fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
     }
 }
 
+/// What a stateful test's failing run did: its steps on one thread, or how its threads interleaved
+/// ([`crate::threads`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Played {
+    Alone(Trace),
+    Threads(Interleaving),
+}
+
+impl Played {
+    /// The line naming the step whose own failure it was, under its message, if one was.
+    pub(crate) fn line(&self) -> Option<String> {
+        match self {
+            Self::Alone(trace) => trace.line(),
+            Self::Threads(interleaving) => interleaving.line.clone(),
+        }
+    }
+
+    /// What keys the bug, so shrinking keeps it: the invariant that broke on one thread, or what
+    /// went wrong on threads; none when it's the step's own failure.
+    pub(crate) fn key(&self) -> Option<String> {
+        match self {
+            Self::Alone(trace) => trace.broke().map(str::to_string),
+            Self::Threads(interleaving) => interleaving.key.clone(),
+        }
+    }
+
+    /// The steps as a failure shows and pins them.
+    pub(crate) fn shown(&self) -> Shown {
+        match self {
+            Self::Alone(trace) => Shown::steps(trace),
+            Self::Threads(interleaving) => interleaving.shown(),
+        }
+    }
+}
+
 /// A type's name as its code writes it, its paths taken out: `(String, i64)`, not
 /// `(alloc::string::String, i64)`.
-fn plain(type_name: &str) -> String {
+pub(crate) fn plain(type_name: &str) -> String {
     let mut out = String::new();
     let mut word = String::new();
     for character in type_name.chars() {

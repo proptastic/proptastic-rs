@@ -36,6 +36,12 @@ impl Run {
         self
     }
 
+    /// Steps on threads or not: a pass counts their runs as runs on threads.
+    pub(crate) fn threaded(mut self, threaded: bool) -> Self {
+        self.threaded = threaded;
+        self
+    }
+
     /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
     /// keeping the scores it says when it runs and isn't discarded.
     pub(super) fn one<T, R: CheckResult>(

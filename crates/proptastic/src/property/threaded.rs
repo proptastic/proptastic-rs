@@ -1,0 +1,90 @@
+//! Steps on threads, `for_all(steps).threads(n)`: `.tries`, `.seed`, `.id` and `.via` as on any
+//! property, its own `.example([…])` of a `thread(…)` for each thread, and `.check()`, which prints
+//! what a pass searched (decisions 39 and 40).
+
+use std::cell::RefCell;
+
+use super::Property;
+use crate::run::Example;
+use crate::settings::Settings;
+use crate::threads::{Part, Searched, SharedSteps, Threaded, Threads};
+
+impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
+    /// Runs the steps on `count` threads sharing one state, from 1 to 8: each try's steps are
+    /// drawn for each thread, and some to take first, on one thread, then run on every schedule
+    /// with at most 2 preemptions, fewest first, up to 1,000 a try. Only one thread runs at a time,
+    /// and proptastic switches only before each step and each [`lock`](crate::lock).
+    #[track_caller]
+    pub fn threads(self, count: usize) -> Property<Threaded<S>, Threads<S>> {
+        let threads =
+            Threads::new(self.domain, count).unwrap_or_else(|refused| panic!("{refused}"));
+        Property {
+            domain: threads,
+            examples: self.examples,
+            tries: self.tries,
+            seed: self.seed,
+            id: self.id,
+            allowed: self.allowed,
+            exhaustively: self.exhaustively,
+            stateful: true,
+            threaded: true,
+            at: self.at,
+        }
+    }
+}
+
+// As a stateful test's, these take `&mut self`, so that method lookup finds a plain property's
+// `.example(value)` and `.check(|value| …)` first wherever they apply; a run on threads isn't a
+// `SourceForm`, so these are found.
+impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
+    /// Each thread's steps, before the random tries, as a failure's `pin it:` line gives them: a
+    /// `thread(…)` for each thread, after a `first(…)` of the steps taken before the threads, if
+    /// any: `.example([thread([step("withdraw", 60_i64)]), thread([step("withdraw", 60_i64)])])`.
+    /// Every schedule is tried, as for a drawn try.
+    #[track_caller]
+    pub fn example(&mut self, parts: impl IntoIterator<Item = Part>) -> Self {
+        let run = self.domain.pinned(parts.into_iter().collect());
+        self.examples.push(Example {
+            value: run,
+            via: None,
+        });
+        self.taken()
+    }
+
+    /// Runs it now: the examples, then the random tries, each on every schedule within the bound.
+    /// It panics with the shrunk steps and their interleaving if a schedule goes wrong; a pass
+    /// prints what it searched and checked, and how sure it is.
+    #[track_caller]
+    pub fn check(&mut self) {
+        match self.taken().played(Settings::from_env()) {
+            Ok(claim) => println!("{claim}"),
+            Err(failure) => panic!("{failure}"),
+        }
+    }
+
+    /// The steps on threads run under `settings`: what a pass claims, or what it failed with.
+    pub(crate) fn played(self, settings: Result<Settings, String>) -> Result<String, String> {
+        let threads = self.domain.ready()?;
+        let searched = RefCell::new(Searched::default());
+        let random = self.ran(settings, |run| {
+            threads.play(run, &mut searched.borrow_mut());
+        })?;
+        Ok(threads.claim(&searched.borrow(), random))
+    }
+
+    /// This property, moved out of `self`, which keeps its steps and nothing more.
+    fn taken(&mut self) -> Self {
+        Self {
+            domain: self.domain.clone(),
+            examples: std::mem::take(&mut self.examples),
+            tries: self.tries,
+            seed: self.seed,
+            id: self.id.take(),
+            allowed: std::mem::take(&mut self.allowed),
+            exhaustively: self.exhaustively,
+            stateful: self.stateful,
+            threaded: self.threaded,
+            at: self.at,
+        }
+    }
+}

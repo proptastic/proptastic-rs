@@ -1,0 +1,19 @@
+invariant "never overdrawn" broke after the threads' steps
+
+overdrawn failed after 31 tries (seed 0x5eed)
+  shrunk steps:
+    thread 1                                thread 2
+    1. withdraw(1)
+         locks and unlocks "account"
+         paused before it takes "account"
+                                            1. withdraw(100)
+                                                 locks and unlocks "account"
+                                                 locks and unlocks
+         locks and unlocks
+  pin it:
+    .example([thread([step("withdraw", 1_i64)]), thread([step("withdraw", 100_i64)])])
+    // typed pins come from #[step_builder]
+  failed at:
+    crates/proptastic/tests/report/threads.rs:112:10
+  saved:
+    $DIR/events/proptastic__report_threads__overdrawn-62f0d555.json

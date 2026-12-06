@@ -10,6 +10,13 @@ pub(crate) fn exact(share: f64) -> String {
     plain(half_up(digits, 28), power - 2)
 }
 
+/// A share as a percentage rounded up to two figures, with no trailing zeros, so `under` it stays
+/// true: 0.0295 is `3`, 0.0950 is `9.6`, as Java's `BigDecimal` rounds it up (decision 37).
+pub(crate) fn under(share: f64) -> String {
+    let (digits, power) = scientific(&format!("{:.30e}", share * 100.0));
+    plain(up(digits, 29), power - 1)
+}
+
 /// A percentage to one place, `71.0`, rounded half up from its shortest form, as Java's `%.1f`
 /// rounds it: 0.25 is `0.3`.
 pub(crate) fn one_place(value: f64) -> String {
@@ -66,6 +73,12 @@ fn half_up(digits: u128, dropped: u32) -> u128 {
     kept + u128::from(2 * rest >= unit)
 }
 
+/// `digits` with its last `dropped` digits rounded away, up.
+fn up(digits: u128, dropped: u32) -> u128 {
+    let unit = 10_u128.pow(dropped);
+    digits / unit + u128::from(digits % unit > 0)
+}
+
 /// `digits` times ten to the `power`, rounded half up to a whole number.
 fn shifted(digits: u128, power: i32) -> u128 {
     match u32::try_from(power) {
@@ -107,6 +120,18 @@ mod tests {
         assert_eq!(exact(0.000_062_5), "0.00625");
         assert_eq!(exact(0.012_345), "1.23");
         assert_eq!(exact(0.012_355), "1.24");
+    }
+
+    #[test]
+    fn a_bound_is_rounded_up_to_two_figures() {
+        assert_eq!(under(1.0 - 0.05_f64.powf(1.0 / 100.0)), "3");
+        assert_eq!(under(1.0 - 0.05_f64.powf(1.0 / 30.0)), "9.6");
+        assert_eq!(under(0.95), "95");
+        assert_eq!(under(0.03), "3");
+        assert_eq!(under(0.0301), "3.1");
+        assert_eq!(under(0.995), "100");
+        assert_eq!(under(0.000_123_4), "0.013");
+        assert_eq!(under(1.0), "100");
     }
 
     #[test]

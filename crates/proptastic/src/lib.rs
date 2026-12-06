@@ -82,7 +82,9 @@ mod spans;
 mod splittable;
 mod statistics;
 mod steps;
+pub mod sync;
 mod targeting;
+mod threads;
 mod typed;
 
 pub use attempt::{CheckResult, assume};
@@ -104,4 +106,6 @@ pub use source_form::SourceForm;
 pub use source_form::unnamed_shape;
 pub use statistics::{classify, require};
 pub use steps::{Run, Step, Steps, step, steps, steps_of};
+pub use sync::lock;
 pub use targeting::{Score, target};
+pub use threads::{Part, SharedSteps, Threaded, Threads, first, shared_steps, thread};

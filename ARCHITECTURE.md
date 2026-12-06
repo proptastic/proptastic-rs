@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase and stateful steps; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -164,6 +164,24 @@ rev here.
   the pin. `property::stateful` is `for_all(steps)`'s own `.example([…])` and `.check()`, which take
   `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
   bug of its name alone (`bug`).
+- `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
+  steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
+  `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
+  try's steps, each with its part before it, 0 for the steps taken first, so shrinking moves a step
+  off the threads by lowering one choice. `play` runs a run on every schedule within 2
+  preemptions, fewest first, up to 1,000 (`explorer`, CHESS's bounded search, depth first), and
+  `searched` says what a pass searched. `schedule` is proptastic's own scheduler: the first steps
+  on the test's thread, then real threads from `pool`, kept from one schedule to the next, passing
+  a baton under one mutex and condition, so one runs at a time; a thread asking for a lock another
+  holds waits, none able to go on is a deadlock, named lock by lock, and one that reaches no point
+  for 10 seconds is stuck, left running holding its `Arc` of the state, as a thread can't be
+  stopped from outside. `points` is the one door into it, which `sync::Mutex` calls now and the
+  rest of `proptastic::sync` will. `interleaving` shows what a schedule that went wrong did, a
+  column per thread, locks taken and let go with nothing between on one line, and pins it, `[first(
+  […]), thread([…]), …]`. A failure's `Played` is one thread's `Trace` or an `Interleaving`; a
+  deadlock, a stuck thread or an invariant keys its bug.
+- `sync`: `lock(name)`, a `Mutex` that reads as std's, its `lock` a `LockResult`; on a schedule it
+  takes and lets go through `threads::points`, a point before each take, and isn't reentrant.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.

@@ -596,8 +596,9 @@ fn a_budget_is_said_as_java_says_it() {
 
 #[test]
 fn how_sure_is_bounded_at_95_percent_confidence() {
-    assert!((how_sure(1, false).bound - 0.95).abs() < 1e-12);
-    assert!((how_sure(100, false).bound - 0.029_513_9).abs() < 1e-6);
+    assert!((how_sure(1, "tries").bound - 0.95).abs() < 1e-12);
+    assert!((how_sure(100, "runs").bound - 0.029_513_9).abs() < 1e-6);
+    assert_eq!(how_sure(100, "threadedRuns").unit, "threadedRuns");
 }
 
 #[test]
