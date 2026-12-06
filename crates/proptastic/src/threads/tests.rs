@@ -419,6 +419,22 @@ fn a_first_step_that_breaks_an_invariant_ends_the_run() {
 }
 
 #[test]
+fn a_wake_with_no_move_doesn_t_count_toward_a_stuck_thread() {
+    // Off a schedule, as the steps run one at a time to be compared, there's no one to wake.
+    let woken = shared_steps(|| ()).step("wake", (), |(): &(), ()| {
+        if let Some(worker) = schedule::current() {
+            for _ in 0..100 {
+                worker.woken_for_nothing();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    });
+    let pinned = pinned(vec![thread([step("wake", ())])]);
+    let claim = stuck_after(Duration::from_secs(5), || played(woken, 1, pinned));
+    assert!(claim.is_ok(), "{claim:?}");
+}
+
+#[test]
 fn a_thread_stuck_where_proptastic_can_t_see_fails_saying_so() {
     let sleepy = shared_steps(|| ()).step("sleep", (), |(): &(), ()| {
         std::thread::sleep(Duration::from_millis(1_500));
