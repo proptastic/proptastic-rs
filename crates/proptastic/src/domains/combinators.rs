@@ -25,6 +25,13 @@ pub struct Map<D, F, T> {
     from: PhantomData<fn(T)>,
 }
 
+// By hand, as a derive would ask the values drawn to be `Clone` too.
+impl<D: Clone, F: Clone, T> Clone for Map<D, F, T> {
+    fn clone(&self) -> Self {
+        Self::new(self.domain.clone(), self.f.clone())
+    }
+}
+
 impl<D, F, T> Map<D, F, T> {
     pub(crate) fn new(domain: D, f: F) -> Self {
         Self {
@@ -42,6 +49,7 @@ impl<T, U, D: Domain<T>, F: Fn(T) -> U> Domain<U> for Map<D, F, T> {
 }
 
 /// A domain's values that pass a test: made by [`Domain::filter`].
+#[derive(Clone)]
 pub struct Filter<D, P> {
     domain: D,
     keep: P,
@@ -82,6 +90,13 @@ pub struct FlatMap<D, F, T> {
     from: PhantomData<fn(T)>,
 }
 
+// By hand, as a derive would ask the values drawn to be `Clone` too.
+impl<D: Clone, F: Clone, T> Clone for FlatMap<D, F, T> {
+    fn clone(&self) -> Self {
+        Self::new(self.domain.clone(), self.f.clone())
+    }
+}
+
 impl<D, F, T> FlatMap<D, F, T> {
     pub(crate) fn new(domain: D, f: F) -> Self {
         Self {
@@ -101,6 +116,7 @@ impl<T, U, E: IntoDomain<U>, D: Domain<T>, F: Fn(T) -> E> Domain<U> for FlatMap<
 
 /// A domain with edge values of your own: made by [`Domain::edges`]. It draws as
 /// `one_of((weighted(7, domain), elements(values)))` draws, a part, then its value.
+#[derive(Clone)]
 pub struct Edges<D, T> {
     domain: D,
     values: Vec<T>,
@@ -143,6 +159,7 @@ impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
 /// A domain whose values a pin line writes as `form` says: made by [`Domain::written_as`]. It
 /// draws as its domain does, from the same choices, so it shrinks as its domain does and changes
 /// no seed, corpus entry or fingerprint (decision 95).
+#[derive(Clone)]
 pub struct WrittenAs<D, F> {
     domain: D,
     form: F,
@@ -185,6 +202,7 @@ impl<T: SourceForm, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D
 }
 
 /// Several draws, in order: what a tuple of domains becomes, `for_all((a, b))`.
+#[derive(Clone)]
 pub struct Tuple<P>(pub(crate) P);
 
 /// Your own domain, named: each value drawn from the [`Source`] the closure is handed, in the
@@ -211,6 +229,7 @@ pub fn domain<T, F: Fn(&mut Source) -> T>(body: F) -> Named<F> {
 }
 
 /// Your own domain, named: made by [`domain`].
+#[derive(Clone)]
 pub struct Named<F>(F);
 
 impl<T, F: Fn(&mut Source) -> T> Domain<T> for Named<F> {

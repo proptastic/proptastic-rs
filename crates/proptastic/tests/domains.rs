@@ -175,3 +175,38 @@ fn a_property_draws_byte_strings_and_their_text_and_takes_their_pins() {
         assert_eq!(hex.len() % 2, 1);
     });
 }
+
+/// A domain made of others can be cloned, as each of proptastic's own can, so one helper's
+/// domain serves several draws: the `semver` corpus's versions, built by `domain(…)` and
+/// `.written_as(…)`, are drawn three at a time for an ordering law.
+#[test]
+fn a_domain_made_of_others_clones_and_draws_as_the_original() {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Version(u64, u64);
+
+    impl proptastic::SourceForm for Version {}
+
+    fn assert_clone<T: Clone>(_: &T) {}
+    let versions =
+        proptastic::domain(|source| Version(source.draw(0..10_u64), source.draw(0..10_u64)))
+            .written_as(|v| format!("Version({}, {})", v.0, v.1));
+    let mapped = proptastic::integers::<u8>().map(|n| vec![n; 2]);
+    let kept = proptastic::integers::<u8>()
+        .filter(|n| n % 2 == 0)
+        .edges([0, 2]);
+    let picked = proptastic::integers::<usize>()
+        .at_most(3)
+        .flat_map(|n| proptastic::lists(0..9_u8).of_size(n));
+    let several = (
+        versions.clone(),
+        mapped.clone(),
+        kept.clone(),
+        picked.clone(),
+    );
+    assert_clone(&proptastic::IntoDomain::into_domain(several));
+    let text = "1/9 2/9";
+    assert_eq!(
+        replay(text).draw(versions.clone()),
+        replay(text).draw(&versions)
+    );
+}
