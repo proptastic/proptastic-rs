@@ -1,0 +1,15 @@
+followed model Calendar.is_leap 1.0.0 on 1,000 tries (command) · outcomes leap 225 · common 775
+  how sure: 0 of 1,000 tries failed, so under 0.3% of inputs drawn this way fail it (95% confidence)
+    the tries: 1,000, drawn at random, and none failed. Examples and corpus
+      entries were chosen, not drawn, so they aren't counted.
+    the bound: if 0.299% of inputs drawn this way failed, all 1,000 tries would
+      pass only 5% of the time, and less often if more failed. So, at 95%
+      confidence, under 0.299% fail, shown rounded up as 0.3%. That's
+      1 - 0.05^(1/1000), about 3/1000: the rule of three.
+    drawn this way: from this property's domains, which draw small values and
+      each domain's edges most often. The bound says nothing of inputs they
+      never draw, nor of how often real use meets any input.
+    edge cases: a value outside the domains, or one they seldom draw, may never
+      have been tried: widen them, or add it with .edges(…) or .example(…).
+    shrinking: only runs after a failure, so it has no part in a pass.
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

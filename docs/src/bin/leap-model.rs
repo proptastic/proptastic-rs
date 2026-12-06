@@ -6,7 +6,9 @@
 
 use std::io::{BufRead, Write};
 
-/// The rule's four cases: each one's name, what it is, and whether it's a leap year.
+// snippet: how-sure-cases
+/// The rule's four cases: each one's name, what it is, and whether
+/// it's a leap year.
 const CASES: [(&str, &str, bool); 4] = [
     ("common", "not a multiple of 4", false),
     ("leap", "a multiple of 4, not of 100", true),
@@ -26,6 +28,7 @@ fn decide(year: i64) -> (&'static str, &'static str, bool) {
         CASES[0]
     }
 }
+// end snippet
 
 fn main() -> std::io::Result<()> {
     let by_case = std::env::args().nth(1).as_deref() == Some("cases");
