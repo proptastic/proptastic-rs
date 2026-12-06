@@ -1,0 +1,20 @@
+# The trading desk's calculation, proved, and run as a model the docs' walkthrough follows: the
+# Java edition's own, core Lean only, no Mathlib. `lake build` checks every proof and builds
+# `trading`, the program `lean("Trading")` runs.
+name = "trading"
+# The version a property that follows the model names, beside its verdict.
+version = "0.1.0"
+defaultTargets = ["Trading", "trading"]
+
+# The calculation and its theorems.
+[[lean_lib]]
+name = "Trading"
+
+# The model as a program that speaks proptastic's model protocol: one JSON line in, one out.
+[[lean_exe]]
+name = "trading"
+root = "Main"
+
+# The model protocol: Proptastic.serve.
+[[lean_lib]]
+name = "Proptastic"
