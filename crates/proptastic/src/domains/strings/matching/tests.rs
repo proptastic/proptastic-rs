@@ -139,6 +139,23 @@ fn a_large_class_leans_as_strings_do_and_a_middling_one_draws_by_code_point() {
 }
 
 #[test]
+fn a_class_of_up_to_4096_is_listed_simplest_first_and_one_of_most_of_unicode_leans() {
+    // In strings' order, `a` comes before `0`, though not by code point.
+    assert_eq!(replayed(strings().matching("[0a]"), "0").0, "a");
+    let listed = strings().matching(r"[\x{0}-\x{FFF}]");
+    assert_eq!(replayed(listed, "0"), ("a".into(), "0/4095".into()));
+    let by_code_point = strings().matching(r"[\x{0}-\x{1000}]");
+    assert_eq!(replayed(by_code_point, "0"), ("\0".into(), "0/4096".into()));
+    // Half of the code points below U+10FFFF, the surrogates aside, is most of Unicode.
+    let leaning = strings().matching(r"[\x{0}-\x{887FE}]");
+    assert_eq!(replayed(leaning, "0").0, "a");
+    let by_code_point = strings().matching(r"[\x{0}-\x{887FD}]");
+    assert_eq!(replayed(by_code_point, "0").0, "\0");
+    // A character at the end of one of its ranges is held.
+    assert_eq!(replayed(strings().matching("[^b]"), "0").0, "a");
+}
+
+#[test]
 fn a_class_s_size_leaves_out_the_surrogates() {
     let every = Class::of([('\0', char::MAX)]);
     assert_eq!(
@@ -180,6 +197,9 @@ fn what_doesn_t_draw_a_character_is_refused_by_name() {
         (r"\p{L}", r"a Unicode property, \p{L}, at 0"),
         (r"[a\pL]", r"a Unicode property, \pL, at 2"),
         (r"[[a-z]\p{Greek}]", r"a Unicode property, \p{Greek}, at 6"),
+        (r"[a[b\p{Greek}]]", r"a Unicode property, \p{Greek}, at 4"),
+        (r"a|\b", r"a boundary, \b, at 2"),
+        (r"(\b)*", r"a boundary, \b, at 1"),
         ("[a-z&&[^b]]", "a class intersection, a-z&&[^b], at 1"),
         ("[a-z--b]", "a class difference, a-z--b, at 1"),
         ("[a-z~~b]", "a class symmetric difference, a-z~~b, at 1"),
