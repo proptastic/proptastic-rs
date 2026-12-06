@@ -1,0 +1,27 @@
+deadlock: thread 1 holds nothing, awaits a notify on Condvar made at mailbox.rs:18 no thread will give
+
+wait_once failed after 2 tries (seed 0x1)
+  shrunk steps:
+    thread 1                                                  thread 2
+    1. relay("a")
+         locks and unlocks Mutex made at mailbox.rs:17
+         paused before it takes Mutex made at mailbox.rs:17
+                                                              1. relay("a")
+                                                                   locks Mutex made at mailbox.rs:17
+                                                                   waits on Condvar made at mailbox.rs:18
+         locks and unlocks
+       → "a"
+    2. relay("a")
+         locks and unlocks
+         paused before it takes Mutex made at mailbox.rs:17
+                                                                   locks Mutex made at mailbox.rs:17 again
+                                                                   unlocks
+                                                                   locks and unlocks
+                                                                 → "a"
+         locks
+         waits on Condvar made at mailbox.rs:18
+  pin it:
+    .example([thread([step("relay", "a"), step("relay", "a")]), thread([step("relay", "a")])])
+    // typed pins come from #[step_builder]
+  saved:
+    $DIR/events/proptastic__races_mailbox__wait_once-b19c359c.json
