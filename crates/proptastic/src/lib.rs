@@ -74,6 +74,7 @@ mod files;
 mod form;
 mod found;
 mod health;
+mod how_sure;
 mod identity;
 mod log;
 mod mutations;
