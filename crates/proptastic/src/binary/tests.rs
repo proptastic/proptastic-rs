@@ -266,3 +266,11 @@ fn a_package_s_name_is_the_one_in_its_package_table() {
         assert_eq!(package_name(manifest).as_deref(), name, "{manifest}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_binary_s_name_that_isn_t_text_has_no_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let binary = Path::new(std::ffi::OsStr::from_bytes(b"teller\xff-0123456789abcdef"));
+    assert_eq!(unhashed(binary), None);
+}
