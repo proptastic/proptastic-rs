@@ -609,14 +609,14 @@ fn a_pass_whose_budget_ran_out_says_how_many_of_its_tries_it_made() {
     let run = run_of(&settings(&dir, &[("PROPTASTIC_BUDGET", "2s")]).unwrap());
     let digits = integers::<u8>().at_most(9);
     assert_eq!(
-        run.budget_line(&ran_out(40, 1_000, None)).as_deref(),
-        Some("proptastic: p passed 40 of 1,000 tries before its budget of 2s ran out")
+        run.budget_line(&ran_out(40, 1_000, None)),
+        "proptastic: p passed 40 of 1,000 tries before its budget of 2s ran out\n"
     );
     assert_eq!(
-        run.budget_line(&ran_out(0, 1, None)).as_deref(),
-        Some("proptastic: p passed 0 of 1 try before its budget of 2s ran out")
+        run.budget_line(&ran_out(0, 1, None)),
+        "proptastic: p passed 0 of 1 try before its budget of 2s ran out\n"
     );
-    assert_eq!(run.budget_line(&made(40, 0, None)), None);
+    assert_eq!(run.budget_line(&made(40, 0, None)), "");
     // It made fewer than it meant to, so it never says it ran every value, or hints to.
     assert_eq!(run.pass_line(&ran_out(10, 20, None), &digits), None);
     assert_eq!(
@@ -624,7 +624,7 @@ fn a_pass_whose_budget_ran_out_says_how_many_of_its_tries_it_made() {
         None
     );
     let unbudgeted = run_of(&settings(&dir, &[]).unwrap());
-    assert_eq!(unbudgeted.budget_line(&ran_out(40, 1_000, None)), None);
+    assert_eq!(unbudgeted.budget_line(&ran_out(40, 1_000, None)), "");
 }
 
 /// The sizes a pass's or a failure's event records, as `(row, p50, p90, p99)`.

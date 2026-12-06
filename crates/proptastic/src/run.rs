@@ -529,19 +529,13 @@ impl Run {
     /// Whether the budget ran out before the next try, as the pass then says; never once nothing is
     /// left to try: every value ran, or, with no tries asked for, every entry did.
     fn out_of_time(&self, tries: &mut Tries, entries: &[Entry]) -> bool {
-        let entries_ran = tries.next >= entries.len();
+        // Every value runs after the entries, so once every value ran, so did they.
         let nothing_left = match &tries.every {
-            Some(every) => entries_ran && tries.of_every >= every.len(),
-            None => entries_ran && self.tries == 0,
+            Some(every) => tries.of_every >= every.len(),
+            None => self.tries == 0 && tries.next >= entries.len(),
         };
-        tries.ran_out = !nothing_left && self.spent();
+        tries.ran_out = !nothing_left && spent(self.budget, self.clock.elapsed());
         tries.ran_out
-    }
-
-    /// Whether the property has spent its budget, since it started; never without one.
-    fn spent(&self) -> bool {
-        self.budget
-            .is_some_and(|budget| self.clock.elapsed() > budget)
     }
 
     /// Where the next try comes from: a corpus entry while there are any, then each value of a
@@ -945,6 +939,11 @@ fn how_sure(passed: u32, unit: Unit) -> HowSure {
 /// A seed as a failure prints it, `0x5eed`.
 fn hex(seed: u64) -> String {
     format!("{seed:#x}")
+}
+
+/// Whether `elapsed` is past `budget`, as Java's deadline is: not at it; never without one.
+fn spent(budget: Option<Duration>, elapsed: Duration) -> bool {
+    budget.is_some_and(|budget| elapsed > budget)
 }
 
 /// A budget as said: whole seconds, `2s`, else milliseconds, `500ms`, as Java says it.

@@ -92,3 +92,29 @@ fn a_budget_spent_on_a_replay_s_last_entry_didn_t_run_out_before_it() {
     let passed = passed(&dir);
     assert_eq!((passed.tries, passed.budget), (1, None));
 }
+
+#[test]
+fn a_budget_is_spent_once_the_time_is_past_it() {
+    let budget = Some(Duration::from_secs(2));
+    assert!(!spent(budget, Duration::from_millis(1_999)));
+    assert!(!spent(budget, Duration::from_secs(2)));
+    assert!(spent(budget, Duration::from_millis(2_001)));
+    assert!(!spent(None, Duration::MAX));
+}
+
+#[test]
+fn a_budget_that_runs_out_among_every_value_ends_them() {
+    let dir = scratch();
+    let variables = [("PROPTASTIC_BUDGET", "100ms")];
+    let mut seen = Vec::new();
+    let property = for_all(Digits).seed(1).exhaustively();
+    let ended = property.run(settings(&dir, &variables), |digit| {
+        seen.push(digit);
+        if digit == 3 {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    });
+    assert_eq!((seen, ended), (vec![0, 1, 2, 3], Ok(())));
+    let passed = passed(&dir);
+    assert_eq!((passed.tries, passed.budget.as_deref()), (4, Some("100ms")));
+}

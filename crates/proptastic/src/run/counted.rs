@@ -212,9 +212,7 @@ impl Run {
         if let Some(said) = self.pass_line(tries, domain) {
             println!("{}", self.painted(said));
         }
-        if let Some(said) = self.budget_line(tries) {
-            eprintln!("{said}");
-        }
+        eprint!("{}", self.budget_line(tries));
     }
 
     /// That a pass ran every value, or, for a random pass over draws with no more values than it
@@ -237,17 +235,20 @@ impl Run {
         Some(exhaustive::hint(name, ran, every.len() as u64))
     }
 
-    /// `proptastic: fee_test passed 40 of 100 tries before its budget of 2s ran out`, when it did.
-    pub(super) fn budget_line(&self, tries: &Tries) -> Option<String> {
-        let budget = self.budget.filter(|_| tries.ran_out)?;
+    /// `proptastic: fee_test passed 40 of 100 tries before its budget of 2s ran out` and a line
+    /// break, when it did; else nothing.
+    pub(super) fn budget_line(&self, tries: &Tries) -> String {
+        let Some(budget) = self.budget.filter(|_| tries.ran_out) else {
+            return String::new();
+        };
         let limit = u64::from(tries.count.limit);
-        Some(format!(
-            "proptastic: {} passed {} of {} before its budget of {} ran out",
+        format!(
+            "proptastic: {} passed {} of {} before its budget of {} ran out\n",
             self.identity.name,
             grouped(u64::from(tries.count.tried)),
             counted(limit, "try", "tries"),
             said(budget)
-        ))
+        )
     }
 
     /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels or sizes to show: the
