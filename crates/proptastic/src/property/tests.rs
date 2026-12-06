@@ -427,7 +427,9 @@ fn check_panics_with_the_failure() {
         for_all(Numbers).seed(0x5eed).check(|_| fail("always"));
     }));
     let payload = failed.err().unwrap();
-    let said = &headed(payload.downcast_ref::<String>().unwrap());
+    // Plain, whatever colour the tests' own environment asks for.
+    let plain = crate::colour::stripped(payload.downcast_ref::<String>().unwrap());
+    let said = &headed(&plain);
     // After 1 try, or on the counterexample an earlier run of this test saved, as the settings in
     // the tests' own environment say.
     let failed = ["after 1 try", "on its saved counterexample"]
@@ -481,4 +483,44 @@ fn headed(failure: &str) -> String {
 /// only a `panic!` doesn't, its type falling back to `!` in edition 2024.
 fn fail(message: &str) {
     panic!("{message}");
+}
+
+/// A bad seed's error, as a property started here reads it.
+fn reseeded(property: &Property<u64, Numbers>, commands: Option<&str>) -> String {
+    let refused = Refused::Seed {
+        said: "5EED".into(),
+        commands: commands.map(str::to_string),
+    };
+    property.reseeded(refused)
+}
+
+#[test]
+fn a_bad_seed_suggests_the_property_s_own_rerun_line() {
+    let property = for_all(Numbers);
+    let seen = Seen::here();
+    let identity = property.identity(&seen).unwrap();
+    let command = rerun::command(&identity, None, seen.nextest.is_some()).unwrap();
+    let said = reseeded(&property, None);
+    assert!(
+        said.ends_with(&format!("print them.\n  PROPTASTIC_SEED=0x5eed {command}")),
+        "{said}"
+    );
+    assert!(said.contains(thread::current().name().unwrap()), "{said}");
+    let cli = reseeded(&property, Some("proptastic"));
+    assert!(
+        cli.ends_with(&format!(
+            "print them.\n  proptastic run --only='{}' --seed=0x5eed",
+            identity.id
+        )),
+        "{cli}"
+    );
+    // Where the property can't be told, the seed's variable alone.
+    let spawned = thread::spawn(move || reseeded(&property, Some("proptastic")));
+    let alone = spawned.join().unwrap();
+    assert!(
+        alone.ends_with("print them.\n  PROPTASTIC_SEED=0x5eed"),
+        "{alone}"
+    );
+    let said = for_all(Numbers).reseeded(Refused::Said("proptastic: no".into()));
+    assert_eq!(said, "proptastic: no");
 }

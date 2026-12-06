@@ -6,6 +6,7 @@ members = [
     "crates/proptastic-files",
     "crates/proptastic",
     "crates/proptastic-macros",
+    "crates/proptastic-probes",
 ]
 resolver = "3"
 
@@ -31,8 +32,9 @@ tastic-output = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38e
 tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c38eaac396c86f7c30f49870fe1c3b0aec3a30" }
 
 [workspace.lints.rust]
-# Forbidden, not denied: an `#[allow]` further down can't switch it back on. The one crate the
-# family has with unsafe code is tastic-terminal, in mutastic-rs, audited there.
+# Forbidden, not denied: an `#[allow]` further down can't switch it back on. The family's crates
+# with unsafe code are tastic-terminal, in mutastic-rs, audited there, and proptastic-probes (D13),
+# which sets its own lints to deny it, with each place's reason beside it.
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

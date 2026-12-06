@@ -1,0 +1,177 @@
+//! The counters and the PC table, handed over as the compiler's constructors do, from statics of
+//! the tests' own. The process has one set, so the tests take turns.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use super::{WORD, split};
+use crate::callbacks::{__sanitizer_cov_8bit_counters_init, __sanitizer_cov_pcs_init};
+use crate::{Pc, counters, init_calls, loaded, pc_table, reached, reset, snapshot, snapshot_into};
+
+/// Where the counters handed over start in [`COUNTS`], past a word's bound.
+const FIRST: usize = 3;
+
+/// How many counters are handed over: a head, words, and a tail.
+const LEN: usize = 35;
+
+/// The counters, aligned past a word, with bytes either side that aren't handed over.
+#[repr(C, align(16))]
+struct Aligned([AtomicU8; 48]);
+
+static COUNTS: Aligned = Aligned([const { AtomicU8::new(0) }; 48]);
+
+/// The PC table: an address for each counter, every tenth a function's entry, and the last two
+/// dropped by the linker, at 0 and 1.
+static TABLE: [usize; 2 * LEN] = table();
+
+const fn table() -> [usize; 2 * LEN] {
+    let mut table = [0; 2 * LEN];
+    let mut entry = 0;
+    while entry < LEN {
+        table[2 * entry] = if entry < LEN - 2 {
+            0x10000 + 16 * entry
+        } else {
+            entry - (LEN - 2)
+        };
+        table[2 * entry + 1] = (entry % 10 == 0) as usize;
+        entry += 1;
+    }
+    table
+}
+
+static TURN: Mutex<()> = Mutex::new(());
+
+/// Hands the counters and the PC table over, twice each, as macOS's codegen units do, and sets
+/// every byte of [`COUNTS`] to 0; the turn to read them.
+fn installed() -> MutexGuard<'static, ()> {
+    let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let start = COUNTS.0[FIRST].as_ptr();
+    let stop = COUNTS.0[FIRST + LEN - 1].as_ptr().wrapping_add(1);
+    let table = TABLE.as_ptr_range();
+    for _ in 0..2 {
+        __sanitizer_cov_8bit_counters_init(start, stop);
+        __sanitizer_cov_pcs_init(table.start, table.end);
+    }
+    COUNTS
+        .0
+        .iter()
+        .for_each(|count| count.store(0, Ordering::Relaxed));
+    turn
+}
+
+fn set(index: usize, count: u8) {
+    COUNTS.0[index].store(count, Ordering::Relaxed);
+}
+
+#[test]
+fn a_region_handed_over_again_is_counted_once() {
+    let _turn = installed();
+    let calls = init_calls();
+
+    let _again = {
+        drop(_turn);
+        installed()
+    };
+
+    assert_eq!(counters(), LEN);
+    assert_eq!(init_calls(), calls + 2);
+}
+
+#[test]
+fn a_count_is_read_at_its_counters_index() {
+    let _turn = installed();
+    set(FIRST, 1);
+    set(FIRST + 7, 2);
+    set(FIRST + LEN - 1, 255);
+
+    let mut expected = vec![0; LEN];
+    expected[0] = 1;
+    expected[7] = 2;
+    expected[LEN - 1] = 255;
+    assert_eq!(snapshot(), expected);
+    assert_eq!(reached(), [0, 7, LEN - 1]);
+}
+
+#[test]
+fn the_bytes_either_side_are_not_counters() {
+    let _turn = installed();
+    set(FIRST - 1, 9);
+    set(FIRST + LEN, 9);
+
+    assert_eq!(snapshot(), vec![0; LEN]);
+    assert_eq!(reached(), [0_usize; 0]);
+}
+
+#[test]
+fn reset_sets_every_counter_to_zero_and_nothing_else() {
+    let _turn = installed();
+    COUNTS
+        .0
+        .iter()
+        .for_each(|count| count.store(7, Ordering::Relaxed));
+
+    reset();
+
+    assert_eq!(snapshot(), vec![0; LEN]);
+    assert_eq!(COUNTS.0[FIRST - 1].load(Ordering::Relaxed), 7);
+    assert_eq!(COUNTS.0[FIRST + LEN].load(Ordering::Relaxed), 7);
+}
+
+#[test]
+fn a_snapshot_into_a_buffer_empties_it_first() {
+    let _turn = installed();
+    set(FIRST + 1, 4);
+    let mut counts = vec![1; 3];
+
+    snapshot_into(&mut counts);
+
+    assert_eq!(counts.len(), LEN);
+    assert_eq!(counts[..3], [0, 4, 0]);
+}
+
+#[test]
+fn the_pc_table_pairs_each_address_with_whether_it_starts_a_function() {
+    let _turn = installed();
+
+    let table = pc_table();
+
+    assert_eq!(table.len(), LEN);
+    let first = Pc {
+        address: 0x10000,
+        function_entry: true,
+    };
+    let second = Pc {
+        address: 0x10010,
+        function_entry: false,
+    };
+    assert_eq!(table[..2], [first, second]);
+    assert!(table[10].function_entry);
+}
+
+#[test]
+fn the_branches_loaded_leave_out_what_the_linker_dropped() {
+    let _turn = installed();
+
+    assert_eq!(loaded(), LEN - 2);
+}
+
+#[test]
+fn an_address_in_the_first_page_was_dropped() {
+    let at = |address| Pc {
+        address,
+        function_entry: false,
+    };
+
+    assert!(at(1).dropped());
+    assert!(at(4095).dropped());
+    assert!(!at(4096).dropped());
+}
+
+#[test]
+fn a_region_splits_where_words_can_be_read() {
+    assert_eq!(split(0, 2 * WORD + 3), (0, 2, 3));
+    assert_eq!(split(1, 2 * WORD), (WORD - 1, 1, 1));
+    assert_eq!(split(WORD, WORD), (0, 1, 0));
+    assert_eq!(split(1, 3), (3, 0, 0));
+    assert_eq!(split(2, 0), (0, 0, 0));
+}

@@ -22,8 +22,16 @@ impl Domain<u64> for Numbers {
 fn child(name: &str, variables: &[(&str, &str)]) -> (bool, String) {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args([name, "--exact", "--ignored", "--test-threads=1"]);
+    // No setting but the case's, and no colour, so what it prints reads as plain text.
+    let colour = [
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+        "CARGO_TERM_COLOR",
+    ];
     for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("PROPTASTIC_") {
+        let name = key.to_string_lossy();
+        if name.starts_with("PROPTASTIC_") || colour.contains(&&*name) {
             command.env_remove(key);
         }
     }

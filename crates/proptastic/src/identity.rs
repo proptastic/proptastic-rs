@@ -28,6 +28,9 @@ pub(crate) struct Identity {
     pub name: String,
     /// The module path before the name; empty at a crate's top.
     pub module: String,
+    /// The test's whole path, as libtest names its thread, `cart::tests::total`: none where no
+    /// test's name is seen, and the property goes by its own `.id(…)`.
+    pub path: Option<String>,
     /// The test binary's id, as nextest names it ([`crate::binary`]): none where it can't be told,
     /// and then the id and class are the path's alone.
     pub binary: Option<String>,
@@ -63,6 +66,7 @@ impl Identity {
             class: spaced(binary, module),
             name: name.to_string(),
             module: module.to_string(),
+            path: path.map(str::to_string),
             binary: binary.map(str::to_string),
             at: At {
                 path: at.file().to_string(),
@@ -154,6 +158,7 @@ mod tests {
                 class: "shop cart::tests".into(),
                 name: "total".into(),
                 module: "cart::tests".into(),
+                path: Some("cart::tests::total".into()),
                 binary: Some("shop".into()),
                 at: At {
                     path: file!().into(),
@@ -229,6 +234,7 @@ mod tests {
         for thread in [Some("main"), None] {
             let identity = Identity::of(thread, Some("totals"), Some("shop"), here()).unwrap();
             assert_eq!(identity.id, "totals", "{thread:?}");
+            assert_eq!(identity.path, None);
             assert_eq!(identity.name, "totals");
             assert_eq!(identity.class, "shop");
             assert_eq!(identity.key(), "id.totals");

@@ -5,8 +5,10 @@
 //!
 //! Every setting is read and checked here, so a mistyped one is said at once; the run's core acts
 //! on the seed, the tries, the profile's tries and shrinking, and the slices that write files,
-//! colour or explain hold the rest until they act on them.
+//! colour or explain hold the rest until they act on them. Whether the output is coloured is
+//! settled here too ([`crate::colour`]), as it depends on the environment and the terminal.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -79,6 +81,8 @@ pub(crate) struct Settings {
     /// `PROPTASTIC_INCOMPLETE=fail`.
     pub incomplete_fails: bool,
     pub color: Color,
+    /// Whether what proptastic prints is painted, as `color` and the place say.
+    pub colours: bool,
     pub explain: bool,
     pub agent: bool,
     pub commands: Option<String>,
@@ -91,15 +95,29 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// The settings in this process's environment.
-    pub(crate) fn from_env() -> Result<Self, String> {
-        Self::read(&|name| std::env::var_os(name).map(|value| value.to_string_lossy().into()))
+    /// The settings in this process's environment, its stdout a terminal or not.
+    pub(crate) fn from_env() -> Result<Self, Refused> {
+        let lookup =
+            |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into());
+        Self::checked(&lookup, std::io::stdout().is_terminal())
     }
 
-    /// The settings `lookup` gives, a variable's name to its value.
+    /// The settings `lookup` gives, a variable's name to its value, with no terminal; a bad seed's
+    /// error suggests the seed's variable alone.
+    #[cfg(test)]
     pub(crate) fn read(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+        Self::checked(lookup, false).map_err(|refused| refused.said(&|_| None))
+    }
+
+    /// The settings `lookup` gives, `terminal` saying whether the test's stdout is a terminal.
+    pub(crate) fn checked(
+        lookup: &dyn Fn(&str) -> Option<String>,
+        terminal: bool,
+    ) -> Result<Self, Refused> {
         let said = Said(lookup);
         let profile = said.profile()?;
+        let color = said.color()?;
+        let reading = said.on("PROPTASTIC_AGENT") || said.text("PROPTASTIC_MUTANT").is_some();
         Ok(Self {
             seed: said.seed()?,
             tries: said.whole("PROPTASTIC_TRIES", "how many tries each property makes")?,
@@ -137,7 +155,8 @@ impl Settings {
                     INCOMPLETE,
                 )?
                 .unwrap_or(false),
-            color: said.color()?,
+            color,
+            colours: crate::colour::on(color, lookup, reading, terminal),
             explain: said.on("PROPTASTIC_EXPLAIN"),
             agent: said.on("PROPTASTIC_AGENT"),
             commands: said.text("PROPTASTIC_COMMANDS"),
@@ -284,10 +303,48 @@ impl Said<'_> {
             })
     }
 
-    fn seed(&self) -> Result<Option<u64>, String> {
+    /// The seed, or, when it isn't one, what was said and the commands its error suggests a line
+    /// in.
+    fn seed(&self) -> Result<Option<u64>, Refused> {
+        let refused = |value: &str| Refused::Seed {
+            said: value.to_string(),
+            commands: self.text("PROPTASTIC_COMMANDS"),
+        };
         self.text("PROPTASTIC_SEED")
-            .map(|value| parse_seed(&value).ok_or_else(|| bad_seed(&value)))
+            .map(|value| parse_seed(&value).ok_or_else(|| refused(&value)))
             .transpose()
+    }
+}
+
+/// Why the settings were refused: a setting that isn't what it takes; or a seed that isn't one,
+/// what was said and `PROPTASTIC_COMMANDS`, so its error can suggest the property's rerun line
+/// (decision 63) once the property is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refused {
+    Said(String),
+    Seed {
+        said: String,
+        commands: Option<String>,
+    },
+}
+
+impl From<String> for Refused {
+    fn from(said: String) -> Self {
+        Self::Said(said)
+    }
+}
+
+impl Refused {
+    /// What the error says, a bad seed's suggesting the line `command` gives for its
+    /// `PROPTASTIC_COMMANDS`, the property's command without its seed, or the seed's variable
+    /// alone where there's none.
+    pub(crate) fn said(self, command: &dyn Fn(Option<&str>) -> Option<String>) -> String {
+        match self {
+            Self::Said(said) => said,
+            Self::Seed { said, commands } => {
+                bad_seed(&said, command(commands.as_deref()).as_deref())
+            }
+        }
     }
 }
 
@@ -342,18 +399,23 @@ pub(crate) fn parse_seed(said: &str) -> Option<u64> {
     plain.then(|| u64::from_str_radix(hex, 16).ok()).flatten()
 }
 
-/// What a bad seed's error says: what was given, why it isn't a seed, and the line to use; for a
-/// bare number, its hex form too, in case it was meant as decimal.
-fn bad_seed(said: &str) -> String {
+/// What a bad seed's error says: what was given, why it isn't a seed, and the line to use, the
+/// `command` that reruns the property with the seed when there is one; for a bare number, its hex
+/// form too, in case it was meant as decimal.
+fn bad_seed(said: &str, command: Option<&str>) -> String {
     let hex = (1..=16).contains(&said.len()) && said.bytes().all(|b| b.is_ascii_hexdigit());
     let fix = if hex {
         format!("0x{}", said.to_ascii_lowercase())
     } else {
         "0x5eed".to_string()
     };
+    let line = command.map_or_else(
+        || format!("PROPTASTIC_SEED={fix}"),
+        |command| crate::rerun::line(command, &fix),
+    );
     let mut out = format!(
         "proptastic: PROPTASTIC_SEED is {said}, which isn't a seed. Seeds are 0x and hex digits, \
-         as failures print them.\n  PROPTASTIC_SEED={fix}"
+         as failures print them.\n  {line}"
     );
     let decimal = said.len() <= 19 && said.bytes().all(|b| b.is_ascii_digit());
     if let Some(number) = decimal.then(|| said.parse::<u64>().ok()).flatten() {

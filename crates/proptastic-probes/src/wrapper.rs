@@ -1,0 +1,68 @@
+//! What a `RUSTC_WORKSPACE_WRAPPER` adds to build with these probes (E22): sanitizer coverage at
+//! level 3, with inline 8-bit counters, the PC table and trace-compares, on the workspace's own
+//! crates only. Cargo hands a workspace wrapper the workspace's crates and never std or the
+//! dependencies, so the coverage is the user's code and std's code inlined into it.
+//!
+//! The CLI's `fuzz` builds the instrumented test binary as its own wrapper (RH6); these are the
+//! rules it follows, kept beside the callbacks they need, so the two can't drift apart. Every flag
+//! is a stable `-C` option: no nightly, and no `RUSTC_BOOTSTRAP`.
+//!
+//! Three kinds of crate are never instrumented:
+//! - this one, whose comparison callbacks would call themselves: a debug build overflows its
+//!   stack;
+//! - build scripts, which nothing links the callbacks into;
+//! - proc macros, which run inside the compiler.
+
+use std::ffi::{OsStr, OsString};
+use std::process::Command;
+
+/// The flags each instrumented crate gets.
+pub const FLAGS: [&str; 5] = [
+    "-Cpasses=sancov-module",
+    "-Cllvm-args=-sanitizer-coverage-level=3",
+    "-Cllvm-args=-sanitizer-coverage-inline-8bit-counters",
+    "-Cllvm-args=-sanitizer-coverage-pc-table",
+    "-Cllvm-args=-sanitizer-coverage-trace-compares",
+];
+
+/// This crate's name, as rustc is given it.
+const PROBES: &str = "proptastic_probes";
+
+/// The name Cargo gives the crate when it asks rustc what it can build, not a crate of the user's.
+const CARGO_PROBE: &str = "___";
+
+/// Whether the crate rustc's `args` build is instrumented: any the workspace has but this one,
+/// build scripts and proc macros. A call with no crate, as `rustc -vV`, isn't.
+pub fn instruments(args: &[OsString]) -> bool {
+    let Some(name) = values_after(args, "--crate-name").next() else {
+        return false;
+    };
+    let proc_macro = values_after(args, "--crate-type").any(|kind| kind == "proc-macro");
+    let build_script = name
+        .to_str()
+        .is_some_and(|name| name.starts_with("build_script_"));
+    !(name == PROBES || name == CARGO_PROBE || build_script || proc_macro)
+}
+
+/// The command a wrapper runs for the arguments Cargo gives it, rustc's path then rustc's own:
+/// rustc with them, and [`FLAGS`] after when [`instruments`] says so. None without rustc's path.
+pub fn rustc(args: impl IntoIterator<Item = OsString>) -> Option<Command> {
+    let mut args = args.into_iter();
+    let mut command = Command::new(args.next()?);
+    let args: Vec<OsString> = args.collect();
+    command.args(&args);
+    if instruments(&args) {
+        command.args(FLAGS);
+    }
+    Some(command)
+}
+
+/// The value after each `flag` in `args`.
+fn values_after<'a>(args: &'a [OsString], flag: &'a str) -> impl Iterator<Item = &'a OsStr> {
+    args.windows(2)
+        .filter(move |pair| pair[0] == flag)
+        .map(|pair| pair[1].as_os_str())
+}
+
+#[cfg(test)]
+mod tests;
