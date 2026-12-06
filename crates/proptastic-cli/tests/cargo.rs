@@ -839,10 +839,10 @@ fn pin_saved(name: &str, test: &str, property: &str) -> (PathBuf, String) {
     (dir, id)
 }
 
-/// `cargo fmt` on the workspace at `dir`, by the cargo running these tests.
+/// `cargo fmt` on the workspace at `dir`, by the cargo that built these tests, as a test may be
+/// run by something other than cargo.
 fn cargo_fmt(dir: &Path) {
-    let cargo = std::env::var_os("CARGO").unwrap();
-    let formatted = Command::new(cargo)
+    let formatted = Command::new(env!("CARGO"))
         .arg("fmt")
         .current_dir(dir)
         .output()
