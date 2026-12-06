@@ -1,6 +1,8 @@
 //! The source forms of the standard types `any::<T>()` draws that have no word of their own: `Rc`
-//! and `Arc`, a `Result`, an array, and the `NonZero` integers.
+//! and `Arc`, a `Result`, an array, and the `NonZero` integers; and the `IpAddr` that
+//! `internet::ip_addresses()` draws.
 
+use std::net::IpAddr;
 use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
     NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
@@ -103,6 +105,18 @@ non_zero!(
     NonZeroU128,
     NonZeroUsize
 );
+
+/// `"127.0.0.1".parse::<IpAddr>().unwrap()`, shown as written, `127.0.0.1`: std has no literal
+/// for an address, and its text reads as the failure shows it.
+impl SourceForm for IpAddr {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("\"{self}\".parse::<IpAddr>().unwrap()")))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
 
 #[cfg(test)]
 mod tests;

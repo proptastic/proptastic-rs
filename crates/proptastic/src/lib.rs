@@ -76,6 +76,7 @@ mod found;
 mod health;
 mod how_sure;
 mod identity;
+pub mod internet;
 mod log;
 mod mutations;
 mod place;
