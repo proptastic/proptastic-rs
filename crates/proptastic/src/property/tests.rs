@@ -1,0 +1,436 @@
+use std::collections::HashMap;
+use std::panic::{self, AssertUnwindSafe};
+use std::thread;
+
+use super::*;
+use crate::assume;
+
+/// A digit, one choice up to 9.
+struct Digits;
+
+impl Domain<u64> for Digits {
+    fn draw(&self, source: &mut Source) -> u64 {
+        source.choice(9)
+    }
+}
+
+/// Any 64-bit number, one choice.
+struct Numbers;
+
+impl Domain<u64> for Numbers {
+    fn draw(&self, source: &mut Source) -> u64 {
+        source.choice(u64::MAX)
+    }
+}
+
+fn settings(variables: &[(&str, &str)]) -> Result<Settings, String> {
+    let map: HashMap<&str, &str> = variables.iter().copied().collect();
+    Settings::read(&|name| map.get(name).map(|value| (*value).to_string()))
+}
+
+/// What a property over `Numbers` hands its check, under `variables`, and how it ended.
+fn drawn(
+    property: Property<u64, Numbers>,
+    variables: &[(&str, &str)],
+) -> (Vec<u64>, Result<(), String>) {
+    let mut values = Vec::new();
+    let ended = property.run(settings(variables), |value| values.push(value));
+    (values, ended)
+}
+
+/// The values a property seeded `seed` draws on a thread named `name`.
+fn drawn_on(name: &str, seed: u64) -> Vec<u64> {
+    let property = for_all(Numbers).seed(seed).tries(20);
+    let run = move || drawn(property, &[]).0;
+    thread::Builder::new()
+        .name(name.into())
+        .spawn(run)
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn a_passing_property_makes_its_tries() {
+    let (values, ended) = drawn(for_all(Numbers).tries(37), &[]);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(values.len(), 37);
+    let (values, _) = drawn(for_all(Numbers), &[]);
+    assert_eq!(values.len(), 100);
+}
+
+#[test]
+fn the_variable_s_tries_win_over_the_chain_s() {
+    let (values, _) = drawn(for_all(Numbers).tries(37), &[("PROPTASTIC_TRIES", "5")]);
+    assert_eq!(values.len(), 5);
+    let (values, _) = drawn(for_all(Numbers).tries(37), &[("PROPTASTIC_PROFILE", "pr")]);
+    assert_eq!(values.len(), 10);
+}
+
+#[test]
+fn a_seed_draws_the_same_values_each_run() {
+    let seeded = || drawn(for_all(Numbers).seed(0x5eed).tries(20), &[]).0;
+    assert_eq!(seeded(), seeded());
+    let other = drawn(for_all(Numbers).seed(0x5eee).tries(20), &[]).0;
+    assert_ne!(seeded(), other);
+    let fresh = || drawn(for_all(Numbers).tries(20), &[]).0;
+    assert_ne!(fresh(), fresh());
+}
+
+#[test]
+fn each_try_draws_afresh() {
+    let (values, _) = drawn(for_all(Numbers).seed(1).tries(20), &[]);
+    let mut distinct = values.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert!(distinct.len() > 15, "{values:?}");
+}
+
+#[test]
+fn the_chain_s_seed_wins_over_the_variable_s() {
+    let chain = drawn(for_all(Numbers).seed(1).tries(20), &[]).0;
+    let both = drawn(
+        for_all(Numbers).seed(1).tries(20),
+        &[("PROPTASTIC_SEED", "0x2")],
+    )
+    .0;
+    assert_eq!(chain, both);
+    let variable = drawn(for_all(Numbers).tries(20), &[("PROPTASTIC_SEED", "0x2")]).0;
+    let seeded = drawn(for_all(Numbers).seed(2).tries(20), &[]).0;
+    assert_eq!(variable, seeded);
+}
+
+#[test]
+fn the_stream_is_keyed_on_the_test_s_name_not_its_module() {
+    let here = drawn_on("cart::tests::sorts", 7);
+    assert_eq!(here, drawn_on("copy::cart::sorts", 7));
+    assert_eq!(here, drawn_on("sorts", 7));
+    assert_ne!(here, drawn_on("cart::tests::sums", 7));
+}
+
+#[test]
+fn the_stream_mixes_the_seed_and_the_name() {
+    assert_eq!(fnv1a(""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(fnv1a("a"), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(
+        stream_seed(0, ""),
+        mixed(mixed(STREAM).wrapping_add(fnv1a("")))
+    );
+    assert_eq!(
+        stream_seed(0x5eed, "sorts"),
+        mixed(mixed(0x5eed ^ 0x012E_7177).wrapping_add(fnv1a("sorts")))
+    );
+}
+
+#[test]
+fn a_failure_says_its_message_then_the_property_tries_and_seed() {
+    let mut calls = 0;
+    let ended = for_all(Numbers).seed(0x5eed).run(settings(&[]), |_| {
+        calls += 1;
+        assert!(calls < 3, "call {calls}");
+    });
+    assert_eq!(
+        ended,
+        Err(
+            "call 3\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after 3 \
+             tries (seed 0x5eed)"
+                .into()
+        )
+    );
+    let ended = for_all(Numbers)
+        .seed(0xabc)
+        .run(settings(&[]), |_| fail("at once"));
+    assert_eq!(
+        ended,
+        Err(
+            "at once\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after \
+             1 try (seed 0xabc)"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn a_failure_s_seed_is_the_variable_s_when_the_chain_has_none() {
+    let ended = for_all(Numbers).run(settings(&[("PROPTASTIC_SEED", "0xF00D")]), |_| fail("no"));
+    assert!(ended.unwrap_err().ends_with("(seed 0xf00d)"));
+}
+
+#[test]
+fn an_err_fails_the_property_with_its_debug_text() {
+    let ended = for_all(Numbers)
+        .seed(1)
+        .run(settings(&[]), |n| if n > 0 { Err(n) } else { Ok(()) });
+    let failure = ended.unwrap_err();
+    assert!(failure.contains("\n\nan_err_fails_the_property_with_its_debug_text failed after"));
+    let returned: u64 = failure.split("\n\n").next().unwrap().parse().unwrap();
+    assert!(returned > 0);
+}
+
+#[test]
+fn examples_run_first_in_order_and_don_t_count_as_tries() {
+    let property = for_all(Numbers)
+        .example(10_u64.pow(19))
+        .examples([10_u64.pow(19) + 1, 10_u64.pow(19) + 2])
+        .tries(4);
+    let (values, ended) = drawn(property, &[]);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(values.len(), 7);
+    assert_eq!(
+        values[..3],
+        [10_u64.pow(19), 10_u64.pow(19) + 1, 10_u64.pow(19) + 2]
+    );
+}
+
+#[test]
+fn with_no_tries_only_the_examples_run() {
+    let (values, _) = drawn(for_all(Numbers).example(3).tries(0), &[]);
+    assert_eq!(values, [3]);
+    let (values, _) = drawn(for_all(Numbers).example(3), &[("PROPTASTIC_TRIES", "0")]);
+    assert_eq!(values, [3]);
+}
+
+#[test]
+fn a_failing_example_says_which_and_where_it_came_from() {
+    let property = for_all(Digits)
+        .examples([1, 2, 3])
+        .via("issue 12")
+        .example(4);
+    let ended = property.run(settings(&[]), |n| assert_ne!(n, 3, "three"));
+    let failure = ended.unwrap_err();
+    assert!(
+        failure.ends_with(
+            "\n\na_failing_example_says_which_and_where_it_came_from failed on example 3 of 4 \
+             (via \"issue 12\")"
+        ),
+        "{failure}"
+    );
+    let ended = for_all(Digits)
+        .example(5)
+        .run(settings(&[]), |_| fail("five"));
+    assert_eq!(
+        ended,
+        Err(
+            "five\n\na_failing_example_says_which_and_where_it_came_from failed on example 1 of 1"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn an_example_the_property_isn_t_about_is_skipped() {
+    let mut checked = Vec::new();
+    let ended = for_all(Digits)
+        .examples([1, 2, 3])
+        .tries(0)
+        .run(settings(&[]), |n| {
+            assume(n != 2);
+            checked.push(n);
+        });
+    assert_eq!(ended, Ok(()));
+    assert_eq!(checked, [1, 3]);
+}
+
+#[test]
+fn a_discarded_try_isn_t_counted() {
+    let mut calls = 0;
+    let mut passed = 0;
+    let ended = for_all(Numbers).tries(10).run(settings(&[]), |_| {
+        calls += 1;
+        assume(calls % 2 == 0);
+        passed += 1;
+    });
+    assert_eq!(ended, Ok(()));
+    assert_eq!((calls, passed), (20, 10));
+}
+
+#[test]
+fn a_property_whose_tries_are_all_discarded_gives_up() {
+    let mut calls = 0;
+    let ended = for_all(Numbers).tries(3).run(settings(&[]), |_| {
+        calls += 1;
+        assume(false);
+    });
+    assert_eq!(calls, 31);
+    assert_eq!(
+        ended,
+        Err(
+            "proptastic: a_property_whose_tries_are_all_discarded_gives_up gave up after 31 \
+             tries: assume rejected 100% of them (31), so only 0 were checked.\nBuild values \
+             that meet it, in place of discarding the rest: combine domains so every value \
+             qualifies, as in\n  for_all(domain_of((integers(), integers()), |(a, b)| \
+             (a.min(b), a.max(b))))"
+                .into()
+        )
+    );
+}
+
+#[test]
+fn giving_up_counts_the_tries_checked() {
+    let mut calls = 0;
+    let ended = for_all(Numbers).tries(2).run(settings(&[]), |_| {
+        calls += 1;
+        assume(calls == 1);
+    });
+    let failure = ended.unwrap_err();
+    assert!(
+        failure.contains(
+            "gave up after 22 tries: assume rejected 95% of them (21), so only 1 was checked."
+        ),
+        "{failure}"
+    );
+    let mut calls = 0;
+    let ended = for_all(Numbers).tries(200).run(settings(&[]), |_| {
+        calls += 1;
+        assume(calls <= 3);
+    });
+    let failure = ended.unwrap_err();
+    assert!(
+        failure.contains("gave up after 2,004 tries: assume rejected 100% of them (2,001), so only 3 were checked."),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_property_given_up_on_rounds_its_share() {
+    let run = Run {
+        identity: Identity::of(Some("p"), None, Location::caller()).unwrap(),
+        seed: 0,
+        tries: 3,
+    };
+    assert!(
+        run.gave_up(31, 3)
+            .contains("rejected 91% of them (31), so only 3 were")
+    );
+    assert!(
+        run.gave_up(1, 1)
+            .contains("after 2 tries: assume rejected 50% of them (1)")
+    );
+    assert!(run.gave_up(2, 1).contains("rejected 67% of them (2)"));
+}
+
+#[test]
+fn a_bad_setting_stops_the_property_before_it_runs() {
+    let mut calls = 0;
+    let ended = for_all(Numbers).run(settings(&[("PROPTASTIC_TRIES", "many")]), |_| calls += 1);
+    assert_eq!(calls, 0);
+    assert!(
+        ended
+            .unwrap_err()
+            .starts_with("proptastic: PROPTASTIC_TRIES is many")
+    );
+}
+
+#[test]
+fn a_property_on_a_thread_the_test_started_needs_an_id() {
+    let unnamed = thread::spawn(|| for_all(Numbers).tries(3).run(settings(&[]), |_| ()));
+    let ended = unnamed.join().unwrap();
+    assert!(
+        ended
+            .unwrap_err()
+            .starts_with("proptastic: this property runs on a thread the test started"),
+    );
+    let named = thread::spawn(|| {
+        for_all(Numbers)
+            .id("totals")
+            .seed(7)
+            .tries(20)
+            .run(settings(&[]), |_| fail("bad"))
+    });
+    let failure = named.join().unwrap().unwrap_err();
+    assert_eq!(failure, "bad\n\ntotals failed after 1 try (seed 0x7)");
+    let keyed = thread::spawn(|| drawn(for_all(Numbers).id("sorts").seed(7).tries(20), &[]).0);
+    assert_eq!(keyed.join().unwrap(), drawn_on("cart::sorts", 7));
+}
+
+#[test]
+fn a_property_keeps_where_it_was_started() {
+    let line = line!() + 1;
+    let property = for_all(Numbers);
+    assert_eq!(property.at.file(), file!());
+    assert_eq!(property.at.line(), line);
+}
+
+#[test]
+fn via_before_any_example_is_refused() {
+    let refused = panic::catch_unwind(|| for_all(Numbers).via("issue 12"))
+        .err()
+        .unwrap();
+    assert_eq!(
+        refused.downcast_ref::<&str>(),
+        Some(&"proptastic: .via(…) says where an example came from: put it after .example(…)")
+    );
+}
+
+#[test]
+fn an_id_that_isn_t_one_is_refused() {
+    let refused = panic::catch_unwind(|| for_all(Numbers).id("a b"))
+        .err()
+        .unwrap();
+    let said = refused.downcast_ref::<String>().unwrap();
+    assert!(
+        said.starts_with("proptastic: .id(\"a b\") isn't an id"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_property_built_to_abort_is_refused() {
+    assert_eq!(unwinds(false), Ok(()));
+    let refused = unwinds(true).unwrap_err();
+    assert!(
+        refused.starts_with("proptastic: this test is built with panic = \"abort\""),
+        "{refused}"
+    );
+}
+
+#[test]
+fn check_panics_with_the_failure() {
+    let failed = panic::catch_unwind(AssertUnwindSafe(|| {
+        for_all(Numbers).seed(0x5eed).check(|_| fail("always"));
+    }));
+    let payload = failed.err().unwrap();
+    let said = payload.downcast_ref::<String>().unwrap();
+    assert!(
+        said.starts_with(
+            "always\n\ncheck_panics_with_the_failure failed after 1 try (seed 0x5eed)"
+        ) || said.starts_with("proptastic: PROPTASTIC_"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_failure_s_message_loses_only_its_blank_lines_at_the_ends() {
+    assert_eq!(failure("boom", "h"), "boom\n\nh");
+    assert_eq!(
+        failure("\n \nboom\n\n  two\n\t\n", "h"),
+        "boom\n\n  two\n\nh"
+    );
+    assert_eq!(failure("  indented  ", "h"), "  indented  \n\nh");
+    assert_eq!(failure("", "h"), "h");
+    assert_eq!(failure("\n  \n", "h"), "h");
+}
+
+#[test]
+fn counts_read_as_a_person_would_say_them() {
+    assert_eq!(counted(0, "try", "tries"), "0 tries");
+    assert_eq!(counted(1, "try", "tries"), "1 try");
+    assert_eq!(counted(2, "try", "tries"), "2 tries");
+    assert_eq!(grouped(0), "0");
+    assert_eq!(grouped(999), "999");
+    assert_eq!(grouped(1_000), "1,000");
+    assert_eq!(grouped(123_456), "123,456");
+    assert_eq!(grouped(1_234_567), "1,234,567");
+    assert_eq!(grouped(u64::MAX), "18,446,744,073,709,551,615");
+}
+
+#[test]
+fn a_fresh_seed_is_new_each_run() {
+    assert_ne!(fresh_seed(), fresh_seed());
+}
+
+/// Fails the try with `message`: a check that says it returns nothing, as a closure whose body is
+/// only a `panic!` doesn't, its type falling back to `!` in edition 2024.
+fn fail(message: &str) {
+    panic!("{message}");
+}

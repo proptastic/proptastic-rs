@@ -12,5 +12,13 @@ rust-version = "1.85"
 # Not on crates.io until Brian says so (RR1).
 publish = false
 
+[dependencies]
+# The choices' text, and later every file the library writes, through the crate the CLI reads them
+# with, so the two never disagree (D12).
+proptastic-files = { path = "../proptastic-files" }
+
+[dev-dependencies]
+serde_json = "1"
+
 [lints]
 workspace = true

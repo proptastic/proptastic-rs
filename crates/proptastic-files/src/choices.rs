@@ -67,17 +67,27 @@ impl Choices {
     }
 }
 
+/// Choices a run drew, each with its bound: their text is the text a writer writes.
+impl From<Vec<Choice>> for Choices {
+    fn from(choices: Vec<Choice>) -> Self {
+        let text = written(&choices);
+        Self { text, choices }
+    }
+}
+
 /// The text a writer writes: each choice as its value, a slash and its bound, one space apart.
 impl fmt::Display for Choices {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, choice) in self.choices.iter().enumerate() {
-            if index > 0 {
-                f.write_str(" ")?;
-            }
-            write!(f, "{}/{}", choice.value, choice.bound)?;
-        }
-        Ok(())
+        f.write_str(&written(&self.choices))
     }
+}
+
+fn written(choices: &[Choice]) -> String {
+    let words: Vec<String> = choices
+        .iter()
+        .map(|choice| format!("{}/{}", choice.value, choice.bound))
+        .collect();
+    words.join(" ")
 }
 
 fn choice(word: &str, text: &str) -> Result<Choice, String> {
@@ -133,6 +143,21 @@ mod tests {
         );
         assert_eq!(choices.choices()[2].bound, u64::MAX);
         assert_eq!(choices.choices()[3].bound, u64::MAX);
+    }
+
+    #[test]
+    fn drawn_choices_are_written_with_their_bounds() {
+        let drawn = vec![
+            Choice { value: 1, bound: 1 },
+            Choice {
+                value: 124,
+                bound: 255,
+            },
+        ];
+        let choices = Choices::from(drawn.clone());
+        assert_eq!(choices.text(), "1/1 124/255");
+        assert_eq!(choices.choices(), drawn);
+        assert_eq!(Choices::from(Vec::new()).text(), "");
     }
 
     #[test]

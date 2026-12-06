@@ -97,6 +97,8 @@ jobs:
       matrix:
         include:
           # The score each crate had when its floor was set, rounded down: raise it, never lower it.
+          - crate: proptastic
+            floor: 100
           - crate: proptastic-cli
             floor: 74
           - crate: proptastic-files
@@ -105,8 +107,6 @@ jobs:
             floor: 75
           - crate: proptastic-pin
             floor: 93
-          # proptastic, the library, has no code and so no score until the run's core lands (RL1),
-          # which adds it here with the floor it has then.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: toolchain

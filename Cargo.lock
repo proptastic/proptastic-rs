@@ -573,6 +573,10 @@ dependencies = [
 [[package]]
 name = "proptastic"
 version = "0.1.0"
+dependencies = [
+ "proptastic-files",
+ "serde_json",
+]
 
 [[package]]
 name = "proptastic-cli"
