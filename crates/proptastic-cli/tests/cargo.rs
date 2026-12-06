@@ -447,3 +447,36 @@ fn a_cargo_that_cant_start_for_the_build_is_said() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Each package and its version in the lock file `text`.
+fn locked(text: &str) -> Vec<(String, String)> {
+    let mut packages = Vec::new();
+    let mut name = None;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("name = ") {
+            name = Some(value.trim_matches('"').to_string());
+        } else if let (Some(value), Some(name)) = (line.strip_prefix("version = "), name.take()) {
+            packages.push((name, value.trim_matches('"').to_string()));
+        }
+    }
+    packages
+}
+
+#[test]
+fn the_fixtures_lock_has_the_workspaces_versions() {
+    // The fixture builds offline, from what the workspace's own build fetched: a version the
+    // workspace doesn't lock isn't there to build. After moving a version, copy the workspace's
+    // Cargo.lock over the fixture's and run `cargo metadata --offline` in it.
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    let ours = locked(&read(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"),
+    ));
+    let theirs = locked(&read(&fixture().join("Cargo.lock")));
+    let strays: Vec<&(String, String)> = theirs
+        .iter()
+        .filter(|(name, _)| !["bank", "teller"].contains(&name.as_str()))
+        .filter(|package| !ours.contains(package))
+        .collect();
+    assert!(theirs.len() > 2, "{theirs:?}");
+    assert_eq!(strays, Vec::<&(String, String)>::new());
+}
