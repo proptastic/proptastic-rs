@@ -10,6 +10,7 @@ pub mod deadlock;
 pub mod desk;
 pub mod patterns;
 pub mod races;
+pub mod settlement;
 pub mod shared_account;
 pub mod stateful;
 pub mod trading;

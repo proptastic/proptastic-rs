@@ -33,11 +33,16 @@ This is the Rust edition of proptastic, held to the same contract as the
 [Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
 same `proptastic` command to run, search and explain your properties.
 
-Integers of any size, `num_bigint::BigInt`, are drawn by `big_integers()` and by type behind the
-`num-bigint` feature:
+Another crate's types are drawn behind a feature named after that crate, so you build only what
+you use:
+
+| Feature      | Draws                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| `uuid`       | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7                |
+| `num-bigint` | `big_integers()` and `any::<BigInt>()`: integers of any size           |
 
 ```sh
-cargo add proptastic --dev --features num-bigint
+cargo add proptastic --dev --features uuid
 ```
 
 - [Documentation](https://docs.proptastic.io/)

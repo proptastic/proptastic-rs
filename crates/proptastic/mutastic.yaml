@@ -1,6 +1,6 @@
-# mutastic's say over proptastic's mutants (the ignores and the baseline are in .mutastic/).
-# Every feature is built, so code behind one, `num-bigint`'s `big_integers()`, is mutated and
-# tested as the rest is, and `just test` tests it.
+# mutastic builds what Cargo builds by default, so code behind a feature would be left out of every
+# run, as not built here. Each run builds the library with every feature, so the code behind one is
+# mutated and judged by its tests as the rest is.
 build:
   args:
     - --all-features
