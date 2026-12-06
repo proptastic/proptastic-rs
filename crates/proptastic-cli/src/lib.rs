@@ -38,6 +38,7 @@ pub use proptastic_files::folder;
 pub use declared::Proptastic;
 use failure::{Code, Failure};
 use line::{Asked, Line};
+use project::Routed;
 
 /// What the command prints, and the status it exits with.
 #[derive(Debug, PartialEq, Eq)]
@@ -135,8 +136,7 @@ fn command(
 ) -> Result<Answer, (Failure, Option<&'static str>)> {
     checked(line, environment).map_err(|failure| (failure, None))?;
     let words = project::words(line).map_err(|failure| (failure, None))?;
-    let project = project::find(&words.dir, line.value("edition"), args)
-        .map_err(|failure| (failure, None))?;
+    let project = java_project(line, &words, args, environment)?;
     let format = format_asked(args, environment).unwrap_or(if environment.terminal {
         "full"
     } else {
@@ -190,6 +190,25 @@ fn command(
         ))),
     };
     answered.map_err(|failure| (failure, Some("java")))
+}
+
+/// The Java project `words` name, routed by its build files. A Rust project that has proptastic
+/// isn't run on cargo yet, and is refused with the command that runs its properties meanwhile.
+fn java_project(
+    line: &Line,
+    words: &project::Words,
+    args: &[String],
+    environment: &Environment,
+) -> Result<project::Project, (Failure, Option<&'static str>)> {
+    let edition = line.value("edition");
+    let path = environment.get("PATH");
+    match project::find(&words.dir, edition, args, path).map_err(|failure| (failure, None))? {
+        Routed::Java(project) => Ok(project),
+        Routed::Rust(workspace) => Err((
+            project::not_run_yet(&workspace, line.command.name),
+            Some("rust"),
+        )),
+    }
 }
 
 /// Whether proptastic's own answer is in colour (decision 22): as `--color` or `PROPTASTIC_COLOR`

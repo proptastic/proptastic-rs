@@ -7,6 +7,8 @@
 //! - [`gradle`]: Gradle, `./gradlew test --rerun`, a property by `--tests 'Class.method'`.
 //! - [`maven`]: Maven, `./mvnw test`, properties by `-Dtest='Class#method+method,Other#method'`;
 //!   `verify` and `-Dit.test` for Failsafe's.
+//! - [`cargo`]: Cargo, so far how the CLI routes a Rust project: the workspace's root, its target
+//!   directory, and whether the library is in its dependency graph, from `cargo metadata`.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
@@ -15,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::{self, Property};
 
+pub mod cargo;
 pub mod gradle;
 pub mod maven;
 pub mod process;
