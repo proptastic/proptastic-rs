@@ -1,25 +1,37 @@
 use super::*;
 
-/// A package `bank` in a workspace at a fresh directory, with a library when `library` says.
-fn package(name: &str, library: bool) -> PathBuf {
+/// A package `name`, for the test `case`, in a workspace at a fresh directory, `crates/<name>`,
+/// with each of `files`, a path and its text.
+fn package(case: &str, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root =
-        std::env::temp_dir().join(format!("proptastic-binary-{name}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("proptastic-binary-{case}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let dir = root.join("crates/bank");
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    if library {
-        std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    let dir = root.join("crates").join(name);
+    for (file, text) in files {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
     dir
 }
 
-fn under_cargo(dir: &Path, binary: &str) -> Seen {
+/// What a test binary of `package`, in `dir`, built by cargo as `binary`, sees.
+fn under_cargo(package: &str, dir: &Path, binary: &str) -> Seen {
     Seen {
         nextest: None,
-        package: Some("bank".into()),
+        package: Some(package.into()),
         manifest_dir: Some(dir.to_path_buf()),
         binary: Some(dir.join("../../target/debug/deps").join(binary)),
     }
+}
+
+/// The binary id a property called from `file` has in the test binary `binary` of `package`.
+fn id_in(package: &str, dir: &Path, binary: &str, file: &str) -> Option<String> {
+    binary_id(&under_cargo(package, dir, binary), file)
+}
+
+fn remove(dir: &Path) {
+    std::fs::remove_dir_all(dir.join("../..")).unwrap();
 }
 
 #[test]
@@ -41,120 +53,248 @@ fn without_a_package_there_is_none() {
 }
 
 #[test]
-fn each_target_s_place_names_its_binary() {
-    let dir = package("places", true);
-    let seen = under_cargo(&dir, "bank-0123456789abcdef");
-    for (file, id) in [
-        ("crates/bank/tests/transfers.rs", "bank::transfers"),
-        ("crates/bank/tests/ledger/checks.rs", "bank::ledger"),
-        ("crates/bank/tests/ledger/deep/more.rs", "bank::ledger"),
-        (
-            "crates/bank/examples/statement.rs",
-            "bank::example/statement",
-        ),
-        ("crates/bank/examples/big/main.rs", "bank::example/big"),
-        ("crates/bank/benches/interest.rs", "bank::bench/interest"),
-        ("crates/bank/src/bin/teller.rs", "bank::bin/teller"),
-        (
-            "crates/bank/src/bin/night-audit/main.rs",
-            "bank::bin/night-audit",
-        ),
-        ("crates/bank/src/main.rs", "bank::bin/bank"),
-        ("crates/bank/src/lib.rs", "bank"),
-        ("crates/bank/src/tests/accounts.rs", "bank"),
-        ("crates/bank/src/account.rs", "bank"),
+fn each_target_s_test_binary_names_it_as_nextest_does() {
+    let dir = package(
+        "targets",
+        "bank",
+        &[
+            ("Cargo.toml", "[package]\nname = \"bank\"\n"),
+            ("src/lib.rs", ""),
+            ("tests/transfers.rs", ""),
+            ("tests/ledger/main.rs", ""),
+            ("tests/notes.txt", ""),
+            ("examples/statement.rs", ""),
+            ("examples/big/main.rs", ""),
+            ("benches/interest.rs", ""),
+            ("src/bin/teller.rs", ""),
+            ("src/bin/night-audit/main.rs", ""),
+        ],
+    );
+    for (binary, id) in [
+        ("bank-0123456789abcdef", "bank"),
+        ("transfers-0123456789abcdef", "bank::transfers"),
+        ("ledger-0123456789abcdef", "bank::ledger"),
+        ("statement-0123456789abcdef", "bank::example/statement"),
+        ("big-0123456789abcdef", "bank::example/big"),
+        ("interest-0123456789abcdef", "bank::bench/interest"),
+        ("teller-0123456789abcdef", "bank::bin/teller"),
+        ("night_audit-0123456789abcdef", "bank::bin/night-audit"),
     ] {
-        assert_eq!(binary_id(&seen, file).as_deref(), Some(id), "{file}");
+        let file = "crates/bank/src/account.rs";
+        assert_eq!(
+            id_in("bank", &dir, binary, file).as_deref(),
+            Some(id),
+            "{binary}"
+        );
     }
-    std::fs::remove_dir_all(dir.join("../..")).unwrap();
+    remove(&dir);
 }
 
 #[test]
-fn a_whole_path_is_read_within_the_package() {
-    let dir = package("whole", true);
-    let seen = under_cargo(&dir, "bank-0123456789abcdef");
-    let file = dir.join("tests/transfers.rs");
-    assert_eq!(
-        binary_id(&seen, file.to_str().unwrap()).as_deref(),
-        Some("bank::transfers")
+fn a_test_at_a_path_of_its_own_is_named_by_its_table_wherever_the_property_is() {
+    let dir = package(
+        "own-path",
+        "time",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"time\"\n\n[lib]\nbench = false\n\n[[test]] # the one binary\n\
+                 name = \"tests\"\npath = \"tests/integration/main.rs\"\n\n[[test]]\n\
+                 name = \"date-parsing\"\npath = \"checks/parsing.rs\"\n",
+            ),
+            ("src/lib.rs", ""),
+            ("tests/integration/main.rs", "mod properties;\n"),
+            ("tests/integration/properties.rs", ""),
+            ("checks/parsing.rs", ""),
+        ],
     );
-    std::fs::remove_dir_all(dir.join("../..")).unwrap();
+    for file in [
+        "crates/time/tests/integration/properties.rs",
+        "crates/time/tests/integration/main.rs",
+    ] {
+        let id = id_in("time", &dir, "tests-0123456789abcdef", file);
+        assert_eq!(id.as_deref(), Some("time::tests"), "{file}");
+    }
+    let dashed = id_in(
+        "time",
+        &dir,
+        "date_parsing-0123456789abcdef",
+        "checks/parsing.rs",
+    );
+    assert_eq!(dashed.as_deref(), Some("time::date-parsing"));
+    let library = id_in(
+        "time",
+        &dir,
+        "time-0123456789abcdef",
+        "crates/time/src/lib.rs",
+    );
+    assert_eq!(library.as_deref(), Some("time"));
+    remove(&dir);
 }
 
 #[test]
-fn a_package_alone_in_its_workspace_starts_the_path() {
-    let dir = package("alone", true);
-    let seen = under_cargo(&dir, "bank-0123456789abcdef");
-    assert_eq!(
-        binary_id(&seen, "tests/transfers.rs").as_deref(),
-        Some("bank::transfers")
+fn a_binary_named_as_its_library_owns_the_modules_its_root_declares() {
+    let dir = package(
+        "alike",
+        "hexyl",
+        &[
+            ("Cargo.toml", "[package]\nname = \"hexyl\"\n"),
+            ("src/lib.rs", "mod colors;\n"),
+            ("src/colors.rs", ""),
+            ("src/main.rs", "#[cfg(test)]\nmod tests;\nfn main() {}\n"),
+            ("src/tests.rs", "mod properties;\n"),
+            ("src/tests/properties.rs", ""),
+        ],
     );
-    assert_eq!(binary_id(&seen, "src/tests/x.rs").as_deref(), Some("bank"));
-    std::fs::remove_dir_all(dir.join("../..")).unwrap();
+    let binary = "hexyl-0123456789abcdef";
+    for (file, id) in [
+        ("crates/hexyl/src/main.rs", "hexyl::bin/hexyl"),
+        ("crates/hexyl/src/tests.rs", "hexyl::bin/hexyl"),
+        ("crates/hexyl/src/tests/properties.rs", "hexyl::bin/hexyl"),
+        ("crates/hexyl/src/lib.rs", "hexyl"),
+        ("crates/hexyl/src/colors.rs", "hexyl"),
+    ] {
+        assert_eq!(
+            id_in("hexyl", &dir, binary, file).as_deref(),
+            Some(id),
+            "{file}"
+        );
+    }
+    let whole = dir.join("src/tests.rs").display().to_string();
+    assert_eq!(
+        id_in("hexyl", &dir, binary, &whole).as_deref(),
+        Some("hexyl::bin/hexyl")
+    );
+    remove(&dir);
 }
 
 #[test]
-fn a_package_inside_a_tests_directory_is_found_by_its_own_directory() {
-    let seen = Seen {
-        package: Some("bank".into()),
-        manifest_dir: Some(PathBuf::from("/ws/tests/fixtures/bank")),
-        ..Seen::default()
-    };
-    assert_eq!(
-        binary_id(&seen, "tests/fixtures/bank/tests/transfers.rs").as_deref(),
-        Some("bank::transfers")
+fn a_package_s_own_binary_is_spelled_as_cargo_toml_spells_the_package() {
+    let dir = package(
+        "own",
+        "night-bank",
+        &[
+            ("Cargo.toml", "[package]\nname = \"night-bank\"\n"),
+            ("src/main.rs", "mod account;\n"),
+            ("src/account.rs", ""),
+        ],
     );
+    let id = id_in(
+        "night-bank",
+        &dir,
+        "night_bank-0123456789abcdef",
+        "crates/night-bank/src/account.rs",
+    );
+    assert_eq!(id.as_deref(), Some("night-bank::bin/night-bank"));
+    remove(&dir);
 }
 
 #[test]
-fn without_the_package_s_directory_the_first_place_for_targets_starts_it() {
-    let seen = Seen {
-        package: Some("bank".into()),
-        ..Seen::default()
-    };
-    assert_eq!(
-        binary_id(&seen, "crates/bank/tests/src/x.rs").as_deref(),
-        Some("bank::src")
+fn a_binary_no_target_is_named_for_is_the_library_s() {
+    let dir = package(
+        "unnamed",
+        "bank",
+        &[
+            ("Cargo.toml", "[package]\nname = \"bank\"\n"),
+            ("src/lib.rs", ""),
+        ],
     );
-}
-
-#[test]
-fn without_a_library_a_module_is_the_test_binary_s() {
-    let dir = package("binary", false);
-    let own = under_cargo(&dir, "bank-0123456789abcdef");
-    assert_eq!(
-        binary_id(&own, "crates/bank/src/account.rs").as_deref(),
-        Some("bank::bin/bank")
-    );
-    let other = under_cargo(&dir, "night_audit-0123456789abcdef");
-    assert_eq!(
-        binary_id(&other, "crates/bank/src/audit.rs").as_deref(),
-        Some("bank::bin/night_audit")
-    );
-    let unknown = Seen {
+    let doctest = id_in("bank", &dir, "rust_out", "crates/bank/src/lib.rs");
+    assert_eq!(doctest.as_deref(), Some("bank"));
+    let unseen = Seen {
         binary: None,
-        ..under_cargo(&dir, "")
+        ..under_cargo("bank", &dir, "")
+    };
+    assert_eq!(binary_id(&unseen, "src/lib.rs").as_deref(), Some("bank"));
+    let nowhere = Seen {
+        manifest_dir: None,
+        ..under_cargo("bank", &dir, "transfers-0123456789abcdef")
     };
     assert_eq!(
-        binary_id(&unknown, "crates/bank/src/audit.rs").as_deref(),
+        binary_id(&nowhere, "tests/transfers.rs").as_deref(),
         Some("bank")
     );
-    std::fs::remove_dir_all(dir.join("../..")).unwrap();
+    remove(&dir);
 }
 
 #[test]
-fn a_package_with_a_dash_names_its_own_binary_as_cargo_toml_spells_it() {
-    let seen = Seen {
-        package: Some("night-bank".into()),
-        manifest_dir: None,
-        binary: Some(PathBuf::from(
-            "target/debug/deps/night_bank-0123456789abcdef",
-        )),
-        nextest: None,
-    };
+fn a_file_s_path_is_read_within_its_package() {
+    for (file, dir, within) in [
+        (
+            "crates/bank/src/tests.rs",
+            "/ws/crates/bank",
+            "src/tests.rs",
+        ),
+        (
+            "/ws/crates/bank/src/tests.rs",
+            "/ws/crates/bank",
+            "src/tests.rs",
+        ),
+        ("src/tests.rs", "/ws", "src/tests.rs"),
+        (
+            "tests/fixtures/bank/src/tests.rs",
+            "/ws/tests/fixtures/bank",
+            "src/tests.rs",
+        ),
+        ("other/x.rs", "/ws/bank", "other/x.rs"),
+    ] {
+        assert_eq!(
+            in_package(Path::new(file), Path::new(dir)),
+            PathBuf::from(within),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn a_package_s_targets_are_its_tables_then_its_layout_at_roots_no_table_has() {
+    let dir = package(
+        "tables",
+        "vault",
+        &[
+            ("src/lib.rs", ""),
+            ("src/main.rs", ""),
+            ("src/bin/audit.rs", ""),
+            ("src/bin/night/main.rs", ""),
+            ("src/bin/empty/notes.md", ""),
+            ("tests/flows.rs", ""),
+        ],
+    );
+    let manifest = "[package]\nname = \"vault\"\n[lib]\nname = \"vault_core\"\n\
+                    [[bin]]\nname = \"night\"\n[[bin]]\nname = \"vault\"\n[[bin]]\n\
+                    name = \"gone\"\n[[test]]\npath = \"tests/nameless.rs\"\n\
+                    [dependencies]\nname = \"no\"\n";
+    let targets: Vec<(Kind, String, String)> = targets::targets(&dir, "vault", manifest)
+        .into_iter()
+        .map(|t| (t.kind, t.name, t.root.display().to_string()))
+        .collect();
+    let target = |kind, name: &str, root: &str| (kind, name.to_string(), root.to_string());
     assert_eq!(
-        binary_id(&seen, "src/account.rs").as_deref(),
-        Some("night-bank::bin/night-bank")
+        targets,
+        [
+            target(Kind::Lib, "vault_core", "src/lib.rs"),
+            target(Kind::Bin, "night", "src/bin/night/main.rs"),
+            target(Kind::Bin, "vault", "src/main.rs"),
+            target(Kind::Bin, "gone", "src/bin/gone.rs"),
+            target(Kind::Bin, "audit", "src/bin/audit.rs"),
+            target(Kind::Test, "flows", "tests/flows.rs"),
+        ]
+    );
+    remove(&dir);
+}
+
+#[test]
+fn each_kind_of_target_s_crate_name_and_binary_id() {
+    let target = |kind, name: &str| Target {
+        kind,
+        name: name.into(),
+        root: PathBuf::new(),
+    };
+    assert_eq!(target(Kind::Lib, "vault-core").crate_name(), "vault_core");
+    assert_eq!(target(Kind::Lib, "vault_core").binary_id("vault"), "vault");
+    assert_eq!(
+        target(Kind::Bench, "speed").binary_id("vault"),
+        "vault::bench/speed"
     );
 }
 
@@ -172,17 +312,6 @@ fn only_cargo_s_hash_is_taken_off_a_binary_s_name() {
     ] {
         assert_eq!(unhashed(Path::new(binary)), name, "{binary}");
     }
-}
-
-#[test]
-fn a_file_with_no_target_s_name_is_the_package_s() {
-    let seen = Seen {
-        package: Some("bank".into()),
-        ..Seen::default()
-    };
-    assert_eq!(binary_id(&seen, "tests").as_deref(), Some("bank"));
-    assert_eq!(target_named(&[]), None);
-    assert_eq!(target_named(&["notes.txt"]), None);
 }
 
 #[test]
@@ -214,7 +343,7 @@ fn a_blank_variable_counts_as_not_set() {
 
 #[test]
 fn without_cargo_s_package_name_it_is_read_from_cargo_toml() {
-    let dir = package("manifest", true);
+    let dir = package("manifest", "bank", &[("src/lib.rs", "")]);
     std::fs::write(
         dir.join("Cargo.toml"),
         "[package]\nname = \"bank\"\nversion = \"0.1.0\"\n",

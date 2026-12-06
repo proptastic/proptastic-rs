@@ -334,7 +334,9 @@ rev here.
   (`path::name`), after its test binary's id and a space (decision 116), or the property's own
   `.id(…)` where there's none; `at` from `for_all`'s `#[track_caller]` (E2).
 - `binary`: the test binary's id as nextest names it, `bank::transfers`: `NEXTEST_BINARY_ID`, else
-  worked out from `CARGO_PKG_NAME` and the file `for_all` was called from, by cargo's layout.
+  `CARGO_PKG_NAME` and the test binary's own name, matched with the package's targets from its
+  `Cargo.toml` and cargo's layout; the file `for_all` was called from tells a binary from a library
+  of one name, by the `mod` lines `proptastic_files::modules` follows (decision 125).
 - `settings`: every `PROPTASTIC_*` variable the contract lists, read and checked as each property
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
@@ -420,6 +422,9 @@ file beside the old one and moves it into place, so a reader never sees half of 
   data. The table is written from Unicode's `DerivedGeneralCategory.txt`, kept in `unicode/`, by
   `BLESS=1 cargo test -p proptastic-files escaping`, and the tests hold it to that file and the
   contract's `escaping`.
+- `modules`: the source files a Rust crate's root reaches through its `mod` lines and their
+  `#[path]`, read a line at a time: the library tells a binary's unit tests from its library's of
+  one name by it, and the CLI which test binary a changed source is built into (decision 125).
 - `name`: the name of every file and folder named after a property, an event's, a
   counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
   (decision 90): safe on every system, and no other property's.
