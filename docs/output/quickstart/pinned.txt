@@ -1,0 +1,8 @@
+assertion `left == right` failed
+  left: 2
+ right: 1
+
+sort_keeps_size failed on example 1 of 1
+  counterexample: [0, 0]
+       failed at: docs/quickstart/tests/sort.rs:31:25
+           saved: target/proptastic/events/sort__sort_pinned__sort_keeps_size-4753d6b3.json

@@ -1,0 +1,16 @@
+{
+  "outputs": {
+    "quickstart/first": "assertion `left == right` failed\n  left: 2\n right: 1\n\nsort_keeps_size failed after 2 tries (seed 0x5eed)\n  shrunk counterexample: [0, 0]\n                 pin it: .example(vec![0_i32, 0_i32])\n              failed at: docs/quickstart/tests/sort.rs:16:30\n                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p sort --test sort -- --exact sort_keeps_size\n                  saved: target/proptastic/events/sort__sort_sort_keeps_size-c0ec26e2.json\n",
+    "quickstart/pinned": "assertion `left == right` failed\n  left: 2\n right: 1\n\nsort_keeps_size failed on example 1 of 1\n  counterexample: [0, 0]\n       failed at: docs/quickstart/tests/sort.rs:31:25\n           saved: target/proptastic/events/sort__sort_pinned__sort_keeps_size-4753d6b3.json\n"
+  },
+  "snippets": {
+    "an-example-test": "#[test]\nfn a_transfer_of_100_keeps_the_total() {\n    let mut bank = BankWithAFee::new();\n    bank.open(\"alice\", 1000);\n    bank.open(\"bob\", 0);\n\n    bank.transfer(\"alice\", \"bob\", 100);\n\n    assert_eq!(bank.total(), 1000);\n}\n",
+    "quickstart-pinned": "#[test]\nfn sort_keeps_size() {\n    let ints = lists(integers::<i32>());\n    for_all(ints)\n        .example(vec![0_i32, 0_i32]) // the input proptastic found\n        .check(|xs| assert_eq!(xs.len(), sort(&xs).len()));\n}\n",
+    "quickstart-property": "#[test]\nfn sort_keeps_size() {\n    let ints = lists(integers::<i32>());\n    for_all(ints).check(|xs| assert_eq!(xs.len(), sort(&xs).len()));\n}\n",
+    "quickstart-sort": "use std::collections::BTreeSet;\n\n/// The numbers, smallest first.\npub fn sort(numbers: &[i32]) -> Vec<i32> {\n    let set: BTreeSet<i32> = numbers.iter().copied().collect();\n    set.into_iter().collect()\n}\n",
+    "quickstart-sort-fixed": "/// The numbers, smallest first.\npub fn sort(numbers: &[i32]) -> Vec<i32> {\n    let mut sorted = numbers.to_vec();\n    sorted.sort();\n    sorted\n}\n",
+    "quickstart-test": "use proptastic::{for_all, integers, lists};\nuse sort::sort;\n\n#[test]\nfn sorts_three_numbers() {\n    assert_eq!(sort(&[3, 1, 2]), [1, 2, 3]);\n}\n",
+    "sort-keeps-size": "#[test]\nfn sort_keeps_size() {\n    for_all(lists(integers::<i32>()))\n        .example(vec![0, 0])\n        .check(|xs| assert_eq!(xs.len(), sort(&xs).len()));\n}\n",
+    "transfer-with-a-fee": "pub fn transfer(&mut self, from: &str, to: &str, amount: i64) {\n    let charged = amount + amount / 100;\n    if self.balance(from) >= charged {\n        *self.balances.entry(from.to_string()).or_default() -= charged;\n        *self.balances.entry(to.to_string()).or_default() += amount;\n        let fee = (amount as f64 / 100.0).round() as i64;\n        *self.balances.entry(\"fees\".to_string()).or_default() += fee;\n    }\n}\n"
+  }
+}
