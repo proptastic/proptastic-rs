@@ -22,7 +22,10 @@ proptastic-macros = { path = "../proptastic-macros" }
 [dev-dependencies]
 # What the library writes is held to the contract's schemas, as the readers are.
 jsonschema = { version = "0.30", default-features = false }
+# The contract test's masks for the conformance scenarios, and the pinned schemas' hashes.
+regex = "1"
 serde_json = "1"
+sha2 = "0.10"
 
 [lints]
 workspace = true
