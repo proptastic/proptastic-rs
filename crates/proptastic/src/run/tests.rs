@@ -74,6 +74,9 @@ fn checked(
     (seen, ended)
 }
 
+/// Where `checked`'s check fails: its `assert!`.
+const CHECKED_AT: u32 = 72;
+
 fn event(dir: &Path) -> Event {
     events::read(&dir.join("out"), &id()).unwrap().unwrap()
 }
@@ -218,11 +221,35 @@ fn a_failure_saves_its_input_with_an_id_and_writes_its_event() {
     let message = format!("digit {digit}");
     assert_eq!(failed.assertion.as_deref(), Some(message.as_str()));
     assert_eq!(failure, format!("{message}\n\n{}", failed.rendered));
-    assert!(
-        failed.rendered.ends_with("(seed 0x1)"),
-        "{}",
-        failed.rendered
+    let events = events::file(&dir.join("out"), &self::id());
+    assert_eq!(
+        failed.rendered,
+        format!(
+            "{name} failed after {} (seed 0x1)\n  counterexample: {digit}\n          pin it: \
+             .example({digit}_u64)\n       failed at: {}:{CHECKED_AT}:9\n           saved: {}",
+            counted(tries, "try", "tries"),
+            file!(),
+            events.display(),
+            name = std::thread::current()
+                .name()
+                .unwrap()
+                .rsplit("::")
+                .next()
+                .unwrap(),
+        )
     );
+    assert_eq!(failed.counterexample.text, digit.to_string());
+    let value = events::Drawn {
+        name: None,
+        text: digit.to_string(),
+    };
+    assert_eq!(failed.counterexample.values, [value]);
+    assert_eq!(failed.pin, Some(format!(".example({digit}_u64)")));
+    let at = manifest::At {
+        path: file!().into(),
+        line: CHECKED_AT,
+    };
+    assert_eq!(failed.location, Some(at));
     assert_eq!(failed.statistics, Some(BTreeMap::new()));
     assert!(failed.duration_ms.is_some());
     // Not recorded unless asked.
@@ -238,9 +265,9 @@ fn the_saved_counterexample_runs_first_then_goes_once_it_passes() {
     let id = failed(&dir).id;
     let (again, ended) = checked(&dir, &[], |digit| digit >= 3);
     assert_eq!(again, [digit]);
-    assert!(ended.unwrap_err().ends_with(
-        "the_saved_counterexample_runs_first_then_goes_once_it_passes failed on its saved \
-         counterexample (seed 0x1)"
+    assert!(ended.unwrap_err().contains(
+        "\n\nthe_saved_counterexample_runs_first_then_goes_once_it_passes failed on its saved \
+         counterexample (seed 0x1)\n  counterexample: "
     ));
     let failed = failed(&dir);
     assert_eq!((failed.id, failed.tries), (id, Some(0)));
@@ -271,6 +298,7 @@ fn with_replay_off_nothing_is_replayed_or_saved_but_the_id_is_said() {
 fn a_failing_example_writes_its_event_and_saves_nothing() {
     let dir = scratch();
     let property = for_all(Digits).example(1).example(4).via("issue 12");
+    let line = line!() + 1;
     let ended = property.run(settings(&dir, &[]), |digit| assert_ne!(digit, 4, "four"));
     let failure = ended.unwrap_err();
     let failed = failed(&dir);
@@ -278,11 +306,20 @@ fn a_failing_example_writes_its_event_and_saves_nothing() {
     assert_eq!((failed.id, failed.tries), (None, None));
     let message = failure.split("\n\n").next().unwrap();
     assert_eq!(failed.assertion.as_deref(), Some(message));
+    let events = events::file(&dir.join("out"), &id());
     assert!(
-        failed
-            .rendered
-            .ends_with("failed on example 2 of 2 (via \"issue 12\")")
+        failed.rendered.ends_with(&format!(
+            "failed on example 2 of 2 (via \"issue 12\")\n  counterexample: 4\n       failed at: \
+             {}:{}:59\n           saved: {}",
+            file!(),
+            line,
+            events.display()
+        )),
+        "{}",
+        failed.rendered
     );
+    assert_eq!(failed.counterexample.text, "4");
+    assert_eq!((failed.pin, failed.location.unwrap().line), (None, line));
     assert_eq!(saved(&dir), None);
     // As in Java, a property that fails on an example isn't recorded in the manifest.
     assert!(manifest::read(&dir.join("out")).unwrap().is_none());
@@ -379,7 +416,7 @@ fn an_entry_that_fails_is_said_to_be_from_the_corpus() {
     assert!(
         ended
             .unwrap_err()
-            .ends_with("failed after 1 try (seed 0x1)")
+            .contains("failed after 1 try (seed 0x1)\n  counterexample: 7\n")
     );
     let failed = failed(&dir);
     assert_eq!((failed.from_corpus, failed.tries), (Some(true), Some(1)));
@@ -394,6 +431,7 @@ fn a_recorded_failure_is_added_to_the_corpus() {
     assert_eq!(found.len(), 1);
     let digit = seen[seen.len() - 1];
     assert_eq!(found[0].choices.text(), format!("{digit}/9"));
+    assert_eq!(found[0].input, digit.to_string());
     assert!(!found[0].stale_under(&corpus::fingerprint(&digits_shape())));
     // A saved counterexample failing again isn't added again.
     std::fs::remove_file(kept(&dir).join(format!("{}.txt", found[0].hash))).unwrap();
@@ -542,4 +580,44 @@ fn the_profiles_are_written_as_the_files_say_them() {
     assert_eq!(profile(Profile::Local), manifest::Profile::Local);
     assert_eq!(profile(Profile::Pr), manifest::Profile::Pr);
     assert_eq!(profile(Profile::Nightly), manifest::Profile::Nightly);
+}
+
+/// Digits that draw once: drawn again, they panic, as a domain that keeps its own state might.
+struct DrawsOnce(std::cell::Cell<bool>);
+
+impl Domain<u64> for DrawsOnce {
+    fn draw(&self, source: &mut Source) -> u64 {
+        assert!(!self.0.replace(true), "drawn again");
+        source.choice(9)
+    }
+}
+
+#[test]
+fn an_input_that_won_t_draw_again_is_shown_as_its_choices() {
+    let dir = scratch();
+    let property = for_all(DrawsOnce(std::cell::Cell::new(false))).seed(1);
+    let failure = property
+        .run(settings(&dir, &[]), |digit| assert!(digit > 9, "small"))
+        .unwrap_err();
+    let choices = saved(&dir).unwrap().choices.text().to_string();
+    assert!(
+        failure.contains(&format!(
+            "\n  counterexample: choices {choices}\n          pin it: .seed(0x1)  // no source \
+             form for this input\n"
+        )),
+        "{failure}"
+    );
+    assert_eq!(failed(&dir).pin, None);
+}
+
+#[test]
+fn an_event_that_can_t_be_written_isn_t_said_to_be_saved() {
+    let dir = scratch();
+    std::fs::create_dir_all(&dir).unwrap();
+    // proptastic's directory is a file, so nothing can be written under it.
+    std::fs::write(dir.join("out"), "").unwrap();
+    let (_, ended) = checked(&dir, &[], |digit| digit >= 3);
+    let failure = ended.unwrap_err();
+    assert!(failure.contains("\n       failed at: "), "{failure}");
+    assert!(!failure.contains("saved:"), "{failure}");
 }

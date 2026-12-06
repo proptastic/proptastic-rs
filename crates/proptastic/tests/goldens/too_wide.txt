@@ -1,0 +1,18 @@
+6 longs
+
+too_wide failed after 1 try (seed 0x5eed)
+  counterexample:
+    [2, -1, 3568493694781350262, 1, 3440389868931747872, 4966069120845268669]
+  pin it:
+    .example(vec![
+        2_i64,
+        -1_i64,
+        3568493694781350262_i64,
+        1_i64,
+        3440389868931747872_i64,
+        4966069120845268669_i64,
+    ])
+  failed at:
+    crates/proptastic/tests/report/cases.rs:75:24
+  saved:
+    $DIR/events/cases__too_wide-4eb934f8.json

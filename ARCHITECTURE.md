@@ -14,8 +14,8 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core; domains, shrinking and the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: its place; `#[derive(Arbitrary)]` and `#[step_builder]` later |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files and the failure report; shrinking and the rest as their slices land |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
@@ -118,10 +118,20 @@ rev here.
 - `run`: the run itself: the examples first, uncounted (decision 5); the counterexample the last
   run saved, which fails again or goes; the corpus entries, counted among the tries but in the
   `pr` profile or a replay; then the random tries, each drawn from a stream mixed from the seed and
-  the test function's name (decision 12), a draw an entry already ran skipped; and the failure's
-  text, the assertion's message and the header (decision 13). A failure saves its input, adds it
-  to the corpus when `PROPTASTIC_CORPUS_RECORD` says, and writes its event; a pass writes its own,
+  the test function's name (decision 12), a draw an entry already ran skipped. A failure saves
+  its input, draws it again from its choices to show it, adds it to the corpus as shown when
+  `PROPTASTIC_CORPUS_RECORD` says, and writes its event with its report; a pass writes its own,
   with `howSure` (decision 61).
+- `found`: a failing input as the run hands it to the report, where the search and shrinking meet
+  what a failure says.
+- `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
+  header, then the counterexample, the pin line, `failed at` and `saved` (R6), keys right-aligned
+  on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A closure's
+  parameters can't be named, so values have no draw names (E8).
+- `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
+  source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
+  and a note naming a tuple struct's fields (decision 35); `Form`, a value written out, broken
+  over lines as rustfmt breaks a call when it's too wide.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
@@ -135,8 +145,8 @@ rev here.
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
 - `attempt`: one try, its panic caught and kept quiet by one hook for the process that's quiet
-  only on a thread inside a try (RS1); `assume`'s discard, and `CheckResult`, which lets a check
-  return `()` or a `Result`.
+  only on a thread inside a try (RS1), which notes where it panicked; `assume`'s discard, and
+  `CheckResult`, which lets a check return `()` or a `Result`.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
   `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
   draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,

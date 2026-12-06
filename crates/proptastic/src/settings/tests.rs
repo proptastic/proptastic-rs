@@ -46,6 +46,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         log: None,
         mutant: None,
         corpus_matrix: None,
+        width: 100,
     };
     assert_eq!(settings, defaults);
 }
@@ -109,6 +110,7 @@ fn every_setting_is_read_from_its_variable() {
         ("PROPTASTIC_LOG", "runs.tsv"),
         ("PROPTASTIC_MUTANT", "m855c8e3c"),
         ("PROPTASTIC_CORPUS_MATRIX", "matrix.tsv"),
+        ("COLUMNS", "120"),
     ]);
     let expected = Settings {
         seed: Some(0x5eed),
@@ -134,6 +136,7 @@ fn every_setting_is_read_from_its_variable() {
         log: Some("runs.tsv".into()),
         mutant: Some("m855c8e3c".into()),
         corpus_matrix: Some("matrix.tsv".into()),
+        width: 120,
     };
     assert_eq!(settings, expected);
 }

@@ -1,0 +1,273 @@
+//! What a failure says after the check's own message (decisions 13 to 15, 19 to 21, 30, 35): a
+//! header, then the facts with their keys right-aligned on the colon, as mutastic aligns its
+//! summary, Java's `Report`.
+//!
+//! ```text
+//! sort_keeps_size failed after 2 tries (seed 0x1ba2e4772f7cf8cc)
+//!   shrunk counterexample: [0, 0]
+//!                  pin it: .example(vec![0_i32, 0_i32])
+//!               failed at: tests/sort.rs:19:9
+//!                   saved: target/proptastic/events/sort_keeps_size-1a2b3c4d.json
+//! ```
+//!
+//! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; the pin line,
+//! or the seed's when the input has no source form; `failed at`, where the check panicked; and
+//! `saved`, the event the CLI reads (R6). A pinned example's failure has no pin line. The
+//! counterexample's key is always the longest, so its line keeps the two-space indent mutastic
+//! reads. When a value spans lines, or the counterexample or the pin line passes the width, every
+//! fact stacks, its key on a line and its value four spaces in below, and a value still too wide
+//! breaks as rustfmt breaks a call. A closure's parameters can't be named at run time, so the
+//! values have no draw names (E8): several draws are shown one after another, as Java shows them
+//! when javac kept no names.
+
+use std::path::Path;
+
+use proptastic_files::events::Drawn;
+
+use crate::attempt::Place;
+use crate::form::Form;
+use crate::found::Found;
+use crate::run::counted;
+use crate::source_form::SourceForm;
+
+/// The width a line may reach unless `COLUMNS` says otherwise.
+pub(crate) const WIDTH_BY_DEFAULT: usize = 100;
+
+/// The narrowest width `COLUMNS` can set.
+pub(crate) const NARROWEST: usize = 40;
+
+/// The facts that are for copying, whose length alone never stacks the block.
+const COPIED: [&str; 3] = ["failed at", "rerun", "saved"];
+
+/// What a flaky failure warns, on its `!` lines.
+const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
+                     the input:\ntime, shared state, threads or iteration order. A pinned example \
+                     will be flaky too.";
+
+/// One fact: its key, its value, and a note shown after it as a comment, or empty. The note is for
+/// reading, not pasting, so only the value decides whether the block stacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fact {
+    pub key: &'static str,
+    pub value: String,
+    pub note: String,
+}
+
+impl Fact {
+    fn new(key: &'static str, value: String) -> Self {
+        Self {
+            key,
+            value,
+            note: String::new(),
+        }
+    }
+}
+
+/// The input as a failure shows it: each draw for people, the whole as source, and the types in it
+/// whose source doesn't name their fields.
+pub(crate) struct Shown {
+    draws: Vec<Form>,
+    source: Option<Form>,
+    unnamed: Vec<String>,
+}
+
+impl Shown {
+    /// `value`, drawn from `several` draws when its domain is a tuple of them.
+    pub(crate) fn of<T: SourceForm>(value: &T, several: bool) -> Self {
+        let draws = if several {
+            value.draws()
+        } else {
+            vec![value as &dyn SourceForm]
+        };
+        let mut unnamed = Vec::new();
+        value.unnamed(&mut unnamed);
+        Self {
+            draws: draws.iter().map(|draw| draw.shown()).collect(),
+            source: value.source_form(),
+            unnamed,
+        }
+    }
+
+    /// An input that couldn't be drawn again from its `choices`: shown as them, with no source.
+    pub(crate) fn undrawn(choices: &str) -> Self {
+        Self {
+            draws: vec![Form::text(format!("choices {choices}"))],
+            source: None,
+            unnamed: Vec::new(),
+        }
+    }
+
+    /// The draws one after another, `[0, 0], 7`, broken over lines when they pass `width`: then
+    /// each draw takes a line of its own.
+    pub(crate) fn text(&self, width: usize) -> String {
+        let parts: Vec<String> = self
+            .draws
+            .iter()
+            .map(|draw| draw.render(0, 0, width))
+            .collect();
+        let flat = parts.join(", ");
+        if flat.chars().count() <= width && !flat.contains('\n') {
+            flat
+        } else {
+            parts.join(",\n")
+        }
+    }
+
+    /// The pin line, `.example(vec![0_i32, 0_i32])`, broken over lines when it passes `width`;
+    /// none when the input has no source form.
+    pub(crate) fn pin(&self, width: usize) -> Option<String> {
+        let source = self.source.clone()?;
+        Some(Form::call(".example(", vec![source], ")").render(0, 0, width))
+    }
+
+    /// Each draw as the event lists it, with no name: a closure's can't be read (E8).
+    pub(crate) fn values(&self) -> Vec<Drawn> {
+        self.draws
+            .iter()
+            .map(|draw| Drawn {
+                name: None,
+                text: draw.flat(),
+            })
+            .collect()
+    }
+
+    /// The comment naming the fields of each type whose source doesn't, `Point(i64, i64)`.
+    fn note(&self) -> String {
+        self.unnamed.join(", ")
+    }
+}
+
+/// A failure's report: its header, what it says under it, its `!` warnings, and the check's own
+/// message, which goes first.
+pub(crate) struct Report<'a> {
+    pub header: String,
+    pub said: Said<'a>,
+    pub warnings: Vec<&'static str>,
+    pub message: &'a str,
+}
+
+impl Report<'_> {
+    /// The block under the check's message, `saved` naming the event's file when it was written.
+    pub(crate) fn block(&self, saved: Option<&Path>, width: usize) -> String {
+        let facts = self.said.facts(saved, width);
+        block(&self.header, &facts, &self.warnings, width)
+    }
+}
+
+/// What a failure says under its header.
+pub(crate) struct Said<'a> {
+    pub shown: &'a Shown,
+    /// Whether shrinking made the input smaller.
+    pub shrunk: bool,
+    /// The seed the pin line falls back to when the input has no source form; none for a pinned
+    /// example, which has no pin line.
+    pub seed: Option<u64>,
+    pub at: Option<&'a Place>,
+}
+
+impl Said<'_> {
+    /// The facts, `saved` naming the event's file when it was written, each value broken to fit
+    /// four spaces in from `width`, as it is when the facts stack. A value that doesn't stack them
+    /// is far narrower than that, so it stays flat.
+    pub(crate) fn facts(&self, saved: Option<&Path>, width: usize) -> Vec<Fact> {
+        let width = width - 4;
+        let key = if self.shrunk {
+            "shrunk counterexample"
+        } else {
+            "counterexample"
+        };
+        let mut facts = vec![Fact {
+            note: self.shown.note(),
+            ..Fact::new(key, self.shown.text(width))
+        }];
+        if let Some(seed) = self.seed {
+            let pin = self
+                .shown
+                .pin(width)
+                .unwrap_or_else(|| format!(".seed({seed:#x})  // no source form for this input"));
+            facts.push(Fact::new("pin it", pin));
+        }
+        if let Some(at) = self.at {
+            facts.push(Fact::new("failed at", at.to_string()));
+        }
+        if let Some(saved) = saved {
+            facts.push(Fact::new("saved", saved.display().to_string()));
+        }
+        facts
+    }
+}
+
+/// The width a line may reach before the block stacks: `COLUMNS`, at least 40, else 100.
+pub(crate) fn width(columns: Option<&str>) -> usize {
+    columns
+        .and_then(|columns| columns.trim().parse::<usize>().ok())
+        .map_or(WIDTH_BY_DEFAULT, |columns| columns.max(NARROWEST))
+}
+
+/// The header of a failure on an input the run found: after how many tries, from which seed; or
+/// that it failed once and then passed; or that it was the counterexample the last run saved.
+pub(crate) fn header(name: &str, found: &Found) -> String {
+    let seed = found.seed;
+    if found.flaky {
+        format!(
+            "{name} failed on try {}, then passed when that input ran again (seed {seed:#x})",
+            crate::run::grouped(found.tries)
+        )
+    } else if found.saved {
+        format!("{name} failed on its saved counterexample (seed {seed:#x})")
+    } else {
+        let tries = counted(found.tries, "try", "tries");
+        format!("{name} failed after {tries} (seed {seed:#x})")
+    }
+}
+
+/// The `!` lines a failure ends with.
+pub(crate) fn warnings(found: &Found) -> Vec<&'static str> {
+    if found.flaky { vec![FLAKY] } else { Vec::new() }
+}
+
+/// Whether every fact goes key on one line, value below: when a value spans lines, or a line other
+/// than one for copying would pass the width.
+fn stacks(facts: &[Fact], width: usize) -> bool {
+    let key = longest_key(facts);
+    facts.iter().any(|fact| {
+        fact.value.contains('\n')
+            || (!COPIED.contains(&fact.key) && 2 + key + 2 + fact.value.chars().count() > width)
+    })
+}
+
+fn longest_key(facts: &[Fact]) -> usize {
+    facts.iter().map(|fact| fact.key.len()).max().unwrap_or(0)
+}
+
+/// The header, the facts, then any `!` warnings, which take no part in the alignment.
+pub(crate) fn block(header: &str, facts: &[Fact], warnings: &[&str], width: usize) -> String {
+    let key = longest_key(facts);
+    let stacked = stacks(facts, width);
+    let mut out = header.to_string();
+    for fact in facts {
+        out.push('\n');
+        if stacked {
+            out.push_str(&format!("  {}:", fact.key));
+            for line in fact.value.lines() {
+                out.push_str(&format!("\n    {line}"));
+            }
+            if !fact.note.is_empty() {
+                out.push_str(&format!("\n    // {}", fact.note));
+            }
+        } else {
+            let pad = " ".repeat(key - fact.key.len());
+            out.push_str(&format!("  {pad}{}: {}", fact.key, fact.value));
+            if !fact.note.is_empty() {
+                out.push_str(&format!("  // {}", fact.note));
+            }
+        }
+    }
+    for warning in warnings {
+        out.push_str(&format!("\n  ! {}", warning.replace('\n', "\n    ")));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,7 @@
+call 1234
+
+thousands failed after 1,234 tries (seed 0x5eed)
+  counterexample: 12
+          pin it: .example(12_u8)
+       failed at: crates/proptastic/tests/report/cases.rs:130:13
+           saved: $DIR/events/cases__thousands-b65f0311.json

@@ -74,6 +74,8 @@ pub(crate) struct Settings {
     pub log: Option<PathBuf>,
     pub mutant: Option<String>,
     pub corpus_matrix: Option<PathBuf>,
+    /// How wide a failure's lines may be before its facts stack: `COLUMNS`, else 100.
+    pub width: usize,
 }
 
 impl Settings {
@@ -123,6 +125,7 @@ impl Settings {
             log: said.path("PROPTASTIC_LOG"),
             mutant: said.text("PROPTASTIC_MUTANT"),
             corpus_matrix: said.path("PROPTASTIC_CORPUS_MATRIX"),
+            width: crate::report::width(lookup("COLUMNS").as_deref()),
         })
     }
 

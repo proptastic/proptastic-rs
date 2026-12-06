@@ -41,7 +41,7 @@ fn with_no_corpus_there_are_no_entries_and_nothing_is_kept() {
     assert!(!off.measures());
     let entry = corpus::entry("e", "choices=0/1\n").unwrap();
     off.rekey(&entry);
-    off.add(&Choices::parse("0/1").unwrap());
+    off.add(&Choices::parse("0/1").unwrap(), "0");
     off.measured(&[(&entry, Against::Caught)]);
     assert!(!dir.exists());
 }

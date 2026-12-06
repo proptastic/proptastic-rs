@@ -1,0 +1,14 @@
+overflow
+
+narrow failed after 3 tries (seed 0x5eed)
+  counterexample:
+    3801507141, 4294967295
+  pin it:
+    .example((
+        3801507141_u32,
+        4294967295_u32,
+    ))
+  failed at:
+    crates/proptastic/tests/report/cases.rs:83:25
+  saved:
+    $DIR/events/cases__narrow-2756fab2.json

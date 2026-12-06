@@ -6,8 +6,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use proptastic::{
-    Choices, Domain, Source, at_least, at_most, booleans, doubles, for_all, integers, lists,
-    one_of, sets,
+    Choices, Domain, Source, SourceForm, at_least, at_most, booleans, doubles, for_all, integers,
+    lists, one_of, sets,
 };
 use serde_json::Value;
 
@@ -100,6 +100,7 @@ fn a_property_draws_from_ranges_and_words_alike() {
 
 #[test]
 fn a_property_s_values_are_owned_and_need_no_clone() {
+    #[derive(Debug, SourceForm)]
     struct Opaque(u8);
     for_all(integers::<u8>().map(Opaque))
         .id("no_clone")

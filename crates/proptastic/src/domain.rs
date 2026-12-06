@@ -64,6 +64,13 @@ pub trait Domain<T> {
     fn weight(&self) -> u64 {
         1
     }
+
+    /// Whether this domain is several draws, a tuple of them, whose values a failure shows one
+    /// after another rather than as one tuple.
+    #[doc(hidden)]
+    fn several(&self) -> bool {
+        false
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
@@ -74,6 +81,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
     fn weight(&self) -> u64 {
         (**self).weight()
     }
+
+    fn several(&self) -> bool {
+        (**self).several()
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
@@ -83,6 +94,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn weight(&self) -> u64 {
         (**self).weight()
+    }
+
+    fn several(&self) -> bool {
+        (**self).several()
     }
 }
 
@@ -179,6 +194,10 @@ macro_rules! tuples {
         impl<$($value, $domain: Domain<$value>),+> Domain<($($value,)+)> for Tuple<($($domain,)+)> {
             fn draw(&self, source: &mut Source) -> ($($value,)+) {
                 ($(self.0.$index.draw(source),)+)
+            }
+
+            fn several(&self) -> bool {
+                true
             }
         }
     )*};

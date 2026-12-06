@@ -1,0 +1,8 @@
+assertion `left != right` failed: four
+  left: 4
+ right: 4
+
+pinned_example failed on example 2 of 2 (via "issue 12")
+  counterexample: 4
+       failed at: crates/proptastic/tests/report/cases.rs:94:20
+           saved: $DIR/events/cases__pinned_example-2dd6006c.json

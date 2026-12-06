@@ -1,0 +1,7 @@
+-832417271 is too big
+
+one_draw failed after 3 tries (seed 0x5eed)
+  counterexample: -832417271
+          pin it: .example(-832417271_i32)
+       failed at: crates/proptastic/tests/report/cases.rs:39:20
+           saved: $DIR/events/cases__one_draw-adb71aa5.json
