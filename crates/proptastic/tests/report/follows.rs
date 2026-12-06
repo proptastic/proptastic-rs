@@ -69,3 +69,9 @@ fn unreachable_came_up() {
         .unreachable("leap", "no year drawn is divisible by 4")
         .follows(leap_year(), is_leap);
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn never_came_up_seeded_by_the_setting() {
+    for_all(1..=3_u32).follows(leap_year(), is_leap);
+}

@@ -266,11 +266,14 @@ impl Run {
         let Some(following) = &self.following else {
             return Ok(None);
         };
+        let seed = self.seeding.seed;
+        let rerun = self.rerun_line(seed);
         let again = Again {
-            seed: format!(" (seed {:#x})", self.seeding.seed),
-            rerun: String::new(),
+            seed: format!(" (seed {seed:#x})"),
+            rerun: rerun.map_or_else(String::new, |line| format!("\n  rerun: {line}")),
         };
-        following.floor(&again).map(Some)
+        let followed = following.floor(&again);
+        followed.map(Some).map_err(|failure| self.painted(failure))
     }
 }
 

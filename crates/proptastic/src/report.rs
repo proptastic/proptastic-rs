@@ -12,8 +12,9 @@
 //!
 //! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; `fails for
 //! any`, the draws that fail whatever their value (decision 60); the pin line,
-//! or the seed's when the input has no source form; `failed at`, where the check panicked; and
-//! `saved`, the event the CLI reads (R6). A pinned example's failure has no pin line. The
+//! or the seed's when the input has no source form; `failed at`, where the check panicked; `rerun`,
+//! the command that runs the test again from its seed ([`crate::rerun`]); and `saved`, the event
+//! the CLI reads (R6). A pinned example's failure has no pin line. The
 //! counterexample's key is always the longest, so its line keeps the two-space indent mutastic
 //! reads. When a value spans lines, or the counterexample or the pin line passes the width, every
 //! fact stacks, its key on a line and its value four spaces in below, and a value still too wide
@@ -232,6 +233,8 @@ pub(crate) struct Said<'a> {
     /// example, which has no pin line.
     pub seed: Option<u64>,
     pub at: Option<&'a Place>,
+    /// The rerun line, where the test's command is known and the chain doesn't fix the seed.
+    pub rerun: Option<String>,
 }
 
 impl Said<'_> {
@@ -261,6 +264,9 @@ impl Said<'_> {
         }
         if let Some(at) = self.at {
             facts.push(Fact::new("failed at", at.to_string()));
+        }
+        if let Some(rerun) = &self.rerun {
+            facts.push(Fact::new("rerun", rerun.clone()));
         }
         if let Some(saved) = saved {
             facts.push(Fact::new("saved", saved.display().to_string()));

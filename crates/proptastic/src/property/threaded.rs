@@ -58,7 +58,8 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
     /// prints what it searched and checked, and how sure it is.
     #[track_caller]
     pub fn check(&mut self) {
-        match self.taken().played(Settings::from_env()) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        match self.taken().played(settings) {
             Ok(claim) => println!("{claim}"),
             Err(failure) => panic!("{failure}"),
         }
@@ -69,12 +70,14 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
         let width = settings
             .as_ref()
             .map_or(WIDTH_BY_DEFAULT, |settings| settings.width);
+        let colours = settings.as_ref().is_ok_and(|settings| settings.colours);
         let threads = self.domain.ready()?.wide(width);
         let searched = RefCell::new(Searched::default());
         let random = self.ran(settings, |run| {
             threads.play(run, &mut searched.borrow_mut());
         })?;
-        Ok(threads.claim(&searched.borrow(), random))
+        let claim = threads.claim(&searched.borrow(), random);
+        Ok(crate::colour::painted_if(colours, claim))
     }
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.

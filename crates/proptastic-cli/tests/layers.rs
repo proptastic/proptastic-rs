@@ -2,7 +2,9 @@
 //! crates below it, and nothing reaches up. `proptastic-files` is the bottom, pure parsing that
 //! knows no build tool, no terminal and no source, so it depends on none of the others. The
 //! library, `proptastic` and its macros, sits on `proptastic-files` too, and the CLI's crates never
-//! use it: the CLI reads what the library writes, never its code.
+//! use it: the CLI reads what the library writes, never its code. `proptastic-probes`, the
+//! coverage callbacks the library's search reads, sits below the library and uses nothing: its
+//! wrapper rules are what the CLI's `fuzz` builds by (RH6), so it isn't the library's code.
 //!
 //! This asks Cargo for each member's dependencies and fails on one that names a member in a higher
 //! layer or its own, on a CLI crate that uses the library's, and on a member the layers don't place.
@@ -16,7 +18,7 @@ const LAYERS: &[&[&str]] = &[
     &["proptastic-cli"],
     &["proptastic-hosts", "proptastic-pin"],
     &["proptastic"],
-    &["proptastic-macros"],
+    &["proptastic-macros", "proptastic-probes"],
     &["proptastic-files"],
 ];
 

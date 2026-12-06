@@ -11,6 +11,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use proptastic_files::choices::Choices;
@@ -18,8 +19,10 @@ use proptastic_files::corpus::{Against, Entry};
 use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed, Stamp};
 use proptastic_files::manifest::{self, At, Edition, Seeded};
 
+use crate::agent;
 use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
 use crate::bug::Bug;
+use crate::colour;
 use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
@@ -27,8 +30,10 @@ use crate::following::{Followed, Following};
 use crate::found::Found;
 use crate::health::Health;
 use crate::identity::Identity;
+use crate::log;
 use crate::property::fresh_seed;
-use crate::report::{self, Report, Said, Shown, Shows};
+use crate::report::{self, Fact, Report, Said, Shown, Shows};
+use crate::rerun;
 use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
@@ -80,8 +85,8 @@ impl Seeding {
 }
 
 /// The tries so far: those that passed, corpus entries among them; the corpus entries run; those
-/// an assumption or a domain discarded, and how many each discarded; and the random draws a corpus
-/// entry had already run.
+/// an assumption or a domain discarded, and how many each discarded; the random draws a corpus
+/// entry had already run; and how many entries the corpus had, and how many of them were stale.
 #[derive(Default)]
 struct Count {
     limit: u32,
@@ -90,6 +95,8 @@ struct Count {
     discarded: u32,
     discards: BTreeMap<&'static str, u32>,
     duplicates: u32,
+    entries: usize,
+    stale: usize,
 }
 
 /// The tries as they go: the random stream, the counts, the next corpus entry, the health checks
@@ -151,6 +158,17 @@ pub(crate) struct Run {
     threaded: bool,
     /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
     pub(crate) following: Option<std::rc::Rc<Following>>,
+    /// The command that runs its test alone, without the seed, for the rerun line; none where
+    /// it can't be told, or the chain fixes the seed ([`crate::rerun`]).
+    rerun: Option<String>,
+    /// Whether what it prints is painted ([`crate::colour`]).
+    colours: bool,
+    /// Whether a failure is for an agent to read: `PROPTASTIC_AGENT` ([`crate::agent`]).
+    agent: bool,
+    /// The file each run appends a line to: `PROPTASTIC_LOG` ([`crate::log`]).
+    log: Option<PathBuf>,
+    /// Whether failing inputs are added to the corpus, as the log line says.
+    recording: bool,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -184,6 +202,11 @@ impl Run {
             stateful: false,
             threaded: false,
             following: None,
+            rerun: None,
+            colours: settings.colours,
+            agent: settings.agent,
+            log: settings.log.clone(),
+            recording: settings.corpus_record,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -242,6 +265,7 @@ impl Run {
                 shrunk: false,
                 seed: None,
                 at: failed.at.as_ref(),
+                rerun: None,
             },
             warnings: Vec::new(),
             message: &lead,
@@ -253,18 +277,68 @@ impl Run {
                 ..self.failing(failed, shown, rendered)
             }))
         };
-        self.reported(&report, event)
+        self.reported(&report, "a pinned example failed", event)
     }
 
     /// The failure's report and event: written with the `saved` fact, which is taken out again
-    /// when the event couldn't be written; then the panic's text.
-    fn reported(&self, report: &Report<'_>, event: impl Fn(&str) -> Event) -> String {
+    /// when the event couldn't be written; then the panic's text, for an agent under `verdict`.
+    fn reported(
+        &self,
+        report: &Report<'_>,
+        verdict: &str,
+        event: impl Fn(&str) -> Event,
+    ) -> String {
         let saved = self.files.event_file();
         let mut rendered = report.block(saved.as_deref(), self.width);
         if !self.files.event(&event(&rendered)) {
             rendered = report.block(None, self.width);
         }
-        failure(report.message, &rendered)
+        let failure = failure(report.message, &rendered);
+        if self.agent {
+            agent::wrapped(verdict, &failure)
+        } else {
+            self.painted(failure)
+        }
+    }
+
+    /// `text` painted when what the run prints is.
+    pub(crate) fn painted(&self, text: String) -> String {
+        colour::painted_if(self.colours, text)
+    }
+
+    /// The rerun line for `seed`, where the test's command is known.
+    pub(crate) fn rerun_line(&self, seed: u64) -> Option<String> {
+        let command = self.rerun.as_deref()?;
+        Some(rerun::line(command, &hex(seed)))
+    }
+
+    /// The `rerun` fact for `seed`, where the test's command is known.
+    pub(crate) fn rerun_fact(&self, seed: u64) -> Option<Fact> {
+        let line = self.rerun_line(seed)?;
+        Some(crate::coverage::fact("rerun", line))
+    }
+
+    /// Appends the run's line to `PROPTASTIC_LOG`'s file, if it names one: how it ended, after
+    /// `tries`, the failing one `by` where it came from.
+    fn log(&self, outcome: &str, tries: u64, by: &str, count: &Count) {
+        let Some(file) = &self.log else {
+            return;
+        };
+        let key = self.identity.key();
+        let line = log::Line {
+            class: &self.identity.class,
+            signature: &self.identity.name,
+            recording: self.recording,
+            outcome,
+            tries,
+            from_corpus: count.from_corpus,
+            by,
+            micros: u64::try_from(self.clock.elapsed().as_micros()).unwrap_or(u64::MAX),
+            key: &key,
+            entries: count.entries,
+            stale: count.stale,
+        };
+        let _ = log::append(file, &line);
     }
 
     /// The counterexample the last run saved, first: it fails the property again, or it goes.
@@ -360,6 +434,8 @@ impl Run {
             stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
             count: Count {
                 limit: self.limit(entries.len(), every.as_deref()),
+                entries: entries.len(),
+                stale: self.files.stale_among(entries),
                 ..Count::default()
             },
             next: 0,
@@ -375,6 +451,7 @@ impl Run {
         }
         let incomplete = self.covered(&mut tries, domain, entries, check)?;
         let followed = self.followed()?;
+        self.log("passed", u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete, followed));
@@ -429,6 +506,8 @@ impl Run {
                 from_corpus: by == By::Corpus,
             };
             if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
+                let by = said_by(by, entries, tries.next);
+                self.log("failed", found.tries, &by, &tries.count);
                 return Err(self.found(domain, check, found));
             }
         }
@@ -535,13 +614,14 @@ impl Run {
                 shrunk: found.shrunk,
                 seed: Some(found.seed),
                 at: found.failure.at.as_ref(),
+                rerun: self.rerun_line(found.seed),
             },
             warnings: report::warnings(&found),
             message: &lead,
             statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
-        self.reported(&report, event)
+        self.reported(&report, &verdict(&found), event)
     }
 
     /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
@@ -645,7 +725,6 @@ impl Run {
 
     /// A failure's event with what every failure says: the input as it's shown, the check's
     /// message and where it failed, and the report.
-    // The rerun line comes with the rerun lines (RL8).
     fn failing(&self, failed: &Failure, shown: &Shown, rendered: &str) -> Failed {
         Failed {
             stamp: self.stamp(),
@@ -690,6 +769,7 @@ impl Run {
             flaky: found.flaky,
             pin: shown.pin(usize::MAX),
             fails_for_any: Some(shown.fails_for_any().to_vec()),
+            rerun: self.rerun_line(found.seed),
             statistics: Some(self.labels.borrow().recorded()),
             duration_ms: Some(self.milliseconds()),
             ..self.failing(&found.failure, shown, rendered)
@@ -711,6 +791,28 @@ fn from(via: Option<String>) -> String {
     via.map_or_else(String::new, |via| {
         format!(" (via {})", crate::source_form::quoted(&via))
     })
+}
+
+/// What heads a found failure for an agent: how many tries found it, or that it was the saved
+/// counterexample, and the seed.
+fn verdict(found: &Found) -> String {
+    let how = if found.saved {
+        "on its saved counterexample".to_string()
+    } else {
+        format!("after {}", counted(found.tries, "try", "tries"))
+    };
+    format!("a property failed {how} · seed {}", hex(found.seed))
+}
+
+/// Where a failing try came from, as the log says it: `corpus:` and the hash of the entry before
+/// the `next`, `every`, `targeted` or `random`.
+fn said_by(by: By, entries: &[Entry], next: usize) -> String {
+    match by {
+        By::Corpus => format!("corpus:{}", entries[next - 1].hash),
+        By::Every => "every".to_string(),
+        By::Targeted => "targeted".to_string(),
+        By::Random => "random".to_string(),
+    }
 }
 
 /// A try that failed: what it drew, and whether it was a corpus entry.

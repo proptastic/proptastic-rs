@@ -134,6 +134,14 @@ impl Files {
         }
     }
 
+    /// How many of `entries` are stale: found under other domains than these.
+    pub(crate) fn stale_among(&self, entries: &[Entry]) -> usize {
+        self.corpus.as_ref().map_or(0, |kept| {
+            let stale = |entry: &&Entry| entry.stale_under(&kept.fingerprint);
+            entries.iter().filter(stale).count()
+        })
+    }
+
     /// Writes `entry` again under the domains' fingerprint now.
     pub(crate) fn rekey(&self, entry: &Entry) {
         if let Some(kept) = &self.corpus {

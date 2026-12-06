@@ -34,7 +34,8 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// naming how to build it.
     #[track_caller]
     pub fn follows<A: Serialize>(self, model: Model, answer: impl FnMut(T) -> A) {
-        match self.followed(Settings::from_env(), &model, answer) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        match self.followed(settings, &model, answer) {
             Ok(claim) => println!("{claim}"),
             Err(failure) => panic!("{failure}"),
         }
@@ -49,12 +50,13 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         mut answer: impl FnMut(T) -> A,
     ) -> Result<String, String> {
         let settings = settings?;
+        let colours = settings.colours;
         let running = model.start(&settings.models)?;
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(Following::new(running, unreachable, self.domain.several())?);
         let check = |value| following.one_try(value, &mut answer);
         let random = self.ran_following(Ok(settings), check, Some(Rc::clone(&following)))?;
-        Ok(following.claim(random))
+        Ok(crate::colour::painted_if(colours, following.claim(random)))
     }
 }
 

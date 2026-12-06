@@ -32,7 +32,8 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     /// panics with the shrunk steps if an invariant breaks or a step fails.
     #[track_caller]
     pub fn check(&mut self) {
-        if let Err(failure) = self.taken().played(Settings::from_env()) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        if let Err(failure) = self.taken().played(settings) {
             panic!("{failure}");
         }
     }

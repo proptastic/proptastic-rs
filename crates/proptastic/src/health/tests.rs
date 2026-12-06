@@ -224,7 +224,7 @@ fn a_failure_says_each_check_then_what_to_do() {
         ),
     ];
     assert_eq!(
-        failure("p failed a health check (seed 0x5eed)", &failed, 100),
+        failure("p failed a health check (seed 0x5eed)", &failed, None, 100),
         "p failed a health check (seed 0x5eed)\n  filter: 80 of the first 100 tries were \
          discarded, over 3 in 4\n   large: 30 of the first 100 draws took over 10,000 choices \
          each, over 1 in 4\n  ! build values that meet the filter, in place of discarding the \
@@ -232,7 +232,15 @@ fn a_failure_says_each_check_then_what_to_do() {
          average_size(…)\n  ! or say why it's fine: .allow(\"filter\", \"…\")"
     );
     assert!(
-        failure("h", &failed[1..], 100)
+        failure("h", &failed[1..], None, 100)
             .ends_with("! or say why it's fine: .allow(\"large\", \"…\")")
+    );
+    // The rerun line comes after the checks, and asks for no hint of its own.
+    let rerun = fact("rerun", "PROPTASTIC_SEED=0x5eed cargo test".into());
+    assert_eq!(
+        failure("h", &failed[..1], Some(rerun), 100),
+        "h\n  filter: 80 of the first 100 tries were discarded, over 3 in 4\n   rerun: \
+         PROPTASTIC_SEED=0x5eed cargo test\n  ! build values that meet the filter, in place of \
+         discarding the rest\n  ! or say why it's fine: .allow(\"filter\", \"…\")"
     );
 }
