@@ -346,6 +346,8 @@ fn a_line_reads_every_kind_of_value() {
         ("d".into(), Json::Float(-1.25)),
     ]);
     assert_eq!(read, expected);
+    assert_eq!(super::read("{ }").unwrap(), Json::Object(Vec::new()));
+    assert_eq!(super::read("[ ]").unwrap(), Json::Array(Vec::new()));
 }
 
 #[test]
