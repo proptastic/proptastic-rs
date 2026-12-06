@@ -103,6 +103,11 @@ fn the_modules_registered_are_those_with_a_manifest_under_target() {
     assert_eq!(maven.name(), "Maven");
     let paths: Vec<String> = maven.registered().into_iter().map(|m| m.path).collect();
     assert_eq!(paths, vec![".", "core"]);
+    assert_eq!(maven.homes(), [dir.clone(), dir.join("core")]);
+    let core = &maven.registered()[1];
+    let sorts = property("com.example.SortTest", "sorts");
+    assert_eq!(maven.home(core, &sorts), dir.join("core"));
+    assert!(maven.alone(&sorts));
     std::fs::remove_dir_all(dir).ok();
 }
 

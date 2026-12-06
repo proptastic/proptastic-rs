@@ -68,6 +68,23 @@ pub trait Host {
     fn runs(&self, _property: &Property, _built: &[String]) -> bool {
         true
     }
+    /// Whether `property` can run alone, by [`Host::only`]: each can, but one the host has no
+    /// name for.
+    fn alone(&self, _property: &Property) -> bool {
+        true
+    }
+    /// The directory `property`'s test runs in, where a path it's given that isn't whole is
+    /// read from, as its corpus's is: its module's.
+    fn home(&self, module: &Module, _property: &Property) -> PathBuf {
+        module.dir.clone()
+    }
+    /// The directories the tests run in, each once: each registered module's.
+    fn homes(&self) -> Vec<PathBuf> {
+        self.registered()
+            .into_iter()
+            .map(|module| module.dir)
+            .collect()
+    }
     /// What `module`'s test task `task` (its default without one) runs its tests on, its classes
     /// compiled: the JVM, `fallback` when the build doesn't say one, and the class path. Why not,
     /// when the build can't say.

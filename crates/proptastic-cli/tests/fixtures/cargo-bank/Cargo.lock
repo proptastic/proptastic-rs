@@ -108,6 +108,8 @@ dependencies = [
  "proptastic-probes",
  "regex",
  "regex-syntax",
+ "serde",
+ "sha2",
 ]
 
 [[package]]

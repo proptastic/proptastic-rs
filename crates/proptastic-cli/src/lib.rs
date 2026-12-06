@@ -8,8 +8,8 @@
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
 //! `run` runs a Gradle, Maven or cargo build's properties ([`run`]), the ones it chose
 //! ([`select`]), and summarises them ([`summary`]); `explain` says what a run knows of each
-//! ([`explain`]). On a Rust project, the commands but `run` come in the slices after this one;
-//! until then each says so.
+//! ([`explain`]); `corpus` keeps their inputs ([`corpus`]). On a Rust project, `example` and
+//! `fuzz` come in the slices after this one; until then each says so.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -192,8 +192,9 @@ fn command(
     answered.map_err(|failure| (failure, edition))
 }
 
-/// The project `words` name, routed by its build files. A Rust project is run on cargo by `run`
-/// alone so far: any other command is refused, with `run` to run its properties meanwhile.
+/// The project `words` name, routed by its build files. A Rust project is run on cargo by `run`,
+/// `explain` and `corpus` so far: `example` and `fuzz` are refused, with `run` to run its
+/// properties meanwhile.
 fn routed(
     line: &Line,
     words: &project::Words,
@@ -205,7 +206,8 @@ fn routed(
     let project =
         project::find(&words.dir, edition, args, path).map_err(|failure| (failure, None))?;
     let command = line.command.name;
-    if matches!(project.host, project::Host::Cargo(_)) && command != "run" {
+    let on_cargo = matches!(command, "run" | "explain" | "corpus");
+    if matches!(project.host, project::Host::Cargo(_)) && !on_cargo {
         let refused = project::not_run_yet(&project.dir, command);
         return Err((refused, Some(project.edition())));
     }
