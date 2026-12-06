@@ -641,3 +641,37 @@ pub fn seed() -> u64 {
     );
     hasher.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_find_keeps_the_most_branches_the_search_had_reached() {
+        let job = Job {
+            id: "codec.HeaderTest#anyBytes()".to_string(),
+            test: "codec.HeaderTest#anyBytes".to_string(),
+            name: "HeaderTest.anyBytes".to_string(),
+            group: 0,
+        };
+        let mut searched = Searched {
+            tries: 100,
+            reached: Some(7),
+            loaded: Some(50),
+            ..Searched::default()
+        };
+        // The last PROGRESS said 12 of 40 branches: more reached than before, fewer loaded.
+        found(
+            &mut searched,
+            &["FOUND", "c0ffee", "17"],
+            &job,
+            Some((12, 40)),
+        );
+        assert_eq!(searched.tries, 117);
+        assert_eq!((searched.reached, searched.loaded), (Some(12), Some(50)));
+        assert_eq!(
+            searched.found,
+            Some((job.id.clone(), Some("c0ffee".to_string())))
+        );
+    }
+}
