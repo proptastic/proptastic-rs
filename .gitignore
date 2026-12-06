@@ -6,3 +6,5 @@ target/
 # The docs' properties too, which the pages show without one.
 /docs/.proptastic/
 /docs/quickstart/.proptastic/
+# What Lake builds from the docs' Lean models.
+/docs/models/lean/.lake/
