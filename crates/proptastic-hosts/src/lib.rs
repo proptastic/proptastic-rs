@@ -60,6 +60,12 @@ pub trait Host {
     fn build(&self, _build: &[String]) -> Option<Invocation> {
         None
     }
+    /// The command that compiles only the tests of the properties `chosen`, without running them,
+    /// so a pinned line that doesn't compile is told from a property that failed; `None` where
+    /// running them compiles them.
+    fn compile(&self, _chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        None
+    }
     /// What the build's stdout, `said`, says it built, as [`Host::runs`] reads it.
     fn built(&self, _said: &str) -> Vec<String> {
         Vec::new()

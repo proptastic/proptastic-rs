@@ -323,6 +323,30 @@ fn cargo_runs_a_path_in_two_binaries_once() {
 }
 
 #[test]
+fn a_pin_compiles_its_propertys_binary_alone_or_every_one_in_scope() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let transfers = property("bank::transfers keeps", "bank::transfers");
+    let named = property("totals", "bank");
+    let compiled = |cargo: &Cargo, chosen: &Property| {
+        let invocation = cargo.compile(&[(&module, chosen)]).unwrap();
+        assert_eq!(invocation.program, ["cargo"]);
+        args(&invocation)
+    };
+    assert_eq!(
+        compiled(&cargo("", None), &transfers),
+        "test --no-run -p bank --test transfers"
+    );
+    assert_eq!(
+        compiled(&cargo("", None).on_nextest(true), &transfers),
+        "test --no-run -p bank --test transfers"
+    );
+    assert_eq!(
+        compiled(&cargo("teller", None), &named),
+        "test --no-run -p teller"
+    );
+}
+
+#[test]
 fn a_propertys_tests_run_in_its_packages_directory() {
     let root = PathBuf::from("/w");
     let shared = module(&root, root.join("target/proptastic"));

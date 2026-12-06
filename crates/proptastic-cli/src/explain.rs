@@ -186,7 +186,7 @@ fn disk(error: proptastic_files::Error) -> Failure {
 
 /// The directory the manifest's `at` paths are from: a Rust workspace's root, as cargo passes
 /// paths to rustc; else the module's, under a source root.
-fn sources_of(project: &Project, module: &Module) -> PathBuf {
+pub(crate) fn sources_of(project: &Project, module: &Module) -> PathBuf {
     match &project.host {
         project::Host::Cargo(workspace) => workspace.root.clone(),
         _ => module.dir.clone(),
