@@ -52,7 +52,7 @@ impl Lock {
                         file: file.to_path_buf(),
                     });
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) if held(error.kind(), cfg!(windows)) => {}
                 Err(error) => return Err(Error::new(file, error.to_string())),
             }
             if older_than(file, stale) {
@@ -77,6 +77,13 @@ impl Drop for Lock {
         // A lock that can't be removed is removed as stale by the next process that wants it.
         let _ = std::fs::remove_file(&self.file);
     }
+}
+
+/// Whether making the lock failed with `kind` because another holds it. On Windows, a lock its
+/// holder has just removed lingers until the last handle on it closes, and making it again then is
+/// refused as access denied, not as there already: so there that's held too.
+fn held(kind: ErrorKind, windows: bool) -> bool {
+    kind == ErrorKind::AlreadyExists || (windows && kind == ErrorKind::PermissionDenied)
 }
 
 /// Whether `file` was last written more than `age` ago; not when it's gone, or its time can't be
@@ -176,6 +183,15 @@ mod tests {
         let error = Lock::take(&dir.join("no-such-dir").join("properties.lock")).unwrap_err();
         assert_eq!(error.file, dir.join("no-such-dir").join("properties.lock"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_lock_is_held_when_it_is_there_or_on_windows_going() {
+        assert!(held(ErrorKind::AlreadyExists, false));
+        assert!(held(ErrorKind::AlreadyExists, true));
+        assert!(held(ErrorKind::PermissionDenied, true));
+        assert!(!held(ErrorKind::PermissionDenied, false));
+        assert!(!held(ErrorKind::NotFound, true));
     }
 
     #[test]
