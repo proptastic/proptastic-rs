@@ -145,7 +145,7 @@ fn a_failure_says_its_message_then_the_property_tries_and_seed() {
         assert!(calls < 3, "call {calls}");
     });
     assert_eq!(
-        ended,
+        ended.map_err(|failure| headed(&failure)),
         Err(
             "call 3\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after 3 \
              tries (seed 0x5eed)"
@@ -156,7 +156,7 @@ fn a_failure_says_its_message_then_the_property_tries_and_seed() {
         .seed(0xabc)
         .run(settings(&[]), |_| fail("at once"));
     assert_eq!(
-        ended,
+        ended.map_err(|failure| headed(&failure)),
         Err(
             "at once\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after \
              1 try (seed 0xabc)"
@@ -168,7 +168,7 @@ fn a_failure_says_its_message_then_the_property_tries_and_seed() {
 #[test]
 fn a_failure_s_seed_is_the_variable_s_when_the_chain_has_none() {
     let ended = for_all(Numbers).run(settings(&[("PROPTASTIC_SEED", "0xF00D")]), |_| fail("no"));
-    assert!(ended.unwrap_err().ends_with("(seed 0xf00d)"));
+    assert!(headed(&ended.unwrap_err()).ends_with("(seed 0xf00d)"));
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn a_failing_example_says_which_and_where_it_came_from() {
         .via("issue 12")
         .example(4);
     let ended = property.run(settings(&[]), |n| assert_ne!(n, 3, "three"));
-    let failure = ended.unwrap_err();
+    let failure = headed(&ended.unwrap_err());
     assert!(
         failure.ends_with(
             "\n\na_failing_example_says_which_and_where_it_came_from failed on example 3 of 4 \
@@ -224,7 +224,7 @@ fn a_failing_example_says_which_and_where_it_came_from() {
         .example(5)
         .run(settings(&[]), |_| fail("five"));
     assert_eq!(
-        ended,
+        ended.map_err(|failure| headed(&failure)),
         Err(
             "five\n\na_failing_example_says_which_and_where_it_came_from failed on example 1 of 1"
                 .into()
@@ -355,7 +355,10 @@ fn a_property_on_a_thread_the_test_started_needs_an_id() {
             .run(settings(&[]), |_| fail("bad"))
     });
     let failure = named.join().unwrap().unwrap_err();
-    assert_eq!(failure, "bad\n\ntotals failed after 1 try (seed 0x7)");
+    assert_eq!(
+        headed(&failure),
+        "bad\n\ntotals failed after 1 try (seed 0x7)"
+    );
     let keyed = thread::spawn(|| drawn(for_all(Numbers).id("sorts").seed(7).tries(20), &[]).0);
     assert_eq!(keyed.join().unwrap(), drawn_on("cart::sorts", 7));
 }
@@ -407,7 +410,7 @@ fn check_panics_with_the_failure() {
         for_all(Numbers).seed(0x5eed).check(|_| fail("always"));
     }));
     let payload = failed.err().unwrap();
-    let said = payload.downcast_ref::<String>().unwrap();
+    let said = &headed(payload.downcast_ref::<String>().unwrap());
     // After 1 try, or on the counterexample an earlier run of this test saved, as the settings in
     // the tests' own environment say.
     let failed = ["after 1 try", "on its saved counterexample"]
@@ -446,6 +449,15 @@ fn counts_read_as_a_person_would_say_them() {
 #[test]
 fn a_fresh_seed_is_new_each_run() {
     assert_ne!(fresh_seed(), fresh_seed());
+}
+
+/// A failure's text up to its header: without the facts under it, each indented.
+fn headed(failure: &str) -> String {
+    let mut lines: Vec<&str> = failure.lines().collect();
+    while lines.last().is_some_and(|line| line.starts_with(' ')) {
+        lines.pop();
+    }
+    lines.join("\n")
 }
 
 /// Fails the try with `message`: a check that says it returns nothing, as a closure whose body is

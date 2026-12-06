@@ -101,11 +101,14 @@ impl Files {
         }
     }
 
-    /// Writes the property's event, over the last.
-    pub(crate) fn event(&self, event: &Event) {
-        if self.events {
-            let _ = events::write(&self.dir, &self.id, event);
-        }
+    /// Writes the property's event, over the last; whether it was written.
+    pub(crate) fn event(&self, event: &Event) -> bool {
+        self.events && events::write(&self.dir, &self.id, event).is_ok()
+    }
+
+    /// The file the property's event goes to, when events are written.
+    pub(crate) fn event_file(&self) -> Option<PathBuf> {
+        self.events.then(|| events::file(&self.dir, &self.id))
     }
 
     /// The corpus's entries, fewer choices first, then smaller, once the directory says its
@@ -138,12 +141,12 @@ impl Files {
         }
     }
 
-    /// Adds a failing input to the corpus, when each one is recorded.
-    pub(crate) fn add(&self, choices: &Choices) {
+    /// Adds a failing input to the corpus, with `input`, as the failure shows it, when each one
+    /// is recorded.
+    pub(crate) fn add(&self, choices: &Choices, input: &str) {
         match &self.corpus {
-            // The input as the failure shows it comes with the report (RL7).
             Some(kept) if self.record => {
-                let _ = corpus::add(&kept.dir, choices, "", &kept.fingerprint);
+                let _ = corpus::add(&kept.dir, choices, input, &kept.fingerprint);
             }
             _ => {}
         }

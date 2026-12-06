@@ -16,6 +16,8 @@ publish = false
 # The choices' text, and later every file the library writes, through the crate the CLI reads them
 # with, so the two never disagree (D12).
 proptastic-files = { path = "../proptastic-files" }
+# `#[derive(SourceForm)]`, re-exported: users depend on this crate alone.
+proptastic-macros = { path = "../proptastic-macros" }
 
 [dev-dependencies]
 # What the library writes is held to the contract's schemas, as the readers are.

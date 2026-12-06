@@ -1,0 +1,7 @@
+long and set
+
+several_draws failed after 1 try (seed 0x5eed)
+  counterexample: [188, 0, 85, 0, 255], true
+          pin it: .example((vec![188_u8, 0_u8, 85_u8, 0_u8, 255_u8], true))
+       failed at: crates/proptastic/tests/report/cases.rs:47:31
+           saved: $DIR/events/cases__several_draws-c541a3f7.json

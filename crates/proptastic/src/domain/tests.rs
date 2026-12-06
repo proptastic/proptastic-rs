@@ -82,3 +82,16 @@ fn a_weight_reaches_through_a_reference_and_a_box() {
     let (_, text) = replayed(one_of((&boxed, integers::<u8>())), "3/3 0/255");
     assert_eq!(text, "3/3 0/255");
 }
+
+#[test]
+fn a_tuple_of_domains_is_several_draws_through_a_reference_and_a_box() {
+    let pair = (Digit, Digit).into_domain();
+    assert!(pair.several());
+    assert!(Domain::several(&&pair));
+    let boxed: Box<dyn Domain<(u64, u64)>> = Box::new(pair);
+    assert!(boxed.several());
+    assert!(!Digit.several());
+    assert!(!Domain::several(&&Digit));
+    let one: Box<dyn Domain<u64>> = Box::new(Digit);
+    assert!(!one.several());
+}

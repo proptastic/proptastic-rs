@@ -1,0 +1,228 @@
+//! [`Form`], a value written out: a literal, or brackets around items that break over lines as
+//! rustfmt breaks a call when the value is too wide for its line (decision 15).
+
+/// A value written out, as Rust source for a pin line or as a failure shows it to people: a
+/// literal, `50_i64`; brackets around items, `vec![1_i64, 2_i64]`; a struct literal's braces,
+/// `Order { held: 0_i64 }`; or a field, `held: 0_i64`.
+///
+/// Flat when it fits its line. Too wide, it breaks as rustfmt breaks a call: each item on a line
+/// of its own, four spaces further in, a comma after each, and the closing bracket on a line of
+/// its own; brackets around one item that is itself in brackets stay on the line, as rustfmt keeps
+/// `Some(vec![` together. A literal never breaks. It is the same source either way, so a pin line
+/// broken over lines still compiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Form(Node);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Node {
+    Text(String),
+    /// `open`, the items, `close`; a struct literal's are `spaced` inside its braces when flat.
+    Items {
+        open: String,
+        items: Vec<Form>,
+        close: String,
+        spaced: bool,
+    },
+    /// `prefix` then `value`: a field, `held: 0_i64`, or a map's entry, `1: 2`.
+    Field {
+        prefix: String,
+        value: Box<Form>,
+    },
+}
+
+impl Form {
+    /// A literal, written as it is: `50_i64`, `"alice".to_string()`, `Side::Buy`.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self(Node::Text(text.into()))
+    }
+
+    /// `open`, the items, then `close`: `vec![` and `]`, `Some(` and `)`, `(` and `)`. A tuple of
+    /// one closes with `,)`, which keeps its comma flat.
+    pub fn call(open: impl Into<String>, items: Vec<Form>, close: impl Into<String>) -> Self {
+        Self(Node::Items {
+            open: open.into(),
+            items,
+            close: close.into(),
+            spaced: false,
+        })
+    }
+
+    /// A struct literal: `name {`, the fields, `}`, flat as `Order { held: 0_i64 }`.
+    pub fn fields(name: impl Into<String>, fields: Vec<Form>) -> Self {
+        Self(Node::Items {
+            open: format!("{} {{", name.into()),
+            items: fields,
+            close: "}".to_string(),
+            spaced: true,
+        })
+    }
+
+    /// `prefix` then `value`: a field, `held: 0_i64`, whose value breaks as it would alone.
+    pub fn field(prefix: impl Into<String>, value: Form) -> Self {
+        Self(Node::Field {
+            prefix: prefix.into(),
+            value: Box::new(value),
+        })
+    }
+
+    /// On one line, however long.
+    pub fn flat(&self) -> String {
+        match &self.0 {
+            Node::Text(text) => text.clone(),
+            Node::Items {
+                open,
+                items,
+                close,
+                spaced,
+            } => {
+                let joined: Vec<String> = items.iter().map(Form::flat).collect();
+                if *spaced && !items.is_empty() {
+                    format!("{open} {} {close}", joined.join(", "))
+                } else {
+                    format!("{open}{}{close}", joined.join(", "))
+                }
+            }
+            Node::Field { prefix, value } => format!("{prefix}{}", value.flat()),
+        }
+    }
+
+    /// Written from `column` of a line indented `indent`: flat if it fits in `width`, else broken
+    /// as rustfmt breaks it.
+    pub(crate) fn render(&self, column: usize, indent: usize, width: usize) -> String {
+        let flat = self.flat();
+        if column + flat.chars().count() <= width {
+            return flat;
+        }
+        match &self.0 {
+            Node::Text(_) => flat,
+            Node::Field { prefix, value } => {
+                let column = column + prefix.chars().count();
+                format!("{prefix}{}", value.render(column, indent, width))
+            }
+            Node::Items {
+                open, items, close, ..
+            } => match items.as_slice() {
+                [] | [Form(Node::Text(_))] => flat,
+                [only @ Form(Node::Items { .. })] => {
+                    let column = column + open.chars().count();
+                    format!("{open}{}{close}", only.render(column, indent, width))
+                }
+                _ => broken(open, items, close, indent, width),
+            },
+        }
+    }
+}
+
+/// `open`, each item on a line of its own four spaces in from `indent` with a comma after it, then
+/// `close` on a line of its own: a tuple of one's `,)` loses its comma, as each item has one.
+fn broken(open: &str, items: &[Form], close: &str, indent: usize, width: usize) -> String {
+    let inner = indent + 4;
+    let pad = " ".repeat(inner);
+    let lines: String = items
+        .iter()
+        .map(|item| format!("\n{pad}{},", item.render(inner, inner, width)))
+        .collect();
+    let close = close.strip_prefix(',').unwrap_or(close);
+    format!("{open}{lines}\n{}{close}", " ".repeat(indent))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbers(count: usize) -> Vec<Form> {
+        (0..count)
+            .map(|n| Form::text(format!("{}_i64", 1_000_000_000_000_u64 + n as u64)))
+            .collect()
+    }
+
+    fn vec_of(items: Vec<Form>) -> Form {
+        Form::call("vec![", items, "]")
+    }
+
+    #[test]
+    fn a_value_that_fits_stays_flat() {
+        let order = Form::fields("Order", vec![Form::field("held: ", Form::text("0_i64"))]);
+        assert_eq!(order.flat(), "Order { held: 0_i64 }");
+        assert_eq!(order.render(0, 0, 21), "Order { held: 0_i64 }");
+        assert_eq!(Form::fields("Unit", Vec::new()).flat(), "Unit {}");
+        assert_eq!(vec_of(Vec::new()).flat(), "vec![]");
+        let one = Form::call("(", vec![Form::text("1_i64")], ",)");
+        assert_eq!(one.flat(), "(1_i64,)");
+    }
+
+    #[test]
+    fn too_wide_each_item_takes_a_line_with_a_comma() {
+        let numbers = vec_of(numbers(3));
+        assert_eq!(
+            numbers.render(0, 0, 20),
+            "vec![\n    1000000000000_i64,\n    1000000000001_i64,\n    1000000000002_i64,\n]"
+        );
+        assert_eq!(
+            numbers.render(4, 4, 20),
+            "vec![\n        1000000000000_i64,\n        1000000000001_i64,\n        \
+             1000000000002_i64,\n    ]"
+        );
+    }
+
+    #[test]
+    fn brackets_around_one_bracketed_item_stay_on_its_line() {
+        let wrapped = Form::call(
+            ".example(",
+            vec![Form::call("Some(", vec![vec_of(numbers(2))], ")")],
+            ")",
+        );
+        assert_eq!(
+            wrapped.render(0, 0, 30),
+            ".example(Some(vec![\n    1000000000000_i64,\n    1000000000001_i64,\n]))"
+        );
+        let one = Form::call("(", vec![vec_of(numbers(2))], ",)");
+        assert_eq!(
+            one.render(0, 0, 30),
+            "(vec![\n    1000000000000_i64,\n    1000000000001_i64,\n],)"
+        );
+    }
+
+    #[test]
+    fn a_literal_alone_never_breaks() {
+        let long = Form::text(format!("\"{}\".to_string()", "a".repeat(40)));
+        let some = Form::call("Some(", vec![long.clone()], ")");
+        assert_eq!(some.render(0, 0, 20), some.flat());
+        assert_eq!(long.render(0, 0, 20), long.flat());
+        assert_eq!(vec_of(Vec::new()).render(10, 0, 5), "vec![]");
+    }
+
+    #[test]
+    fn a_tuple_of_one_broken_loses_its_comma_s_double() {
+        let one = Form::call("(", vec![Form::text("1_i64"), Form::text("2_i64")], ",)");
+        assert_eq!(one.render(0, 0, 5), "(\n    1_i64,\n    2_i64,\n)");
+    }
+
+    #[test]
+    fn a_field_breaks_its_value_after_its_name() {
+        let order = Form::fields(
+            "Order",
+            vec![
+                Form::field("held: ", vec_of(numbers(2))),
+                Form::field("limit: ", Form::text("1_i64")),
+            ],
+        );
+        assert_eq!(
+            order.render(0, 0, 30),
+            "Order {\n    held: vec![\n        1000000000000_i64,\n        1000000000001_i64,\n    \
+             ],\n    limit: 1_i64,\n}"
+        );
+        let entry = Form::field("held: ", vec_of(numbers(2)));
+        assert_eq!(
+            entry.render(0, 0, 30),
+            "held: vec![\n    1000000000000_i64,\n    1000000000001_i64,\n]"
+        );
+    }
+
+    #[test]
+    fn a_line_s_width_counts_characters_not_bytes() {
+        let wide = vec_of(vec![Form::text("\"é\""), Form::text("\"ü\"")]);
+        assert_eq!(wide.render(0, 0, 14), "vec![\"é\", \"ü\"]");
+        assert_eq!(wide.render(1, 0, 14), "vec![\n    \"é\",\n    \"ü\",\n]");
+    }
+}

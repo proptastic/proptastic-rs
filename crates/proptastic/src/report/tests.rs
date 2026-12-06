@@ -1,0 +1,260 @@
+use std::path::Path;
+
+use proptastic_files::choices::Choices;
+
+use super::*;
+use crate::attempt::Failure;
+
+fn fact(key: &'static str, value: &str) -> Fact {
+    Fact::new(key, value.to_string())
+}
+
+fn found(tries: u64) -> Found {
+    Found {
+        choices: Choices::parse("0/1").unwrap(),
+        seed: 0x5eed,
+        tries,
+        discarded: 0,
+        from_corpus: false,
+        corpus: true,
+        saved: false,
+        failure: Failure::said("no"),
+        shrink_steps: 0,
+        shrunk: false,
+        flaky: false,
+    }
+}
+
+fn place() -> Place {
+    Place {
+        file: "tests/sort.rs".into(),
+        line: 19,
+        column: 9,
+    }
+}
+
+#[test]
+fn keys_align_on_the_colon_and_the_counterexample_keeps_two_spaces() {
+    let facts = [
+        fact("shrunk counterexample", "[0, 0]"),
+        fact("pin it", ".example(vec![0_i32, 0_i32])"),
+        fact("failed at", "tests/sort.rs:19:9"),
+    ];
+    assert_eq!(
+        block("sort failed after 2 tries (seed 0x5eed)", &facts, &[], 100),
+        "sort failed after 2 tries (seed 0x5eed)\n  shrunk counterexample: [0, 0]\n                 \
+         pin it: .example(vec![0_i32, 0_i32])\n              failed at: tests/sort.rs:19:9"
+    );
+    assert_eq!(block("header", &[], &[], 100), "header");
+}
+
+#[test]
+fn a_note_follows_its_value_as_a_comment() {
+    let facts = [Fact {
+        note: "Point(i64, i64)".into(),
+        ..fact("counterexample", "Point(0, 1)")
+    }];
+    assert_eq!(
+        block("h", &facts, &[], 100),
+        "h\n  counterexample: Point(0, 1)  // Point(i64, i64)"
+    );
+    assert_eq!(
+        block("h", &facts, &[], 20),
+        "h\n  counterexample:\n    Point(0, 1)\n    // Point(i64, i64)"
+    );
+}
+
+#[test]
+fn a_value_on_several_lines_or_too_wide_stacks_every_fact() {
+    let facts = [
+        fact("counterexample", "[\n    1,\n]"),
+        fact("pin it", ".example(1)"),
+    ];
+    assert_eq!(
+        block("h", &facts, &[], 100),
+        "h\n  counterexample:\n    [\n        1,\n    ]\n  pin it:\n    .example(1)"
+    );
+    // Two spaces, the longest key, a colon and a space, then the value: 22 fits in 22.
+    let facts = [fact("counterexample", "1234"), fact("pin it", "1")];
+    assert!(!stacks(&facts, 22));
+    assert!(stacks(&facts, 21));
+    let facts = [
+        fact("counterexample", "1"),
+        fact("pin it", "123456789012345"),
+    ];
+    assert!(!stacks(&facts, 33));
+    assert!(stacks(&facts, 32));
+    let wide = [
+        fact("counterexample", "1"),
+        fact("pin it", "\u{e9}".repeat(15).as_str()),
+    ];
+    assert!(!stacks(&wide, 33));
+}
+
+#[test]
+fn a_line_for_copying_never_stacks_the_block() {
+    let long = "x".repeat(200);
+    for key in ["failed at", "rerun", "saved"] {
+        let facts = [fact("counterexample", "1"), fact(key, &long)];
+        assert!(!stacks(&facts, 100), "{key}");
+    }
+}
+
+#[test]
+fn a_warning_takes_no_part_in_the_alignment() {
+    let facts = [fact("counterexample", "1")];
+    assert_eq!(
+        block("h", &facts, &["one:\ntwo"], 100),
+        "h\n  counterexample: 1\n  ! one:\n    two"
+    );
+}
+
+#[test]
+fn the_header_says_how_the_input_was_found() {
+    assert_eq!(
+        header("sort", &found(1)),
+        "sort failed after 1 try (seed 0x5eed)"
+    );
+    assert_eq!(
+        header("sort", &found(1_234)),
+        "sort failed after 1,234 tries (seed 0x5eed)"
+    );
+    let saved = Found {
+        saved: true,
+        ..found(0)
+    };
+    assert_eq!(
+        header("sort", &saved),
+        "sort failed on its saved counterexample (seed 0x5eed)"
+    );
+    let flaky = Found {
+        flaky: true,
+        ..found(1_234)
+    };
+    assert_eq!(
+        header("sort", &flaky),
+        "sort failed on try 1,234, then passed when that input ran again (seed 0x5eed)"
+    );
+    assert_eq!(warnings(&flaky), [FLAKY]);
+    assert_eq!(warnings(&found(1)), Vec::<&str>::new());
+}
+
+#[test]
+fn the_width_is_columns_at_least_forty_else_a_hundred() {
+    assert_eq!(width(None), 100);
+    assert_eq!(width(Some(" 120 ")), 120);
+    assert_eq!(width(Some("40")), 40);
+    assert_eq!(width(Some("39")), 40);
+    assert_eq!(width(Some("wide")), 100);
+}
+
+#[test]
+fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
+    let shown = Shown::of(&vec![0_i32, i32::MIN], false);
+    let at = place();
+    let said = Said {
+        shown: &shown,
+        shrunk: true,
+        seed: Some(0x5eed),
+        at: Some(&at),
+    };
+    let saved = Path::new("target/proptastic/events/sort.json");
+    assert_eq!(
+        said.facts(Some(saved), 100),
+        [
+            fact("shrunk counterexample", "[0, -2147483648]"),
+            fact("pin it", ".example(vec![0_i32, i32::MIN])"),
+            fact("failed at", "tests/sort.rs:19:9"),
+            fact("saved", "target/proptastic/events/sort.json"),
+        ]
+    );
+    let example = Said {
+        shrunk: false,
+        seed: None,
+        at: None,
+        ..said
+    };
+    assert_eq!(
+        example.facts(None, 100),
+        [fact("counterexample", "[0, -2147483648]")]
+    );
+}
+
+#[derive(Debug)]
+struct Opaque;
+
+impl SourceForm for Opaque {}
+
+#[test]
+fn an_input_with_no_source_form_pins_the_seed() {
+    let shown = Shown::of(&Opaque, false);
+    let said = Said {
+        shown: &shown,
+        shrunk: false,
+        seed: Some(0x5eed),
+        at: None,
+    };
+    assert_eq!(
+        said.facts(None, 100),
+        [
+            fact("counterexample", "Opaque"),
+            fact("pin it", ".seed(0x5eed)  // no source form for this input"),
+        ]
+    );
+    assert_eq!(shown.pin(100), None);
+}
+
+#[test]
+fn too_wide_the_facts_stack_and_the_values_break_to_fit() {
+    let numbers: Vec<i64> = (0..4).map(|n| 1_000_000_000_000 + n).collect();
+    let shown = Shown::of(&(numbers, true), true);
+    let said = Said {
+        shown: &shown,
+        shrunk: false,
+        seed: Some(1),
+        at: None,
+    };
+    let facts = said.facts(None, 60);
+    assert_eq!(
+        facts[0].value,
+        "[\n    1000000000000,\n    1000000000001,\n    1000000000002,\n    1000000000003,\n],\ntrue"
+    );
+    assert_eq!(
+        facts[1].value,
+        ".example((\n    vec![\n        1000000000000_i64,\n        1000000000001_i64,\n        \
+         1000000000002_i64,\n        1000000000003_i64,\n    ],\n    true,\n))"
+    );
+    let flat = said.facts(None, 200);
+    assert_eq!(
+        flat[0].value,
+        "[1000000000000, 1000000000001, 1000000000002, 1000000000003], true"
+    );
+}
+
+#[test]
+fn several_draws_are_shown_apart_and_listed_apart() {
+    let shown = Shown::of(&(1_u8, "a".to_string()), true);
+    assert_eq!(shown.text(usize::MAX), "1, \"a\"");
+    assert_eq!(shown.text(6), "1, \"a\"");
+    assert_eq!(shown.text(5), "1,\n\"a\"");
+    let names: Vec<(Option<String>, String)> = shown
+        .values()
+        .into_iter()
+        .map(|drawn| (drawn.name, drawn.text))
+        .collect();
+    assert_eq!(names, [(None, "1".into()), (None, "\"a\"".into())]);
+    assert_eq!(
+        shown.pin(usize::MAX).unwrap(),
+        ".example((1_u8, \"a\".to_string()))"
+    );
+    let whole = Shown::of(&(1_u8, "a".to_string()), false);
+    assert_eq!(whole.text(usize::MAX), "(1, \"a\")");
+}
+
+#[test]
+fn an_input_that_won_t_draw_again_is_shown_as_its_choices() {
+    let shown = Shown::undrawn("3/9 1/1");
+    assert_eq!(shown.text(usize::MAX), "choices 3/9 1/1");
+    assert_eq!(shown.pin(usize::MAX), None);
+    assert_eq!(shown.note(), "");
+}

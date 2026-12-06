@@ -1,0 +1,31 @@
+//! [`Found`], a failing input as the run hands it to the report: where the search and shrinking
+//! meet what a failure says ([`crate::report`]).
+
+use proptastic_files::choices::Choices;
+
+use crate::attempt::Failure;
+
+/// A failing input the run found, as shrinking left it: what draws it, how it was found, and what
+/// the check said on it.
+pub(crate) struct Found {
+    /// The choices that draw the input, which a failure draws again to show it.
+    pub choices: Choices,
+    pub seed: u64,
+    /// The tries up to the failing one, that one included; 0 for the saved counterexample.
+    pub tries: u64,
+    pub discarded: u32,
+    pub from_corpus: bool,
+    /// Whether the input goes into the corpus, when failing inputs are recorded: not a saved
+    /// counterexample replayed, as Java keeps it out.
+    pub corpus: bool,
+    /// Whether it's the counterexample the last run saved, failing again before any try.
+    pub saved: bool,
+    /// What the check said on these choices.
+    pub failure: Failure,
+    /// The smaller failing inputs shrinking went through.
+    pub shrink_steps: u64,
+    /// Whether shrinking made the input smaller.
+    pub shrunk: bool,
+    /// Whether the input passed when it ran again, so it wasn't shrunk.
+    pub flaky: bool,
+}

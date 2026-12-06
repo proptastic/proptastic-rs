@@ -10,15 +10,17 @@ use std::time::{Duration, SystemTime};
 use proptastic_files::choices::Choices;
 use proptastic_files::corpus::{Against, Entry};
 use proptastic_files::events::{self, Event, Failed, HowSure, Passed, Stamp};
-use proptastic_files::manifest::{self, Edition, Seeded};
+use proptastic_files::manifest::{self, At, Edition, Seeded};
 
-use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
 use crate::files::{Files, run_stamp, written};
+use crate::found::Found;
 use crate::identity::Identity;
 use crate::property::fresh_seed;
+use crate::report::{self, Report, Said, Shown};
 use crate::settings::{Profile, Settings};
 use crate::source::{SplitMix64, mixed};
-use crate::{Domain, Source};
+use crate::{Domain, Source, SourceForm};
 
 /// At most this many discarded tries per try asked for before the property gives up.
 const DISCARDS_PER_TRY: u32 = 10;
@@ -70,20 +72,6 @@ struct Count {
     duplicates: u32,
 }
 
-/// What a failing try found, for its event and its message.
-struct Found {
-    message: String,
-    header: String,
-    choices: Choices,
-    seed: u64,
-    tries: u64,
-    discarded: u32,
-    from_corpus: bool,
-    /// Whether the input goes into the corpus, when failing inputs are recorded: not a saved
-    /// counterexample replayed, as Java keeps it out.
-    corpus: bool,
-}
-
 /// One run of a property: who it is, its seed and how many tries it makes, where its files go, and
 /// when it started.
 pub(crate) struct Run {
@@ -94,6 +82,8 @@ pub(crate) struct Run {
     pub shape: String,
     pub profile: Profile,
     pub budget: Option<Duration>,
+    /// How wide a failure's lines may be.
+    pub width: usize,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -115,6 +105,7 @@ impl Run {
             shape,
             profile: settings.profile,
             budget: settings.budget,
+            width: settings.width,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -131,32 +122,72 @@ impl Run {
         }
     }
 
-    pub(crate) fn examples<T, R: CheckResult>(
+    /// The pinned examples, in order, each shown before it runs, since the check takes it.
+    pub(crate) fn examples<T: SourceForm, R: CheckResult>(
         &self,
         examples: Vec<Example<T>>,
+        several: bool,
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
-        let count = examples.len();
+        let count = examples.len() as u64;
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
-            if let Outcome::Failed(message) = attempt(|| check(value)) {
-                let via = via.map_or_else(String::new, |via| format!(" (via {via:?})"));
+            let shown = Shown::of(&value, several);
+            if let Outcome::Failed(failed) = attempt(|| check(value)) {
+                let number = index as u64 + 1;
                 let header = format!(
-                    "{} failed on example {} of {}{via}",
+                    "{} failed on example {} of {}{}",
                     self.identity.name,
-                    grouped(index as u64 + 1),
-                    grouped(count as u64),
+                    grouped(number),
+                    grouped(count),
+                    from(via),
                 );
-                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-                self.files
-                    .event(&self.example_failed(number, &message, &header));
-                return Err(failure(&message, &header));
+                return Err(self.example_failed(number, header, &failed, &shown));
             }
         }
         Ok(())
     }
 
+    /// A pinned example's failure: its event, and its message, with no pin line (decision 19).
+    fn example_failed(
+        &self,
+        number: u64,
+        header: String,
+        failed: &Failure,
+        shown: &Shown,
+    ) -> String {
+        let report = Report {
+            header,
+            said: Said {
+                shown,
+                shrunk: false,
+                seed: None,
+                at: failed.at.as_ref(),
+            },
+            warnings: Vec::new(),
+            message: &failed.message,
+        };
+        let event = |rendered: &str| {
+            Event::Failed(Box::new(Failed {
+                example: Some(u32::try_from(number).unwrap_or(u32::MAX)),
+                ..self.failing(failed, shown, rendered)
+            }))
+        };
+        self.reported(&report, event)
+    }
+
+    /// The failure's report and event: written with the `saved` fact, which is taken out again
+    /// when the event couldn't be written; then the panic's text.
+    fn reported(&self, report: &Report<'_>, event: impl Fn(&str) -> Event) -> String {
+        let saved = self.files.event_file();
+        let mut rendered = report.block(saved.as_deref(), self.width);
+        if !self.files.event(&event(&rendered)) {
+            rendered = report.block(None, self.width);
+        }
+        failure(report.message, &rendered)
+    }
+
     /// The counterexample the last run saved, first: it fails the property again, or it goes.
-    pub(crate) fn saved<T, R: CheckResult>(
+    pub(crate) fn saved<T: SourceForm, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         check: &mut impl FnMut(T) -> R,
@@ -165,21 +196,23 @@ impl Run {
             return Ok(());
         };
         let mut source = Source::replay(&saved.choices);
-        if let Outcome::Failed(message) = tried(&mut source, domain, check) {
-            let header = format!(
-                "{} failed on its saved counterexample (seed {:#x})",
-                self.identity.name, saved.seed
-            );
-            return Err(self.found(Found {
-                message,
-                header,
-                choices: source.choices(),
-                seed: saved.seed,
-                tries: 0,
-                discarded: 0,
-                from_corpus: false,
-                corpus: false,
-            }));
+        if let Outcome::Failed(failure) = tried(&mut source, domain, check) {
+            return Err(self.found(
+                domain,
+                Found {
+                    choices: source.choices(),
+                    seed: saved.seed,
+                    tries: 0,
+                    discarded: 0,
+                    from_corpus: false,
+                    corpus: false,
+                    saved: true,
+                    failure,
+                    shrink_steps: 0,
+                    shrunk: false,
+                    flaky: false,
+                },
+            ));
         }
         self.files.passed_saved();
         Ok(())
@@ -232,7 +265,7 @@ impl Run {
 
     /// The corpus entries, then the random tries, until one fails or the tries are made. A random
     /// draw a corpus entry already ran isn't run again or counted.
-    pub(crate) fn tries<T, R: CheckResult>(
+    pub(crate) fn tries<T: SourceForm, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
@@ -262,9 +295,13 @@ impl Run {
                 continue;
             };
             count.from_corpus += u32::from(entry.is_some());
-            self.count(outcome, &mut count, &source, entry.is_some())?;
+            let tried = Tried {
+                source: &source,
+                from_corpus: entry.is_some(),
+            };
+            self.count(domain, outcome, &mut count, tried)?;
         }
-        self.files.event(&self.passed(&count));
+        let _ = self.files.event(&self.passed(&count));
         Ok(())
     }
 
@@ -281,12 +318,12 @@ impl Run {
 
     /// Counts a try: passed, discarded, or failed, which ends the run with its failure, as too many
     /// discarded tries end it with giving up.
-    fn count(
+    fn count<T: SourceForm>(
         &self,
+        domain: &impl Domain<T>,
         outcome: Outcome,
         count: &mut Count,
-        source: &Source,
-        from_corpus: bool,
+        tried: Tried<'_>,
     ) -> Result<(), String> {
         match outcome {
             Outcome::Passed => count.tried += 1,
@@ -296,38 +333,49 @@ impl Run {
                     return Err(self.gave_up(count.discarded, count.tried));
                 }
             }
-            Outcome::Failed(message) => {
-                let tries = u64::from(count.tried) + 1;
-                let header = format!(
-                    "{} failed after {} (seed {:#x})",
-                    self.identity.name,
-                    counted(tries, "try", "tries"),
-                    self.seeding.seed
-                );
-                return Err(self.found(Found {
-                    message,
-                    header,
-                    choices: source.choices(),
-                    seed: self.seeding.seed,
-                    tries,
-                    discarded: count.discarded,
-                    from_corpus,
-                    corpus: true,
-                }));
+            Outcome::Failed(failure) => {
+                return Err(self.found(
+                    domain,
+                    Found {
+                        choices: tried.source.choices(),
+                        seed: self.seeding.seed,
+                        tries: u64::from(count.tried) + 1,
+                        discarded: count.discarded,
+                        from_corpus: tried.from_corpus,
+                        corpus: true,
+                        saved: false,
+                        failure,
+                        shrink_steps: 0,
+                        shrunk: false,
+                        flaky: false,
+                    },
+                ));
             }
         }
         Ok(())
     }
 
-    /// A failure's files: the input saved to replay first next time, added to the corpus when
-    /// failing inputs are recorded, and the event; then the failure's message.
-    fn found(&self, found: Found) -> String {
+    /// A failure's files: the input saved to replay first next time, added to the corpus as it's
+    /// shown when failing inputs are recorded, and the event; then the failure's message.
+    fn found<T: SourceForm>(&self, domain: &impl Domain<T>, found: Found) -> String {
         let id = self.files.save(found.seed, &found.choices);
+        let shown = redrawn(domain, &found);
         if found.corpus {
-            self.files.add(&found.choices);
+            self.files.add(&found.choices, &shown.text(usize::MAX));
         }
-        self.files.event(&self.failed(&found, id));
-        failure(&found.message, &found.header)
+        let report = Report {
+            header: report::header(&self.identity.name, &found),
+            said: Said {
+                shown: &shown,
+                shrunk: found.shrunk,
+                seed: Some(found.seed),
+                at: found.failure.at.as_ref(),
+            },
+            warnings: report::warnings(&found),
+            message: &found.failure.message,
+        };
+        let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
+        self.reported(&report, event)
     }
 
     /// The error for a property whose assumptions discarded nearly every try.
@@ -383,10 +431,10 @@ impl Run {
         }))
     }
 
-    /// A failure's event with what every failure says: the check's message and the report.
-    // The input as the failure shows it, and the pin and rerun lines, come with the report (RL7,
-    // RL8); the shrink steps with shrinking (RL5).
-    fn failing(&self, message: &str, rendered: &str) -> Failed {
+    /// A failure's event with what every failure says: the input as it's shown, the check's
+    /// message and where it failed, and the report.
+    // The rerun line comes with the rerun lines (RL8).
+    fn failing(&self, failed: &Failure, shown: &Shown, rendered: &str) -> Failed {
         Failed {
             stamp: self.stamp(),
             id: None,
@@ -399,14 +447,17 @@ impl Run {
             shrunk: false,
             flaky: false,
             counterexample: events::Counterexample {
-                text: String::new(),
-                values: Vec::new(),
+                text: shown.text(usize::MAX),
+                values: shown.values(),
             },
             pin: None,
             fails_for_any: None,
             rerun: None,
-            assertion: Some(message.to_string()),
-            location: None,
+            assertion: Some(failed.message.clone()),
+            location: failed.at.as_ref().map(|at| At {
+                path: at.file.clone(),
+                line: at.line,
+            }),
             statistics: None,
             sizes: None,
             duration_ms: None,
@@ -414,27 +465,22 @@ impl Run {
         }
     }
 
-    /// The event of a pinned example that failed, which is never saved or shrunk.
-    fn example_failed(&self, number: u32, message: &str, header: &str) -> Event {
-        Event::Failed(Box::new(Failed {
-            example: Some(number),
-            ..self.failing(message, header)
-        }))
-    }
-
-    /// The event of an input the run found failing, with its counterexample's id.
-    fn failed(&self, found: &Found, id: String) -> Event {
+    /// The event of an input the run found failing, with its counterexample's id and its pin line.
+    fn failed(&self, found: &Found, id: String, shown: &Shown, rendered: &str) -> Event {
         Event::Failed(Box::new(Failed {
             id: Some(id),
             tries: Some(found.tries),
             discarded: Some(u64::from(found.discarded)),
-            shrink_steps: Some(0),
+            shrink_steps: Some(found.shrink_steps),
             from_corpus: Some(found.from_corpus),
             seed: Some(hex(found.seed)),
+            shrunk: found.shrunk,
+            flaky: found.flaky,
+            pin: shown.pin(usize::MAX),
             fails_for_any: Some(Vec::new()),
             statistics: Some(BTreeMap::new()),
             duration_ms: Some(self.milliseconds()),
-            ..self.failing(&found.message, &found.header)
+            ..self.failing(&found.failure, shown, rendered)
         }))
     }
 }
@@ -445,6 +491,28 @@ impl Count {
     fn duplicate(&mut self) -> bool {
         self.duplicates += 1;
         self.duplicates > self.limit.saturating_mul(DISCARDS_PER_TRY)
+    }
+}
+
+/// Where a pinned example came from, as its header says it: ` (via "issue 12")`, or nothing.
+fn from(via: Option<String>) -> String {
+    via.map_or_else(String::new, |via| {
+        format!(" (via {})", crate::source_form::quoted(&via))
+    })
+}
+
+/// A try that failed: what it drew, and whether it was a corpus entry.
+struct Tried<'a> {
+    source: &'a Source,
+    from_corpus: bool,
+}
+
+/// The input `found` names, drawn again from its choices to show it, as the check took the value
+/// it was handed; shown as its choices if the domain won't draw it again.
+fn redrawn<T: SourceForm>(domain: &impl Domain<T>, found: &Found) -> Shown {
+    match caught(|| Source::replay(&found.choices).draw(domain)) {
+        Ok(value) => Shown::of(&value, domain.several()),
+        Err(_) => Shown::undrawn(found.choices.text()),
     }
 }
 

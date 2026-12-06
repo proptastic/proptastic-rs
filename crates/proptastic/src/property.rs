@@ -11,7 +11,7 @@ use crate::attempt::CheckResult;
 use crate::identity::{Identity, checked_id};
 use crate::run::{Example, Run, Seeding};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
-use crate::{Domain, IntoDomain};
+use crate::{Domain, IntoDomain, SourceForm};
 
 /// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
@@ -96,9 +96,13 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// Runs the property now: the examples, then the random tries, each handing `check` a value
     /// drawn from the domain. A try fails when `check` panics, as an assertion does, or returns an
     /// `Err`; then the property panics with the assertion's message, a blank line, and the line
-    /// that says which property failed, after how many tries and from which seed.
+    /// that says which property failed, after how many tries and from which seed, with the input
+    /// under it and the line that pins it, `.example(…)` ([`SourceForm`]).
     #[track_caller]
-    pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
+    pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R)
+    where
+        T: SourceForm,
+    {
         if let Err(failure) = self.run(Settings::from_env(), check) {
             panic!("{failure}");
         }
@@ -111,7 +115,10 @@ impl<T, D: Domain<T>> Property<T, D> {
         self,
         settings: Result<Settings, String>,
         mut check: impl FnMut(T) -> R,
-    ) -> Result<(), String> {
+    ) -> Result<(), String>
+    where
+        T: SourceForm,
+    {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
         let thread = std::thread::current();
@@ -124,7 +131,7 @@ impl<T, D: Domain<T>> Property<T, D> {
             shape::<D>(),
         );
         run.rekey(&self.domain);
-        run.examples(self.examples, &mut check)?;
+        run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;
         run.manifest();
         let entries = run.files.entries();
