@@ -465,3 +465,35 @@ fn a_binary_that_answered_is_let_end_of_itself() {
     assert!(ended.exists(), "it was stopped as it ended");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn the_line_is_drawn_until_the_last_worker_is_done_then_taken_away() {
+    let module = module();
+    let (quick, slow) = (
+        property("bank::transfers keeps"),
+        property("bank::transfers adds"),
+    );
+    let targets = [
+        scripted(&module, &quick, SEARCHED),
+        scripted(&module, &slow, &format!("sleep 0.4; {SEARCHED}")),
+    ];
+    let drawn = crate::fuzz::live::Captured::default();
+    let beat = crate::fuzz::live::Style::Heartbeat(Duration::ZERO);
+    let live = Live::new(beat, None).drawn_to(Box::new(drawn.clone()));
+    let plan = plan(2, Some(Duration::from_secs(5)));
+    searching(&plan, &targets, Searched::default(), &talk(), (live, QUICK));
+    let beats = drawn.text().matches("fuzz: searching").count();
+    assert!(beats >= 30, "drawn as the slow one searched: {beats}");
+
+    let drawn = crate::fuzz::live::Captured::default();
+    let counter = crate::fuzz::live::Style::Counter;
+    let live = Live::new(counter, None).drawn_to(Box::new(drawn.clone()));
+    searching(
+        &plan,
+        &targets[1..],
+        Searched::default(),
+        &talk(),
+        (live, QUICK),
+    );
+    assert!(drawn.text().ends_with("\r\x1b[2K"), "{:?}", drawn.text());
+}
