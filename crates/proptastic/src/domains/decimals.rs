@@ -172,15 +172,24 @@ impl Decimals {
         )
     }
 
-    /// Whether `value` is within the bounds and the places, its unscaled value in 64 bits.
-    fn holds(&self, value: Decimal) -> bool {
-        let above = self
-            .low
-            .is_none_or(|low| value > low.value || (low.inclusive && value == low.value));
-        let below = self
-            .high
-            .is_none_or(|high| value < high.value || (high.inclusive && value == high.value));
-        value.scale() <= self.places && i64::try_from(value.mantissa()).is_ok() && above && below
+    /// `value`'s unscaled value, when it's within the bounds and the places and fits 64 bits.
+    fn held(&self, value: Decimal) -> Option<i64> {
+        let above = self.low.is_none_or(|low| {
+            if low.inclusive {
+                value >= low.value
+            } else {
+                value > low.value
+            }
+        });
+        let below = self.high.is_none_or(|high| {
+            if high.inclusive {
+                value <= high.value
+            } else {
+                value < high.value
+            }
+        });
+        let unscaled = i64::try_from(value.mantissa()).ok();
+        unscaled.filter(|_| value.scale() <= self.places && above && below)
     }
 
     /// The edge of kind `kind` made from `drawn`, or `drawn` where the domain can't hold it.
@@ -193,7 +202,9 @@ impl Decimals {
             2 => Decimal::try_from_i128_with_scale(unscaled, self.places),
             _ => Decimal::try_from_i128_with_scale(unscaled * 10, scale + 1),
         };
-        edge.ok().filter(|&edge| self.holds(edge)).unwrap_or(drawn)
+        edge.ok()
+            .filter(|&edge| self.held(edge).is_some())
+            .unwrap_or(drawn)
     }
 }
 
@@ -201,17 +212,12 @@ impl Decimals {
 /// needs more than 64 bits: a choice holds no more.
 #[track_caller]
 fn unscaled(said: &str, low: Option<End>, high: Option<End>, scale: u32) -> Option<Integers<i64>> {
-    let least = low.map_or(Some(i128::from(i64::MIN)), |low| scaled(low, scale, true));
-    let most = high.map_or(Some(i128::from(i64::MAX)), |high| {
-        scaled(high, scale, false)
-    });
-    if least.zip(most).is_some_and(|(least, most)| least > most) {
+    let least = low.map_or(i128::from(i64::MIN), |low| scaled(low, scale, true));
+    let most = high.map_or(i128::from(i64::MAX), |high| scaled(high, scale, false));
+    if least > most {
         return None;
     }
-    let (Some(least), Some(most)) = (
-        least.and_then(|least| i64::try_from(least).ok()),
-        most.and_then(|most| i64::try_from(most).ok()),
-    ) else {
+    let (Ok(least), Ok(most)) = (i64::try_from(least), i64::try_from(most)) else {
         panic!(
             "proptastic: {said} needs an unscaled value past 64 bits at {scale} places, the most \
              one choice holds: bound it within ±9,223,372,036,854,775,807 at that scale, or draw \
@@ -221,25 +227,26 @@ fn unscaled(said: &str, low: Option<End>, high: Option<End>, scale: u32) -> Opti
     Some(integers::<i64>().at_least(least).at_most(most))
 }
 
-/// An end's value at `scale` as an unscaled whole number, rounded into the range; none past what
-/// 128 bits hold, which is past 64 bits too.
-fn scaled(end: End, scale: u32, lower: bool) -> Option<i128> {
+/// An end's value at `scale` as an unscaled whole number, rounded into the range; held at 128 bits'
+/// ends past them, which are past 64 bits too.
+fn scaled(end: End, scale: u32, lower: bool) -> i128 {
     let mantissa = end.value.mantissa();
     let from = end.value.scale();
-    let (whole, exact) = if scale >= from {
-        let moved = 10_i128.checked_pow(scale - from)?.checked_mul(mantissa)?;
-        (moved, true)
-    } else {
-        let divisor = 10_i128.pow(from - scale);
-        let floor = mantissa.div_euclid(divisor);
-        let exact = mantissa.rem_euclid(divisor) == 0;
-        (if lower && !exact { floor + 1 } else { floor }, exact)
+    // A `Decimal` has at most 28 places, so a power of ten here is at most 10^28, in 94 bits.
+    let (whole, exact) = match scale.checked_sub(from) {
+        Some(more) => (mantissa.saturating_mul(10_i128.pow(more)), true),
+        None => {
+            let divisor = 10_i128.pow(from - scale);
+            let floor = mantissa.div_euclid(divisor);
+            let exact = mantissa.rem_euclid(divisor) == 0;
+            (if lower && !exact { floor + 1 } else { floor }, exact)
+        }
     };
-    Some(match (exact && !end.inclusive, lower) {
-        (true, true) => whole + 1,
-        (true, false) => whole - 1,
+    match (exact && !end.inclusive, lower) {
+        (true, true) => whole.saturating_add(1),
+        (true, false) => whole.saturating_sub(1),
         _ => whole,
-    })
+    }
 }
 
 impl Domain<Decimal> for Decimals {
@@ -258,16 +265,13 @@ impl Domain<Decimal> for Decimals {
         value
     }
 
-    /// No edge, then the value's places and its unscaled value at them.
+    /// No edge, then the value's places and its unscaled value at them. A value the domain holds
+    /// has at least the fewest places, as the range has a value at its own.
     fn plain_choices(&self, value: &Decimal) -> Option<Vec<u64>> {
-        let scale = value.scale();
-        if !self.holds(*value) || scale < self.fewest {
-            return None;
-        }
-        let more = scale - self.fewest;
-        let unscaled = i64::try_from(value.mantissa()).ok()?;
-        let index = self.unscaled[more as usize].plain_choices(&unscaled)?;
-        Some([0, u64::from(more)].into_iter().chain(index).collect())
+        let unscaled = self.held(*value)?;
+        let more = value.scale() - self.fewest;
+        let index = self.unscaled[more as usize].plain_choices(&unscaled);
+        index.map(|index| [0, u64::from(more)].into_iter().chain(index).collect())
     }
 }
 

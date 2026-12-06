@@ -275,3 +275,109 @@ fn a_decimal_is_shown_with_its_places_and_written_as_it_parsed() {
         "\"1.50\".parse::<Decimal>().unwrap()"
     );
 }
+
+/// A bound with more places than are drawn rounds into the range; one with as many or fewer is
+/// on the grid, in the range if it's inclusive.
+#[test]
+fn a_bound_is_rounded_into_the_range_at_each_number_of_places() {
+    let ends = |domain: Decimals| {
+        let drawn = sampled(domain, 0x5eed, 2_000);
+        let least = drawn.iter().min().copied().unwrap();
+        let most = drawn.iter().max().copied().unwrap();
+        (least.to_string(), most.to_string())
+    };
+    let from = |text: &str| {
+        decimals()
+            .at_least(decimal(text))
+            .at_most(decimal("2"))
+            .places(1)
+    };
+    assert_eq!(ends(from("1.50")).0, "1.5");
+    assert_eq!(ends(from("1.55")).0, "1.6");
+    let above = decimals()
+        .greater_than(decimal("1.50"))
+        .at_most(decimal("2"))
+        .places(1);
+    assert_eq!(ends(above).0, "1.6");
+    let to = |text: &str| {
+        decimals()
+            .at_least(decimal("1"))
+            .at_most(decimal(text))
+            .places(1)
+    };
+    assert_eq!(ends(to("1.50")).1, "1.5");
+    assert_eq!(ends(to("1.55")).1, "1.5");
+    let below = decimals()
+        .at_least(decimal("1"))
+        .less_than(decimal("1.50"))
+        .places(1);
+    assert_eq!(ends(below).1, "1.4");
+    let whole = decimals()
+        .greater_than(decimal("1"))
+        .less_than(decimal("2"))
+        .places(1);
+    assert_eq!(ends(whole), ("1.1".to_string(), "1.9".to_string()));
+    let one = decimals()
+        .at_least(Decimal::ONE)
+        .at_most(Decimal::ONE)
+        .places(0);
+    assert_eq!(replayed(&one, "0 0 7").0, Decimal::ONE);
+}
+
+#[test]
+fn a_value_is_held_within_its_bounds_inclusive_or_not_and_its_places() {
+    let closed = decimals()
+        .at_least(decimal("1"))
+        .at_most(decimal("2"))
+        .places(2);
+    assert_eq!(closed.held(decimal("1")), Some(1));
+    assert_eq!(closed.held(decimal("2.00")), Some(200));
+    assert_eq!(closed.held(decimal("0.99")), None);
+    assert_eq!(closed.held(decimal("2.01")), None);
+    assert_eq!(closed.held(decimal("1.001")), None);
+    let open = decimals()
+        .greater_than(decimal("1"))
+        .less_than(decimal("2"))
+        .places(2);
+    assert_eq!(open.held(decimal("1")), None);
+    assert_eq!(open.held(decimal("2")), None);
+    assert_eq!(open.held(decimal("1.01")), Some(101));
+    assert_eq!(decimals().held(Decimal::MAX), None);
+}
+
+#[test]
+fn a_bound_past_what_128_bits_hold_at_the_most_places_is_refused_as_past_64() {
+    let widest = refused(|| decimals().at_most(Decimal::MAX));
+    assert!(widest.contains("past 64 bits at 0 places"), "{widest}");
+    let narrowest = decimals()
+        .places(0)
+        .at_least(decimal("-9223372036854775808"));
+    assert_eq!(
+        replayed(&narrowest, "0 0 18446744073709551615")
+            .0
+            .to_string(),
+        "-9223372036854775808"
+    );
+    assert_eq!(
+        scaled(
+            End {
+                value: Decimal::MAX,
+                inclusive: false
+            },
+            28,
+            true
+        ),
+        i128::MAX
+    );
+    assert_eq!(
+        scaled(
+            End {
+                value: Decimal::MIN,
+                inclusive: false
+            },
+            28,
+            false
+        ),
+        i128::MIN
+    );
+}
