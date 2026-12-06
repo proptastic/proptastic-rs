@@ -26,13 +26,21 @@ serde = "1"
 # A Lean model's version, when it gives none: a hash of its sources (decision 37). Already in the
 # tree through proptastic-files.
 sha2 = "0.10"
+# `strings().matching(regex)` reads the `regex` crate's own syntax with the parser that crate uses,
+# and checks each draw with that crate (E16, decision 42): a regex engine and its parser are no
+# small dependency to build in-house. Without the crate's default features, which only speed it up.
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode"] }
+regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode"] }
 
 [dev-dependencies]
 # Types that derive `Serialize`, as a model's answers do in the person's own tests.
 serde = { version = "1", features = ["derive"] }
 # What the library writes is held to the contract's schemas, as the readers are.
 jsonschema = { version = "0.30", default-features = false }
+# The contract test's masks for the conformance scenarios, and the pinned schemas' hashes.
+regex = "1"
 serde_json = "1"
+sha2 = "0.10"
 
 [lints]
 workspace = true
