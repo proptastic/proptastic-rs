@@ -32,9 +32,12 @@ fn smallest(domain: Identifiers, id: &str) -> String {
         ("PROPTASTIC_REPLAY", "false".to_string()),
     ]);
     let settings = Settings::read(&|name| variables.get(name).cloned());
-    let ended = for_all(domain).id(id).run(settings, |value: String| {
-        assert!(value.is_empty(), "fails for {value}")
-    });
+    let ended = for_all(domain)
+        .id(id)
+        .seed(0x5eed)
+        .run(settings, |value: String| {
+            assert!(value.is_empty(), "fails for {value}")
+        });
     let _ = std::fs::remove_dir_all(dir);
     ended.unwrap_err()
 }
