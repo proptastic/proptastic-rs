@@ -177,6 +177,7 @@ dependencies = [
 name = "docs"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "jiff",
  "proptastic",
  "rust_decimal",
@@ -1048,6 +1049,7 @@ name = "sort"
 version = "0.1.0"
 dependencies = [
  "proptastic",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,8 @@
+assertion failed: lots > 2 || fee(Side::Buy, lots, true) == 0
+
+an_urgent_buy_of_up_to_two_lots_is_free failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: 2
+                 pin it: .example(2_u32)
+              failed at: docs/tests/every_value.rs:41:23
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test every_value -- --exact an_urgent_buy_of_up_to_two_lots_is_free
+                  saved: target/proptastic/events/docs__every_value_an_urgent_buy_of_up_to_two_lots_is_free-623828bd.json

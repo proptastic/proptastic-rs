@@ -1,0 +1,18 @@
+does not follow spec Reserve 1 (TLA+)
+step 2 is not one spec Reserve allows: reserve("B")
+  allowed position = 80, reserved = 15, status = {A=approved, B=rejected, C=new}
+  did     position = 80, reserved = 30, status = {A=approved, B=approved, C=new}
+  differs reserved 15 → 30 · status[B] rejected → approved
+  keeps   invariants Within, Accounted
+
+the_inherited_desk_doesnt_follow_the_design failed after 7 tries (seed 0x5eed)
+  shrunk steps:
+    1. reserve("A")
+    2. reserve("B")
+  pin it:
+    .example([step("reserve", "A".to_string()), step("reserve", "B".to_string())])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test inherited -- --exact the_inherited_desk_doesnt_follow_the_design
+  saved:
+    target/proptastic/events/docs__inherited_the_inherited_desk_doesnt_follow_the_design-00eabe85.json

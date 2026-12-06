@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 # The pages' own types derive `SourceForm`, so a failure writes them as Rust.
-proptastic = { path = "../crates/proptastic" }
+proptastic = { path = "../crates/proptastic", features = ["uuid"] }
 # A model's values come to it as JSON (`.follows`), and its binary reads them.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,6 +21,8 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 workspace = true
 
 [dev-dependencies]
+# "Formats": a base64 text decoded and encoded back, by the crate most code decodes with.
+base64 = "0.22"
 # "A type from another library": money with a currency, drawn as minor units.
 rusty-money = "0.5"
 # The decimal rusty-money counts in, for a fee's rate.

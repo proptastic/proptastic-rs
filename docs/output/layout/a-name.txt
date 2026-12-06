@@ -1,0 +1,8 @@
+assertion failed: !name.contains(RIGHT_TO_LEFT)
+
+a_name_has_no_control_characters failed after 1 try (seed 0x5eed)
+  shrunk counterexample: "\u{202e}"
+                 pin it: .example("\u{202e}".to_string())
+              failed at: docs/tests/layout.rs:35:33
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test layout -- --exact a_name_has_no_control_characters
+                  saved: target/proptastic/events/docs__layout_a_name_has_no_control_characters-75dd28cd.json
