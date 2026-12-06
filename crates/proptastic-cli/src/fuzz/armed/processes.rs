@@ -82,19 +82,19 @@ struct Slot<'a> {
     timing: Timing,
 }
 
-/// Searches each of `targets` in a process of its own, `--workers` at once, showing how it goes:
+/// Searches each of `targets` in a process of its own, `--workers` at once, showing how it goes on
+/// the live line given with the timing:
 /// what it searched, or why it couldn't, when the first binary said `NOT-READY`.
 pub(super) fn searching(
     plan: &Plan<'_>,
     targets: &[Target<'_>],
     searched: Searched,
     talk: &Talk,
-    timing: Timing,
+    (mut live, timing): (Live, Timing),
 ) -> Guided {
     let workers = plan.workers.min(targets.len()).max(1);
     let covered = Covered::new(searched, workers);
     let slots = slots(plan, targets, workers, timing);
-    let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let mut said = false;
     std::thread::scope(|scope| {
         let handles: Vec<_> = slots
@@ -130,9 +130,8 @@ fn first_line(
     if !covered.started.load(Ordering::Relaxed) {
         return false;
     }
-    live.clear();
     if !talk.streams {
-        let _ = writeln!(std::io::stderr(), "{}", said_first(plan, workers));
+        live.say(&said_first(plan, workers));
     }
     true
 }
@@ -256,7 +255,10 @@ fn searched_one(
             guided::note(&covered.shared, said);
             false
         }
-        Heard::Ended { started } => ended(covered, target, ran, started, shown),
+        Heard::Ended { started } => {
+            ended(covered, target, ran, started, shown);
+            false
+        }
     }
 }
 
@@ -303,7 +305,7 @@ fn heard(
             told = running.stop();
             deadline = deadline.min(Instant::now() + timing.ending);
         }
-        if Instant::now() >= deadline {
+        if deadline.saturating_duration_since(Instant::now()).is_zero() {
             return Heard::Overran;
         }
     }
@@ -340,13 +342,13 @@ fn not_ready(covered: &Covered, job: &Job, why: String) -> bool {
 
 /// A test binary ended without saying how its search ended: stopped by Ctrl-C, a property it
 /// never armed, or a failure of its own, which ends the search.
-fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown: String) -> bool {
+fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown: String) {
     if tastic_terminal::stopping() {
-        return false;
+        return;
     }
     if !started && ran.passed() {
         guided::note(&covered.shared, binaries::silent_note(target.property));
-        return false;
+        return;
     }
     let mut searched = covered
         .shared
@@ -360,7 +362,6 @@ fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown:
     searched.host_failed.get_or_insert((what, ran.tail));
     searched.ran = shown;
     covered.shared.stop.store(true, Ordering::Relaxed);
-    false
 }
 
 /// How `target`'s test binary runs its property armed: alone and exact, its output not captured.
@@ -454,11 +455,11 @@ impl Running {
         keep(&self.tail, line);
     }
 
-    /// Sends `STOP`: whether it was sent.
+    /// Sends `STOP`, unbuffered: whether it was sent.
     fn stop(&mut self) -> bool {
         self.stdin
             .as_mut()
-            .is_some_and(|stdin| writeln!(stdin, "STOP").is_ok() && stdin.flush().is_ok())
+            .is_some_and(|stdin| writeln!(stdin, "STOP").is_ok())
     }
 
     fn kill(&mut self) {

@@ -189,13 +189,15 @@ fn a_search_that_should_stop_is_told_once_and_given_time_to_end() {
     covered.shared.stop.store(true, Ordering::Relaxed);
     // It takes a moment to end once told, and then echoes whatever else it was sent.
     let script = "printf 'STARTED\\tx\\t40\\n'; read stop; sleep 0.3; \
-                  [ \"$stop\" = STOP ] && printf 'SEARCHED\\t3\\t3\\t0\\t1\\t40\\n'; cat >&2";
+                  [ \"$stop\" = STOP ] && printf 'SEARCHED\\t3\\t3\\t0\\t1\\t40\\n'; cat >&2; \
+                  echo done >&2";
     let mut running = started(script);
     assert_eq!(
         heard_out(&mut running, &covered, Duration::from_secs(5)),
         Heard::Answered
     );
-    assert_eq!(running.finish(QUICK.ending).tail, Vec::<String>::new());
+    // Only the one STOP was sent, and its stdin closed once it answered.
+    assert_eq!(running.finish(QUICK.ending).tail, ["done"]);
     assert_eq!(take(&covered.shared.searched).tries, 3);
 }
 
@@ -337,7 +339,7 @@ fn the_workers_search_their_targets_at_once_and_their_counts_add_up() {
         &targets,
         Searched::default(),
         &talk(),
-        QUICK,
+        quiet(),
     );
     let took = began.elapsed();
     let Guided::Searched(searched) = guided else {
@@ -366,20 +368,20 @@ fn a_first_binary_that_cant_search_has_fuzz_run_rounds_unless_one_found() {
         &unready,
         Searched::default(),
         &talk(),
-        QUICK,
+        quiet(),
     );
     assert!(matches!(guided, Guided::Rounds(why) if why == "no counters"));
     let found = Searched {
         found: Some(("x".into(), None)),
         ..Searched::default()
     };
-    let guided = searching(&plan(1, None), &unready, found, &talk(), QUICK);
+    let guided = searching(&plan(1, None), &unready, found, &talk(), quiet());
     assert!(matches!(guided, Guided::Searched(_)));
     let before = Searched {
         before: Some(("x".into(), "no".into())),
         ..Searched::default()
     };
-    let guided = searching(&plan(1, None), &unready, before, &talk(), QUICK);
+    let guided = searching(&plan(1, None), &unready, before, &talk(), quiet());
     assert!(matches!(guided, Guided::Searched(_)));
 }
 
@@ -394,4 +396,72 @@ fn the_first_line_says_the_crates_and_the_workers() {
         said_first(&plan(2, None), 2)
             .ends_with(": 2 workers, each a test binary built with coverage counters")
     );
+}
+
+/// No line drawn, with the test's timing.
+fn quiet() -> (Live, Timing) {
+    (Live::new(crate::fuzz::live::Style::None, None), QUICK)
+}
+
+#[test]
+fn the_first_line_is_said_once_as_the_search_goes_and_the_line_says_what_it_searches() {
+    let (module, property) = (module(), property("bank::transfers keeps"));
+    let script = format!("printf 'STARTED\\tx\\t40\\n'; sleep 0.4; {SEARCHED}");
+    let targets = [scripted(&module, &property, &script)];
+    let drawn = crate::fuzz::live::Captured::default();
+    let beat = crate::fuzz::live::Style::Heartbeat(Duration::ZERO);
+    let live = Live::new(beat, None).drawn_to(Box::new(drawn.clone()));
+    let aloud = Talk {
+        streams: false,
+        ..talk()
+    };
+    searching(
+        &plan(1, Some(Duration::from_secs(5))),
+        &targets,
+        Searched::default(),
+        &aloud,
+        (live, QUICK),
+    );
+    let text = drawn.text();
+    let first = "fuzz: coverage-guided, counting branches in bank: 1 worker";
+    assert_eq!(text.matches(first).count(), 1, "{text}");
+    let said = text.find(first).unwrap_or_default();
+    let shown = text.rfind(" · keeps\n").unwrap_or_default();
+    assert!(said < shown, "said as it searched: {text}");
+    let streamed = Live::new(beat, None).drawn_to(Box::new(drawn.clone()));
+    let before = drawn.text().matches(first).count();
+    searching(
+        &plan(1, Some(Duration::from_secs(5))),
+        &targets,
+        Searched::default(),
+        &talk(),
+        (streamed, QUICK),
+    );
+    assert_eq!(drawn.text().matches(first).count(), before);
+}
+
+#[test]
+fn a_binary_that_ends_unanswered_failed_once_it_started_a_search() {
+    for (script, failed) in [
+        ("printf 'NOISE\\tx\\n'; exit 0", false),
+        ("printf 'STARTED\\tx\\t40\\n'; exit 0", true),
+    ] {
+        let covered = covered(1);
+        searched_once(script, &covered, Duration::from_secs(2), QUICK);
+        let searched = take(&covered.shared.searched);
+        assert_eq!(searched.host_failed.is_some(), failed, "{script}");
+        assert_eq!(searched.notes.len(), usize::from(!failed), "{script}");
+    }
+}
+
+#[test]
+fn a_binary_that_answered_is_let_end_of_itself() {
+    let dir = scratch("answered");
+    let ended = dir.join("ended");
+    let script = format!("{SEARCHED}; sleep 0.2; touch '{}'", ended.display());
+    let covered = covered(1);
+    let (again, _) = searched_once(&script, &covered, Duration::from_secs(2), QUICK);
+    assert!(again);
+    assert!(ended.exists(), "it was stopped as it ended");
+    std::fs::remove_dir_all(dir).ok();
 }

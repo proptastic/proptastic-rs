@@ -174,19 +174,13 @@ fn ending_unanswered_is_a_note_when_it_passed_unstarted_else_the_binarys_failure
         exit: Some(0),
         tail: Vec::new(),
     };
-    assert!(!ended(
-        &quiet,
-        &target,
-        passed.clone(),
-        false,
-        "shown".into()
-    ));
+    ended(&quiet, &target, passed.clone(), false, "shown".into());
     let searched = take(&quiet.shared.searched);
     assert_eq!(searched.notes.len(), 1);
     assert!(searched.host_failed.is_none());
 
     let started = covered(1);
-    assert!(!ended(&started, &target, passed, true, "shown".into()));
+    ended(&started, &target, passed, true, "shown".into());
     let searched = take(&started.shared.searched);
     let failed = ("the test binary of keeps failed".to_string(), Vec::new());
     assert_eq!(searched.host_failed, Some(failed));

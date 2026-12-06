@@ -18,6 +18,8 @@ fn a_failed_build_is_said_by_its_last_error_else_its_last_line() {
     );
     assert_eq!(last_error(&lines(&["Compiling", " killed "])), "killed");
     assert_eq!(last_error(&[]), "it said nothing");
+    let indented = lines(&["   error: indented", "warning: after"]);
+    assert_eq!(last_error(&indented), "error: indented");
 }
 
 #[cfg(unix)]
@@ -39,4 +41,11 @@ fn as_the_wrapper_it_runs_rustc_with_the_flags_and_rustcs_exit() {
     assert_eq!(wrap(&rustc("kill -9 $$", binary), OsStr::new("")), 1);
     assert_eq!(wrap(&[], OsStr::new("")), 2);
     assert_eq!(wrap(&[OsString::from("/no/such/rustc")], OsStr::new("")), 2);
+}
+
+#[test]
+fn proptastic_wraps_rustc_only_when_fuzz_says() {
+    let rustc: Vec<OsString> = ["sh", "-c", "exit 5"].map(OsString::from).to_vec();
+    assert_eq!(wrapping(Some(OsString::new()), &rustc), Some(5));
+    assert_eq!(wrapping(None, &rustc), None);
 }

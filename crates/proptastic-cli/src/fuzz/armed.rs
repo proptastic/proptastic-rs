@@ -31,6 +31,7 @@ use proptastic_hosts::process::{self, Output, Variable};
 use proptastic_probes::wrapper;
 
 use super::binaries;
+use super::live::Live;
 use super::{Asked, Plan, Searched};
 use crate::failure::Failure;
 
@@ -52,6 +53,12 @@ pub const TARGET: &str = "proptastic/fuzz";
 pub enum Guided {
     Searched(Box<Searched>),
     Rounds(String),
+}
+
+/// Runs rustc as [`wrap`] does when `rlib`, [`WRAPPING`]'s value, says proptastic was started
+/// as cargo's wrapper: rustc's exit; else none.
+pub fn wrapping(rlib: Option<OsString>, args: &[OsString]) -> Option<u8> {
+    rlib.map(|rlib| wrap(args, &rlib))
 }
 
 /// Runs rustc as cargo asked, `args` being rustc's path then its own: with the coverage flags where
@@ -107,13 +114,9 @@ pub fn search(plan: &Plan<'_>, cargo: &Cargo, asked: &Asked<'_>) -> Result<Guide
         cwd: asked.environment.cwd.clone(),
         dir: super::dir_word(asked.words),
     };
-    Ok(processes::searching(
-        plan,
-        &targets,
-        searched,
-        &talk,
-        Timing::ACTUAL,
-    ))
+    let live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
+    let shown = (live, Timing::ACTUAL);
+    Ok(processes::searching(plan, &targets, searched, &talk, shown))
 }
 
 /// Why the binaries with counters weren't built.
@@ -133,11 +136,8 @@ fn built(
     searched: &mut Searched,
 ) -> Result<Vec<cargo::Binary>, Unbuilt> {
     let target = cargo.workspace.target.join(TARGET);
-    let Ok(ours) = std::env::current_exe() else {
-        return Err(Unbuilt::Why(
-            "proptastic can't find its own program to build with".to_string(),
-        ));
-    };
+    // Where the system can't say, it's on the PATH.
+    let ours = std::env::current_exe().unwrap_or_else(|_| "proptastic".into());
     let chosen: Vec<_> = plan.chosen.iter().map(|(module, p)| (module, p)).collect();
     let building = cargo.covered_binaries(&chosen, &target, &asked.line.build);
     if !streams(asked) {

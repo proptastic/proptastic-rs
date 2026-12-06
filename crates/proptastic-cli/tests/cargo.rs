@@ -419,14 +419,16 @@ fn stand_in(name: &str, built: &str) -> (PathBuf, String) {
     // `FAKE_GONE` takes the stand-in away once it's read the workspace, and `FAKE_INTERRUPT`
     // has it send proptastic a Ctrl-C as it builds; it runs on a PATH of its own directory alone.
     // The build with coverage counters, in `target/proptastic/fuzz`, records its wrapper and fails
-    // to link unless `FAKE_COVERED` says: `1` builds as the plain build does, and `link` fails
-    // having made the probes' rlib, `probes.json`, and builds once it's handed it.
+    // to link unless `FAKE_COVERED` says: `1` builds as the plain build does, `link` fails having
+    // made the probes' rlib, `probes.json`, and builds once it's handed it, and `stop` sends
+    // proptastic a Ctrl-C and fails.
     let cargo = format!(
         "#!/bin/sh\nhere={dir}\nprintf '%s\\n' \"$*\" >> \"$here/ran.txt\"\ncase \"$1\" in\n  \
          metadata) /bin/cat \"$here/metadata.json\"; [ -n \"$FAKE_GONE\" ] && /bin/rm \"$0\" ;;\n  \
          test)\n    case \"$*\" in\n      *proptastic/fuzz*) printf '%s|%s\\n' \
          \"$RUSTC_WORKSPACE_WRAPPER\" \"$PROPTASTIC_FUZZ_WRAPPING\" >> \"$here/wrapped.txt\"\n        \
-         case \"$FAKE_COVERED:$PROPTASTIC_FUZZ_WRAPPING\" in\n          :*) echo '= note: \
+         case \"$FAKE_COVERED:$PROPTASTIC_FUZZ_WRAPPING\" in\n          stop:) kill -INT $PPID; \
+         exit 101 ;;\n          :*) echo '= note: \
          undefined reference to __sanitizer_cov_8bit_counters_init' >&2; exit 101 ;;\n          \
          link:) /bin/cat \"$here/probes.json\"; echo '= note: undefined reference to \
          __sanitizer_cov_trace_cmp8' >&2; exit 101 ;;\n        esac ;;\n    esac\n    \
@@ -1646,8 +1648,9 @@ fn ctrl_c_sends_the_armed_test_binary_stop_and_says_what_it_searched() {
 fn ctrl_c_as_the_counters_are_built_stops_the_search() {
     let (dir, path) = fuzzed("fuzz-armed-building");
     std::fs::write(dir.join("probes.json"), format!("{PROBES_MADE}\n")).unwrap();
-    for (covered, builds) in [("1", 1), ("link", 2)] {
+    for (covered, builds) in [("1", 1), ("link", 2), ("stop", 1)] {
         std::fs::remove_file(dir.join("wrapped.txt")).ok();
+        std::fs::remove_file(dir.join("ran.txt")).ok();
         let env = [
             ("PATH", path.as_str()),
             ("FAKE_COVERED", covered),
@@ -1660,6 +1663,9 @@ fn ctrl_c_as_the_counters_are_built_stops_the_search() {
             "{said}"
         );
         assert_eq!(wrapped(&dir).len(), builds, "{covered}");
+        // No plain build after it, for rounds.
+        let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+        assert_eq!(ran.matches("--no-run").count(), builds, "{covered}: {ran}");
         assert!(tested(&dir).is_empty());
         assert!(!text(&stopped.stderr).contains("not coverage-guided"));
     }

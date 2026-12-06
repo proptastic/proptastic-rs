@@ -69,6 +69,8 @@ pub struct Live {
     last: Instant,
     frame: usize,
     drawn: bool,
+    /// Where it's drawn: stderr, unless a test says.
+    out: Box<dyn std::io::Write + Send>,
 }
 
 impl Live {
@@ -82,7 +84,19 @@ impl Live {
             last: now,
             frame: 0,
             drawn: false,
+            out: Box::new(std::io::stderr()),
         }
+    }
+
+    /// The same, drawn to `out`.
+    pub fn drawn_to(self, out: Box<dyn std::io::Write + Send>) -> Live {
+        Live { out, ..self }
+    }
+
+    /// Says `line` on a line of its own, the live line taken away first.
+    pub fn say(&mut self, line: &str) {
+        self.clear();
+        let _ = writeln!(self.out, "{line}");
     }
 
     /// The progress shown in the terminal's tab too, where `tab` says the terminal draws it and
@@ -105,7 +119,7 @@ impl Live {
             Style::Heartbeat(every) => {
                 if self.last.elapsed() >= every {
                     self.last = Instant::now();
-                    let _ = writeln!(std::io::stderr(), "fuzz: {line}");
+                    let _ = writeln!(self.out, "fuzz: {line}");
                 }
             }
             Style::Bar | Style::Counter => {
@@ -121,7 +135,8 @@ impl Live {
                     &format!("{} {bar}{line}", glyphs::SPINNER[self.frame]),
                     columns(),
                 );
-                let _ = write!(std::io::stderr(), "\r\x1b[2K{drawn}{}", self.tab_drawn());
+                let tab = self.tab_drawn();
+                let _ = write!(self.out, "\r\x1b[2K{drawn}{tab}");
                 self.drawn = true;
             }
         }
@@ -135,7 +150,7 @@ impl Live {
             } else {
                 ""
             };
-            let _ = write!(std::io::stderr(), "\r\x1b[2K{cleared}");
+            let _ = write!(self.out, "\r\x1b[2K{cleared}");
             tastic_terminal::tab_shown(false);
             self.drawn = false;
         }
@@ -234,6 +249,33 @@ pub fn count(n: u64) -> String {
     format!("{millions:.1}M")
 }
 
+/// What a [`Live`] drew, for a test to read.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl Captured {
+    pub(crate) fn text(&self) -> String {
+        let held = self.0.lock().map(|held| held.clone()).unwrap_or_default();
+        String::from_utf8_lossy(&held).into_owned()
+    }
+}
+
+#[cfg(test)]
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if let Ok(mut held) = self.0.lock() {
+            held.extend_from_slice(bytes);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,5 +356,35 @@ mod tests {
             "\x1b]9;4;1;0\x1b\\"
         );
         assert_eq!(Live::new(Style::None, None).with_tab(true).tab_drawn(), "");
+    }
+
+    #[test]
+    fn the_line_is_drawn_where_its_told_and_a_line_said_on_its_own() {
+        let beats = Captured::default();
+        let mut beat =
+            Live::new(Style::Heartbeat(Duration::ZERO), None).drawn_to(Box::new(beats.clone()));
+        beat.show(&Now {
+            tries: 3,
+            ..Now::default()
+        });
+        beat.say("fuzz: first");
+        assert!(
+            beats.text().starts_with("fuzz: searching "),
+            "{}",
+            beats.text()
+        );
+        assert!(
+            beats.text().ends_with(" · 3 tries\nfuzz: first\n"),
+            "{}",
+            beats.text()
+        );
+        let lines = Captured::default();
+        let mut drawn = Live::new(Style::Counter, None).drawn_to(Box::new(lines.clone()));
+        drawn.say("before");
+        drawn.show(&Now::default());
+        drawn.say("after");
+        let text = lines.text();
+        assert!(text.starts_with("before\n\r\x1b[2K"), "{text:?}");
+        assert!(text.ends_with(" · 0 tries\r\x1b[2Kafter\n"), "{text:?}");
     }
 }
