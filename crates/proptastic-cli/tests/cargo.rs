@@ -167,6 +167,19 @@ const FEE: &str = "bank tests::a_fee_is_never_more_than_the_amount";
 const TRANSFER: &str = "bank::transfers a_transfer_keeps_the_total";
 const RECEIPT: &str = "teller::bin/teller tests::a_receipt_shows_the_amount";
 
+/// Takes away what's in proptastic's directory `files` but the build with coverage counters in
+/// it, `fuzz`, which is kept as the plain build is, so each case doesn't build the library again.
+fn clear_but_the_build_with_counters(files: &Path) {
+    for entry in std::fs::read_dir(files).into_iter().flatten().flatten() {
+        if entry.file_name() != "fuzz" {
+            let path = entry.path();
+            std::fs::remove_dir_all(&path)
+                .or_else(|_| std::fs::remove_file(&path))
+                .ok();
+        }
+    }
+}
+
 /// The fixture, held for one case until it's dropped, its files and corpus from a run before
 /// gone, so the next run is its first. The cases share the fixture's target directory, so they
 /// take turns under a lock on a file there, which holds across processes too, as mutastic runs
@@ -175,7 +188,7 @@ fn afresh() -> std::fs::File {
     std::fs::create_dir_all(target()).unwrap();
     let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
     lock.lock().unwrap();
-    std::fs::remove_dir_all(target().join("proptastic")).ok();
+    clear_but_the_build_with_counters(&target().join("proptastic"));
     std::fs::remove_dir_all(target().join("corpus")).ok();
     // What a coverage-guided search kept beside each package, in `.proptastic/fuzz`.
     for package in ["bank", "teller"] {
@@ -1618,7 +1631,9 @@ fn where_the_counters_cant_be_had_fuzz_runs_rounds_and_says_why() {
         let began = std::time::Instant::now();
         let fuzz = proptastic(&dir, &["fuzz", "--for=1s", "--tries=7"], &env);
         let said = answered(&fuzz, 0);
-        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+        // A binary that can't search is stopped at once, not left to run its tries out, which
+        // would take the 10s a binary has to end.
+        assert!(began.elapsed().as_secs() < 9, "{:?}", began.elapsed());
         assert!(
             last_line(&said).ends_with(" tries · nothing found"),
             "{said}"

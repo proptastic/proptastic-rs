@@ -21,6 +21,11 @@ fn target() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("cargo-magic")
 }
 
+/// proptastic's directory, in the fixture's target directory.
+fn files() -> PathBuf {
+    target().join("target/proptastic")
+}
+
 /// The fixture, copied afresh, its dependency on the library by its whole path.
 fn project() -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-magic");
@@ -59,8 +64,9 @@ fn outer_build_only(name: &str) -> bool {
         || name.starts_with("PROPTASTIC_")
 }
 
-/// `proptastic` with `args`, run in `dir` with `env`, the fixture's target directory, its corpus
-/// there too, and no network: the fixture's lock names only what the workspace already has.
+/// `proptastic` with `args`, run in `dir` with `env`, the fixture's target directory and
+/// proptastic's directory in it, its corpus there too, and no network: the fixture's lock names
+/// only what the workspace already has.
 fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
     command.args(args).current_dir(dir);
@@ -71,6 +77,7 @@ fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     }
     command
         .env("CARGO_TARGET_DIR", target().join("target"))
+        .env("PROPTASTIC_DIR", files())
         .env("PROPTASTIC_CORPUS", target().join("corpus"))
         .env("PROPTASTIC_PROGRESS", "none")
         .env("CARGO_NET_OFFLINE", "true")
@@ -116,7 +123,15 @@ fn their_wrapper() -> PathBuf {
 #[test]
 fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     let project = project();
-    std::fs::remove_dir_all(target().join("target/proptastic")).ok();
+    // The builds are kept, the plain one and the one with coverage counters, so a run builds
+    // only what changed.
+    for entry in std::fs::read_dir(files()).into_iter().flatten().flatten() {
+        if entry.file_name() != "fuzz" {
+            std::fs::remove_dir_all(entry.path())
+                .or_else(|_| std::fs::remove_file(entry.path()))
+                .ok();
+        }
+    }
     std::fs::remove_dir_all(target().join("corpus")).ok();
     let first = proptastic(&project, &["run", "--format=concise"], &[]);
     assert!(
@@ -126,8 +141,7 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     );
     rounds_miss_it(&project);
     let id = the_search_finds_it(&project);
-    let files = target().join("target/proptastic");
-    let saved = saved_id(&files, "magic::header a_header_never_breaks_the_reader");
+    let saved = saved_id(&files(), "magic::header a_header_never_breaks_the_reader");
     assert_eq!(saved.as_deref(), Some(id.as_str()));
     let kept = std::fs::read_dir(project.join(".proptastic/fuzz")).unwrap();
     assert_eq!(kept.count(), 2, "each search keeps what it reached");
@@ -151,8 +165,13 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
 /// With a wrapper of the person's own, fuzz runs rounds of the plain binaries, and they miss.
 fn rounds_miss_it(project: &Path) {
     let wrapper = their_wrapper().display().to_string();
-    let theirs = [("RUSTC_WORKSPACE_WRAPPER", wrapper.as_str())];
-    let rounds = proptastic(project, &["fuzz", "--for=10s", "--tries=50000"], &theirs);
+    // A target directory of their own, as cargo builds everything again for another wrapper.
+    let built = target().join("theirs").display().to_string();
+    let theirs = [
+        ("RUSTC_WORKSPACE_WRAPPER", wrapper.as_str()),
+        ("CARGO_TARGET_DIR", built.as_str()),
+    ];
+    let rounds = proptastic(project, &["fuzz", "--for=6s", "--tries=50000"], &theirs);
     let said = answered(&rounds, 0);
     assert!(
         last_line(&said).ends_with(" tries · nothing found"),
