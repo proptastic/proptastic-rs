@@ -593,6 +593,7 @@ dependencies = [
  "proptastic-files",
  "proptastic-hosts",
  "proptastic-pin",
+ "proptastic-probes",
  "regex",
  "serde_json",
  "sha2",

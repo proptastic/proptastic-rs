@@ -1,0 +1,15 @@
+# A crate under test for `tests/armed.rs`, which runs `proptastic fuzz` on it with the real cargo:
+# a header reader with a bug behind four magic bytes, which random tries miss and a search guided
+# by its branches finds. A workspace of its own, so it's built only there. Its binary doesn't
+# depend on the library, so built with coverage counters beside the tests it needs the probes
+# handed to its linker.
+[package]
+name = "magic"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+proptastic = { path = "../../../../proptastic" }
+
+[workspace]

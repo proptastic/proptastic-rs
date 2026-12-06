@@ -347,6 +347,39 @@ fn a_pin_compiles_its_propertys_binary_alone_or_every_one_in_scope() {
 }
 
 #[test]
+fn fuzz_builds_its_properties_binaries_in_a_target_directory_of_its_own() {
+    let module = module(Path::new("/w"), PathBuf::from("/w/target/proptastic"));
+    let transfers = property("bank::transfers keeps", "bank::transfers");
+    let total = property("teller::bin/teller tests::total", "teller::bin/teller");
+    let named = property("totals", "bank");
+    let covered = Path::new("/w/target/proptastic/fuzz");
+    let build = [
+        "--features".to_string(),
+        "x".to_string(),
+        "--".to_string(),
+        "--ignored".to_string(),
+    ];
+    let built = cargo("", None).covered_binaries(
+        &[(&module, &transfers), (&module, &total), (&module, &named)],
+        covered,
+        &build,
+    );
+    assert_eq!(built.program, ["cargo"]);
+    assert_eq!(built.dir, PathBuf::from("/w"));
+    assert_eq!(
+        args(&built),
+        "test --no-run --no-fail-fast --message-format=json-render-diagnostics -p bank -p teller \
+         --test transfers --bin teller --features x --target-dir /w/target/proptastic/fuzz"
+    );
+    let none = cargo("teller", None).covered_binaries(&[(&module, &named)], covered, &[]);
+    assert_eq!(
+        args(&none),
+        "test --no-run --no-fail-fast --message-format=json-render-diagnostics -p teller \
+         --target-dir /w/target/proptastic/fuzz"
+    );
+}
+
+#[test]
 fn a_propertys_tests_run_in_its_packages_directory() {
     let root = PathBuf::from("/w");
     let shared = module(&root, root.join("target/proptastic"));

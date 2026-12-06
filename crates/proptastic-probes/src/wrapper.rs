@@ -14,6 +14,7 @@
 //! - proc macros, which run inside the compiler.
 
 use std::ffi::{OsStr, OsString};
+use std::path::Path;
 use std::process::Command;
 
 /// The flags each instrumented crate gets.
@@ -55,6 +56,21 @@ pub fn rustc(args: impl IntoIterator<Item = OsString>) -> Option<Command> {
         command.args(FLAGS);
     }
     Some(command)
+}
+
+/// What hands the linker the probes' `rlib` for the crate rustc's `args` build, when it's an
+/// instrumented binary (`--crate-type bin`): one that doesn't depend on the library, as a binary
+/// cargo builds beside a package's integration tests, can't link without the callbacks. The
+/// linker takes from an archive only what is still undefined, so a binary that has the probes
+/// already takes nothing from it. A test binary has them through the library, and a library isn't
+/// linked, so neither needs it.
+pub fn link_arg(args: &[OsString], rlib: &Path) -> Option<OsString> {
+    let binary = values_after(args, "--crate-type").any(|kind| kind == "bin");
+    (binary && instruments(args)).then(|| {
+        let mut arg = OsString::from("-Clink-arg=");
+        arg.push(rlib);
+        arg
+    })
 }
 
 /// The value after each `flag` in `args`.

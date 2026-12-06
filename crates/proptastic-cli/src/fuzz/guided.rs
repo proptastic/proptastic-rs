@@ -255,10 +255,10 @@ impl Worker {
 }
 
 /// What every worker shares: the search so far, each one's search now, and whether to stop.
-struct Shared {
-    searched: Mutex<Searched>,
-    now: Mutex<Vec<Now>>,
-    stop: AtomicBool,
+pub(super) struct Shared {
+    pub(super) searched: Mutex<Searched>,
+    pub(super) now: Mutex<Vec<Now>>,
+    pub(super) stop: AtomicBool,
 }
 
 /// Searches `plan`'s properties with `ready`'s workers, showing how it goes.
@@ -332,11 +332,11 @@ fn say_first_line(plan: &Plan<'_>, ready: &Ready, workers: usize, asked: &Asked<
 
 /// One property to search: its manifest id, its test, and which group's worker runs it.
 #[derive(Clone)]
-struct Job {
-    id: String,
-    test: String,
-    name: String,
-    group: usize,
+pub(super) struct Job {
+    pub(super) id: String,
+    pub(super) test: String,
+    pub(super) name: String,
+    pub(super) group: usize,
 }
 
 fn jobs(plan: &Plan<'_>, groups: &[Group]) -> Vec<Job> {
@@ -355,7 +355,7 @@ fn jobs(plan: &Plan<'_>, groups: &[Group]) -> Vec<Job> {
 }
 
 /// The search so far, with each worker's search now, for the live line.
-fn totals(shared: &Shared) -> Now {
+pub(super) fn totals(shared: &Shared) -> Now {
     let searched = shared
         .searched
         .lock()
@@ -413,7 +413,7 @@ fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared) {
 }
 
 /// Whether every search should stop: a counterexample found elsewhere, or Ctrl-C.
-fn stopping(shared: &Shared) -> bool {
+pub(super) fn stopping(shared: &Shared) -> bool {
     shared.stop.load(Ordering::Relaxed) || tastic_terminal::stopping()
 }
 
@@ -439,7 +439,7 @@ fn worker_for(
         .ok()
 }
 
-fn note(shared: &Shared, said: String) {
+pub(super) fn note(shared: &Shared, said: String) {
     if let Ok(mut searched) = shared.searched.lock() {
         searched.notes.push(said);
     }
@@ -495,7 +495,7 @@ fn searched_one(
     }
 }
 
-fn set_now(shared: &Shared, slot: usize, now: Now) {
+pub(super) fn set_now(shared: &Shared, slot: usize, now: Now) {
     if let Ok(mut all) = shared.now.lock() {
         all[slot] = now;
     }
@@ -503,7 +503,7 @@ fn set_now(shared: &Shared, slot: usize, now: Now) {
 
 /// What one line of the worker's says of the search: `None` while it goes on; once it's over,
 /// whether the worker is still there to take the next.
-fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared) -> Option<bool> {
+pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared) -> Option<bool> {
     let number = |at: usize| number(fields, at);
     if fields.first() == Some(&"PROGRESS") {
         let now = Now {
