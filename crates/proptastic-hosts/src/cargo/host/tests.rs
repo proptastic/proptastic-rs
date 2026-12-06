@@ -12,6 +12,7 @@ fn workspace(root: &Path) -> Workspace {
             .map(|name| Package {
                 name: name.to_string(),
                 dir: root.join(name),
+                targets: Vec::new(),
             })
             .to_vec(),
     }
@@ -80,6 +81,7 @@ fn the_members_in_a_directory_of_several_are_those_under_it() {
         workspace.packages.push(Package {
             name: name.to_string(),
             dir: root.join(dir),
+            targets: Vec::new(),
         });
     }
     let crates = Cargo::at(workspace, &root.join("crates"), None);
@@ -173,6 +175,17 @@ fn a_property_runs_when_it_has_a_path_and_its_binary_was_built() {
     ));
     assert!(!cargo.runs(&property("bank keeps", "bank"), &built));
     assert!(!cargo.runs(&property("keeps", "bank::transfers"), &built));
+}
+
+#[test]
+fn a_property_s_binary_is_the_binary_id_its_id_starts_with() {
+    let cargo = cargo("", None);
+    let tested = property(
+        "time::tests properties::reads_back",
+        "time::tests properties",
+    );
+    assert_eq!(cargo.binary(&tested), Some("time::tests"));
+    assert_eq!(cargo.binary(&property("dates", "time::tests")), None);
 }
 
 /// A fresh workspace on disk of `bank` and `teller`.
@@ -400,7 +413,13 @@ fn a_binary_with_a_property_added_runs_whole_beside_those_chosen() {
 #[test]
 fn a_members_changed_source_with_a_property_is_its_binary_to_run_whole() {
     let root = on_disk();
-    let cargo = Cargo::at(workspace(&root), &root, None);
+    let mut workspace = workspace(&root);
+    workspace.packages[1].targets.push(crate::cargo::Target {
+        kind: "test".to_string(),
+        name: "receipts".to_string(),
+        root: root.join("teller/tests/receipts.rs"),
+    });
+    let cargo = Cargo::at(workspace, &root, None);
     let since = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
     std::fs::create_dir_all(root.join("teller/tests")).unwrap();
     std::fs::write(

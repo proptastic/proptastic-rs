@@ -1,0 +1,13 @@
+[package]
+name = "dates"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+proptastic = { path = "../../../../../proptastic" }
+
+# One test binary, `tests`, built from a directory named otherwise, as `time`'s is.
+[[test]]
+name = "tests"
+path = "tests/integration/main.rs"

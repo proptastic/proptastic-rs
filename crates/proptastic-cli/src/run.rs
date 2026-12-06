@@ -151,14 +151,15 @@ fn hosted(
         bare: only.is_empty() && at.is_empty(),
         variables: &variables,
     };
-    let Some((shown, ran)) = ran(host, &planned, asked)? else {
+    let Some((shown, ran, unmade)) = ran(host, &planned, asked)? else {
         return Ok(stopped(args));
     };
     let after = owned(host, self::known(&host.registered())?);
     let report = Report {
         registered: first.then_some(after.len()),
         ran: shown,
-        warnings: warned(&after),
+        warnings: [warned(&after), unmade.said()].concat(),
+        unmade: unmade.properties.into_iter().map(|(id, _)| id).collect(),
         project: asked.project.dir.display().to_string(),
         edition: asked.project.edition(),
         host: host.name().to_lowercase(),
@@ -203,16 +204,49 @@ pub(crate) fn owned(host: &dyn Host, known: Vec<Known>) -> Vec<Known> {
         .collect()
 }
 
-/// The build run as `planned`, and its command as shown, or `None` when Ctrl-C stopped it. On a
-/// host that builds its tests apart, they're built first, and only the properties chosen whose
-/// tests were built run: when the build fails, or builds none of them, it's the build that's said.
+/// The properties chosen whose test binary the build didn't make, each by its id and that
+/// binary's, and the binaries it made (decision 125).
+#[derive(Debug, Default)]
+struct Unmade {
+    properties: Vec<(String, String)>,
+    built: Vec<String>,
+}
+
+impl Unmade {
+    /// Of the properties `chosen`, those whose binary on `host` isn't one of those `built`.
+    fn of(host: &dyn Host, chosen: &[&Known], built: Vec<String>) -> Unmade {
+        let properties = chosen
+            .iter()
+            .filter_map(|(_, property)| {
+                let binary = host.binary(property)?;
+                let made = built.iter().any(|id| id == binary);
+                (!made).then(|| (property.id.clone(), binary.to_string()))
+            })
+            .collect();
+        Unmade { properties, built }
+    }
+
+    /// What the run says of them: nothing when there are none.
+    fn said(&self) -> Vec<String> {
+        if self.properties.is_empty() {
+            return Vec::new();
+        }
+        vec![summary::unmade(&self.properties, &self.built)]
+    }
+}
+
+/// The build run as `planned`, its command as shown, and the properties chosen whose binary it
+/// didn't make; or `None` when Ctrl-C stopped it. On a host that builds its tests apart, they're
+/// built first, and only the properties chosen whose tests were built run: when the build fails,
+/// or builds none of them, it's the build that's said.
 fn ran(
     host: &dyn Host,
     planned: &Planned<'_>,
     asked: &Asked<'_>,
-) -> Result<Option<(String, Ran)>, Failure> {
+) -> Result<Option<(String, Ran, Unmade)>, Failure> {
     let build = &asked.line.build;
     let mut runnable = planned.chosen.to_vec();
+    let mut unmade = Unmade::default();
     if let Some(building) = host.build(build).filter(|_| !planned.known.is_empty()) {
         let shown = building.shown(&asked.environment.cwd);
         let output = said(asked.said, "building", &shown);
@@ -223,8 +257,9 @@ fn ran(
         };
         let ids = host.built(&said);
         runnable.retain(|(_, property)| host.runs(property, &ids));
+        unmade = Unmade::of(host, planned.chosen, ids);
         if !built.passed() || runnable.is_empty() {
-            return Ok(Some((shown, built)));
+            return Ok(Some((shown, built, unmade)));
         }
     }
     let invocation = invocation(host, planned.known, &runnable, planned.bare, build);
@@ -233,7 +268,7 @@ fn ran(
     match caught(|| process::run(&invocation, planned.variables, output)) {
         Ok(_) if tastic_terminal::stopping() => Ok(None),
         ran => ran
-            .map(|ran| Some((shown.clone(), ran)))
+            .map(|ran| Some((shown.clone(), ran, unmade)))
             .map_err(|error| couldnt_run(&shown, &error)),
     }
 }
