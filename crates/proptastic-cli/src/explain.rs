@@ -15,14 +15,14 @@ use proptastic_files::manifest::Property;
 use proptastic_files::proposals::{self, Proposal};
 use proptastic_files::{corpus, counterexamples};
 use proptastic_hosts::process::{self, Output, Variable};
-use proptastic_hosts::{Module, quoted};
+use proptastic_hosts::{Host, Module, quoted};
 use serde_json::{Value, json};
 use tastic_output::{glyphs, paint, similar};
 
 use crate::failure::{Code, Failure};
 use crate::how_sure::{self, Unit};
 use crate::line::Line;
-use crate::project::{Project, Words};
+use crate::project::{self, Project, Words};
 use crate::select::{self, Known};
 use crate::summary::thousands;
 use crate::{Answer, Environment, run};
@@ -46,18 +46,30 @@ pub struct Asked<'a> {
 /// Explains what `asked` names: every property, one, or one of its outcomes.
 pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
     let host = run::host(asked.project, asked.environment, false)?;
-    let known = run::known(&host.registered())?;
+    let known = run::owned(host.as_ref(), run::known(&host.registered())?);
     let at = asked.line.values("at");
     let named: Vec<&str> = asked.words.property.iter().map(String::as_str).collect();
+    let reading = Reading {
+        known: &known,
+        host: host.as_ref(),
+        asked,
+    };
     if named.is_empty() && at.is_empty() {
-        return Ok(answered(listed(&known, asked, said)));
+        return Ok(answered(listed(&reading, said)));
     }
-    let chosen = select::chosen(&known, &named, &at, asked.args)?;
+    let rooted = match &asked.project.host {
+        project::Host::Cargo(workspace) => Some(select::Rooted {
+            root: &workspace.root,
+            cwd: &asked.environment.cwd,
+        }),
+        _ => None,
+    };
+    let chosen = select::chosen_in(&known, &named, &at, asked.args, rooted)?;
     let mut out = String::new();
-    for (index, known) in chosen.iter().enumerate() {
-        let mut found = Found::of(known, asked.project)?;
+    for (index, chosen) in chosen.iter().enumerate() {
+        let mut found = Found::of(chosen, &reading)?;
         if found.event.is_none() {
-            found.event = ran_once(known, asked)?;
+            found.event = ran_once(chosen, asked)?;
         }
         if index > 0 && said.format != "jsonl" {
             out.push('\n');
@@ -79,11 +91,21 @@ fn answered(stdout: String) -> Answer {
     }
 }
 
-/// What's known of one property: the manifest's record, its last event, its saved
-/// counterexample, its proposals and its corpus.
+/// What `explain` reads a property's files with: the properties known, the host that runs them,
+/// and what it was asked.
+struct Reading<'a> {
+    known: &'a [Known],
+    host: &'a dyn Host,
+    asked: &'a Asked<'a>,
+}
+
+/// What's known of one property: the manifest's record, the name a command gives it, its last
+/// event, its saved counterexample, its proposals and its corpus.
 struct Found<'a> {
     module: &'a Module,
     property: &'a Property,
+    name: String,
+    rust: bool,
     event: Option<Event>,
     saved: Option<counterexamples::Counterexample>,
     proposals: Vec<Proposal>,
@@ -100,8 +122,10 @@ struct Kept {
 }
 
 impl<'a> Found<'a> {
-    fn of(known: &'a Known, project: &'a Project) -> Result<Found<'a>, Failure> {
+    fn of(known: &'a Known, reading: &Reading<'a>) -> Result<Found<'a>, Failure> {
         let (module, property) = known;
+        let project = reading.asked.project;
+        let home = reading.host.home(module, property);
         let event = events::read(&module.files, &property.id).map_err(disk)?;
         let saved = counterexamples::read(&module.files, &property.id)
             .ok()
@@ -111,17 +135,20 @@ impl<'a> Found<'a> {
             .into_iter()
             .filter(|proposal| proposal.property == property.id)
             .collect();
+        let root = crate::corpus::root_of(&home, reading.asked.environment);
         Ok(Found {
             module,
             property,
+            name: select::name_in(reading.known, property),
+            rust: project.edition() == "rust",
             event,
             saved,
             proposals,
-            kept: kept(module, property),
+            kept: kept(&root, property),
             source: property
                 .at
                 .as_ref()
-                .and_then(|at| source(&module.dir, &at.path)),
+                .and_then(|at| source(&sources_of(project, module), &at.path)),
             project: &project.dir,
         })
     }
@@ -157,10 +184,19 @@ fn disk(error: proptastic_files::Error) -> Failure {
     ))
 }
 
-/// The inputs kept for `property` in its module's corpus, and how many its domains no longer
-/// draw as they were found.
-fn kept(module: &Module, property: &Property) -> Kept {
-    let dir = corpus::dir(&module.dir.join(corpus::DIR), &property.key);
+/// The directory the manifest's `at` paths are from: a Rust workspace's root, as cargo passes
+/// paths to rustc; else the module's, under a source root.
+pub(crate) fn sources_of(project: &Project, module: &Module) -> PathBuf {
+    match &project.host {
+        project::Host::Cargo(workspace) => workspace.root.clone(),
+        _ => module.dir.clone(),
+    }
+}
+
+/// The inputs kept for `property` in the corpus `root` its tests read, and how many its domains no
+/// longer draw as they were found.
+fn kept(root: &Path, property: &Property) -> Kept {
+    let dir = corpus::dir(root, &property.key);
     let Ok(read) = corpus::read_kept(&dir) else {
         return Kept::default();
     };
@@ -194,20 +230,30 @@ pub fn source(module: &Path, path: &str) -> Option<PathBuf> {
 }
 
 /// There's no last run of `known`: it runs once, alone, as `run --only` would, and its event is
-/// read. `None` when it wrote none, as when the build failed before it.
+/// read. `None` when it wrote none, as when the build failed before it, or when the host can't
+/// run it alone, which is said.
 fn ran_once(known: &Known, asked: &Asked<'_>) -> Result<Option<Event>, Failure> {
+    use std::io::Write as _;
     let (module, property) = known;
     let host = run::host(asked.project, asked.environment, true)?;
-    let invocation = host.only(&[(module, property)], &[], &[]);
-    let shown = invocation.shown(&asked.environment.cwd);
-    {
-        use std::io::Write as _;
+    if !host.alone(property) {
         let _ = writeln!(
             std::io::stderr(),
-            "proptastic: there's no last run of {}, so it runs once: {shown}",
-            select::header(property)
+            "proptastic: there's no last run of {}, and {} can't run it alone: it's named by its \
+             .id(…), not by its test's path. A run of every property runs it:\n  proptastic run{}",
+            property.id,
+            host.name(),
+            dir_word(asked.words)
         );
+        return Ok(None);
     }
+    let invocation = host.only(&[(module, property)], &[], &[]);
+    let shown = invocation.shown(&asked.environment.cwd);
+    let _ = writeln!(
+        std::io::stderr(),
+        "proptastic: there's no last run of {}, so it runs once: {shown}",
+        select::header(property)
+    );
     let variables = [Variable::Set(
         "PROPTASTIC_COMMANDS".to_string(),
         "proptastic".to_string(),
@@ -218,7 +264,8 @@ fn ran_once(known: &Known, asked: &Asked<'_>) -> Result<Option<Event>, Failure> 
 }
 
 /// Every property the manifests have, a line each: how its last run went, and where it is.
-fn listed(known: &[Known], asked: &Asked<'_>, said: Said<'_>) -> String {
+fn listed(reading: &Reading<'_>, said: Said<'_>) -> String {
+    let (known, asked) = (reading.known, reading.asked);
     if known.is_empty() {
         return format!(
             "proptastic knows no property here yet: a first run registers them.\n\n {} \
@@ -229,17 +276,19 @@ fn listed(known: &[Known], asked: &Asked<'_>, said: Said<'_>) -> String {
     }
     let mut rows = Vec::new();
     let mut lines = String::new();
+    let mut first = None;
     for known in known {
-        let Ok(found) = Found::of(known, asked.project) else {
+        let Ok(found) = Found::of(known, reading) else {
             continue;
         };
         if said.format == "jsonl" {
             lines.push_str(&format!("{}\n", found.json()));
             continue;
         }
+        first.get_or_insert_with(|| found.name.clone());
         rows.push((
             verdict(&found, said.color),
-            select::header(&known.1),
+            found.name.clone(),
             summary_of(&found),
         ));
     }
@@ -255,7 +304,7 @@ fn listed(known: &[Known], asked: &Asked<'_>, said: Said<'_>) -> String {
         let pad = " ".repeat(width - name.chars().count());
         lines.push_str(&format!(" {glyph} {name}{pad}  {summary}\n"));
     }
-    let first = select::header(&known[0].1);
+    let first = first.unwrap_or_default();
     lines.push_str(&format!(
         "\n {} proptastic explain {}{}\n",
         paint::paint(said.color, paint::BLUE, "Next:"),
@@ -342,8 +391,9 @@ fn card(found: &Found<'_>, said: Said<'_>, words: &Words) -> String {
 fn located(found: &Found<'_>, color: bool) -> String {
     let Some(at) = &found.property.at else {
         return format!(
-            "    {} where its forAll is isn't known: the manifest has no at\n",
-            glyphs::CORNER
+            "    {} where its {} is isn't known: the manifest has no at\n",
+            glyphs::CORNER,
+            if found.rust { "for_all" } else { "forAll" }
         );
     };
     let Some(file) = &found.source else {
@@ -610,7 +660,7 @@ fn dim_label(line: &str, color: bool) -> String {
 /// What to run next: pin or propose a counterexample; else explain an outcome of the model;
 /// else run it again.
 fn next(found: &Found<'_>, color: bool, dir: &str) -> String {
-    let id = select::header(found.property);
+    let id = &found.name;
     let command = match (&found.event, &found.saved) {
         (_, Some(saved)) => format!(
             "proptastic example {}{dir} · proptastic example {} --propose --reason=\"<why>\"{dir}",
@@ -623,9 +673,9 @@ fn next(found: &Found<'_>, color: bool, dir: &str) -> String {
                 .as_ref()
                 .and_then(|outcomes| outcomes.first())
                 .map_or("<outcome>", |o| o.name.as_str());
-            format!("proptastic explain {} {}{dir}", quoted(&id), quoted(first))
+            format!("proptastic explain {} {}{dir}", quoted(id), quoted(first))
         }
-        _ => format!("proptastic run --only={}{dir}", quoted(&id)),
+        _ => format!("proptastic run --only={}{dir}", quoted(id)),
     };
     format!(
         " {} {}\n\n",
@@ -653,16 +703,25 @@ fn about(found: &Found<'_>, color: bool) -> String {
             )],
         ),
     ];
-    let task = property.task.as_deref().unwrap_or("the host's default");
-    facts.push((
-        "runs under",
-        vec![format!("{task}, in {}", module_said(found))],
-    ));
+    facts.push(("runs under", vec![runs_under(found)]));
     format!(
         "{}\n{}",
         paint::paint(color, paint::BOLD, &format!("{name}{rule}")),
         aligned(&facts, color)
     )
+}
+
+/// What runs the property: a Rust test binary, by its binary id, and its package; else the host's
+/// task, and its module.
+fn runs_under(found: &Found<'_>) -> String {
+    let property = found.property;
+    if found.rust {
+        let binary = property.class.split(' ').next().unwrap_or_default();
+        let (package, _) = proptastic_hosts::cargo::target(binary);
+        return format!("the test binary {binary}, of package {package}");
+    }
+    let task = property.task.as_deref().unwrap_or("the host's default");
+    format!("{task}, in {}", module_said(found))
 }
 
 fn module_said(found: &Found<'_>) -> String {
@@ -682,7 +741,7 @@ fn outcome_card(
     args: &[String],
 ) -> Result<String, Failure> {
     let color = said.color;
-    let property = select::header(found.property);
+    let property = found.name.clone();
     let Some(Event::Passed(passed)) = &found.event else {
         return Err(Code::UnknownOutcome.with(format!(
             "{property}'s last run didn't pass, so it says nothing of its model's outcomes. To \

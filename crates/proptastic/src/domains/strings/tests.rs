@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde_json::Value;
 
 use super::*;
-use crate::domains::{alphabets, replayed, sampled};
+use crate::domains::{MORE, alphabets, replayed, sampled};
 use crate::{at_least, at_most};
 
 /// The contract's `section`.

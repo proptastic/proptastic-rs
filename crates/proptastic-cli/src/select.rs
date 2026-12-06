@@ -4,6 +4,12 @@
 //! method's or function's name alone, when exactly one property has it; `--at` takes the line its
 //! `forAll` is on. A name or line that matches nothing is an error with the one close name or the
 //! lines that have one, never a run of nothing that passes.
+//!
+//! In a Rust workspace, whose manifest has each `for_all` by its path from the workspace's root,
+//! `--at` reads a path that names a file as typed from where it was typed, so `src/lib.rs` in one
+//! package isn't another's too, and its errors say `for_all`.
+
+use std::path::Path;
 
 use proptastic_files::manifest::Property;
 use proptastic_hosts::{Module, quoted};
@@ -22,6 +28,41 @@ pub fn chosen<'a>(
     at: &[&str],
     args: &[String],
 ) -> Result<Vec<&'a Known>, Failure> {
+    chosen_in(known, only, at, args, None)
+}
+
+/// A Rust workspace, as `--at` reads its paths: the manifest's are from `root`, and a person types
+/// theirs from `cwd`.
+#[derive(Debug, Clone, Copy)]
+pub struct Rooted<'a> {
+    pub root: &'a Path,
+    pub cwd: &'a Path,
+}
+
+impl Rooted<'_> {
+    /// The file `path` names as typed from `cwd`, as a path from `root` with `/` between its
+    /// directories, when it's a file in the workspace.
+    fn within(&self, path: &str) -> Option<String> {
+        let file = std::fs::canonicalize(self.cwd.join(path)).ok()?;
+        let root = std::fs::canonicalize(self.root).ok()?;
+        let inside = file.strip_prefix(root).ok()?;
+        let parts: Vec<String> = inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        file.is_file().then(|| parts.join("/"))
+    }
+}
+
+/// [`chosen`], in the Rust workspace `rooted` names, if any: its `--at` paths read from where
+/// they were typed, and its errors in its words.
+pub fn chosen_in<'a>(
+    known: &'a [Known],
+    only: &[&str],
+    at: &[&str],
+    args: &[String],
+    rooted: Option<Rooted<'_>>,
+) -> Result<Vec<&'a Known>, Failure> {
     if only.is_empty() && at.is_empty() {
         return Ok(known.iter().collect());
     }
@@ -37,7 +78,7 @@ pub fn chosen<'a>(
         }
     }
     for line in at {
-        for found in at_line(known, line, args)? {
+        for found in at_line(known, line, args, rooted)? {
             if !chosen.iter().any(|had| std::ptr::eq(*had, found)) {
                 chosen.push(found);
             }
@@ -66,6 +107,16 @@ pub fn header(property: &Property) -> String {
         .next()
         .unwrap_or(&property.class);
     format!("{class}#{}", property.method)
+}
+
+/// The name a command proptastic offers gives `property`, one of `known`: its header's, when it
+/// names that property alone, else its id, as a Rust test's header can be two packages'.
+pub fn name_in(known: &[Known], property: &Property) -> String {
+    let header = header(property);
+    match named(known, &header, &[]).as_deref() {
+        Ok([(_, one)]) if one.id == property.id => header,
+        _ => property.id.clone(),
+    }
 }
 
 /// A Rust property's test path, its id after the binary's, `account::tests::sort_keeps_size`, as
@@ -130,13 +181,18 @@ fn several_called(several: &[&Known], name: &str, args: &[String]) -> Failure {
 }
 
 /// The properties whose `forAll` is on the line `typed`, `PATH:LINE`: a path ending in the one
-/// the manifest has, `src/test/java/com/example/SortTest.java` for `com/example/SortTest.java`.
+/// the manifest has, `src/test/java/com/example/SortTest.java` for `com/example/SortTest.java`;
+/// in a Rust workspace, a file's path from its root first.
 fn at_line<'a>(
     known: &'a [Known],
     typed: &str,
     args: &[String],
+    rooted: Option<Rooted<'_>>,
 ) -> Result<Vec<&'a Known>, Failure> {
     let (path, line) = place(typed);
+    let path = rooted
+        .and_then(|rooted| rooted.within(&path))
+        .unwrap_or(path);
     let in_file: Vec<&Known> = known
         .iter()
         .filter(|(_, p)| p.at.as_ref().is_some_and(|at| same_file(&path, &at.path)))
@@ -147,14 +203,26 @@ fn at_line<'a>(
         .filter(|(_, p)| p.at.as_ref().is_some_and(|at| at.line == line))
         .collect();
     if on_line.is_empty() {
-        return Err(no_property_at(known, &in_file, typed, args));
+        let call = if rooted.is_some() {
+            "for_all"
+        } else {
+            "forAll"
+        };
+        return Err(no_property_at(known, &in_file, typed, args, call));
     }
     Ok(on_line)
 }
 
 /// No `forAll` on `line` of `path`: the lines of that file that have one, and the line again with
-/// the nearest; or, when the file has none, the files that do.
-fn no_property_at(known: &[Known], in_file: &[&Known], typed: &str, args: &[String]) -> Failure {
+/// the nearest; or, when the file has none, the files that do. `call` is the edition's word for
+/// `forAll`.
+fn no_property_at(
+    known: &[Known],
+    in_file: &[&Known],
+    typed: &str,
+    args: &[String],
+    call: &str,
+) -> Failure {
     let (path, line) = place(typed);
     let mut lines: Vec<u32> = in_file
         .iter()
@@ -170,17 +238,17 @@ fn no_property_at(known: &[Known], in_file: &[&Known], typed: &str, args: &[Stri
         files.sort_unstable();
         files.dedup();
         let had = if files.is_empty() {
-            "No property here says where its forAll is.".to_string()
+            format!("No property here says where its {call} is.")
         } else {
             format!("The files with one: {}.", listed(files.into_iter()))
         };
-        return Code::NoPropertyAt.with(format!("no property's forAll is in {path}. {had}"));
+        return Code::NoPropertyAt.with(format!("no property's {call} is in {path}. {had}"));
     };
-    let said = format!("no property's forAll is on line {line} of {path}.");
+    let said = format!("no property's {call} is on line {line} of {path}.");
     let there = match lines.as_slice() {
         [one] => format!("There's one on line {one}"),
         many => format!(
-            "There are forAll calls on lines {}",
+            "There are {call} calls on lines {}",
             listed(
                 many.iter()
                     .map(u32::to_string)

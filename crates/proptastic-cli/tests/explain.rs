@@ -278,6 +278,15 @@ fn a_tool_reads_each_property_as_a_line_of_json() {
         serde_json::from_str(stdout(&all).lines().nth(2).unwrap()).unwrap();
     assert_eq!(failing["counterexample"]["id"], "c890c8808");
     assert_eq!(failing["proposals"], serde_json::json!(["c890c8808"]));
+    let named = dir.display().to_string();
+    let elsewhere = proptastic(
+        dir.parent().unwrap(),
+        &["explain", FOLLOWS, &named, "--format=jsonl"],
+        &[],
+    );
+    let read: serde_json::Value = serde_json::from_str(stdout(&elsewhere).trim_end()).unwrap();
+    assert_eq!(read["source"], "src/test/java/calendar/CalendarTest.java");
+    assert_eq!(read["corpus"]["entries"], 2);
 }
 
 #[test]

@@ -160,15 +160,37 @@ impl From<RangeToInclusive<usize>> for Size {
     }
 }
 
-/// A collection's least and most elements, and its chance of one more past the least.
+/// A collection's least and most elements, and the average size asked for, if any: what its
+/// chance of one more past the least is worked from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Sizing {
     pub(crate) least: usize,
     pub(crate) most: usize,
+    pub(crate) average: Option<f64>,
 }
 
 /// A collection's chance of one more element past its least, at random: about 7 more on average.
 pub(crate) const MORE: f64 = 0.875;
+
+/// The chance of one more element past `least`: [`MORE`], or what `average` needs. Each element
+/// past the least is one more flag, so the extra is geometric, its mean `p / (1 - p)`.
+pub(crate) fn more(average: Option<f64>, least: usize) -> f64 {
+    match average {
+        Some(average) => {
+            let extra = (average - least as f64).max(0.0);
+            extra / (extra + 1.0)
+        }
+        None => MORE,
+    }
+}
+
+/// Panics unless `n`, an average `word` was given, is 0 or more and finite.
+#[track_caller]
+pub(crate) fn refuse_average(word: &str, what: &str, n: f64) {
+    if !(n >= 0.0 && n.is_finite()) {
+        panic!("proptastic: {word}() needs a {what} of 0 or more, not {n}.");
+    }
+}
 
 impl Sizing {
     /// 0 to 100 elements, usually few.
@@ -176,23 +198,32 @@ impl Sizing {
         Self {
             least: 0,
             most: MAX,
+            average: None,
         }
     }
 
-    /// Sized as `size` says, panicking where nothing is between its bounds.
+    /// Sized as `size` says, its average kept, panicking where nothing is between its bounds.
     #[track_caller]
-    pub(crate) fn of(size: impl Into<Size>) -> Self {
+    pub(crate) fn of(self, size: impl Into<Size>) -> Self {
         match size.into().range() {
-            Ok((least, most)) => Self { least, most },
+            Ok((least, most)) => Self {
+                least,
+                most,
+                ..self
+            },
             Err(message) => panic!("{message}"),
         }
     }
 
-    /// Long as `length` says, panicking where nothing is between its bounds.
+    /// Long as `length` says, its average kept, panicking where nothing is between its bounds.
     #[track_caller]
-    pub(crate) fn of_length(length: impl Into<Size>) -> Self {
+    pub(crate) fn of_length(self, length: impl Into<Size>) -> Self {
         match length.into().range_of("of_length", "lengths") {
-            Ok((least, most)) => Self { least, most },
+            Ok((least, most)) => Self {
+                least,
+                most,
+                ..self
+            },
             Err(message) => panic!("{message}"),
         }
     }
@@ -202,11 +233,25 @@ impl Sizing {
         Self {
             least: self.least.max(1),
             most: self.most.max(1),
+            ..self
         }
+    }
+
+    /// About `average` elements on average, within the bounds.
+    pub(crate) fn averaging(self, average: f64) -> Self {
+        Self {
+            average: Some(average),
+            ..self
+        }
+    }
+
+    /// The chance of one more element past the least: [`MORE`], or what the average needs.
+    pub(crate) fn more(&self) -> f64 {
+        more(self.average, self.least)
     }
 }
 
-/// `of_size` and `non_empty`, the same on every collection's domain.
+/// `of_size`, `non_empty` and `average_size`, the same on every collection's domain.
 macro_rules! sized {
     ($($domain:ident<$($parameter:ident),+>),*) => {$(
         impl<$($parameter),+> $domain<$($parameter),+> {
@@ -215,7 +260,19 @@ macro_rules! sized {
             #[track_caller]
             pub fn of_size(self, size: impl Into<Size>) -> Self {
                 Self {
-                    sizing: Sizing::of(size),
+                    sizing: self.sizing.of(size),
+                    ..self
+                }
+            }
+
+            /// About `n` elements on average, within the bounds: `lists(integers::<i32>())
+            /// .average_size(20.0)`. Without it, a collection is its least size and about 7 more.
+            /// The most still cuts a draw off, so an average near it comes out a little smaller.
+            #[track_caller]
+            pub fn average_size(self, n: f64) -> Self {
+                $crate::domains::sizes::refuse_average("average_size", "size", n);
+                Self {
+                    sizing: self.sizing.averaging(n),
                     ..self
                 }
             }

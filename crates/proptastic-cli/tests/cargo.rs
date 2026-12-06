@@ -1,7 +1,7 @@
-//! `proptastic run` on a Cargo workspace, end to end, with the real cargo and the library:
-//! `tests/fixtures/cargo-bank`, a workspace of `bank`, with a property in its library's tests and
-//! one in `tests/transfers.rs`, and `teller`, with one in its binary's. `BANK_BROKEN` breaks the
-//! bank's fees, so the library's property fails.
+//! `proptastic run`, `explain` and `corpus` on a Cargo workspace, end to end, with the real cargo
+//! and the library: `tests/fixtures/cargo-bank`, a workspace of `bank`, with a property in its
+//! library's tests and one in `tests/transfers.rs`, and `teller`, with one in its binary's.
+//! `BANK_BROKEN` breaks the bank's fees, so the library's property fails.
 //!
 //! The fixture builds in a target directory of its own, kept between runs, and takes none of the
 //! flags a coverage or mutation run gives the outer build. A stand-in `cargo` answers the cases
@@ -313,10 +313,10 @@ fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
     );
     let events = json_lines(answered(&at, 0).as_bytes());
     assert_eq!(events[0]["chosen"], serde_json::json!([TRANSFER]));
-    let other = proptastic(&fixture(), &["explain", TRANSFER], &[]);
+    let other = proptastic(&fixture(), &["fuzz", "--only", TRANSFER], &[]);
     answered(&other, 2);
     assert!(
-        text(&other.stderr).contains("proptastic explain doesn't run on cargo yet"),
+        text(&other.stderr).contains("proptastic fuzz doesn't run on cargo yet"),
         "{}",
         text(&other.stderr)
     );
@@ -802,5 +802,277 @@ fn example_takes_out_a_pin_that_doesnt_compile_and_ci_pins_nothing() {
         "{said}"
     );
     assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The one directory in the corpus `root` whose name starts with `start`.
+fn corpus_dir(root: &Path, start: &str) -> PathBuf {
+    let found: Vec<PathBuf> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|dir| {
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with(start)
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    found[0].clone()
+}
+
+/// The entries in the corpus directory `dir`, but its description.
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|file| !file.ends_with(proptastic_files::corpus::DESCRIPTION))
+        .collect()
+}
+
+#[test]
+fn explain_says_what_a_rust_run_left_and_finds_its_for_all() {
+    let _held = afresh();
+    let broken = [("BANK_BROKEN", "1")];
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &broken),
+        1,
+    );
+    let listed = answered(&proptastic(&fixture(), &["explain"], &[]), 0);
+    holds(
+        &listed,
+        " ✗ tests::a_fee_is_never_more_than_the_amount  failed · counterexample c",
+    );
+    holds(
+        &listed,
+        " ✓ a_transfer_keeps_the_total                  passed 100 tries · \
+         bank/tests/transfers.rs:5\n",
+    );
+    holds(
+        &listed,
+        "\n Next: proptastic explain tests::a_fee_is_never_more_than_the_amount\n",
+    );
+    let card = answered(&proptastic(&fixture(), &["explain", FEE], &[]), 0);
+    for part in [
+        "  ✗ FAILED  tests::a_fee_is_never_more_than_the_amount\n    ┌─ bank/src/lib.rs:18\n",
+        "\n 18 │         for_all(0..1_000_000_i64).check(|amount| assert!(super::fee(amount) <= \
+         amount));\n",
+        "           input: 0\n",
+        "      check said: assertion failed: super::fee(amount) <= amount\n",
+        "  runs under: the test binary bank, of package bank\n",
+        &format!("          id: {FEE}, as the manifest names it\n"),
+    ] {
+        holds(&card, part);
+    }
+    let bank = fixture().join("bank");
+    let at = proptastic(
+        &bank,
+        &["explain", "--at=src/lib.rs:18", "--format=jsonl"],
+        &[],
+    );
+    let lines = json_lines(answered(&at, 0).as_bytes());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["id"], FEE);
+    assert_eq!(lines[0]["source"], "src/lib.rs");
+    assert_eq!(lines[0]["event"]["reason"], "property-failed");
+    let off = proptastic(&bank, &["explain", "--at=src/lib.rs:17"], &[]);
+    answered(&off, 2);
+    assert_eq!(
+        text(&off.stderr),
+        "proptastic: no property's for_all is on line 17 of src/lib.rs. There's one on line 18:\n  \
+         proptastic explain --at=src/lib.rs:18\n"
+    );
+    let teller = answered(&proptastic(&fixture().join("teller"), &["explain"], &[]), 0);
+    assert!(!teller.contains("a_fee"), "{teller}");
+    holds(&teller, "tests::a_receipt_shows_the_amount");
+}
+
+#[test]
+fn explain_runs_a_rust_property_once_when_it_has_no_last_run() {
+    let _held = afresh();
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    std::fs::remove_dir_all(target().join("proptastic/events")).unwrap();
+    let once = proptastic(&fixture(), &["explain", "a_transfer_keeps_the_total"], &[]);
+    let card = answered(&once, 0);
+    holds(&card, "  ✓ PASSED  a_transfer_keeps_the_total\n");
+    holds(&card, "        last run: passed 100 tries · seed 0x");
+    assert_eq!(
+        text(&once.stderr),
+        "proptastic: there's no last run of a_transfer_keeps_the_total, so it runs once: cargo \
+         test --no-fail-fast -p bank --test transfers -- --exact a_transfer_keeps_the_total\n"
+    );
+}
+
+#[test]
+fn corpus_keeps_a_rust_propertys_inputs_and_prunes_them_through_cargo() {
+    let _held = afresh();
+    let recorded = [("BANK_BROKEN", "1"), ("PROPTASTIC_CORPUS_RECORD", "true")];
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &recorded),
+        1,
+    );
+    let shown = answered(&proptastic(&fixture(), &["corpus"], &[]), 0);
+    holds(
+        &shown,
+        "  a_transfer_keeps_the_total                  none\n  \
+         tests::a_fee_is_never_more_than_the_amount  1 input\n",
+    );
+    let root = target().join("corpus");
+    let fee = corpus_dir(&root, "bank_tests__a_fee_is_never_more_than_the_amount");
+    let entry = entries(&fee).pop().unwrap();
+    let text_of = |file: &Path| std::fs::read_to_string(file).unwrap();
+    let fresh = text_of(&entry);
+    let stale: String = fresh
+        .lines()
+        .map(|line| {
+            if line.starts_with("domain=") {
+                "domain=0123456789abcdef\n".to_string()
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    std::fs::write(&entry, stale).unwrap();
+    let gone = root.join("gone");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::write(gone.join("property.txt"), "key=bank tests::gone\n").unwrap();
+    let marked = answered(&proptastic(&fixture(), &["corpus"], &[]), 0);
+    holds(
+        &marked,
+        "tests::a_fee_is_never_more_than_the_amount  1 input · 1 stale\n",
+    );
+    holds(&marked, " ! 1 orphan: renamed tests? give them .id(…)\n");
+    let pruned = proptastic(&fixture(), &["corpus", "--prune"], &[]);
+    let said = answered(&pruned, 0);
+    holds(&said, "dropped 1 orphan: bank tests::gone.\n");
+    holds(
+        &said,
+        "of the stale entries, 1 still decodes and was re-keyed; 0 didn't, and were dropped.\n",
+    );
+    holds(
+        &text(&pruned.stderr),
+        "proptastic: running the properties with stale inputs, to keep those that still \
+         decode: cargo test --no-fail-fast -p bank --lib -- --exact \
+         tests::a_fee_is_never_more_than_the_amount\n",
+    );
+    assert_eq!(text_of(&entry), fresh);
+    assert!(!gone.exists());
+}
+
+/// The stand-in's workspace made of `bank` and `teller`, its manifest holding `vault`, a property
+/// of `bank::transfers` named by its `.id(…)` alone, which no test's path names, and `bank::transfers
+/// keeps`, whose function has the same name.
+fn named_by_id(name: &str) -> (PathBuf, String) {
+    let (dir, path) = stand_in(name, "");
+    let packages = ["bank", "teller"].map(|package| {
+        serde_json::json!({
+            "name": package,
+            "manifest_path": dir.join(package).join("Cargo.toml"),
+            "dependencies": [{ "name": "proptastic" }],
+        })
+    });
+    let metadata = serde_json::json!({
+        "workspace_root": dir,
+        "target_directory": dir.join("target"),
+        "packages": packages,
+    });
+    std::fs::write(dir.join("metadata.json"), metadata.to_string()).unwrap();
+    let manifest = r#"{"schema":"proptastic.manifest/v1","edition":"rust","properties":[
+{"id":"bank::transfers keeps","class":"bank::transfers","method":"keeps","signature":"keeps","key":"bank::transfers keeps","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null},
+{"id":"vault","class":"bank::transfers","method":"keeps","signature":"keeps","key":"id.vault","domains":"i64","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null}
+]}
+"#;
+    std::fs::write(dir.join("target/proptastic/properties.json"), manifest).unwrap();
+    (dir, path)
+}
+
+#[test]
+fn a_rust_property_named_by_its_id_alone_is_explained_unrun_and_pruned_among_every_test() {
+    let (dir, path) = named_by_id("by-id");
+    let unrun = proptastic(&dir, &["explain", "vault"], &[("PATH", &path)]);
+    let card = answered(&unrun, 0);
+    holds(&card, "  ○ NOT RUN  keeps\n");
+    holds(
+        &card,
+        "    ┌─ where its for_all is isn't known: the manifest has no at\n",
+    );
+    assert_eq!(
+        text(&unrun.stderr),
+        "proptastic: there's no last run of vault, and cargo can't run it alone: it's named by \
+         its .id(…), not by its test's path. A run of every property runs it:\n  proptastic run\n"
+    );
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("test"), "{ran}");
+
+    let stale = |root: &str, key: &str| {
+        let corpus = proptastic_files::corpus::dir(&dir.join(root), key);
+        std::fs::create_dir_all(&corpus).unwrap();
+        let choices = proptastic_files::choices::Choices::parse("1/9").unwrap();
+        proptastic_files::corpus::add(&corpus, &choices, "1", "0123456789abcdef").unwrap();
+        corpus
+    };
+    let vault = stale("bank/.proptastic/corpus", "id.vault");
+    let keeps = stale("bank/.proptastic/corpus", "bank::transfers keeps");
+    let elsewhere = stale("teller/.proptastic/corpus", "id.vault");
+    std::fs::create_dir_all(dir.join("teller/.proptastic/corpus/old")).unwrap();
+    let default = [("PATH", path.as_str()), ("PROPTASTIC_CORPUS", "")];
+    let shown = answered(&proptastic(&dir, &["corpus"], &default), 0);
+    holds(&shown, "  bank::transfers keeps  1 input · 1 stale\n");
+    holds(&shown, "  vault                  1 input · 1 stale\n");
+    holds(
+        &shown,
+        "    old                0 inputs: renamed tests? give them .id(…)\n",
+    );
+    holds(
+        &shown,
+        "  Corpus  bank/.proptastic/corpus · teller/.proptastic/corpus\n    Kept  2 inputs kept \
+         for 2 properties · 2 stale · 2 orphans\n",
+    );
+    let pruned = answered(&proptastic(&dir, &["corpus", "--prune"], &default), 0);
+    holds(
+        &pruned,
+        "of the stale entries, 0 still decode and were re-keyed; 2 didn't, and were dropped.\n",
+    );
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(&ran, "test --no-fail-fast --workspace\n");
+    for gone in [&vault, &keeps] {
+        assert_eq!(entries(gone), Vec::<PathBuf>::new());
+    }
+    assert!(!elsewhere.exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn what_a_rust_projects_files_cant_tell_is_said() {
+    let (dir, path) = named_by_id("unreadable");
+    let on = [("PATH", path.as_str())];
+    let unknown = proptastic(&dir, &["explain", "vaults"], &on);
+    answered(&unknown, 2);
+    holds(
+        &text(&unknown.stderr),
+        "proptastic: there's no property vaults. There's one called vault.\n",
+    );
+    std::fs::write(dir.join("target/proptastic/events"), "").unwrap();
+    let unread = proptastic(&dir, &["explain", "vault"], &on);
+    answered(&unread, 2);
+    holds(&text(&unread.stderr), "proptastic: couldn't read ");
+    let file = dir.join("Cargo.toml").display().to_string();
+    let corpus = proptastic(
+        &dir,
+        &["corpus"],
+        &[("PATH", path.as_str()), ("PROPTASTIC_CORPUS", &file)],
+    );
+    answered(&corpus, 2);
+    holds(&text(&corpus.stderr), "proptastic: couldn't read ");
+    std::fs::remove_file(dir.join("target/proptastic/events")).unwrap();
+    let gone = [("PATH", path.as_str()), ("FAKE_GONE", "1")];
+    let unrun = proptastic(&dir, &["explain", "bank::transfers keeps"], &gone);
+    answered(&unrun, 2);
+    holds(
+        &text(&unrun.stderr),
+        "proptastic: couldn't run cargo test --no-fail-fast -p bank --test transfers -- --exact \
+         keeps: ",
+    );
     std::fs::remove_dir_all(dir).ok();
 }

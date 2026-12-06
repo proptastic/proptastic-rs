@@ -116,3 +116,34 @@ fn exhaustively_each_byte_string_is_drawn_once_by_its_plain_path() {
     let distinct: std::collections::HashSet<&Vec<u8>> = drawn.iter().collect();
     assert_eq!(distinct.len(), 257);
 }
+
+#[test]
+fn an_average_size_sets_the_bytes_drawn_on_average() {
+    let averaged = bytes().average_size(20.0).of_size(..=1000);
+    assert_eq!(averaged.sizing.average, Some(20.0));
+    let drawn = sampled(averaged, 7, 2000);
+    let mean = drawn.iter().map(Vec::len).sum::<usize>() as f64 / 2000.0;
+    assert!((17.0..23.0).contains(&mean), "{mean}");
+    let empty = sampled(bytes().average_size(0.0), 3, 50);
+    assert!(empty.iter().all(Vec::is_empty), "{empty:?}");
+    let refused = std::panic::catch_unwind(|| bytes().average_size(-1.0))
+        .err()
+        .unwrap();
+    assert_eq!(
+        refused.downcast_ref::<String>().unwrap(),
+        "proptastic: average_size() needs a size of 0 or more, not -1."
+    );
+}
+
+#[test]
+fn a_byte_string_says_its_size() {
+    let mut source = crate::Source::random(5);
+    let drawn = source.draw(bytes().of_size(3));
+    assert_eq!(drawn.len(), 3);
+    let sizes = source.sizes();
+    assert_eq!(sizes.len(), 1, "{sizes:?}");
+    let mut counted = crate::statistics::sizes::Sizes::default();
+    counted.add(sizes, 1);
+    assert_eq!(counted.rows()[0].0, "the value");
+    assert_eq!(counted.rows()[0].1.p50, 3);
+}

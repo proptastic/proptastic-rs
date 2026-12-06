@@ -9,6 +9,7 @@ use super::{Arbitrary, ByType, Parts};
 use crate::Source;
 use crate::domains::MAX;
 use crate::spans::Label;
+use crate::statistics::sizes::Kind;
 
 /// A collection drawn by type: its span's label, how it grows by one, and how big it is.
 trait Gathered: Default {
@@ -16,6 +17,9 @@ trait Gathered: Default {
     type Element: Arbitrary;
 
     const LABEL: Label;
+
+    /// Its kind, as the sizes statistics name it.
+    const KIND: Kind;
 
     /// Adds one element, its span from `flag`, the choice that said it follows.
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>);
@@ -28,6 +32,7 @@ trait Gathered: Default {
 /// keeps what's new, and stops at its most elements, 100, as `sets(…)` and `maps(…)` do.
 fn gathered<C: Gathered>(source: &mut Source, by_type: &ByType<'_>) -> C {
     let more = by_type.more::<C::Element>();
+    let depth = source.sizing();
     let span = source.open(C::LABEL);
     let mut out = C::default();
     while out.size() < MAX {
@@ -38,12 +43,14 @@ fn gathered<C: Gathered>(source: &mut Source, by_type: &ByType<'_>) -> C {
         out.add(source, flag, by_type);
     }
     source.close(span);
+    source.sized(depth, C::KIND, out.size());
     out
 }
 
 impl<T: Arbitrary> Gathered for Vec<T> {
     type Element = T;
     const LABEL: Label = Label::List;
+    const KIND: Kind = Kind::List;
 
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {
         self.push(source.draw_in_at(Label::Element, flag, &Drawn::new(by_type)));
@@ -57,6 +64,7 @@ impl<T: Arbitrary> Gathered for Vec<T> {
 impl<T: Arbitrary + Eq + Hash> Gathered for HashSet<T> {
     type Element = T;
     const LABEL: Label = Label::Set;
+    const KIND: Kind = Kind::Set;
 
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {
         self.insert(source.draw_in_at(Label::Element, flag, &Drawn::new(by_type)));
@@ -70,6 +78,7 @@ impl<T: Arbitrary + Eq + Hash> Gathered for HashSet<T> {
 impl<T: Arbitrary + Ord> Gathered for BTreeSet<T> {
     type Element = T;
     const LABEL: Label = Label::Set;
+    const KIND: Kind = Kind::Set;
 
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {
         self.insert(source.draw_in_at(Label::Element, flag, &Drawn::new(by_type)));
@@ -96,6 +105,7 @@ fn entry<K: Arbitrary, V: Arbitrary>(
 impl<K: Arbitrary + Eq + Hash, V: Arbitrary> Gathered for HashMap<K, V> {
     type Element = (K, V);
     const LABEL: Label = Label::Map;
+    const KIND: Kind = Kind::Map;
 
     /// The entry, kept unless its key is here already.
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {
@@ -111,6 +121,7 @@ impl<K: Arbitrary + Eq + Hash, V: Arbitrary> Gathered for HashMap<K, V> {
 impl<K: Arbitrary + Ord, V: Arbitrary> Gathered for BTreeMap<K, V> {
     type Element = (K, V);
     const LABEL: Label = Label::Map;
+    const KIND: Kind = Kind::Map;
 
     /// The entry, kept unless its key is here already.
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {

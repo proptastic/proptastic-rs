@@ -6,10 +6,6 @@
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     (
-        "average_size",
-        "a collection's average size, not yet in a slice",
-    ),
-    (
         "big_integers",
         "the scalars' `bigint` row, behind the `num-bigint` feature",
     ),
@@ -117,36 +113,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`Alphabets::characters`, what `.from(…)` takes",
     ),
     (
-        "choice",
-        None,
-        "`Source::choice`, the one draw a hand-written `Domain` makes",
-    ),
-    (
-        "choices",
-        None,
-        "`Source::choices`, the choices a source drew",
-    ),
-    (
-        "domains_under",
-        Some("R4"),
-        "the `internet` module's host names under the test's own top-level domains: Java overloads `domains`, Rust names it (R4)",
-    ),
-    (
-        "emails_at",
-        Some("R4"),
-        "the `internet` module's emails under the test's own hosts: Java overloads `emails`, Rust names it (R4)",
-    ),
-    (
-        "even",
-        None,
-        "`Source::even`, a choice drawn evenly, for a hand-written `Domain`",
-    ),
-    (
-        "failure",
-        None,
-        "`CheckResult::failure`: a check returns `()` or a `Result`",
-    ),
-    (
         "field",
         Some("R3"),
         "`Form::field`, a literal a hand-written `SourceForm` writes",
@@ -156,11 +122,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R3"),
         "`Form::fields`, a literal a hand-written `SourceForm` writes",
     ),
-    (
-        "flag",
-        None,
-        "`Source::flag`, a choice of two, for a hand-written `Domain`",
-    ),
     ("flat", Some("R3"), "`Form::flat`, a literal on one line"),
     (
         "holds",
@@ -168,18 +129,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`Arbitrary::holds`, the types a type holds, for `.with`",
     ),
     ("into_domain", Some("R3"), "`IntoDomain`'s one method"),
-    ("is_empty", None, "`Run::is_empty`: whether steps drew none"),
-    ("len", None, "`Run::len`: how many steps were drawn"),
-    (
-        "random",
-        None,
-        "`Source::random`, a source to draw from outside a property",
-    ),
-    (
-        "replay",
-        None,
-        "`Source::replay`, a source that draws saved choices again",
-    ),
     (
         "scored",
         Some("R16"),
@@ -206,204 +155,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R3"),
         "`Form::text`, a literal a hand-written `SourceForm` writes",
     ),
-    (
-        "unpadded",
-        None,
-        "`InBase64::unpadded`: base64 without `=`, as Java's encoder `withoutPadding()` writes it",
-    ),
-    (
-        "url_safe",
-        None,
-        "`InBase64::url_safe`: the URL-safe alphabet, as Java's `getUrlEncoder()` writes it",
-    ),
-    (
-        "call_once",
-        Some("R13"),
-        "`Once::call_once`, std's, a point on a schedule",
-    ),
-    (
-        "call_once_force",
-        Some("R13"),
-        "`Once::call_once_force`, std's, a point on a schedule",
-    ),
-    (
-        "clear_poison",
-        Some("R13"),
-        "std's `clear_poison` on `Mutex` and `RwLock`",
-    ),
-    (
-        "compare_exchange",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "compare_exchange_weak",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fence",
-        Some("R13"),
-        "`atomic::fence`, std's, a point on a schedule",
-    ),
-    (
-        "fetch_add",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_and",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_max",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_min",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_nand",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_not",
-        Some("R13"),
-        "`AtomicBool::fetch_not`, std's, a point on a schedule",
-    ),
-    (
-        "fetch_or",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_sub",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_update",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "fetch_xor",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "get_mut",
-        Some("R13"),
-        "std's, on the locks and atomics, through the only reference",
-    ),
-    ("into_inner", Some("R13"), "std's, on the locks and atomics"),
-    ("is_completed", Some("R13"), "`Once::is_completed`, std's"),
-    (
-        "is_poisoned",
-        Some("R13"),
-        "std's `is_poisoned` on `Mutex` and `RwLock`",
-    ),
-    (
-        "load",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "new",
-        Some("R13"),
-        "std's constructors, each naming what it makes by its place",
-    ),
-    (
-        "notify_all",
-        Some("R13"),
-        "`Condvar::notify_all`, std's, a point on a schedule",
-    ),
-    (
-        "notify_one",
-        Some("R13"),
-        "`Condvar::notify_one`, std's, a point on a schedule",
-    ),
-    (
-        "read",
-        Some("R13"),
-        "`RwLock::read`, std's, a point on a schedule",
-    ),
-    (
-        "store",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "swap",
-        Some("R13"),
-        "an atomic's, std's, a point on a schedule",
-    ),
-    (
-        "timed_out",
-        Some("R13"),
-        "`WaitTimeoutResult::timed_out`, std's",
-    ),
-    (
-        "try_read",
-        Some("R13"),
-        "`RwLock::try_read`, std's, a point on a schedule",
-    ),
-    (
-        "try_write",
-        Some("R13"),
-        "`RwLock::try_write`, std's, a point on a schedule",
-    ),
-    (
-        "urls_at",
-        Some("R4"),
-        "the `internet` module's URLs under the test's own hosts: Java overloads `urls`, Rust names it (R4)",
-    ),
-    (
-        "wait",
-        Some("R13"),
-        "`Condvar::wait`, std's, letting its lock go on a schedule",
-    ),
-    (
-        "wait_timeout",
-        Some("R13"),
-        "`Condvar::wait_timeout`, std's, timed out on a schedule when no thread can go on",
-    ),
-    (
-        "wait_timeout_while",
-        Some("R13"),
-        "`Condvar::wait_timeout_while`, std's",
-    ),
-    ("wait_while", Some("R13"), "`Condvar::wait_while`, std's"),
-    (
-        "write",
-        Some("R13"),
-        "`RwLock::write`, std's, a point on a schedule",
-    ),
     // Types beside the domains'.
     (
         "ByType",
         Some("E25"),
         "what `Arbitrary::arbitrary` draws a type's fields through",
-    ),
-    (
-        "CheckResult",
-        None,
-        "what a check returns: `()` or a `Result`",
-    ),
-    (
-        "Choice",
-        None,
-        "one of a try's choices, from `proptastic-files`",
-    ),
-    (
-        "Choices",
-        None,
-        "a try's choices, from `proptastic-files`, which a `Source` replays",
     ),
     (
         "Emails",
@@ -439,12 +195,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("E25"),
         "what `Arbitrary::holds` names the held types in",
     ),
-    ("Property", None, "what `for_all(…)` returns, the chain"),
-    (
-        "Run",
-        None,
-        "the steps a stateful property drew, as its check takes them",
-    ),
     (
         "Score",
         Some("R16"),
@@ -466,65 +216,9 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "the domain `.threads(n)` draws threads of steps from",
     ),
     (
-        "Arc",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
-    ),
-    (
-        "Condvar",
-        Some("R13"),
-        "std's, swapped in by `cfg(proptastic)`",
-    ),
-    (
-        "LockResult",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
-    ),
-    (
-        "Once",
-        Some("R13"),
-        "std's, swapped in by `cfg(proptastic)`",
-    ),
-    (
-        "PoisonError",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
-    ),
-    (
-        "RwLock",
-        Some("R13"),
-        "std's, swapped in by `cfg(proptastic)`",
-    ),
-    ("RwLockReadGuard", Some("R13"), "what `RwLock::read` holds"),
-    (
-        "RwLockWriteGuard",
-        Some("R13"),
-        "what `RwLock::write` holds",
-    ),
-    (
-        "TryLockError",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
-    ),
-    (
-        "TryLockResult",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
-    ),
-    (
         "Urls",
         Some("R8"),
         "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
-    ),
-    (
-        "WaitTimeoutResult",
-        Some("R13"),
-        "what a timed wait gives, as std's can't be made outside std",
-    ),
-    (
-        "Weak",
-        Some("R13"),
-        "std's, re-exported so `proptastic::sync` stands for `std::sync`",
     ),
     // Modules.
     (
@@ -538,19 +232,9 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`proptastic::json::set`, the set marker for a field, `#[serde(with = …)]`",
     ),
     (
-        "atomic",
-        Some("R13"),
-        "`proptastic::sync::atomic`, std's atomics swapped in by `cfg(proptastic)`",
-    ),
-    (
         "internet",
         Some("E24"),
         "`proptastic::internet`, the `internet` module (decision 94)",
-    ),
-    (
-        "sync",
-        Some("R13"),
-        "std's synchronisation, swapped in by `cfg(proptastic)`, and `lock(name)`'s `Mutex`",
     ),
 ];
 
@@ -699,9 +383,5 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E14",
         "tests/races.rs#a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned",
-    ),
-    (
-        "R13",
-        "src/sync/atomics/tests.rs#on_a_schedule_each_operation_is_a_point_named_by_its_place",
     ),
 ];

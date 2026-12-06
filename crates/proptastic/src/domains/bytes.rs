@@ -4,8 +4,9 @@
 mod encoded;
 
 use super::integers::drawn_between;
-use super::sizes::{MORE, Size, Sizing};
+use super::sizes::{Size, Sizing, refuse_average};
 use crate::spans::Label;
+use crate::statistics::sizes::Kind;
 use crate::{Domain, Source};
 
 pub use encoded::{InBase64, InHex, NonCanonical};
@@ -41,7 +42,18 @@ impl Bytes {
     #[track_caller]
     pub fn of_size(self, size: impl Into<Size>) -> Self {
         Self {
-            sizing: Sizing::of(size),
+            sizing: self.sizing.of(size),
+        }
+    }
+
+    /// About `n` bytes on average, within the bounds: `bytes().average_size(64.0)`. Without it, a
+    /// byte string is its least size and about 7 more. The most still cuts a draw off, so an
+    /// average near it comes out a little smaller.
+    #[track_caller]
+    pub fn average_size(self, n: f64) -> Self {
+        refuse_average("average_size", "size", n);
+        Self {
+            sizing: self.sizing.averaging(n),
         }
     }
 
@@ -73,7 +85,7 @@ impl Bytes {
         }
         while out.len() < self.sizing.most {
             let flag = source.mark();
-            if !source.flag(MORE) {
+            if !source.flag(self.sizing.more()) {
                 break;
             }
             out.push(byte(source, flag));
@@ -89,7 +101,7 @@ impl Bytes {
             return vec![0; self.sizing.least];
         }
         let mut size = self.sizing.least;
-        while size < self.sizing.most && source.flag(MORE) {
+        while size < self.sizing.most && source.flag(self.sizing.more()) {
             size += 1;
         }
         vec![if kind == 1 { 0 } else { 0xff }; size]
@@ -101,6 +113,7 @@ impl Domain<Vec<u8>> for Bytes {
     /// from its flag where it has one. An edge says the choices the plain path draws it from, so it
     /// shrinks as the same bytes drawn plainly would.
     fn draw(&self, source: &mut Source) -> Vec<u8> {
+        let depth = source.sizing();
         let span = source.open(Label::Bytes);
         let mark = source.mark();
         let bytes = if source.edge(EDGE) {
@@ -111,13 +124,14 @@ impl Domain<Vec<u8>> for Bytes {
             self.plain(source)
         };
         source.close(span);
+        source.sized(depth, Kind::Bytes, bytes.len());
         bytes
     }
 
     /// No edge, then each byte, past the least each after a flag, then the end's flag short of the
     /// most; none for a size outside the bounds.
     fn plain_choices(&self, bytes: &Vec<u8>) -> Option<Vec<u64>> {
-        let Sizing { least, most } = self.sizing;
+        let Sizing { least, most, .. } = self.sizing;
         if !(least..=most).contains(&bytes.len()) {
             return None;
         }

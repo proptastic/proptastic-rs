@@ -3,7 +3,7 @@
 use std::fmt::{self, Debug};
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
-use std::sync::{LockResult, PoisonError};
+use std::sync::{LockResult, PoisonError, TryLockError, TryLockResult};
 
 use crate::threads::locks::View;
 use crate::threads::points::{self, Ident};
@@ -48,6 +48,26 @@ impl<T: ?Sized> Mutex<T> {
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
         points::lock(&self.ident, View::Whole);
         self.guarded(self.data.lock())
+    }
+
+    /// Takes the lock if no thread holds it, without waiting: `WouldBlock` when one does, and an
+    /// `Err` holding the guard when a thread panicked holding it. On a schedule, a point first.
+    pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, T>> {
+        if points::try_lock(&self.ident, View::Whole) == Some(false) {
+            return Err(TryLockError::WouldBlock);
+        }
+        // Made before std is asked, so a try std refuses lets go of what the schedule gave.
+        let held = Held { mutex: self };
+        match self.data.try_lock() {
+            Ok(guard) => Ok(MutexGuard { guard, held }),
+            Err(TryLockError::Poisoned(poisoned)) => {
+                Err(TryLockError::Poisoned(PoisonError::new(MutexGuard {
+                    guard: poisoned.into_inner(),
+                    held,
+                })))
+            }
+            Err(TryLockError::WouldBlock) => Err(TryLockError::WouldBlock),
+        }
     }
 
     /// Whether a thread panicked holding it.
@@ -160,9 +180,14 @@ mod tests {
         let mut held = account.lock().unwrap();
         *held = ();
         assert_eq!(format!("{held:?}"), "()");
-        assert!(account.data.try_lock().is_err());
+        assert!(matches!(account.try_lock(), Err(TryLockError::WouldBlock)));
         drop(held);
-        assert!(account.data.try_lock().is_ok());
+        let mut taken = account.try_lock().unwrap();
+        *taken = ();
+        assert_eq!(format!("{taken:?}"), "()");
+        assert!(matches!(account.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(taken);
+        assert!(account.try_lock().is_ok());
     }
 
     #[test]
@@ -211,6 +236,10 @@ mod tests {
         assert!(account.is_poisoned());
         let poisoned = account.lock().unwrap_err();
         assert_eq!(*poisoned.into_inner(), 5);
+        let Err(TryLockError::Poisoned(tried)) = account.try_lock() else {
+            panic!("poisoned");
+        };
+        assert_eq!(*tried.into_inner(), 5);
         assert!(account.get_mut().is_err());
         account.clear_poison();
         assert!(!account.is_poisoned());
@@ -231,6 +260,59 @@ mod tests {
         let account = lock("account");
         let (ran, _, events) = alone(|| {
             let _held = account.lock().unwrap();
+            panic!("while holding it");
+        });
+        assert!(ran.is_err());
+        assert!(account.is_poisoned());
+        assert_eq!(events, ["locks \"account\"", "poisons \"account\""]);
+    }
+
+    #[test]
+    fn on_a_schedule_trying_it_is_a_point_and_held_until_let_go() {
+        let account = lock("account");
+        let (ran, said, events) = alone(|| {
+            let taken = account.try_lock().is_ok();
+            let held = account.lock().unwrap();
+            let refused = matches!(account.try_lock(), Err(TryLockError::WouldBlock));
+            drop(held);
+            (taken, refused)
+        });
+        assert_eq!(ran.ok(), Some((true, true)));
+        assert_eq!(
+            said,
+            [
+                "tries to take \"account\"",
+                "takes \"account\"",
+                "tries to take \"account\"",
+            ]
+        );
+        assert_eq!(
+            events,
+            [
+                "locks \"account\"",
+                "unlocks \"account\"",
+                "locks \"account\"",
+                "unlocks \"account\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn on_a_schedule_a_try_std_refuses_lets_go_of_what_the_schedule_gave() {
+        let account = lock("account");
+        let outside = account.lock().unwrap();
+        let (ran, _, events) =
+            alone(|| matches!(account.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(outside);
+        assert_eq!(ran.ok(), Some(true));
+        assert_eq!(events, ["locks \"account\"", "unlocks \"account\""]);
+    }
+
+    #[test]
+    fn on_a_schedule_a_lock_taken_by_a_try_and_let_go_as_a_panic_unwinds_is_said_poisoned() {
+        let account = lock("account");
+        let (ran, _, events) = alone(|| {
+            let _held = account.try_lock().unwrap();
             panic!("while holding it");
         });
         assert!(ran.is_err());

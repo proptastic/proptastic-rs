@@ -440,10 +440,7 @@ fn call(project: &Project) -> &'static str {
 /// The source file `path` names, of a property in `module`: a Rust property's from its
 /// workspace's root, where the library writes it from; a Java property's in its module.
 fn source(project: &Project, module: &Module, path: &str) -> Option<PathBuf> {
-    match &project.host {
-        Host::Cargo(workspace) => Some(workspace.root.join(path)).filter(|file| file.is_file()),
-        Host::Gradle | Host::Maven => explain::source(&module.dir, path),
-    }
+    explain::source(&explain::sources_of(project, module), path)
 }
 
 fn quoted_code(code: &str) -> String {
