@@ -6,7 +6,7 @@ a_fee_is_never_zero failed after 2 tries (seed 0x5eed)
   pin it:
     .example(Money::from_minor(1, USD))
   failed at:
-    docs/tests/another_library.rs:118:9
+    docs/tests/another_library.rs:121:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test another_library -- --exact a_fee_is_never_zero
   saved:

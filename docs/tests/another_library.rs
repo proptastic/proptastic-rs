@@ -1,25 +1,25 @@
-//! "A type from another library": chrono's dates and rusty-money's amounts, drawn as proptastic's
+//! "A type from another library": jiff's dates and rusty-money's amounts, drawn as proptastic's
 //! own integers and mapped to theirs, each domain saying how its values are written.
 
-use chrono::{Datelike, Days, NaiveDate, Weekday};
 use docs::settlement::settle;
+use jiff::ToSpan;
+use jiff::civil::{Date, Weekday, date};
 use proptastic::{Domain, Writes, domain, elements, for_all, integers};
 use rust_decimal::Decimal;
 use rusty_money::iso::{BHD, Currency, GBP, JPY, KWD, USD};
 use rusty_money::{FormattableCurrency, Money, Round};
 
-// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand.
-#[cfg(test)]
 // snippet: foreign-dates
 /// A weekday of the 52 weeks from Monday 5 January 2026, by construction.
-fn weekdays() -> impl Writes<NaiveDate> {
-    let monday = NaiveDate::from_ymd_opt(2026, 1, 5).unwrap();
-    integers::<u64>()
+fn weekdays() -> impl Writes<Date> {
+    let monday = date(2026, 1, 5);
+    integers::<i64>()
+        .at_least(0)
         .at_most(52 * 5 - 1)
-        .map(move |n| monday + Days::new(n / 5 * 7 + n % 5))
+        .map(move |n| monday + (n / 5 * 7 + n % 5).days())
         .written_as(|day| {
             let (year, month, day) = (day.year(), day.month(), day.day());
-            format!("NaiveDate::from_ymd_opt({year}, {month}, {day}).unwrap()")
+            format!("date({year}, {month}, {day})")
         })
 }
 // end snippet
@@ -30,7 +30,10 @@ fn weekdays() -> impl Writes<NaiveDate> {
 fn a_trade_settles_on_a_weekday() {
     for_all(weekdays()).check(|trade| {
         let day = settle(trade).weekday();
-        assert!(day != Weekday::Sat && day != Weekday::Sun, "{day}");
+        assert!(
+            day != Weekday::Saturday && day != Weekday::Sunday,
+            "{day:?}"
+        );
     });
 }
 // end snippet

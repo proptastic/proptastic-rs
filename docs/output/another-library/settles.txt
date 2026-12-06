@@ -1,8 +1,8 @@
-Sun
+Sunday
 
 a_trade_settles_on_a_weekday failed after 4 tries (seed 0x5eed)
   shrunk counterexample: 2026-01-09
-                 pin it: .example(NaiveDate::from_ymd_opt(2026, 1, 9).unwrap())
+                 pin it: .example(date(2026, 1, 9))
               failed at: docs/tests/another_library.rs:33:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test another_library -- --exact a_trade_settles_on_a_weekday
                   saved: target/proptastic/events/docs__another_library_a_trade_settles_on_a_weekday-9360ab22.json
