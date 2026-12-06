@@ -29,11 +29,24 @@ pub struct Workspace {
     pub packages: Vec<Package>,
 }
 
-/// A member of a workspace: its name, as `Cargo.toml` spells it, and its directory.
+/// A member of a workspace: its name, as `Cargo.toml` spells it, its directory, and its targets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
     pub name: String,
     pub dir: PathBuf,
+    pub targets: Vec<Target>,
+}
+
+/// A target of a package, as `cargo metadata` says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// Its kind as cargo says it first: `lib`, `bin`, `test`, `example`, `bench`, `proc-macro`,
+    /// `custom-build`.
+    pub kind: String,
+    /// Its name, as `Cargo.toml` spells it.
+    pub name: String,
+    /// Its crate's root, `src_path`.
+    pub root: PathBuf,
 }
 
 /// Why cargo couldn't read a workspace.
@@ -71,7 +84,8 @@ pub fn workspace(dir: &Path, path: Option<&str>) -> Result<Workspace, Unread> {
     })
 }
 
-/// The packages `metadata` lists, each by its name and the directory of its `Cargo.toml`.
+/// The packages `metadata` lists, each by its name, the directory of its `Cargo.toml`, and its
+/// targets.
 fn members_of(metadata: &Value) -> Vec<Package> {
     packages(metadata)
         .filter_map(|package| {
@@ -80,6 +94,21 @@ fn members_of(metadata: &Value) -> Vec<Package> {
             Some(Package {
                 name: name.to_string(),
                 dir: manifest.parent()?.to_path_buf(),
+                targets: targets_of(package),
+            })
+        })
+        .collect()
+}
+
+/// The targets `cargo metadata` says `package` has.
+fn targets_of(package: &Value) -> Vec<Target> {
+    let targets = package["targets"].as_array().into_iter().flatten();
+    targets
+        .filter_map(|target| {
+            Some(Target {
+                kind: target["kind"][0].as_str()?.to_string(),
+                name: target["name"].as_str()?.to_string(),
+                root: PathBuf::from(target["src_path"].as_str()?),
             })
         })
         .collect()
@@ -136,7 +165,7 @@ mod built;
 mod host;
 pub mod nextest;
 
-pub use built::{Binary, binaries, rlib, target};
+pub use built::{Binary, binaries, binary_id, rlib, target};
 pub use host::{Cargo, MANIFEST_PATH, PROBES};
 
 #[cfg(test)]

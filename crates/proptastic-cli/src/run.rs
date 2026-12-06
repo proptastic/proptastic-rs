@@ -15,7 +15,7 @@
 //! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
-//! nextest is installed.
+//! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
-use proptastic_hosts::cargo::{Cargo, nextest};
+use proptastic_hosts::cargo::Cargo;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
@@ -102,19 +102,14 @@ pub fn run(
     }
 }
 
-/// `workspace`'s tests, run from `project`'s directory, by nextest where `cargo nextest` runs.
+/// `workspace`'s tests, run from `project`'s directory, by nextest where the project says.
 pub(crate) fn cargo(
     workspace: &proptastic_hosts::cargo::Workspace,
     project: &Project,
     environment: &Environment,
 ) -> Cargo {
     let files = environment.get("PROPTASTIC_DIR");
-    let nextest = nextest::installed(
-        environment.get("PATH"),
-        environment.get("CARGO_HOME"),
-        environment.get("HOME"),
-    );
-    Cargo::at(workspace.clone(), &project.dir, files).on_nextest(nextest)
+    Cargo::at(workspace.clone(), &project.dir, files).on_nextest(project.nextest)
 }
 
 /// What a run was asked: the line, as read and as typed, where, and how to answer.
@@ -151,14 +146,15 @@ fn hosted(
         bare: only.is_empty() && at.is_empty(),
         variables: &variables,
     };
-    let Some((shown, ran)) = ran(host, &planned, asked)? else {
+    let Some((shown, ran, unmade)) = ran(host, &planned, asked)? else {
         return Ok(stopped(args));
     };
     let after = owned(host, self::known(&host.registered())?);
     let report = Report {
         registered: first.then_some(after.len()),
         ran: shown,
-        warnings: warned(&after),
+        warnings: [warned(&after), unmade.said()].concat(),
+        unmade: unmade.properties.into_iter().map(|(id, _)| id).collect(),
         project: asked.project.dir.display().to_string(),
         edition: asked.project.edition(),
         host: host.name().to_lowercase(),
@@ -203,16 +199,49 @@ pub(crate) fn owned(host: &dyn Host, known: Vec<Known>) -> Vec<Known> {
         .collect()
 }
 
-/// The build run as `planned`, and its command as shown, or `None` when Ctrl-C stopped it. On a
-/// host that builds its tests apart, they're built first, and only the properties chosen whose
-/// tests were built run: when the build fails, or builds none of them, it's the build that's said.
+/// The properties chosen whose test binary the build didn't make, each by its id and that
+/// binary's, and the binaries it made (decision 125).
+#[derive(Debug, Default)]
+struct Unmade {
+    properties: Vec<(String, String)>,
+    built: Vec<String>,
+}
+
+impl Unmade {
+    /// Of the properties `chosen`, those whose binary on `host` isn't one of those `built`.
+    fn of(host: &dyn Host, chosen: &[&Known], built: Vec<String>) -> Unmade {
+        let properties = chosen
+            .iter()
+            .filter_map(|(_, property)| {
+                let binary = host.binary(property)?;
+                let made = built.iter().any(|id| id == binary);
+                (!made).then(|| (property.id.clone(), binary.to_string()))
+            })
+            .collect();
+        Unmade { properties, built }
+    }
+
+    /// What the run says of them: nothing when there are none.
+    fn said(&self) -> Vec<String> {
+        if self.properties.is_empty() {
+            return Vec::new();
+        }
+        vec![summary::unmade(&self.properties, &self.built)]
+    }
+}
+
+/// The build run as `planned`, its command as shown, and the properties chosen whose binary it
+/// didn't make; or `None` when Ctrl-C stopped it. On a host that builds its tests apart, they're
+/// built first, and only the properties chosen whose tests were built run: when the build fails,
+/// or builds none of them, it's the build that's said.
 fn ran(
     host: &dyn Host,
     planned: &Planned<'_>,
     asked: &Asked<'_>,
-) -> Result<Option<(String, Ran)>, Failure> {
+) -> Result<Option<(String, Ran, Unmade)>, Failure> {
     let build = &asked.line.build;
     let mut runnable = planned.chosen.to_vec();
+    let mut unmade = Unmade::default();
     if let Some(building) = host.build(build).filter(|_| !planned.known.is_empty()) {
         let shown = building.shown(&asked.environment.cwd);
         let output = said(asked.said, "building", &shown);
@@ -223,8 +252,9 @@ fn ran(
         };
         let ids = host.built(&said);
         runnable.retain(|(_, property)| host.runs(property, &ids));
+        unmade = Unmade::of(host, planned.chosen, ids);
         if !built.passed() || runnable.is_empty() {
-            return Ok(Some((shown, built)));
+            return Ok(Some((shown, built, unmade)));
         }
     }
     let invocation = invocation(host, planned.known, &runnable, planned.bare, build);
@@ -233,7 +263,7 @@ fn ran(
     match caught(|| process::run(&invocation, planned.variables, output)) {
         Ok(_) if tastic_terminal::stopping() => Ok(None),
         ran => ran
-            .map(|ran| Some((shown.clone(), ran)))
+            .map(|ran| Some((shown.clone(), ran, unmade)))
             .map_err(|error| couldnt_run(&shown, &error)),
     }
 }
@@ -658,56 +688,80 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[test]
-    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
+    /// A Rust project in `/w/bank`, its tests run by nextest when `nextest` says.
+    fn rust(nextest: bool) -> Project {
         let workspace = proptastic_hosts::cargo::Workspace {
             root: PathBuf::from("/w"),
             target: PathBuf::from("/w/target"),
             proptastic: true,
             packages: Vec::new(),
         };
-        let project = Project {
+        Project {
             dir: PathBuf::from("/w/bank"),
             host: project::Host::Cargo(workspace),
-        };
+            nextest,
+        }
+    }
+
+    #[test]
+    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
         let environment = Environment::with(&[("PROPTASTIC_DIR", "/files")]);
-        let Ok(cargo) = host(&project, &environment, true) else {
+        let Ok(cargo) = host(&rust(false), &environment, true) else {
             panic!("no host for a Rust project");
         };
         assert_eq!(cargo.name(), "cargo");
         assert_eq!(cargo.files(), PathBuf::from("/files"));
     }
 
+    /// A property of the manifest's, by its id and class.
+    fn property(id: &str, class: &str) -> Property {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "class": class, "method": "m", "signature": "m", "key": id,
+            "domains": "", "seed": "0x1", "seeded": "random", "tries": 100,
+            "budget": null, "profile": "local", "at": null,
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn a_rust_project_is_run_by_nextest_where_cargo_nextest_runs() {
+    fn only_a_property_with_a_binary_the_build_didnt_make_is_unmade() {
         let workspace = proptastic_hosts::cargo::Workspace {
             root: PathBuf::from("/w"),
             target: PathBuf::from("/w/target"),
             proptastic: true,
             packages: Vec::new(),
         };
-        let project = Project {
+        let cargo = Cargo::at(workspace, Path::new("/w"), None);
+        let module = Module {
             dir: PathBuf::from("/w"),
-            host: project::Host::Cargo(workspace),
+            files: PathBuf::from("/w/target/proptastic"),
+            path: String::new(),
         };
-        let home = std::env::temp_dir().join(format!("proptastic-run-{}", std::process::id()));
-        let bin = home.join(".cargo/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let program = bin.join(nextest::PROGRAM);
-        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
-        let named = |variables: &[(&str, &str)]| {
-            let environment = Environment::with(variables);
-            host(&project, &environment, true).map(|host| host.name())
-        };
-        let home_text = home.display().to_string();
-        let bin_text = bin.display().to_string();
-        let empty = home.join("empty").display().to_string();
-        assert_eq!(named(&[("HOME", &home_text)]).ok(), Some("nextest"));
-        assert_eq!(named(&[("CARGO_HOME", &empty)]).ok(), Some("cargo"));
+        let known: Vec<Known> = [
+            ("time::integration a", "time::integration"),
+            ("time::tests b", "time::tests"),
+            ("leap-february", "time::tests"),
+        ]
+        .map(|(id, class)| (module.clone(), property(id, class)))
+        .to_vec();
+        let chosen: Vec<&Known> = known.iter().collect();
+        let unmade = Unmade::of(&cargo, &chosen, vec!["time::tests".to_string()]);
         assert_eq!(
-            named(&[("CARGO_HOME", &empty), ("PATH", &bin_text)]).ok(),
-            Some("nextest")
+            unmade.properties,
+            [(
+                "time::integration a".to_string(),
+                "time::integration".to_string()
+            )]
         );
-        std::fs::remove_dir_all(home).ok();
+        assert_eq!(unmade.built, ["time::tests"]);
+        assert_eq!(Unmade::default().said(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_rust_project_is_run_by_nextest_where_the_project_says() {
+        let environment = Environment::with(&[]);
+        let named = |nextest| host(&rust(nextest), &environment, true).map(|host| host.name());
+        assert_eq!(named(true).ok(), Some("nextest"));
+        assert_eq!(named(false).ok(), Some("cargo"));
     }
 }

@@ -175,6 +175,7 @@ fn gradle_builds_its_tests_as_it_runs_them_and_owns_every_property() {
     assert_eq!(gradle.build(&[]), None);
     assert_eq!(gradle.built("{}"), Vec::<String>::new());
     assert!(gradle.runs(&property, &[]));
+    assert_eq!(gradle.binary(&property), None);
     std::fs::remove_dir_all(dir).ok();
 }
 

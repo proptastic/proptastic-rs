@@ -484,13 +484,124 @@ fn a_property_whose_binary_wasnt_built_doesnt_run() {
     assert_eq!(
         text(&unbuilt.stderr),
         "proptastic: cargo test --no-run --message-format=json-render-diagnostics --workspace \
-         passed, and none of the properties chosen ran: bank::transfers keeps. If they're gone or \
-         renamed, delete the manifest, properties.json, and run again to register the properties \
-         afresh.\n"
+         passed, and no property ran. bank::transfers keeps didn't run: the manifest names its \
+         test binary bank::transfers, and the build made no test binary.\n"
     );
     let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
     assert!(!ran.contains("--exact"), "{ran}");
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_binary_id_that_names_no_binary_the_build_made_is_said_with_those_it_made() {
+    let (dir, path) = transfers_built("unmade");
+    // As an older library named `time`'s integration test after its directory.
+    let manifest = dir.join("target/proptastic/properties.json");
+    let text_before = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &manifest,
+        text_before.replace("bank::transfers", "bank::integration"),
+    )
+    .unwrap();
+    let unmade = proptastic(&dir, &["run", "--format=jsonl"], &[("PATH", &path)]);
+    let events = run_events(answered(&unmade, 2).as_bytes());
+    assert_eq!(events.last().unwrap()["code"], "other");
+    assert_eq!(
+        text(&unmade.stderr),
+        "proptastic: cargo test --no-run --message-format=json-render-diagnostics --workspace \
+         passed, and no property ran. bank::integration keeps didn't run: the manifest names its \
+         test binary bank::integration, and the build made none by that name, only \
+         bank::transfers.\n"
+    );
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("--exact"), "{ran}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// `tests/fixtures/cargo-layouts`: a workspace of `dates`, whose integration test is at a path of
+/// its own, and `hexdump`, a library and a binary of one name.
+fn layouts() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-layouts")
+}
+
+const MONTH: &str = "dates::tests properties::a_month_has_from_28_to_31_days";
+const FEBRUARY: &str = "dates::tests properties::february_has_a_day_more_in_a_leap_year";
+const BYTE: &str = "hexdump tests::a_byte_is_two_hex_digits";
+const LINE: &str = "hexdump::bin/hexdump tests::a_line_shows_each_byte";
+
+/// Each property the manifest has, by its id, with its class and key.
+fn registered() -> Vec<(String, String, String)> {
+    let manifest = std::fs::read_to_string(target().join("proptastic/properties.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    let mut properties: Vec<(String, String, String)> = manifest["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let field = |name: &str| p[name].as_str().unwrap().to_string();
+            (field("id"), field("class"), field("key"))
+        })
+        .collect();
+    properties.sort();
+    properties
+}
+
+/// The properties `cargo-layouts` registers, under cargo and nextest alike: each by its test
+/// binary as nextest names it, and `.id(…)` keying the corpus alone.
+fn layouts_registered() -> Vec<(String, String, String)> {
+    let property =
+        |id: &str, class: &str, key: &str| (id.to_string(), class.to_string(), key.to_string());
+    vec![
+        property(MONTH, "dates::tests properties", MONTH),
+        property(FEBRUARY, "dates::tests properties", "id.leap-february"),
+        property(BYTE, "hexdump tests", BYTE),
+        property(LINE, "hexdump::bin/hexdump tests", LINE),
+    ]
+}
+
+#[test]
+fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
+    let _held = afresh();
+    let first = answered(
+        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(
+        &first,
+        "registered 4 properties; later runs run only those\n",
+    );
+    assert_eq!(registered(), layouts_registered());
+
+    let again = answered(
+        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(&again, " Properties  ✓ 4 passed (4)\n");
+    for selected in ["--test tests", "--lib", "--bin hexdump"] {
+        holds(&again, selected);
+    }
+    assert!(!again.contains("didn't run"), "{again}");
+
+    let source = layouts().join("dates/tests/integration/properties.rs");
+    written_after_the_manifest(MONTH, &source);
+    let added = answered(
+        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(&added, &format!("registered 1 new property: {MONTH}"));
+    assert_eq!(registered(), layouts_registered());
+
+    let Some(path) = nextest_path() else {
+        return;
+    };
+    std::fs::remove_dir_all(target().join("proptastic")).unwrap();
+    let nextest = [("PATH", path.as_str())];
+    let first = answered(
+        &proptastic(&layouts(), &["run", "--format=concise"], &nextest),
+        0,
+    );
+    holds(&first, "Ran  cargo nextest run");
+    assert_eq!(registered(), layouts_registered());
 }
 
 #[test]
@@ -539,6 +650,63 @@ fn a_build_that_fails_runs_nothing_though_it_built_the_binary() {
         &ran,
         "test --no-fail-fast -p bank --test transfers -- --exact keeps",
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn host_cargo_runs_on_cargo_where_nextest_is_installed() {
+    let (dir, path) = transfers_built("host-cargo");
+    let nextest = dir.join("bin").join(NEXTEST);
+    std::fs::write(&nextest, "#!/bin/sh\nexit 0\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&nextest, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let on_cargo = proptastic(
+        &dir,
+        &["run", "--format=jsonl", "--host=cargo"],
+        &[("PATH", &path)],
+    );
+    answered(&on_cargo, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(
+        &ran,
+        "test --no-fail-fast -p bank --test transfers -- --exact keeps",
+    );
+    assert!(!ran.contains("nextest"), "{ran}");
+    std::fs::remove_file(dir.join("ran.txt")).unwrap();
+    let chosen = proptastic(&dir, &["run", "--format=jsonl"], &[("PATH", &path)]);
+    answered(&chosen, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(&ran, "nextest run --no-fail-fast --no-tests=warn");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn host_nextest_where_it_isnt_installed_is_said_with_the_line_on_cargo() {
+    let (dir, path) = transfers_built("host-nextest");
+    let missing = proptastic(
+        &dir,
+        &["run", "--format=agent", "--host=nextest"],
+        &[("PATH", &path)],
+    );
+    let event = &run_events(answered(&missing, 2).as_bytes())[0];
+    assert_eq!(event["code"], "option-value");
+    assert_eq!(event["edition"], "rust");
+    assert_eq!(
+        text(&missing.stderr),
+        "proptastic: --host=nextest chooses nextest, and it isn't installed here: there's no \
+         cargo-nextest in cargo's home or on the PATH. Install it, or run on cargo:\n  \
+         proptastic run --format=agent --host=cargo\n"
+    );
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert!(!ran.contains("test"), "{ran}");
+    for command in ["explain", "corpus", "example"] {
+        let refused = proptastic(&dir, &[command, "--host=nextest"], &[("PATH", &path)]);
+        let said = text(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{command}: {said}");
+        holds(&said, &format!("\n  proptastic {command} --host=cargo\n"));
+        let on_cargo = proptastic(&dir, &[command, "--host=cargo"], &[("PATH", &path)]);
+        answered(&on_cargo, 0);
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -593,14 +761,24 @@ fn the_fixtures_lock_has_the_workspaces_versions() {
     let ours = locked(&read(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"),
     ));
-    let theirs = locked(&read(&fixture().join("Cargo.lock")));
-    let strays: Vec<&(String, String)> = theirs
-        .iter()
-        .filter(|(name, _)| !["bank", "teller"].contains(&name.as_str()))
-        .filter(|package| !ours.contains(package))
-        .collect();
-    assert!(theirs.len() > 2, "{theirs:?}");
-    assert_eq!(strays, Vec::<&(String, String)>::new());
+    for (fixture, members) in [
+        (fixture(), ["bank", "teller"]),
+        (layouts(), ["dates", "hexdump"]),
+    ] {
+        let theirs = locked(&read(&fixture.join("Cargo.lock")));
+        let strays: Vec<&(String, String)> = theirs
+            .iter()
+            .filter(|(name, _)| !members.contains(&name.as_str()))
+            .filter(|package| !ours.contains(package))
+            .collect();
+        assert!(theirs.len() > 2, "{theirs:?}");
+        assert_eq!(
+            strays,
+            Vec::<&(String, String)>::new(),
+            "{}",
+            fixture.display()
+        );
+    }
 }
 
 #[test]

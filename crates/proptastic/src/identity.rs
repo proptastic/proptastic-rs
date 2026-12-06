@@ -5,7 +5,7 @@
 //! binary's id and the whole path, `cart cart::tests::total_never_negative`, since each of a
 //! package's test binaries has paths of its own (decision 116, [`crate::binary`]). A doctest, a
 //! `harness = false` test, or a thread the test spawned has no such name, and there a property
-//! names itself with `.id(…)`.
+//! names itself with `.id(…)`, which names the property and never its binary (decision 125).
 
 use std::panic::Location;
 
@@ -227,6 +227,20 @@ mod tests {
         assert_eq!(identity.name, "total");
         assert_eq!(identity.key(), "id.totals");
         assert_eq!(identity.shown(), "cart::total");
+    }
+
+    #[test]
+    fn its_own_id_names_the_property_and_never_its_binary() {
+        let at = here();
+        let threaded = [Some("properties::reads_back"), Some("main"), None];
+        for thread in threaded {
+            let named = Identity::of(thread, Some("dates"), Some("time::tests"), at).unwrap();
+            assert_eq!(named.binary.as_deref(), Some("time::tests"), "{thread:?}");
+            assert!(named.class.starts_with("time::tests"), "{thread:?}");
+        }
+        let plain = Identity::of(threaded[0], None, Some("time::tests"), at).unwrap();
+        let named = Identity::of(threaded[0], Some("dates"), Some("time::tests"), at).unwrap();
+        assert_eq!((&named.id, &named.class), (&plain.id, &plain.class));
     }
 
     #[test]

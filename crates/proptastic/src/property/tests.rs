@@ -526,6 +526,17 @@ fn a_bad_seed_suggests_the_property_s_own_rerun_line() {
 }
 
 #[test]
+fn its_own_id_leaves_the_binary_id_the_test_binary_s() {
+    let seen = Seen::here();
+    let plain = for_all(Numbers).identity(&seen).unwrap();
+    let named = for_all(Numbers).id("numbers").identity(&seen).unwrap();
+    assert!(plain.binary.is_some());
+    assert_eq!(named.binary, plain.binary);
+    assert_eq!(named.binary, binary_id(&seen, file!()));
+    assert_eq!(named.class, plain.class);
+}
+
+#[test]
 fn a_written_domain_s_shape_is_its_domain_s() {
     let plain = shape::<crate::domains::Integers<u8>>();
     let written = |n: &u8| n.to_string();

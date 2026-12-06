@@ -2,10 +2,10 @@
 # and the tests, measured against the coverage floor. Actions are pinned to a commit: a tag can be
 # moved.
 #
-# The CLI on Linux: it drives Gradle and Maven and reads their files, all of which run there. A
-# macOS job for it comes with the code that needs one (fuzz's terminal and Ctrl-C). The library is
-# built by its users on every system, with their own toolchain, so its crates are also tested on
-# macOS and Windows, and built on their MSRV.
+# The CLI on Linux: it drives Gradle, Maven, cargo and nextest and reads their files, all of which
+# run there. A macOS job for it comes with the code that needs one (fuzz's terminal and Ctrl-C). The
+# library is built by its users on every system, with their own toolchain, so its crates are also
+# tested on macOS and Windows, and built on their MSRV.
 name: CI
 
 on:

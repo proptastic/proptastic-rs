@@ -292,6 +292,11 @@ impl Host for Cargo {
         tested(property).is_some_and(|(binary, _)| built.iter().any(|id| id == binary))
     }
 
+    /// The binary id `property`'s id starts with, when it has a test's path.
+    fn binary<'a>(&self, property: &'a Property) -> Option<&'a str> {
+        tested(property).map(|(binary, _)| binary)
+    }
+
     /// The workspace's shared directory, or with a relative `PROPTASTIC_DIR`, each member's in
     /// scope, where it has a manifest.
     fn registered(&self) -> Vec<Module> {
@@ -326,7 +331,7 @@ impl Host for Cargo {
     }
 
     /// The test binaries of the members in scope with a source changed since `since` that calls
-    /// `for_all(`, to run whole ([`added`]).
+    /// `for_all(`, to run whole: each whose crate the source is in ([`added`]).
     fn added(&self, _module: &Module, since: std::time::SystemTime) -> Vec<(String, String)> {
         added::changed(&self.members(), since)
             .into_iter()

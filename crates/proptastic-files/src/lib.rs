@@ -10,6 +10,9 @@
 //! - the proposals, `.proptastic/proposals.yaml`, examples waiting for a person ([`proposals`]);
 //! - the inputs a coverage-guided search kept, `.proptastic/fuzz/<name>/` ([`fuzz`]).
 //!
+//! Beside them is the one rule both name a test binary by where cargo's names can't tell: which
+//! source files a crate's root reaches through its `mod` lines ([`modules`]).
+//!
 //! `<name>` is the property's [`name`], made from its id, or its corpus key, by the one rule every
 //! edition keeps. The first three are in proptastic's directory in the build's output (`build/proptastic` under
 //! Gradle, `target/proptastic` under Maven, or `PROPTASTIC_DIR`), which the host's crate finds; the
@@ -43,6 +46,7 @@ pub mod fuzz;
 pub mod id;
 mod lock;
 pub mod manifest;
+pub mod modules;
 pub mod proposals;
 pub mod time;
 

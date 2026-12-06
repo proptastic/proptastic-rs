@@ -56,7 +56,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by every command; Swift's waits for its edition (`edition-not-released`);
+  is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
+  every command by its own host's build files alone, Maven's beside Gradle's, and says whether
+  nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
+  (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -143,7 +146,8 @@ the workspace's, `target/proptastic`, shared by its members, so each property is
 binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home's `bin` or on the
 PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
-filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
+filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`; `--host=cargo` keeps
+cargo where nextest is installed, so doctests run. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
 it as it runs and may stop it, as `fuzz` does a test binary.
@@ -282,9 +286,10 @@ rev here.
 - `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
   by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
   `threads::points` before what it does: a lock named by where it was made, from
-  `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
-  panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
-  test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
+  `#[track_caller]`, or by `lock_of(name, value)`, whose `lock(name)` is `lock_of(name, ())`
+  (decision 129, R32), an atomic's operation by its place. A guard let go as a panic unwinds
+  poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's test kit is
+  `tests/races.rs`: each race found the same way twice and held against its capture.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
@@ -326,9 +331,12 @@ rev here.
 - `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
   source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
   and a note naming a tuple struct's fields (decision 35); `written`, the values a domain's
-  `.written_as(…)` noted while a failure's pin line is written, found again by their type and how
-  they're shown wherever they end up (decision 95); `Form`, a value written out, broken over lines
-  as rustfmt breaks a call when it's too wide.
+  `.written_as(…)` noted while a failure's pin line is written, found again by their type and
+  their `Debug` wherever they end up (decision 95); `by_domain`, how a domain writes its values,
+  `Writes` (decision 127): proptastic's own by their type, and a list, set, map or option through
+  its parts' domain, so a property over another crate's type, which the orphan rule keeps from
+  being a `SourceForm`, is written by its `.written_as(…)`; `Form`, a value written out, broken
+  over lines as rustfmt breaks a call when it's too wide.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
@@ -339,7 +347,9 @@ rev here.
   (`path::name`), after its test binary's id and a space (decision 116), or the property's own
   `.id(…)` where there's none; `at` from `for_all`'s `#[track_caller]` (E2).
 - `binary`: the test binary's id as nextest names it, `bank::transfers`: `NEXTEST_BINARY_ID`, else
-  worked out from `CARGO_PKG_NAME` and the file `for_all` was called from, by cargo's layout.
+  `CARGO_PKG_NAME` and the test binary's own name, matched with the package's targets from its
+  `Cargo.toml` and cargo's layout; the file `for_all` was called from tells a binary from a library
+  of one name, by the `mod` lines `proptastic_files::modules` follows (decision 125).
 - `settings`: every `PROPTASTIC_*` variable the contract lists, read and checked as each property
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
@@ -425,6 +435,9 @@ file beside the old one and moves it into place, so a reader never sees half of 
   data. The table is written from Unicode's `DerivedGeneralCategory.txt`, kept in `unicode/`, by
   `BLESS=1 cargo test -p proptastic-files escaping`, and the tests hold it to that file and the
   contract's `escaping`.
+- `modules`: the source files a Rust crate's root reaches through its `mod` lines and their
+  `#[path]`, read a line at a time: the library tells a binary's unit tests from its library's of
+  one name by it, and the CLI which test binary a changed source is built into (decision 125).
 - `name`: the name of every file and folder named after a property, an event's, a
   counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
   (decision 90): safe on every system, and no other property's.

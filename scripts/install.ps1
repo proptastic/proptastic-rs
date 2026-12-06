@@ -1,5 +1,5 @@
-# Installs the `proptastic` command on Windows, for Gradle and Maven projects, from PowerShell 5.1
-# or 7:
+# Installs the `proptastic` command on Windows, for Gradle, Maven and cargo projects, from
+# PowerShell 5.1 or 7:
 #   irm https://proptastic.io/install.ps1 | iex
 # or, from a clone of proptastic-rs:
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -77,9 +77,9 @@
         Write-Proptastic "installed ${version}: $(Join-Path $bin 'proptastic.exe')"
         Write-Proptastic 'your project needs the proptastic library too: https://docs.proptastic.io/getting-started/install/'
         if (Add-ProptasticToPath $bin) {
-            Write-Proptastic "added $bin to your user PATH: open a new terminal, then, in a Gradle or Maven project: proptastic run"
+            Write-Proptastic "added $bin to your user PATH: open a new terminal, then, in a Gradle, Maven or cargo project: proptastic run"
         } else {
-            Write-Proptastic 'next, in a Gradle or Maven project: proptastic run'
+            Write-Proptastic 'next, in a Gradle, Maven or cargo project: proptastic run'
         }
     }
 

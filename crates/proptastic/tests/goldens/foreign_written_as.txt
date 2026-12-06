@@ -1,0 +1,7 @@
+too slow
+
+foreign_written_as failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: 200ms
+                 pin it: .example(Duration::from_millis(200))
+              failed at: crates/proptastic/tests/report/foreign.rs:26:26
+                  saved: $DIR/events/proptastic__report_foreign__foreign_written_as-584ea1f1.json

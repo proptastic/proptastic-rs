@@ -6,9 +6,11 @@ task up to date, and runs nothing; and neither build runs only your properties, 
 `proptastic run` runs them through your build all the same, with the settings you ask for, and says
 what each property found.
 
-It runs Gradle and Maven builds. Each output below was captured from a real run, on proptastic's
-quickstart (Gradle), whose `Sort` drops duplicates, or on its `sample-maven`, and `tests/run.rs`
-holds the command to it, replaying the files that run wrote.
+It runs Gradle and Maven builds for the Java edition, and cargo builds for the Rust edition,
+through nextest instead where `cargo nextest` is installed. The outputs below are the Java
+edition's: each was captured from a real run, on proptastic's quickstart (Gradle), whose `Sort`
+drops duplicates, or on its `sample-maven`, and `tests/run.rs` holds the command to it, replaying
+the files that run wrote.
 
 ## The first run
 

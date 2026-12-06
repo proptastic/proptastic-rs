@@ -1,0 +1,18 @@
+no order of the threads' steps, one at a time, gives what they saw
+  they saw:          thread 1: deposit(1)
+                     thread 2: deposit_in_two(1)
+  one at a time:     deposit(1), then deposit_in_two(1), and the state ends as 2 in the wallet
+  the threads left:  1 in the wallet
+  thread 2's deposit_in_two(1) began before thread 1's deposit(1) and ended after it
+
+split_hold_pinned failed on example 1 of 1
+  steps:
+    thread 1                         thread 2
+                                     1. deposit_in_two(1)
+                                          locks and unlocks "coins"
+                                          paused before it takes "coins"
+    1. deposit(1)
+         locks and unlocks "coins"
+                                          locks and unlocks
+  saved:
+    $DIR/events/proptastic__races_wallet__split_hold_pinned-38ec6d68.json

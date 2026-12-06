@@ -209,3 +209,96 @@ fn unshrunk_steps_that_fail_otherwise_when_written_keep_the_try_s_failure() {
         "{failed}"
     );
 }
+
+/// Another crate's type, as a test crate sees it: `Debug` and nothing of proptastic's, which the
+/// orphan rule keeps it from being given (decision 127).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Coin(u64);
+
+fn coins() -> impl crate::Writes<Coin> + Clone {
+    integers::<u64>()
+        .at_most(1_000)
+        .map(Coin)
+        .written_as(|coin| format!("Coin::of({})", coin.0))
+}
+
+/// The failure a property over `domain`, which writes values no type of theirs can, seeded 1
+/// gives when `fails` holds.
+fn written_failure<T: std::fmt::Debug>(
+    domain: impl crate::Writes<T>,
+    variables: &[(&str, &str)],
+    fails: impl Fn(&T) -> bool,
+) -> String {
+    for_all(domain)
+        .seed(1)
+        .run_written(settings(variables), |value| {
+            assert!(!fails(&value), "failed");
+        })
+        .unwrap_err()
+}
+
+#[test]
+fn a_value_of_another_crate_s_type_is_pinned_as_its_domain_writes_it() {
+    let failed = written_failure(coins(), &[], |coin| coin.0 >= 7);
+    assert_eq!(pin(&failed), ".example(Coin::of(7))");
+    assert!(failed.contains("counterexample: Coin(7)\n"), "{failed}");
+}
+
+#[test]
+fn a_list_and_a_tuple_of_them_are_written_through_its_domain() {
+    let listed = written_failure(crate::lists(coins()), &[], |coins| coins.len() > 1);
+    assert_eq!(pin(&listed), ".example(vec![Coin::of(0), Coin::of(0)])");
+    assert!(
+        listed.contains("counterexample: [Coin(0), Coin(0)]\n"),
+        "{listed}"
+    );
+    let pairs = (coins(), integers::<u8>()).into_domain();
+    let paired = written_failure(pairs, &[], |(coin, n)| coin.0 + u64::from(*n) >= 3);
+    assert_eq!(pin(&paired), ".example((Coin::of(3), 0_u8))");
+    assert!(paired.contains("counterexample: Coin(3), 0\n"), "{paired}");
+    assert!(paired.contains("fails for any: value 2\n"), "{paired}");
+}
+
+#[test]
+fn a_value_of_another_crate_s_type_with_a_form_that_panics_pins_the_seed() {
+    let broken = integers::<u64>()
+        .map(Coin)
+        .written_as(|_| -> String { panic!("can't write it") });
+    let failed = written_failure(broken, &[], |coin| coin.0 >= 7);
+    assert_eq!(pin(&failed), ".seed(0x1)  // no source form for this input");
+}
+
+#[test]
+fn a_property_over_another_crate_s_type_asks_no_form_when_it_passes() {
+    let asked = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&asked);
+    let written = integers::<u64>().map(Coin).written_as(move |coin| {
+        counted.set(counted.get() + 1);
+        format!("Coin::of({})", coin.0)
+    });
+    let ended = for_all(written)
+        .example(Coin(3))
+        .seed(1)
+        .run_written(settings(&[]), |_| ());
+    assert_eq!(ended, Ok(()));
+    assert_eq!(asked.get(), 0);
+}
+
+#[test]
+fn a_pinned_example_of_another_crate_s_type_fails_as_shown_with_no_pin() {
+    let mut property = for_all(coins()).examples([Coin(1), Coin(9)]).tries(0);
+    let failed = property
+        .run_written(settings(&[]), |coin| assert!(coin.0 < 5, "too dear"))
+        .unwrap_err();
+    assert!(failed.contains("failed on example 2 of 2"), "{failed}");
+    assert!(failed.contains("counterexample: Coin(9)\n"), "{failed}");
+    assert!(!failed.contains("pin it"), "{failed}");
+}
+
+#[test]
+fn a_value_of_another_crate_s_type_unshrunk_is_written_too() {
+    let failed = written_failure(coins(), &[("PROPTASTIC_SHRINK", "false")], |coin| {
+        coin.0 >= 7
+    });
+    assert!(pin(&failed).starts_with(".example(Coin::of("), "{failed}");
+}

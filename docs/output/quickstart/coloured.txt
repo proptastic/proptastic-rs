@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 2
+ right: 1
+
+[1msort_keeps_size[0m [1;31mfailed[0m after 2 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m[0, 0][0m
+                 [2mpin it:[0m [36m.example(vec![0_i32, 0_i32])[0m
+              [2mfailed at:[0m [1mdocs/quickstart/tests/sort.rs:16:30[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p sort --test sort -- --exact sort_keeps_size[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/sort__sort_sort_keeps_size-c0ec26e2.json[0m
