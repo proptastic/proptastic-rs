@@ -56,7 +56,7 @@ type Variables<S> = dyn Fn(&S) -> Result<State, String>;
 /// array, in order; a function or a record with an object, its keys compared as their text; a
 /// number with a whole number; a string, or a model value the config declares, with a string;
 /// `TRUE` and `FALSE` with booleans. A step's arguments are compared with its `last` each only
-/// with its own kind: a number with a whole number, a string or a model value with a string or an
+/// with its own kind (decision 133): a number with a whole number, a string or a model value with a string or an
 /// enum's unit variant of that name, a boolean with a boolean, a sequence with a list in order and
 /// a set with a set, so `"1"` is never `1`; an argument of no such kind, as a float or a struct,
 /// is never the spec's. `within` says whether the state is within the constants TLC

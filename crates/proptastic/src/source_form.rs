@@ -95,7 +95,8 @@ pub trait SourceForm: Debug {
 }
 
 /// A value as a TLA+ spec's `last` compares a step's argument with it: each kind compared only
-/// with its own, so `"1"` is never `1`, nor `"true"` `true` (the `tlaValues` binding, E30).
+/// with its own, so `"1"` is never `1`, nor `"true"` `true` (decision 133, and the `tlaValues`
+/// binding, E30).
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plain {

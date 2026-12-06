@@ -164,7 +164,8 @@ fn same_keys(one: &[(String, Value)], other: &[(String, Value)]) -> bool {
     one.len() == other.len() && one.iter().zip(other).all(|(a, b)| a.0 == b.0)
 }
 
-/// Whether a step's argument is the spec's value `spec` in its `last`, each only of its own kind:
+/// Whether a step's argument is the spec's value `spec` in its `last`, each only of its own kind
+/// (decision 133):
 /// a number a whole number of the same digits, a string or a model value a string of the same
 /// text or an enum's unit variant of that name, a boolean a boolean, a sequence a list of the
 /// same items in order, and a set a set of the same members, each once, in any order. So `"1"`
