@@ -134,6 +134,22 @@ fn a_target_leaves_the_first_quarter_as_random_then_climbs() {
 }
 
 #[test]
+fn a_discarded_try_neither_scores_nor_counts_as_targeted() {
+    let dir = scratch();
+    let property = for_all(Digits).seed(1).tries(40);
+    let ended = property.run(settings(&dir, &[]), |digit| {
+        target(digit);
+        assume(digit < 5);
+    });
+    assert_eq!(ended, Ok(()));
+    let passed = passed(&dir);
+    assert_eq!(passed.targets, Some(BTreeMap::from([(String::new(), 4.0)])));
+    // The first quarter, 10 random tries; the 30 counted after it targeted, the discarded ones
+    // among them not counted.
+    assert_eq!(passed.how_sure.unwrap().passed, 10);
+}
+
+#[test]
 fn each_label_keeps_its_best_score() {
     let dir = scratch();
     let property = for_all(lists(Numbers)).seed(9).tries(20);

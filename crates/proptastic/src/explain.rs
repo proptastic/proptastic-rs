@@ -26,14 +26,12 @@ pub struct Apart {
 }
 
 impl Apart {
-    /// The source draw `place` draws from; the draws ask in order.
+    /// The source draw `place` draws from; each draw asks once, in order.
     #[doc(hidden)]
     pub fn source(&mut self, place: usize) -> &mut Source {
         match &mut self.starts {
             Some(starts) => {
-                if starts.len() == place {
-                    starts.push(self.sources[0].mark());
-                }
+                starts.push(self.sources[0].mark());
                 &mut self.sources[0]
             }
             None => &mut self.sources[place],
@@ -64,10 +62,20 @@ pub(crate) fn free<T, R: CheckResult>(
     let mut property = property;
     (0..segments.len())
         .filter(|&place| {
-            let stream = SplitMix64(mixed(seed ^ EXPLAIN).wrapping_add(place as u64));
-            always_fails(&mut property, &segments, place, stream, redraws)
+            always_fails(
+                &mut property,
+                &segments,
+                place,
+                stream(seed, place),
+                redraws,
+            )
         })
         .collect()
+}
+
+/// The stream the draw at `place` is drawn afresh from, its own, keyed on the run's `seed`.
+fn stream(seed: u64, place: usize) -> SplitMix64 {
+    SplitMix64(mixed(seed ^ EXPLAIN).wrapping_add(place as u64))
 }
 
 /// Each draw's own choices in `shrunk`, in order.

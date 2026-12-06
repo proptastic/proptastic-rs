@@ -165,6 +165,34 @@ fn a_draw_that_fails_or_is_rejected_as_it_s_drawn_is_judged_too() {
 }
 
 #[test]
+fn each_draw_has_a_stream_of_its_own_keyed_on_the_seed() {
+    let first: Vec<u64> = (0..2).map(|place| stream(0x5eed, place).next()).collect();
+    assert_eq!(first, [0x8f6a_70ad_f435_7987, 0x3e25_0e35_b7e4_12c7]);
+    assert_ne!(stream(0x5eef, 0).next(), first[0]);
+}
+
+#[test]
+fn only_as_many_redraws_as_asked_are_made() {
+    // The shrunk input's run is the first call, the first draw's one redraw the second; a third
+    // call would pass.
+    let mut calls = 0;
+    let check = |_: (u8, u8)| {
+        calls += 1;
+        assert!(calls > 2, "early");
+    };
+    let pair = (0..=9_u8, 0..=9_u8).into_domain();
+    assert_eq!(free_of(&pair, check, ((0, 0), "0/9 0/9"), 1), [0]);
+}
+
+#[test]
+fn a_reference_or_a_box_is_as_many_draws_as_its_domain() {
+    let pair = (0..=9_u8, 0..=9_u8).into_domain();
+    assert_eq!(Domain::<(u8, u8)>::draws(&&pair), 2);
+    let boxed = Box::new(pair);
+    assert_eq!(Domain::<(u8, u8)>::draws(&boxed), 2);
+}
+
+#[test]
 fn draws_are_named_by_place_or_as_the_value() {
     assert_eq!(named(&[0, 2], 3), ["value 1", "value 3"]);
     assert_eq!(named(&[0], 1), ["the value"]);

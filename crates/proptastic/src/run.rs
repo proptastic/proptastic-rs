@@ -4,7 +4,10 @@
 //! keyed on the run's seed and the test's name. A failure is replayed once and shrunk
 //! ([`crate::shrinking`]), then saves the shrunk input, adds it to the corpus when that's asked, and
 //! writes its event; a pass writes its own ([`crate::files`]). With no tries asked for, as a replay
-//! asks (decision 53), no random try is drawn.
+//! asks (decision 53), no random try is drawn. With `.exhaustively()`, every value runs in place of
+//! the random tries ([`crate::exhaustive`]); with `target`, the tries from a quarter of the way in
+//! climb from the best-scoring one ([`crate::targeting`]); and a shrunk failure names the draws
+//! that fail whatever their value ([`crate::explain`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

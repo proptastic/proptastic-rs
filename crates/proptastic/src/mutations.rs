@@ -27,8 +27,9 @@ pub(crate) fn changed(random: &mut Splittable, value: u64, bound: u64) -> u64 {
     if anywhere {
         return anywhere_up_to(random, bound);
     }
-    let under = moved < 0 && signed >= 0 && moved < signed;
-    if under {
+    // Below 0 from a long that wasn't: a long past the top bit is a large unsigned choice, and
+    // only its bound clamps it.
+    if moved.is_negative() && !signed.is_negative() {
         return 0;
     }
     (moved as u64).min(bound)
@@ -85,8 +86,45 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_that_can_only_be_0_stays_0() {
+    fn a_choice_that_can_only_be_0_stays_0_and_draws_what_java_draws() {
         assert_eq!(changes(0, 0), [0; 24]);
+        // Each change of a choice under 0 draws from the stream as Java's does, so those after it
+        // are Java's too.
+        let mut random = Splittable::new(0x5eed);
+        let alternating: Vec<u64> = (0..12)
+            .flat_map(|_| [changed(&mut random, 0, 0), changed(&mut random, 5, 9)])
+            .collect();
+        let java = [
+            0, 3, 0, 0, 0, 9, 0, 8, 0, 2, 0, 0, 0, 2, 0, 6, 0, 9, 0, 9, 0, 4, 0, 2,
+        ];
+        assert_eq!(alternating, java);
+    }
+
+    #[test]
+    fn anywhere_under_a_long_s_most_draws_again_past_it_as_java_does() {
+        let mut random = Splittable::new(0xA11);
+        let drawn: Vec<u64> = (0..16)
+            .map(|_| anywhere_up_to(&mut random, i64::MAX as u64))
+            .collect();
+        let java = [
+            0x7173_a4ee_6378_a370,
+            0x6a50_097e_ef03_084f,
+            0x7476_07d2_8a3b_d4b9,
+            0x702c_24a1_8685_c862,
+            0x2f32_7166_8607_893c,
+            0x2475_2079_9379_0c04,
+            0x4c5e_409b_afa0_313d,
+            0x44d3_c2e5_0065_1a96,
+            0x788a_efec_1c84_c8e8,
+            0x1266_18b8_a149_e8e2,
+            0x6fed_14c3_3287_f912,
+            0x5ad4_2219_e377_d8cf,
+            0x2358_b73b_d88a_f155,
+            0x51a2_7a8d_d86d_587d,
+            0x410b_2dce_5bc5_5e8f,
+            0x0446_690c_784d_f725,
+        ];
+        assert_eq!(drawn, java);
     }
 
     #[test]

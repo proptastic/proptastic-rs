@@ -129,9 +129,7 @@ impl Judge {
         }
         verdict
     }
-}
 
-impl Judge {
     /// `held` of `tries` against `share` asked: exactly, over every value, else at one look.
     fn standing(&self, held: u64, tries: u64, share: f64) -> Standing {
         if !self.exact {

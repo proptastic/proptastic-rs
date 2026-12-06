@@ -119,7 +119,9 @@ rev here.
   run saved, which fails again or goes; the corpus entries, counted among the tries but in the
   `pr` profile or a replay; then the random tries, each drawn from a stream mixed from the seed and
   the test function's name (decision 12), a draw an entry already ran skipped. With no tries
-  asked for, as a replay asks, no random try is drawn (decision 53). A failure is replayed and
+  asked for, as a replay asks, no random try is drawn (decision 53). With `.exhaustively()`, every
+  value runs in place of the random tries, and with `target`, the tries from a quarter of the way
+  in are changes of the best-scoring one. A failure is replayed and
   shrunk (`shrinking`), then saves the shrunk input, draws it again from its choices to show it,
   adds it to the corpus as shown when `PROPTASTIC_CORPUS_RECORD` says, and writes its event with
   its report and the shrink steps; a pass writes its own, with `howSure` (decision 61).

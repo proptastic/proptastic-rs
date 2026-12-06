@@ -177,19 +177,27 @@ impl Run {
         Ok(report)
     }
 
-    /// What a pass says on stdout before its statistics: that it ran every value, or, a random
-    /// pass over draws with no more values than it tried, how to check them all (decision 47).
+    /// What a pass says on stdout before its statistics, if anything.
     pub(super) fn print_passed<T>(&self, tries: &Tries, domain: &impl Domain<T>) {
+        if let Some(said) = self.pass_line(tries, domain) {
+            println!("{said}");
+        }
+    }
+
+    /// That a pass ran every value, or, for a random pass over draws with no more values than it
+    /// tried, how to check them all (decision 47); nothing when it tried nothing.
+    pub(super) fn pass_line<T>(&self, tries: &Tries, domain: &impl Domain<T>) -> Option<String> {
         let ran = u64::from(tries.count.tried);
         let name = &self.identity.name;
         if tries.every.is_some() {
             let discarded = u64::from(tries.count.discarded);
-            println!("{}", exhaustive::passed(name, ran, discarded));
-        } else if ran > 0 {
-            if let Some(every) = exhaustive::every(domain, tries.count.tried as usize) {
-                println!("{}", exhaustive::hint(name, ran, every.len() as u64));
-            }
+            return Some(exhaustive::passed(name, ran, discarded));
         }
+        if ran == 0 {
+            return None;
+        }
+        let every = exhaustive::every(domain, tries.count.tried as usize)?;
+        Some(exhaustive::hint(name, ran, every.len() as u64))
     }
 
     /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels to show: the header, then
