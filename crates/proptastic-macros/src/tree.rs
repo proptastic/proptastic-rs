@@ -32,15 +32,17 @@ impl Tree {
     }
 }
 
-/// `trees` split at the commas outside angle brackets, an empty last part dropped.
+/// `trees` split at the commas outside angle brackets, an empty last part dropped. The `>` of an
+/// arrow, `Box<dyn Fn(u8) -> u8>`, closes none.
 pub(crate) fn split_commas(trees: &[Tree]) -> Vec<&[Tree]> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut angles = 0_i32;
     for (index, tree) in trees.iter().enumerate() {
+        let arrow = index > 0 && trees[index - 1].is_punct('-');
         if tree.is_punct('<') {
             angles += 1;
-        } else if tree.is_punct('>') {
+        } else if tree.is_punct('>') && !arrow {
             angles -= 1;
         } else if tree.is_punct(',') && angles == 0 {
             parts.push(&trees[start..index]);
@@ -156,6 +158,9 @@ mod tests {
         let trees = lexed("a: HashMap<u8, u8>, b: u8,");
         let parts: Vec<String> = split_commas(&trees).into_iter().map(written).collect();
         assert_eq!(parts, ["a:HashMap<u8, u8>", "b:u8"]);
+        let arrows = lexed("f: Box<dyn Fn(u8) -> u8, u8>, g: u8");
+        let parts: Vec<String> = split_commas(&arrows).into_iter().map(written).collect();
+        assert_eq!(parts, ["f:Box<dyn Fn(u8)->u8, u8>", "g:u8"]);
     }
 
     #[test]

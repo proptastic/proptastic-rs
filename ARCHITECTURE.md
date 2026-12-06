@@ -15,7 +15,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`; the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]` and `#[derive(Arbitrary)]`; `#[step_builder]` later |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
@@ -163,7 +163,10 @@ rev here.
   panic (`failed`) or its `Err` (`threw`); `trace` shows the steps, the state with `.show()`, and
   the pin. `property::stateful` is `for_all(steps)`'s own `.example([…])` and `.check()`, which take
   `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
-  bug of its name alone (`bug`).
+  bug of its name alone (`bug`). `Steps::built`, hidden, is a step `#[step_builder]` made from a
+  trait's method (decision 38): taken as a step by hand is, but shown and pinned as its pin
+  function's call, `BankingStep::deposit(…)`, each argument apart, with no note; the pin function
+  returns a `Step`, so a typed pin and one by name replay alike, and mix in one `.example([…])`.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each

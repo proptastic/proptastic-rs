@@ -107,6 +107,86 @@ pub use proptastic_files::choices::{Choice, Choices};
 pub use proptastic_macros::Arbitrary;
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
 pub use proptastic_macros::SourceForm;
+/// Makes typed steps of a trait's methods (decision 38): on `trait Banking`, it writes
+/// `BankingSteps` beside it, the steps, with a method for each of the trait's that takes a domain
+/// for each of its arguments and calls it on the state; and `BankingStep`, a function for each that
+/// pins it, as a failure's `pin it:` line writes it: `.example([BankingStep::withdraw(…), …])`. A
+/// step renamed, or whose arguments change, then breaks its test and its pins when they compile,
+/// not when they run. Steps written by hand, [`steps`], are as good, and mix with these.
+///
+/// Each method without a body that takes `&mut self` or `&self` is a step, its arguments drawn and
+/// shrunk exactly as the same step written by hand; one that returns `Result<(), E>` threw when it
+/// returns an `Err`, as a step by hand does. `BankingSteps` has `.when(…)`, `.invariant(…)`,
+/// `.show()` and `.step(…)` as [`Steps`] has, and `for_all(…)` takes it.
+///
+/// ```
+/// use proptastic::{elements, for_all, integers, step_builder};
+/// use std::collections::BTreeMap;
+///
+/// #[step_builder]
+/// trait Banking {
+///     fn deposit(&mut self, to: String, amount: i64);
+///     fn withdraw(&mut self, from: String, amount: i64);
+/// }
+///
+/// #[derive(Debug, Default)]
+/// struct Accounts {
+///     balances: BTreeMap<String, i64>,
+/// }
+///
+/// impl Banking for Accounts {
+///     fn deposit(&mut self, to: String, amount: i64) {
+///         *self.balances.entry(to).or_default() += amount;
+///     }
+///
+///     fn withdraw(&mut self, from: String, amount: i64) {
+///         let balance = self.balances.entry(from).or_default();
+///         if *balance >= amount {
+///             *balance -= amount;
+///         }
+///     }
+/// }
+///
+/// let people = || elements(["alice".to_string(), "bob".to_string()]);
+/// let amounts = || integers::<i64>().at_least(1).at_most(100);
+/// let bank = BankingSteps::steps(Accounts::default)
+///     .deposit(people(), amounts())
+///     .withdraw(people(), amounts())
+///     .invariant("no balance below zero", |bank| bank.balances.values().all(|b| *b >= 0));
+/// for_all(bank)
+///     .id("no_balance_goes_below_zero")
+///     .example([
+///         BankingStep::deposit("alice".to_string(), 5),
+///         BankingStep::withdraw("alice".to_string(), 9),
+///     ])
+///     .check();
+/// ```
+///
+/// A method that can't be a step is a compile error at its tokens, saying why: one that's generic,
+/// takes more than six arguments or borrows one (`&str`; a step's arguments are drawn, so each is
+/// owned), takes `self` by value, is `async` or `unsafe`, or is named as one of `BankingSteps`' own
+/// methods (`steps`, `step`, `when`, `invariant`, `show`); and a generic trait, or one with no step.
+///
+/// ```compile_fail
+/// # use proptastic::step_builder;
+/// #[step_builder]
+/// trait Greeting {
+///     fn greet(&mut self, name: &str);
+/// }
+/// ```
+///
+/// A pin of a step that was renamed doesn't compile:
+///
+/// ```compile_fail,E0599
+/// # use proptastic::step_builder;
+/// #[step_builder]
+/// trait Banking {
+///     fn pay_in(&mut self, amount: i64);
+/// }
+///
+/// let pin = BankingStep::deposit(1);
+/// ```
+pub use proptastic_macros::step_builder;
 pub use source::Source;
 pub use source_form::SourceForm;
 #[doc(hidden)]
