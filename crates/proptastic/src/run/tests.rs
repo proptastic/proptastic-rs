@@ -717,6 +717,7 @@ fn with_no_tries_a_discarded_entry_draws_nothing_at_random() {
     assert_eq!((passed.tries, passed.discarded, passed.corpus), (1, 1, 2));
 }
 
+mod budget;
 mod explored;
 
 /// The digits a property with no seed in its chain checks under `variables`, failing on those

@@ -104,8 +104,8 @@ struct Count {
 }
 
 /// The tries as they go: the random stream, the counts, the next corpus entry, the health checks
-/// over the random draws, every value of a small domain and the next to run, and the climb toward
-/// higher scores with the tries it made.
+/// over the random draws, every value of a small domain and the next to run, the climb toward
+/// higher scores with the tries it made, and whether the budget ran out before the tries did.
 struct Tries {
     stream: SplitMix64,
     count: Count,
@@ -115,6 +115,7 @@ struct Tries {
     of_every: usize,
     targeting: Targeting,
     targeted: u32,
+    ran_out: bool,
 }
 
 /// Where a try's input came from.
@@ -452,6 +453,7 @@ impl Run {
             of_every: 0,
             targeting: Targeting::new(self.seeding.seed),
             targeted: 0,
+            ran_out: false,
         };
         self.more(&mut tries, domain, entries, check)?;
         if tries.health.waiting() {
@@ -459,7 +461,8 @@ impl Run {
         }
         let incomplete = self.covered(&mut tries, domain, entries, check)?;
         let followed = self.followed()?;
-        self.log("passed", u64::from(tries.count.tried), "-", &tries.count);
+        let outcome = if tries.ran_out { "budget" } else { "passed" };
+        self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete, followed));
@@ -482,8 +485,9 @@ impl Run {
         Ok(Some(every))
     }
 
-    /// The tries up to the limit, until one fails: the corpus entries left, then every value, or
-    /// targeted and random ones. A draw a corpus entry already ran isn't run again or counted.
+    /// The tries up to the limit, until one fails or the budget runs out: the corpus entries left,
+    /// then every value, or targeted and random ones. A draw a corpus entry already ran isn't run
+    /// again or counted.
     fn more<T: Shows, R: CheckResult>(
         &self,
         tries: &mut Tries,
@@ -491,7 +495,7 @@ impl Run {
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
-        while tries.count.tried < tries.count.limit {
+        while tries.count.tried < tries.count.limit && !self.out_of_time(tries, entries) {
             let Some((mut source, by)) = self.next(tries, entries) else {
                 break;
             };
@@ -520,6 +524,24 @@ impl Run {
             }
         }
         Ok(())
+    }
+
+    /// Whether the budget ran out before the next try, as the pass then says; never once nothing is
+    /// left to try: every value ran, or, with no tries asked for, every entry did.
+    fn out_of_time(&self, tries: &mut Tries, entries: &[Entry]) -> bool {
+        let entries_ran = tries.next >= entries.len();
+        let nothing_left = match &tries.every {
+            Some(every) => entries_ran && tries.of_every >= every.len(),
+            None => entries_ran && self.tries == 0,
+        };
+        tries.ran_out = !nothing_left && self.spent();
+        tries.ran_out
+    }
+
+    /// Whether the property has spent its budget, since it started; never without one.
+    fn spent(&self) -> bool {
+        self.budget
+            .is_some_and(|budget| self.clock.elapsed() > budget)
     }
 
     /// Where the next try comes from: a corpus entry while there are any, then each value of a
@@ -732,7 +754,7 @@ impl Run {
             seed: hex(self.seeding.seed),
             corpus: u64::from(count.from_corpus),
             profile: profile(self.profile),
-            budget: None,
+            budget: self.budget.filter(|_| tries.ran_out).map(said),
             statistics: self.labels.borrow().recorded(),
             sizes: self.sizes.borrow().recorded(),
             targets: tries.targeting.scores(),

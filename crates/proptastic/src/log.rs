@@ -12,7 +12,7 @@ pub(crate) struct Line<'a> {
     pub signature: &'a str,
     /// Whether failing inputs are added to the corpus, as on a mutant's run.
     pub recording: bool,
-    /// `passed` or `failed`.
+    /// `passed`, `budget` for a pass whose budget ran out first, or `failed`.
     pub outcome: &'a str,
     /// The tries that passed, or the tries up to the one that failed, that one included.
     pub tries: u64,

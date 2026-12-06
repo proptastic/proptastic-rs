@@ -565,7 +565,16 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
         of_every: 0,
         targeting: crate::targeting::Targeting::new(0),
         targeted: 0,
+        ran_out: false,
     }
+}
+
+/// [`made`]'s tries, of `limit`, when the budget ran out first.
+fn ran_out(tried: u32, limit: u32, every: Option<Vec<Choices>>) -> crate::run::Tries {
+    let mut tries = made(tried, 0, every);
+    tries.count.limit = limit;
+    tries.ran_out = true;
+    tries
 }
 
 #[test]
@@ -592,6 +601,30 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
     // A stateful test's runs are never hinted to run exhaustively, as Java's aren't.
     let stateful = run_of(&settings(&dir, &[]).unwrap()).stateful(true);
     assert_eq!(stateful.pass_line(&made(10, 0, None), &digits), None);
+}
+
+#[test]
+fn a_pass_whose_budget_ran_out_says_how_many_of_its_tries_it_made() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[("PROPTASTIC_BUDGET", "2s")]).unwrap());
+    let digits = integers::<u8>().at_most(9);
+    assert_eq!(
+        run.budget_line(&ran_out(40, 1_000, None)).as_deref(),
+        Some("proptastic: p passed 40 of 1,000 tries before its budget of 2s ran out")
+    );
+    assert_eq!(
+        run.budget_line(&ran_out(0, 1, None)).as_deref(),
+        Some("proptastic: p passed 0 of 1 try before its budget of 2s ran out")
+    );
+    assert_eq!(run.budget_line(&made(40, 0, None)), None);
+    // It made fewer than it meant to, so it never says it ran every value, or hints to.
+    assert_eq!(run.pass_line(&ran_out(10, 20, None), &digits), None);
+    assert_eq!(
+        run.pass_line(&ran_out(3, 20, Some(Vec::new())), &digits),
+        None
+    );
+    let unbudgeted = run_of(&settings(&dir, &[]).unwrap());
+    assert_eq!(unbudgeted.budget_line(&ran_out(40, 1_000, None)), None);
 }
 
 /// The sizes a pass's or a failure's event records, as `(row, p50, p90, p99)`.
@@ -734,4 +767,22 @@ fn a_coverage_failure_ends_with_the_sizes() {
     );
     let failure = incomplete.unwrap_err();
     assert!(failure.ends_with(sizes), "{failure}");
+}
+
+#[test]
+fn a_budget_that_ran_out_draws_no_more_tries_for_a_share_still_unsure() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[]).unwrap());
+    {
+        let mut labels = run.labels.borrow_mut();
+        labels.required.push(("half".into(), 50.0));
+        for held in [true, false].repeat(5) {
+            labels.add(vec![("half".into(), held)]);
+        }
+    }
+    let mut tries = ran_out(10, 100, None);
+    let mut checked = 0;
+    let incomplete = run.covered(&mut tries, &booleans(), &[], &mut |_| checked += 1);
+    assert_eq!(incomplete.unwrap().unwrap().len(), 1);
+    assert_eq!((tries.count.limit, checked), (100, 0));
 }
