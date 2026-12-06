@@ -99,14 +99,14 @@ pub(crate) struct ByValue;
 /// The run shows a value as its domain writes it ([`Writes`], decision 127).
 pub(crate) struct ByDomain;
 
-/// A property's `domain`, drawing as it does, its values shown as `How` says: [`ByValue`] or
+/// A property's `domain`, drawing as it does, its values shown as `H` says: [`ByValue`] or
 /// [`ByDomain`].
-pub(crate) struct Through<'d, D, How> {
+pub(crate) struct Through<'d, D, H> {
     domain: &'d D,
-    how: PhantomData<How>,
+    how: PhantomData<H>,
 }
 
-impl<'d, D, How> Through<'d, D, How> {
+impl<'d, D, H> Through<'d, D, H> {
     pub(crate) fn new(domain: &'d D) -> Self {
         Self {
             domain,
@@ -115,7 +115,7 @@ impl<'d, D, How> Through<'d, D, How> {
     }
 }
 
-impl<T, D: Domain<T>, How> Domain<T> for Through<'_, D, How> {
+impl<T, D: Domain<T>, H> Domain<T> for Through<'_, D, H> {
     fn draw(&self, source: &mut Source) -> T {
         self.domain.draw(source)
     }
