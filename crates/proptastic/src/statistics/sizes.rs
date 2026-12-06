@@ -1,8 +1,9 @@
-//! How big a run's sized values came out (decision 100): a list's, set's or map's elements, a
-//! string's characters. A draw that is itself sized is a row named by the draw, `the value`; sized
-//! values inside one, at any depth, a row each kind, `strings in the value`. Each row is the 50th,
-//! 90th and 99th percentiles of every such value the counted tries drew, by nearest rank, in the
-//! order of the draws, each draw's own row first, so two runs compare line for line:
+//! How big a run's sized values came out (decision 100): a list's, set's or map's elements, a byte
+//! string's bytes, a string's characters. A draw that is itself sized is a row named by the draw,
+//! `the value`; sized values inside one, at any depth, a row each kind, `strings in the value`.
+//! Each row is the 50th, 90th and 99th percentiles of every such value the counted tries drew, by
+//! nearest rank, in the order of the draws, each draw's own row first, so two runs compare line for
+//! line:
 //!
 //! ```text
 //!   sizes                   p50   p90   p99
@@ -24,6 +25,7 @@ pub(crate) enum Kind {
     List,
     Set,
     Map,
+    Bytes,
     String,
 }
 
@@ -34,6 +36,7 @@ impl Kind {
             Kind::List => "lists",
             Kind::Set => "sets",
             Kind::Map => "maps",
+            Kind::Bytes => "byte strings",
             Kind::String => "strings",
         }
     }
