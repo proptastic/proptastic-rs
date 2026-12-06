@@ -347,6 +347,8 @@ fn a_line_reads_every_kind_of_value() {
     ]);
     assert_eq!(read, expected);
     assert_eq!(super::read("{ }").unwrap(), Json::Object(Vec::new()));
+    let spaced = super::read(r#"{ "a" : 1 , "b" : [ 2 , 3 ] }"#).unwrap();
+    assert_eq!(spaced, super::read(r#"{"a":1,"b":[2,3]}"#).unwrap());
     assert_eq!(super::read("[ ]").unwrap(), Json::Array(Vec::new()));
 }
 
@@ -375,6 +377,10 @@ fn a_line_that_isn_t_json_says_where() {
         "not JSON: expected ':' at 5 of {\"a\" 1}"
     );
     assert_eq!(wrong("{\"a\":1"), "not JSON: expected '}' at 6 of {\"a\":1");
+    assert_eq!(
+        wrong("{\"a\":}"),
+        "not JSON: expected a value at 5 of {\"a\":}"
+    );
     assert_eq!(wrong("{1:2}"), "not JSON: expected '\"' at 1 of {1:2}");
     assert_eq!(wrong("\"open"), "not JSON: expected '\"' at 5 of \"open");
     assert_eq!(wrong("\"a\\"), "not JSON: expected an escape at 3 of \"a\\");

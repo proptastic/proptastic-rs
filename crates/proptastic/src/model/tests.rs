@@ -330,10 +330,15 @@ mod processes {
 
     #[test]
     fn a_model_that_won_t_stop_is_stopped_with_its_property() {
-        let model = command(["sh", "-c", "echo '{\"model\":\"Stuck\"}'; exec sleep 600"]);
-        let running = model.start(Path::new("models")).unwrap();
+        // Its error stream is let go of, so a test stopped with it running isn't waited on.
+        let stuck = "echo '{\"model\":\"Stuck\"}'; exec sleep 30 2>/dev/null";
+        let running = command(["sh", "-c", stuck])
+            .start(Path::new("models"))
+            .unwrap();
         let id = running.child.as_ref().unwrap().id();
+        let started = std::time::Instant::now();
         drop(running);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
         // Stopped and reaped: no process of its id is left, not even one waiting to be.
         if cfg!(target_os = "linux") {
             assert!(!Path::new(&format!("/proc/{id}")).exists());
