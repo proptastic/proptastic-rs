@@ -16,7 +16,10 @@
 //!   binary's whose test binary this is, named from the test binary's name without cargo's hash.
 //!
 //! A target at a path of its own in `Cargo.toml` can mislead that, and `.id(…)` is the way out.
-//! Without a package to go by, as when a test binary runs outside cargo, there's no binary id.
+//! A runner that starts the test binary itself, as mutastic does, may set `CARGO_MANIFEST_DIR` and
+//! not `CARGO_PKG_NAME`; then the package's name is read from its `Cargo.toml`, so a property keeps
+//! the id, and the counterexample, it has under cargo. Without a package to go by, as when a test
+//! binary runs outside cargo, there's no binary id.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -25,7 +28,8 @@ use std::path::{Component, Path, PathBuf};
 pub(crate) struct Seen {
     /// `NEXTEST_BINARY_ID`, under nextest.
     pub nextest: Option<String>,
-    /// `CARGO_PKG_NAME`, which cargo sets when it runs a test binary.
+    /// `CARGO_PKG_NAME`, which cargo sets when it runs a test binary, else the name in the
+    /// package's `Cargo.toml`.
     pub package: Option<String>,
     /// `CARGO_MANIFEST_DIR`, the package's directory.
     pub manifest_dir: Option<PathBuf>,
@@ -46,13 +50,47 @@ impl Seen {
     /// blank variable counts as not set.
     pub(crate) fn read(variable: &dyn Fn(&str) -> Option<String>, binary: Option<PathBuf>) -> Self {
         let set = |name| variable(name).filter(|value| !value.is_empty());
+        let manifest_dir = set("CARGO_MANIFEST_DIR").map(PathBuf::from);
+        let package = set("CARGO_PKG_NAME").or_else(|| {
+            let manifest = std::fs::read_to_string(manifest_dir.as_ref()?.join("Cargo.toml"));
+            package_name(&manifest.ok()?)
+        });
         Self {
             nextest: set("NEXTEST_BINARY_ID"),
-            package: set("CARGO_PKG_NAME"),
-            manifest_dir: set("CARGO_MANIFEST_DIR").map(PathBuf::from),
+            package,
+            manifest_dir,
             binary,
         }
     }
+}
+
+/// The `name` in a `Cargo.toml`'s `[package]` table, as cargo writes one: `name = "bank"` on a line
+/// of its own. A name can't be inherited from the workspace, so it's always there.
+fn package_name(manifest: &str) -> Option<String> {
+    let mut table = "";
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            table = line;
+            continue;
+        }
+        let value = line
+            .strip_prefix("name")
+            .map(str::trim_start)
+            .and_then(|rest| rest.strip_prefix('='));
+        if let (Some(value), "[package]") = (value, table) {
+            let quoted = value.trim();
+            let name = quoted
+                .strip_prefix('"')
+                .and_then(|rest| rest.split_once('"'))
+                .or_else(|| {
+                    quoted
+                        .strip_prefix('\'')
+                        .and_then(|rest| rest.split_once('\''))
+                });
+            return name.map(|(name, _)| name.to_string());
+        }
+    }
+    None
 }
 
 /// The binary id of the test binary that called `for_all(…)` from `file`, the path cargo passed

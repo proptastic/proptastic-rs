@@ -211,3 +211,58 @@ fn a_blank_variable_counts_as_not_set() {
         Some(Path::new("CARGO_MANIFEST_DIR!"))
     );
 }
+
+#[test]
+fn without_cargo_s_package_name_it_is_read_from_cargo_toml() {
+    let dir = package("manifest", true);
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"bank\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let manifest_dir = dir.display().to_string();
+    let seen = Seen::read(
+        &|name| (name == "CARGO_MANIFEST_DIR").then(|| manifest_dir.clone()),
+        None,
+    );
+    assert_eq!(seen.package.as_deref(), Some("bank"));
+    let given = Seen::read(
+        &|name| match name {
+            "CARGO_MANIFEST_DIR" => Some(manifest_dir.clone()),
+            "CARGO_PKG_NAME" => Some("vault".into()),
+            _ => None,
+        },
+        None,
+    );
+    assert_eq!(given.package.as_deref(), Some("vault"));
+    let missing = Seen::read(
+        &|name| (name == "CARGO_MANIFEST_DIR").then(|| "/no/such/package".into()),
+        None,
+    );
+    assert_eq!(missing.package, None);
+    std::fs::remove_dir_all(dir.join("../..")).unwrap();
+}
+
+#[test]
+fn a_package_s_name_is_the_one_in_its_package_table() {
+    for (manifest, name) in [
+        ("[package]\nname = \"bank\"", Some("bank")),
+        (
+            "[package]\n  name=\"night-bank\"  # the bank",
+            Some("night-bank"),
+        ),
+        ("[package]\nname = 'bank'", Some("bank")),
+        (
+            "[workspace]\nname = \"no\"\n[package]\nversion = \"1\"\nname = \"bank\"",
+            Some("bank"),
+        ),
+        ("[package]\nnames = 1\nname = \"bank\"", Some("bank")),
+        ("[package]\n[lib]\nname = \"bank_lib\"", None),
+        ("[package]\nname = bank", None),
+        ("[package]\nname \"bank\"", None),
+        ("name = \"bank\"", None),
+        ("", None),
+    ] {
+        assert_eq!(package_name(manifest).as_deref(), name, "{manifest}");
+    }
+}
