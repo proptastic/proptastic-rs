@@ -11,9 +11,10 @@ use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
 use crate::identity::{Identity, checked_id};
 use crate::report::Shows;
+use crate::rerun;
 use crate::run::{Example, Run, Seeding};
 use crate::search::armed::Armed;
-use crate::settings::{Settings, TRIES_BY_DEFAULT};
+use crate::settings::{Refused, Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
 
 mod stateful;
@@ -82,7 +83,8 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// under it and the line that pins it, `.example(…)` ([`SourceForm`]).
     #[track_caller]
     pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
-        if let Err(failure) = self.run(Settings::from_env(), check) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        if let Err(failure) = self.run(settings, check) {
             panic!("{failure}");
         }
     }
@@ -213,14 +215,17 @@ impl<T, D: Domain<T>> Property<T, D> {
 
     /// The run of this property under `settings`, once it knows who it is.
     fn started(&self, settings: &Settings) -> Result<Run, String> {
-        let thread = std::thread::current();
-        let binary = binary_id(&Seen::here(), self.at.file());
-        let identity = Identity::of(
-            thread.name(),
-            self.id.as_deref(),
-            binary.as_deref(),
-            self.at,
-        )?;
+        let seen = Seen::here();
+        let identity = self.identity(&seen)?;
+        // A seed the chain fixes wins over the rerun line's, so there's none.
+        let rerun = match self.seed {
+            Some(_) => None,
+            None => rerun::command(
+                &identity,
+                settings.commands.as_deref(),
+                seen.nextest.is_some(),
+            ),
+        };
         Ok(Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),
@@ -231,7 +236,31 @@ impl<T, D: Domain<T>> Property<T, D> {
         .allowing(self.allowed.clone())
         .exhaustively(self.exhaustively)
         .stateful(self.stateful)
-        .threaded(self.threaded))
+        .threaded(self.threaded)
+        .rerunning(rerun))
+    }
+}
+
+impl<T, D> Property<T, D> {
+    /// Which test the property runs in, as this thread and `seen` show it.
+    fn identity(&self, seen: &Seen) -> Result<Identity, String> {
+        let thread = std::thread::current();
+        let binary = binary_id(seen, self.at.file());
+        Identity::of(
+            thread.name(),
+            self.id.as_deref(),
+            binary.as_deref(),
+            self.at,
+        )
+    }
+
+    /// What `refused` says, a bad seed's suggesting the property's rerun line where its test's
+    /// command is known (decision 63).
+    pub(crate) fn reseeded(&self, refused: Refused) -> String {
+        let seen = Seen::here();
+        let identity = self.identity(&seen).ok();
+        let nextest = seen.nextest.is_some();
+        refused.said(&|commands| rerun::command(identity.as_ref()?, commands, nextest))
     }
 }
 

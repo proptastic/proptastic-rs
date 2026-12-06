@@ -6,7 +6,7 @@ use std::time::Duration;
 use proptastic_files::choices::Choices;
 use proptastic_files::{counterexamples, events, fuzz};
 
-use super::armed::Answers;
+use super::armed::{Answers, Arming};
 use super::probes::Probes;
 use super::*;
 use crate::run::checked;
@@ -61,7 +61,11 @@ fn settings(dir: &Path, variables: &[(&str, &str)]) -> Settings {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
     );
-    Settings::read(&|name| map.get(name).cloned()).unwrap()
+    let lookup = |name: &str| map.get(name).cloned();
+    Settings {
+        fuzz: Arming::read(&lookup).unwrap(),
+        ..Settings::read(&lookup).unwrap()
+    }
 }
 
 /// The variables, borrowed.
@@ -556,4 +560,36 @@ fn stdio_stops_on_a_stop_line_its_thread_reads_and_starts_its_first_answer_on_a_
     assert!(!unstopped.stopping());
     assert_eq!(armed::answer(true, &["A", "b"]), "\nA\tb\n");
     assert_eq!(armed::answer(false, &["A", "b"]), "A\tb\n");
+}
+
+#[test]
+fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is() {
+    let read = |variables: &[(&str, &str)]| {
+        let map: HashMap<&str, &str> = variables.iter().copied().collect();
+        Arming::read(&|name| map.get(name).map(|value| (*value).to_string()))
+    };
+    let arming = Arming {
+        property: "bank::transfers keeps_the_total".into(),
+        seed: None,
+    };
+    let armed = read(&[("PROPTASTIC_FUZZ", " bank::transfers keeps_the_total ")]);
+    assert_eq!(armed, Ok(Some(arming)));
+    let seeded = read(&[
+        ("PROPTASTIC_FUZZ", "a b"),
+        ("PROPTASTIC_FUZZ_SEED", "0xF00D"),
+    ]);
+    assert_eq!(seeded.unwrap().unwrap().seed, Some(0xf00d));
+    // A seed with nothing armed arms nothing, and a blank one is none.
+    assert_eq!(read(&[("PROPTASTIC_FUZZ_SEED", "0x1")]), Ok(None));
+    assert_eq!(read(&[("PROPTASTIC_FUZZ", " ")]), Ok(None));
+    let blank = read(&[("PROPTASTIC_FUZZ", "a b"), ("PROPTASTIC_FUZZ_SEED", " ")]);
+    assert_eq!(blank.unwrap().unwrap().seed, None);
+    assert_eq!(
+        read(&[("PROPTASTIC_FUZZ", "a"), ("PROPTASTIC_FUZZ_SEED", "12")]),
+        Err(
+            "proptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed. Seeds are 0x and hex \
+             digits, as failures print them.\n  PROPTASTIC_FUZZ_SEED=0x5eed"
+                .to_string()
+        )
+    );
 }

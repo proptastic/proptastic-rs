@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::*;
 
@@ -41,6 +41,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         certainty: 1e-9,
         incomplete_fails: false,
         color: Color::Auto,
+        colours: false,
         explain: false,
         agent: false,
         commands: None,
@@ -54,39 +55,43 @@ fn every_setting_has_its_default_when_none_is_set() {
     assert_eq!(settings, defaults);
 }
 
+/// The contract's settings, its `PROPTASTIC_*` variables, in its order.
+fn the_contracts() -> Vec<String> {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+    let contract: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    contract["settings"]["variables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|setting| setting["variable"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The settings read each of the contract's variables, and no other of proptastic's.
+#[test]
+fn the_settings_read_the_contracts_variables() {
+    let asked = std::cell::RefCell::new(BTreeSet::new());
+    Settings::read(&|name| {
+        asked.borrow_mut().insert(name.to_string());
+        None
+    })
+    .unwrap();
+    let ours: BTreeSet<String> = asked
+        .into_inner()
+        .into_iter()
+        .filter(|name| name.starts_with("PROPTASTIC_"))
+        .collect();
+    let contracts: BTreeSet<String> = the_contracts().into_iter().collect();
+    assert_eq!(ours, contracts);
+}
+
 #[test]
 fn a_blank_setting_counts_as_not_set() {
-    let names = [
-        "PROPTASTIC_SEED",
-        "PROPTASTIC_TRIES",
-        "PROPTASTIC_SHRINK",
-        "PROPTASTIC_REDRAWS",
-        "PROPTASTIC_PROFILE",
-        "PROPTASTIC_BUDGET",
-        "PROPTASTIC_REPLAY",
-        "PROPTASTIC_DIR",
-        "PROPTASTIC_CORPUS",
-        "PROPTASTIC_CORPUS_RECORD",
-        "PROPTASTIC_CORPUS_REKEY",
-        "PROPTASTIC_FUZZ_KEEP",
-        "PROPTASTIC_MODELS",
-        "PROPTASTIC_TLC",
-        "PROPTASTIC_STATISTICS",
-        "PROPTASTIC_CERTAINTY",
-        "PROPTASTIC_INCOMPLETE",
-        "PROPTASTIC_COLOR",
-        "PROPTASTIC_EXPLAIN",
-        "PROPTASTIC_AGENT",
-        "PROPTASTIC_COMMANDS",
-        "PROPTASTIC_EVENTS",
-        "PROPTASTIC_LOG",
-        "PROPTASTIC_MUTANT",
-        "PROPTASTIC_CORPUS_MATRIX",
-        "PROPTASTIC_FUZZ",
-        "PROPTASTIC_FUZZ_SEED",
-    ];
+    let names = the_contracts();
     for blank in ["", " ", "\t \n"] {
-        let variables: Vec<(&str, &str)> = names.iter().map(|name| (*name, blank)).collect();
+        let variables: Vec<(&str, &str)> =
+            names.iter().map(|name| (name.as_str(), blank)).collect();
         assert_eq!(set(&variables), set(&[]), "{blank:?}");
     }
 }
@@ -140,6 +145,7 @@ fn every_setting_is_read_from_its_variable() {
         certainty: 0.001,
         incomplete_fails: true,
         color: Color::Never,
+        colours: false,
         explain: true,
         agent: true,
         commands: Some("proptastic".into()),
@@ -151,32 +157,6 @@ fn every_setting_is_read_from_its_variable() {
         fuzz: None,
     };
     assert_eq!(settings, expected);
-}
-
-#[test]
-fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is() {
-    let armed = set(&[("PROPTASTIC_FUZZ", " bank::transfers keeps_the_total ")]);
-    let arming = Arming {
-        property: "bank::transfers keeps_the_total".into(),
-        seed: None,
-    };
-    assert_eq!(armed.fuzz, Some(arming));
-    let seeded = set(&[
-        ("PROPTASTIC_FUZZ", "bank account::tests::sort"),
-        ("PROPTASTIC_FUZZ_SEED", "0xF00D"),
-    ]);
-    let arming = Arming {
-        property: "bank account::tests::sort".into(),
-        seed: Some(0xf00d),
-    };
-    assert_eq!(seeded.fuzz, Some(arming));
-    // A seed with nothing armed arms nothing.
-    assert_eq!(set(&[("PROPTASTIC_FUZZ_SEED", "0x1")]).fuzz, None);
-    assert_eq!(
-        error(&[("PROPTASTIC_FUZZ", "a"), ("PROPTASTIC_FUZZ_SEED", "12")]),
-        "proptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed. Seeds are 0x and hex digits, \
-         as failures print them.\n  PROPTASTIC_FUZZ_SEED=0x12\n  (or 0xc, if 12 was decimal)"
-    );
 }
 
 #[test]
@@ -468,4 +448,125 @@ fn an_incomplete_share_is_reported_or_fails() {
         "proptastic: PROPTASTIC_INCOMPLETE is warn, and takes report or fail: what a property \
          does with a share require can't tell"
     );
+}
+
+/// What `variables` refuse, a bad seed's suggestion the line `command` gives.
+fn refused_with(
+    variables: &[(&str, &str)],
+    command: &dyn Fn(Option<&str>) -> Option<String>,
+) -> String {
+    let map: HashMap<String, String> = variables
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
+    Settings::checked(&|name| map.get(name).cloned(), false)
+        .unwrap_err()
+        .said(command)
+}
+
+#[test]
+fn a_bad_seed_suggests_the_property_s_rerun_line() {
+    let cargo = |_: Option<&str>| Some("cargo test -p bank --lib -- --exact t".to_string());
+    assert_eq!(
+        refused_with(&[("PROPTASTIC_SEED", "5EED")], &cargo),
+        "proptastic: PROPTASTIC_SEED is 5EED, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  PROPTASTIC_SEED=0x5eed cargo test -p bank --lib -- --exact t"
+    );
+    // The commands the setting names are the ones the line is in.
+    let cli = |commands: Option<&str>| {
+        assert_eq!(commands, Some("proptastic"));
+        Some("proptastic run --only='bank t'".to_string())
+    };
+    let variables = [
+        ("PROPTASTIC_SEED", "12345"),
+        ("PROPTASTIC_COMMANDS", "proptastic"),
+    ];
+    assert_eq!(
+        refused_with(&variables, &cli),
+        "proptastic: PROPTASTIC_SEED is 12345, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  proptastic run --only='bank t' --seed=0x12345\n  (or 0x3039, if \
+         12345 was decimal)"
+    );
+    // Any other setting's refusal says what it says.
+    assert_eq!(
+        refused_with(&[("PROPTASTIC_TRIES", "x")], &cargo),
+        error(&[("PROPTASTIC_TRIES", "x")])
+    );
+}
+
+/// Whether `variables` colour the output, on a terminal or not.
+fn colours(variables: &[(&str, &str)], terminal: bool) -> bool {
+    let map: HashMap<String, String> = variables
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
+    Settings::checked(&|name| map.get(name).cloned(), terminal)
+        .unwrap()
+        .colours
+}
+
+#[test]
+fn auto_colours_the_terminal_and_nothing_else() {
+    assert!(colours(&[], true));
+    assert!(!colours(&[], false));
+    assert!(colours(&[("PROPTASTIC_COLOR", "auto")], true));
+    assert!(!set(&[]).colours, "read with no terminal");
+}
+
+#[test]
+fn always_and_never_win_over_the_place() {
+    for (variable, value) in [
+        ("NO_COLOR", "1"),
+        ("TERM", "dumb"),
+        ("PROPTASTIC_AGENT", "1"),
+        ("FORCE_COLOR", "0"),
+    ] {
+        let variables = [("PROPTASTIC_COLOR", "always"), (variable, value)];
+        assert!(colours(&variables, false), "{variable}");
+    }
+    let never = [("PROPTASTIC_COLOR", "never"), ("FORCE_COLOR", "1")];
+    assert!(!colours(&never, true));
+}
+
+#[test]
+fn a_reader_that_needs_plain_text_gets_it_on_a_terminal() {
+    for (variable, value) in [
+        ("NO_COLOR", "1"),
+        ("TERM", "dumb"),
+        ("PROPTASTIC_AGENT", "1"),
+        ("PROPTASTIC_AGENT", "on"),
+        ("PROPTASTIC_MUTANT", "m1a2b3c4d"),
+    ] {
+        let variables = [(variable, value), ("FORCE_COLOR", "1")];
+        assert!(!colours(&variables, true), "{variable}={value}");
+    }
+    // Set but empty, each counts as not set.
+    for variable in ["NO_COLOR", "TERM", "PROPTASTIC_AGENT", "PROPTASTIC_MUTANT"] {
+        assert!(colours(&[(variable, "")], true), "{variable}");
+    }
+    assert!(colours(&[("TERM", "xterm-256color")], true));
+    assert!(colours(&[("PROPTASTIC_AGENT", "0")], true));
+}
+
+#[test]
+fn force_color_decides_where_it_is_set() {
+    for value in ["1", "true", "yes", "3"] {
+        assert!(colours(&[("FORCE_COLOR", value)], false), "{value}");
+    }
+    for value in ["0", "false", "FALSE"] {
+        let variables = [("FORCE_COLOR", value), ("CLICOLOR_FORCE", "1")];
+        assert!(!colours(&variables, true), "{value}");
+    }
+    assert!(!colours(&[("FORCE_COLOR", "")], false));
+}
+
+#[test]
+fn rust_s_own_variables_force_colour_too() {
+    assert!(colours(&[("CLICOLOR_FORCE", "1")], false));
+    assert!(!colours(&[("CLICOLOR_FORCE", "0")], false));
+    assert!(!colours(&[("CLICOLOR_FORCE", "")], false));
+    assert!(colours(&[("CARGO_TERM_COLOR", "always")], false));
+    assert!(!colours(&[("CARGO_TERM_COLOR", "auto")], false));
+    assert!(!colours(&[("CARGO_TERM_COLOR", "never")], false));
+    assert!(colours(&[("CARGO_TERM_COLOR", "never")], true));
 }

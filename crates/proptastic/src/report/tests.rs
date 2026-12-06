@@ -158,6 +158,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
         shrunk: true,
         seed: Some(0x5eed),
         at: Some(&at),
+        rerun: Some("PROPTASTIC_SEED=0x5eed cargo test -p sort --lib -- --exact sort".into()),
     };
     let saved = Path::new("target/proptastic/events/sort.json");
     assert_eq!(
@@ -166,6 +167,10 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
             fact("shrunk counterexample", "[0, -2147483648]"),
             fact("pin it", ".example(vec![0_i32, i32::MIN])"),
             fact("failed at", "tests/sort.rs:19:9"),
+            fact(
+                "rerun",
+                "PROPTASTIC_SEED=0x5eed cargo test -p sort --lib -- --exact sort"
+            ),
             fact("saved", "target/proptastic/events/sort.json"),
         ]
     );
@@ -173,6 +178,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
         shrunk: false,
         seed: None,
         at: None,
+        rerun: None,
         ..said
     };
     assert_eq!(
@@ -194,6 +200,7 @@ fn an_input_with_no_source_form_pins_the_seed() {
         shrunk: false,
         seed: Some(0x5eed),
         at: None,
+        rerun: None,
     };
     assert_eq!(
         said.facts(None, 100),
@@ -214,6 +221,7 @@ fn too_wide_the_facts_stack_and_the_values_break_to_fit() {
         shrunk: false,
         seed: Some(1),
         at: None,
+        rerun: None,
     };
     let facts = said.facts(None, 60);
     assert_eq!(

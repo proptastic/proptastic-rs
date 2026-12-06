@@ -19,7 +19,7 @@ pub use doubles::{Doubles, Float, doubles, floats};
 pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
-pub use strings::{Alphabets, Strings, strings};
+pub use strings::{Alphabets, Matching, Strings, strings};
 pub(crate) use strings::{BOUND as CHARACTER_BOUND, EVERYDAY, char_at};
 
 // What `any::<T>()` draws its collections and enums by, as these domains draw theirs.

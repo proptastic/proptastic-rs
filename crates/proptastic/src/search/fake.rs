@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 use proptastic_probes::Compare;
 
-use super::armed::{Answers, Armed};
+use super::armed::{Answers, Armed, Arming};
 use super::probes::Probes;
 use crate::identity::Identity;
-use crate::settings::{Arming, Settings};
+use crate::settings::Settings;
 
 /// How many counters the hand-made coverage has.
 pub(crate) const COUNTERS: usize = 64;

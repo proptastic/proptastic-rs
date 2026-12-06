@@ -43,6 +43,10 @@ pub(crate) fn reject(by: &'static str) -> ! {
 
 /// What a property's check returns: nothing, so an assertion's panic is the failure, or a
 /// `Result`, so `?` works in the check and an `Err` fails the try with its `Debug` text.
+#[diagnostic::on_unimplemented(
+    message = "a check or a step returns `()` or `Result<(), E>`, not `{Self}`",
+    label = "returns `{Self}`"
+)]
 pub trait CheckResult {
     /// The failure's message, if the check said it failed by returning.
     fn failure(self) -> Option<String>;

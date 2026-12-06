@@ -578,7 +578,10 @@ dependencies = [
  "proptastic-files",
  "proptastic-macros",
  "proptastic-probes",
+ "regex",
+ "regex-syntax",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

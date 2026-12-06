@@ -15,6 +15,9 @@ pub(crate) const TYPED_PINS: &str = "typed pins come from #[step_builder]";
 pub(crate) struct Said {
     pub shown: Form,
     pub source: Option<Form>,
+    /// Whether its pin names the step by its name, `step("withdraw", …)`, so the pin line notes
+    /// where typed pins come from; a step `#[step_builder]` made pins as itself.
+    pub by_name: bool,
 }
 
 /// How the run ended.
@@ -36,9 +39,6 @@ pub(crate) struct Trace {
     pub taken: Vec<Said>,
     pub state: Option<String>,
     pub ending: Ending,
-    /// Whether the steps are named, so their pin notes where typed pins come from; an enum's
-    /// values pin as themselves.
-    pub by_name: bool,
 }
 
 impl Trace {
@@ -98,9 +98,13 @@ impl Trace {
         Some(Form::call("[", steps, "]"))
     }
 
-    /// What the pin line notes: where typed pins come from, for steps named by their names.
+    /// What the pin line notes: where typed pins come from, when it names a step by its name. An
+    /// enum's values, and the steps `#[step_builder]` made, pin as themselves.
     pub(crate) fn note(&self) -> Option<&'static str> {
-        self.by_name.then_some(TYPED_PINS)
+        self.taken
+            .iter()
+            .any(|said| said.by_name)
+            .then_some(TYPED_PINS)
     }
 }
 
@@ -126,6 +130,7 @@ mod tests {
         Said {
             shown: Form::text(shown),
             source: source.map(Form::text),
+            by_name: true,
         }
     }
 
@@ -134,7 +139,6 @@ mod tests {
             taken,
             state: None,
             ending,
-            by_name: true,
         }
     }
 
@@ -183,11 +187,19 @@ mod tests {
         assert_eq!(pinned.note(), Some(TYPED_PINS));
         let opaque = trace(vec![said("open()", None)], Ending::Failed);
         assert_eq!(opaque.source(), None);
-        let records = Trace {
+    }
+
+    #[test]
+    fn only_a_pin_that_names_a_step_by_its_name_notes_typed_pins() {
+        let typed = Said {
             by_name: false,
-            ..opaque
+            ..said("pay(1)", Some("BankingStep::pay(1_i64)"))
         };
-        assert_eq!(records.note(), None);
+        let alone = trace(vec![typed.clone(), typed.clone()], Ending::Failed);
+        assert_eq!(alone.note(), None);
+        let mixed = trace(vec![typed, said("open()", None)], Ending::Failed);
+        assert_eq!(mixed.note(), Some(TYPED_PINS));
+        assert_eq!(trace(Vec::new(), Ending::Failed).note(), None);
     }
 
     #[test]

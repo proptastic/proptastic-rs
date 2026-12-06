@@ -1,16 +1,17 @@
-//! The derives and attributes `proptastic` re-exports: `#[derive(SourceForm)]` and
-//! `#[derive(Arbitrary)]` now, and `#[step_builder]` as its slice lands. Users depend on
-//! `proptastic`, never on this crate.
+//! The derives and attributes `proptastic` re-exports: `#[derive(SourceForm)]`,
+//! `#[derive(Arbitrary)]` and `#[step_builder]`. Users depend on `proptastic`, never on this crate.
 //!
 //! The derive reads the item straight from its tokens, with no parser crate, so it costs almost
 //! nothing to compile. The tokens are copied into trees of its own first, and everything after
 //! that is plain code over them that the crate's own tests run, as a proc-macro's API works only
 //! inside the compiler.
 
-use proc_macro::{Delimiter, TokenStream, TokenTree};
+use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 
 mod arbitrary;
 mod source_form;
+mod step_builder;
+mod step_sources;
 mod tree;
 
 use tree::{Delim, Tree};
@@ -39,6 +40,76 @@ pub fn derive_source_form(input: TokenStream) -> TokenStream {
     let code = source_form::derive(&trees(input)).unwrap_or_else(|why| refused(&why));
     // The code written is always Rust; were it not, the item would fail to compile anyway.
     code.parse().unwrap_or_default()
+}
+
+/// Makes typed steps of a trait's methods: `BankingSteps` beside `trait Banking`, a typed method
+/// for each step, and `BankingStep`, a function for each that pins it. Each required method that
+/// takes `&mut self` or `&self` is a step; one that can't be is a compile error at its tokens,
+/// saying why.
+#[proc_macro_attribute]
+pub fn step_builder(attribute: TokenStream, item: TokenStream) -> TokenStream {
+    let attribute_trees = trees(attribute.clone());
+    let item_trees = trees(item.clone());
+    let mut out = item.clone();
+    match step_builder::build(&attribute_trees, &item_trees) {
+        // The code written is always Rust; were it not, the trait's uses would fail to compile.
+        Ok(code) => out.extend(code.parse::<TokenStream>().unwrap_or_default()),
+        Err(refusals) => {
+            for refusal in refusals {
+                let span = refusal
+                    .at
+                    .and_then(|at| {
+                        span_of(&attribute, &attribute_trees, at)
+                            .or_else(|| span_of(&item, &item_trees, at))
+                    })
+                    .unwrap_or_else(Span::call_site);
+                out.extend(refused_at(span, &refusal.why));
+            }
+        }
+    }
+    out
+}
+
+/// The span of the token in `stream` that `target` was copied from, as [`trees`] copied `trees`
+/// from it.
+fn span_of(stream: &TokenStream, trees: &[Tree], target: &Tree) -> Option<Span> {
+    stream
+        .clone()
+        .into_iter()
+        .zip(trees)
+        .find_map(|(token, tree)| match (&token, tree) {
+            _ if std::ptr::eq(tree, target) => Some(token.span()),
+            (TokenTree::Group(group), Tree::Group(_, inner)) => {
+                span_of(&group.stream(), inner, target)
+            }
+            _ => None,
+        })
+}
+
+/// A compile error saying `why`, at `span`: `::core::compile_error!("…")`.
+fn refused_at(span: Span, why: &str) -> TokenStream {
+    let mut message = Literal::string(why);
+    message.set_span(span);
+    let punct = |c: char, spacing: Spacing| {
+        let mut punct = Punct::new(c, spacing);
+        punct.set_span(span);
+        TokenTree::Punct(punct)
+    };
+    let mut group = Group::new(Delimiter::Parenthesis, TokenTree::Literal(message).into());
+    group.set_span(span);
+    [
+        punct(':', Spacing::Joint),
+        punct(':', Spacing::Alone),
+        TokenTree::Ident(Ident::new("core", span)),
+        punct(':', Spacing::Joint),
+        punct(':', Spacing::Alone),
+        TokenTree::Ident(Ident::new("compile_error", span)),
+        punct('!', Spacing::Alone),
+        TokenTree::Group(group),
+        punct(';', Spacing::Alone),
+    ]
+    .into_iter()
+    .collect()
 }
 
 /// A compile error saying `why`.

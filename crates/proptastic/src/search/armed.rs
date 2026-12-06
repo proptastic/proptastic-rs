@@ -17,11 +17,47 @@ use super::Progress;
 use super::probes::{Probes, Sancov};
 use crate::identity::Identity;
 use crate::property::fresh_seed;
-use crate::settings::{Arming, Settings};
+use crate::settings::{Settings, parse_seed};
 
 /// Why a binary with no counters can't search, as `NOT-READY` says it.
 pub(crate) const NO_COUNTERS: &str = "the test binary has no coverage counters: it was built \
                                       without proptastic's coverage wrapper";
+
+/// How `fuzz` arms one property in a test binary for a coverage-guided search (decision 69, R15):
+/// through the environment of the process it starts, as there's no worker in it to call. Not a
+/// setting a person sets: `fuzz` sets these on the one process it runs a property's test in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Arming {
+    /// `PROPTASTIC_FUZZ`: the property's id, as the manifest has it; only its check searches.
+    pub property: String,
+    /// `PROPTASTIC_FUZZ_SEED`: the seed of the search's changes, a fresh one unless said.
+    pub seed: Option<u64>,
+}
+
+impl Arming {
+    /// The search `lookup`'s `PROPTASTIC_FUZZ` arms, with its seed; a blank one counts as not set,
+    /// and a seed that isn't one is refused, as `PROPTASTIC_SEED`'s is.
+    pub(crate) fn read(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
+        let said = |name: &str| lookup(name).filter(|value| !value.trim().is_empty());
+        let seed = said(SEED)
+            .map(|value| {
+                parse_seed(&value).ok_or_else(|| {
+                    format!(
+                        "proptastic: {SEED} is {value}, which isn't a seed. Seeds are 0x and hex \
+                         digits, as failures print them.\n  {SEED}=0x5eed"
+                    )
+                })
+            })
+            .transpose()?;
+        Ok(said("PROPTASTIC_FUZZ").map(|property| Self {
+            property: property.trim().to_string(),
+            seed,
+        }))
+    }
+}
+
+/// The variable that seeds an armed search.
+const SEED: &str = "PROPTASTIC_FUZZ_SEED";
 
 /// Where a search's answers go, and whether it's been told to stop.
 pub(crate) trait Answers {
