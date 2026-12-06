@@ -1,0 +1,12 @@
+does not follow model Trading.reserve 0.1.0 (Lean)
+model Trading.reserve said true, code said false (outcome fills)
+
+an_off_by_one_desk_doesnt failed after 2 tries (seed 0x5eed)
+  shrunk counterexample:
+    Reservation { position: 0, reserved: 0, quantity: 1, limit: 1 }
+  pin it:
+    .example(Reservation { position: 0_i64, reserved: 0_i64, quantity: 1_i64, limit: 1_i64 })
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test walkthrough -- --exact an_off_by_one_desk_doesnt
+  saved:
+    target/proptastic/events/docs__walkthrough_an_off_by_one_desk_doesnt-9cdbe5be.json

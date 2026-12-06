@@ -140,6 +140,11 @@ jobs:
       - run: just test -p proptastic --test lean
         env:
           PROPTASTIC_TEST_LEAN: required
+      # The docs' walkthrough, which follows the Lean model in docs/models/lean, built the same
+      # way: its pages' captures are checked here, where Lean is.
+      - run: just test -p docs --test walkthrough
+        env:
+          PROPTASTIC_TEST_LEAN: required
 
   # What users of the library's crates get beyond the code: their API held to semver against the
   # last release on crates.io, a no-op until 1.1.0 is published (.github/crates-semver.sh says
