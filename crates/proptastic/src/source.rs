@@ -10,6 +10,7 @@ use proptastic_files::choices::{Choice, Choices};
 use crate::attempt::caught;
 use crate::domains::Whole;
 use crate::spans::{Label, Recorder};
+use crate::statistics::sizes::{Drawing, Drawn, Kind};
 use crate::typed::{Forms, Typed};
 use crate::{Domain, IntoDomain};
 
@@ -34,6 +35,8 @@ pub struct Source {
     as_edges: Forms,
     /// Whether this draws only to check what other choices draw, so says no forms of its own.
     checking: bool,
+    /// The sizes its sized values came out, for the run's statistics (decision 100).
+    sizes: Drawing,
     /// Each integer drawn in one choice: where the choice is, and how its range turns a number
     /// into it, for a search's dictionary (decision 71).
     encodings: Vec<(usize, Whole)>,
@@ -76,8 +79,46 @@ impl Source {
             plainly: Forms::default(),
             as_edges: Forms::default(),
             checking: false,
+            sizes: Drawing::default(),
             encodings: Vec::new(),
         }
+    }
+
+    /// Says whether the domain drawn next is a tuple of the property's draws, whose sizes are each
+    /// counted under its own draw.
+    pub(crate) fn several(&mut self, several: bool) {
+        self.sizes.several(several);
+    }
+
+    /// Whether a tuple's parts are the property's draws: true once, for the first tuple drawn after
+    /// [`several`](Self::several) said so.
+    pub(crate) fn parts_are_draws(&mut self) -> bool {
+        self.sizes.parts_are_draws()
+    }
+
+    /// A tuple's part at `place`, in a field's span: the property's draw at `place` when the
+    /// tuple's parts are its `draws`.
+    pub(crate) fn draw_part<T>(&mut self, draws: bool, place: usize, part: &impl Domain<T>) -> T {
+        if draws {
+            self.sizes.drawing(place);
+        }
+        self.draw_in(Label::Field, part)
+    }
+
+    /// Starts a sized value: the depth it's at, for [`sized`](Self::sized) once its size is known.
+    pub(crate) fn sizing(&mut self) -> usize {
+        self.sizes.sizing()
+    }
+
+    /// Says a sized value of `kind` that [`sizing`](Self::sizing) started at `depth` has `size`
+    /// elements, for the run's statistics.
+    pub(crate) fn sized(&mut self, depth: usize, kind: Kind, size: usize) {
+        self.sizes.sized(depth, kind, size);
+    }
+
+    /// The sizes the sized values drawn so far came out.
+    pub(crate) fn sizes(&self) -> &[Drawn] {
+        self.sizes.drawn()
     }
 
     /// Notes that the choice at `at` is an integer's index in `whole`.

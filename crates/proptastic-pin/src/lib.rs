@@ -11,6 +11,11 @@
 //!
 //! The `proptastic:` prefix in `.via` is reserved, as mutastic's is, so a reviewer finds what was
 //! pinned by its text, and [`remove`] takes out exactly the line it inserted, if unchanged.
+//!
+//! Rust's chains, which start with `for_all(…)`, are [`rust`]'s: the same edit, and two more
+//! refusals, a chain inside a macro and one built outside the test function.
+
+pub mod rust;
 
 /// What `.via` says of an example proptastic pinned: `proptastic: c4f1a2b9e`.
 pub fn via(id: &str) -> String {
@@ -30,6 +35,9 @@ pub struct Pinned {
     pub inserted: String,
 }
 
+/// The call a Java chain starts with.
+pub const JAVA: &str = "forAll";
+
 /// Why a chain isn't one this edits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -42,24 +50,41 @@ pub enum Refused {
     OneLine,
     /// An `.example(…)` of the chain doesn't close on its line.
     ExampleSpans(usize),
+    /// The chain is inside a macro: a `macro_rules!` or a macro's call, whose code isn't Rust's
+    /// until it's expanded.
+    InMacro,
+    /// The chain is built outside the test function, the function named: in the function it's
+    /// in, or in none.
+    Elsewhere {
+        function: String,
+        found: Option<String>,
+    },
 }
 
 impl Refused {
-    /// Why, in a person's words.
-    pub fn said(&self) -> String {
+    /// Why, in a person's words, of a chain that starts with `call`: `forAll` or `for_all`.
+    pub fn said(&self, call: &str) -> String {
         match self {
             Refused::NoForAll(None) => "the file is shorter than that now".to_string(),
-            Refused::NoForAll(Some(_)) => {
-                "that line has no forAll( now: the code moved, or the chain is built elsewhere"
-                    .to_string()
-            }
-            Refused::SpansLines => "its forAll(…) call spans more than one line".to_string(),
+            Refused::NoForAll(Some(_)) => format!(
+                "that line has no {call}( now: the code moved, or the chain is built elsewhere"
+            ),
+            Refused::SpansLines => format!("its {call}(…) call spans more than one line"),
             Refused::OneLine => {
-                "its chain doesn't go on to a line of its own after forAll(…)".to_string()
+                format!("its chain doesn't go on to a line of its own after {call}(…)")
             }
             Refused::ExampleSpans(line) => {
                 format!("the .example(…) on line {line} spans more than one line")
             }
+            Refused::InMacro => {
+                format!("its {call}(…) is inside a macro, whose code proptastic doesn't edit")
+            }
+            Refused::Elsewhere { function, found } => match found {
+                Some(found) => {
+                    format!("its chain is built in {found}, not in the test function {function}")
+                }
+                None => format!("its chain is built outside the test function {function}"),
+            },
         }
     }
 }
@@ -67,13 +92,35 @@ impl Refused {
 /// `source` with `pin` inserted for the counterexample `id`, in the chain whose `forAll(` is on
 /// line `at` (from 1).
 pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Refused> {
+    let chain = Chain {
+        call: JAVA,
+        after: &[],
+    };
+    inserted(source, at, pin, id, &chain)
+}
+
+/// A language's chains: the call one starts with, and the calls of it that a pin goes after, as
+/// well as after its examples.
+struct Chain<'a> {
+    call: &'a str,
+    after: &'a [&'a str],
+}
+
+/// [`insert`], in a chain of `chain`'s language.
+fn inserted(
+    source: &str,
+    at: usize,
+    pin: &str,
+    id: &str,
+    chain: &Chain,
+) -> Result<Pinned, Refused> {
     let ending = if source.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
     let mut lines: Vec<&str> = source.lines().collect();
-    let place = chain_end(&lines, at)?;
+    let place = chain_end(&lines, at, chain)?;
     let indent = indent_of(lines[at]);
     let inserted = format!("{indent}{}", pinned(pin, id));
     lines.insert(place, &inserted);
@@ -88,23 +135,25 @@ pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Re
     })
 }
 
-/// The index of the line a pin goes before, in the chain whose `forAll(` is on line `at`: after
-/// the chain's last `.example(…)` or `.examples(…)`, else after the `forAll(…)` line.
-fn chain_end(lines: &[&str], at: usize) -> Result<usize, Refused> {
+/// The index of the line a pin goes before, in the chain whose call is on line `at`: after the
+/// chain's last `.example(…)` or `.examples(…)`, or line starting with one of `chain.after`'s
+/// calls, else after the call's line.
+fn chain_end(lines: &[&str], at: usize, chain: &Chain) -> Result<usize, Refused> {
+    let call = chain.call;
     let Some(first) = at.checked_sub(1).and_then(|index| lines.get(index)) else {
         return Err(Refused::NoForAll(None));
     };
-    let Some(call) = first.find("forAll(") else {
+    let Some(start) = first.find(&format!("{call}(")) else {
         return Err(Refused::NoForAll(Some((*first).to_string())));
     };
-    if !closes(&first[call + "forAll".len()..]) {
+    if !closes(&first[start + call.len()..]) {
         return Err(Refused::SpansLines);
     }
     let chained = |line: &&str| line.trim_start().starts_with('.');
     if !lines.get(at).is_some_and(chained) {
         return Err(Refused::OneLine);
     }
-    let mut after = at;
+    let mut place = at;
     for (index, line) in lines.iter().enumerate().skip(at) {
         if !chained(line) {
             break;
@@ -114,10 +163,13 @@ fn chain_end(lines: &[&str], at: usize) -> Result<usize, Refused> {
             if !closes(&trimmed[trimmed.find('(').unwrap_or(0)..]) {
                 return Err(Refused::ExampleSpans(index + 1));
             }
-            after = index + 1;
+            place = index + 1;
+        }
+        if chain.after.iter().any(|after| trimmed.starts_with(after)) {
+            place = place.max(index + 1);
         }
     }
-    Ok(after)
+    Ok(place)
 }
 
 /// Whether the parenthesis `text` opens with closes within it, strings and characters skipped.
@@ -125,7 +177,8 @@ fn closes(text: &str) -> bool {
     closing(text).is_some()
 }
 
-/// Where the parenthesis `text` opens with closes within it, strings and characters skipped.
+/// Where the parenthesis `text` opens with closes within it, strings and characters skipped. A
+/// `'` that doesn't start a character, `'a'` or `'\n'`, is a Rust lifetime's, `&'a str`.
 fn closing(text: &str) -> Option<usize> {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
@@ -141,7 +194,8 @@ fn closing(text: &str) -> Option<usize> {
             continue;
         }
         match c {
-            '"' | '\'' => quote = Some(c),
+            '"' => quote = Some(c),
+            '\'' if character(&text[at..]) => quote = Some(c),
             '(' => depth += 1,
             ')' => {
                 depth = depth.saturating_sub(1);
@@ -153,6 +207,16 @@ fn closing(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `text`, which starts with a `'`, starts a character: an escape, or one character and
+/// its closing `'`.
+fn character(text: &str) -> bool {
+    let mut after = text.chars().skip(1);
+    matches!(
+        (after.next(), after.next()),
+        (Some('\\'), _) | (Some(_), Some('\''))
+    )
 }
 
 /// The spaces and tabs `line` starts with.

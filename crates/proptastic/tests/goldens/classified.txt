@@ -9,3 +9,6 @@ classified failed after 1 try (seed 0x5eed)
   classify    tries
   empty           0    0.0%
   long            1  100.0%  ████████████████████
+
+  sizes          p50   p90   p99
+  the value       16    16    16

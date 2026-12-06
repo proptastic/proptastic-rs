@@ -82,7 +82,7 @@ fn this_repository_has_proptastic_whose_fuzz_runs_on_cargo_later() {
         event["message"],
         format!(
             "{} is a Rust project that depends on proptastic, and proptastic fuzz doesn't run on \
-             cargo yet: of proptastic's commands, run does. To run its properties:",
+             cargo yet: of proptastic's commands, run, explain, corpus and example do. To run its properties:",
             here.display()
         )
     );

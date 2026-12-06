@@ -12,6 +12,7 @@ use crate::run::{Count, Run, Seeding};
 use crate::settings::Settings;
 use crate::{
     Domain, Source, assume, at_least, booleans, classify, for_all, integers, lists, require,
+    strings,
 };
 
 /// A fresh directory for one test's files.
@@ -591,4 +592,146 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
     // A stateful test's runs are never hinted to run exhaustively, as Java's aren't.
     let stateful = run_of(&settings(&dir, &[]).unwrap()).stateful(true);
     assert_eq!(stateful.pass_line(&made(10, 0, None), &digits), None);
+}
+
+/// The sizes a pass's or a failure's event records, as `(row, p50, p90, p99)`.
+fn sized(
+    recorded: Option<std::collections::BTreeMap<String, events::Sizes>>,
+) -> Vec<(String, u64, u64, u64)> {
+    recorded
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(row, said)| (row, said.p50, said.p90, said.p99))
+        .collect()
+}
+
+#[test]
+fn a_pass_records_the_sizes_of_each_draw_and_what_s_inside_it() {
+    let dir = scratch();
+    let draws = (
+        lists(strings().of_length(2)).of_size(3),
+        strings().of_length(4),
+        booleans(),
+    );
+    let ended = for_all(draws)
+        .seed(0x5eed)
+        .tries(20)
+        .run(settings(&dir, &[]), |_| {});
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        sized(passed(&dir).sizes),
+        [
+            ("strings in value 1".into(), 2, 2, 2),
+            ("value 1".into(), 3, 3, 3),
+            ("value 2".into(), 4, 4, 4),
+        ]
+    );
+}
+
+#[test]
+fn a_pass_with_nothing_sized_records_no_sizes() {
+    let dir = scratch();
+    let ended = for_all(booleans())
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |_| {});
+    assert_eq!(ended, Ok(()));
+    assert_eq!(passed(&dir).sizes, None);
+}
+
+#[test]
+fn only_the_tries_that_ran_count_their_sizes() {
+    let dir = scratch();
+    let ended = for_all(lists(booleans()).of_size(..=1).average_size(0.5))
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |list| assume(list.is_empty()));
+    assert_eq!(ended, Ok(()));
+    let passed = passed(&dir);
+    assert!(passed.discarded > 0);
+    assert_eq!(sized(passed.sizes), [("the value".into(), 0, 0, 0)]);
+}
+
+#[test]
+fn a_pass_prints_its_sizes_under_its_labels_only_when_asked() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[("PROPTASTIC_STATISTICS", "on")]).unwrap());
+    let count = Count {
+        tried: 1,
+        ..Count::default()
+    };
+    let mut source = Source::random(1);
+    let _ = source.draw(lists(booleans()).of_size(2));
+    run.sizes.borrow_mut().add(source.sizes(), 1);
+    let sizes = "  sizes          p50   p90   p99\n  the value        2     2     2";
+    assert_eq!(
+        run.pass_statistics(&count),
+        Some(format!("p passed 1 try\n{sizes}"))
+    );
+    run.labels.borrow_mut().add(vec![("pair".into(), true)]);
+    assert_eq!(
+        run.pass_statistics(&count),
+        Some(format!(
+            "p passed 1 try\n  classify    tries\n  pair            1  100.0%  \
+             ████████████████████\n{sizes}"
+        ))
+    );
+    let off = Run {
+        statistics: false,
+        ..run
+    };
+    assert_eq!(off.pass_statistics(&count), None);
+}
+
+#[test]
+fn a_failure_s_sizes_go_under_its_classify_table() {
+    let dir = scratch();
+    let ended =
+        for_all(lists(booleans()).of_size(3))
+            .seed(0x5eed)
+            .run(settings(&dir, &[]), |list| {
+                classify(list[0], "first true");
+                assert!(!list[0], "first true");
+            });
+    let failure = ended.unwrap_err();
+    let sizes = "\n\n  sizes          p50   p90   p99\n  the value        3     3     3";
+    assert!(failure.ends_with(sizes), "{failure}");
+    assert!(failure.contains("\n\n  classify "), "{failure}");
+    let Event::Failed(failed) = event(&dir) else {
+        panic!("a failure");
+    };
+    assert_eq!(sized(failed.sizes), [("the value".into(), 3, 3, 3)]);
+}
+
+#[test]
+fn a_failure_with_no_labels_prints_no_sizes_but_records_them() {
+    let dir = scratch();
+    let ended = for_all(lists(booleans()).of_size(3))
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |list| assert!(!list[0], "first true"));
+    let failure = ended.unwrap_err();
+    assert!(!failure.contains("  sizes "), "{failure}");
+    let Event::Failed(failed) = event(&dir) else {
+        panic!("a failure");
+    };
+    assert_eq!(sized(failed.sizes), [("the value".into(), 3, 3, 3)]);
+}
+
+#[test]
+fn a_coverage_failure_ends_with_the_sizes() {
+    let dir = scratch();
+    let sizes = "\n\n  sizes          p50   p90   p99\n  the value        1     1     1";
+    let too_rare = for_all(lists(booleans()).of_size(1))
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |_| require(10, false, "never"));
+    let failure = too_rare.unwrap_err();
+    assert!(failure.ends_with(sizes), "{failure}");
+    let tries = Cell::new(0);
+    let incomplete = for_all(lists(booleans()).of_size(1)).seed(0x5eed).run(
+        settings(&dir, &[("PROPTASTIC_INCOMPLETE", "fail")]),
+        |_| {
+            tries.set(tries.get() + 1);
+            require(10, tries.get() % 11 == 0, "one in 11");
+        },
+    );
+    let failure = incomplete.unwrap_err();
+    assert!(failure.ends_with(sizes), "{failure}");
 }

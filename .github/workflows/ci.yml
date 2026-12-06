@@ -87,6 +87,49 @@ jobs:
       - run: just test -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
         shell: bash
 
+  # `lean(…)` against a real Lean: tests/lean.rs builds the Lake project in
+  # crates/proptastic/tests/lean with `lake build` and follows the program Lake built, which the
+  # model's unit tests can only stand a `sh` program in for. Lean is the release its lean-toolchain
+  # names, pinned by checksum, as proptastic's own CI installs it: a new version there needs its
+  # checksum here, from the release's assets. The tests skip where Lean isn't installed; here it
+  # is, so they never skip.
+  lean:
+    name: Library's Lean models
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: just@1.59.0
+      - env:
+          LEAN_VERSION: 4.36.0
+          LEAN_SHA256: 2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
+        run: |
+          toolchain=crates/proptastic/tests/lean/lean-toolchain
+          if [ "$(cat "$toolchain")" != "leanprover/lean4:v$LEAN_VERSION" ]; then
+            echo "$toolchain isn't v$LEAN_VERSION: pin its version and checksum here" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/lean.tar.zst"
+          curl -fsSL -o "$archive" \
+            "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst"
+          echo "$LEAN_SHA256  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/lean"
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP/lean" --strip-components=1
+          rm "$archive"
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - run: lake --version
+      - run: just test -p proptastic --test lean
+        env:
+          PROPTASTIC_TEST_LEAN: required
+
   # The library's crates on the oldest toolchain they claim (D1), so a newer feature can't slip in.
   msrv:
     name: Library's MSRV

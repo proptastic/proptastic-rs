@@ -5,6 +5,9 @@
 //! cargo runs the tests each time, so nothing is up to date, and `--no-fail-fast` runs every
 //! binary when one fails. The settings reach the tests as variables, which cargo passes on.
 //!
+//! `example` checks a pinned line compiles with `cargo test --no-run` and the property's own
+//! package and target, before it runs the property.
+//!
 //! Where nextest is installed, it runs the tests instead, [`super::nextest`]: the same build
 //! first, then `cargo nextest run` with the same packages and targets, and the properties chosen
 //! by its filterset. `--no-tests=warn` has it pass a run with no test in it, as cargo's does.
@@ -129,6 +132,12 @@ fn tested(property: &Property) -> Option<(&str, &str)> {
     property.id.split_once(' ')
 }
 
+/// The package `property`'s binary id names: its class's first word.
+fn package_of(property: &Property) -> &str {
+    let binary = property.class.split(' ').next().unwrap_or_default();
+    target(binary).0
+}
+
 /// `-p` for each package of `tests`, each a binary id and a test's path, then cargo's flag for
 /// each binary's target, each once.
 fn selected(tests: &[(&str, &str)]) -> Vec<String> {
@@ -169,9 +178,32 @@ impl Host for Cargo {
     /// Whether `property` is one of the members' the CLI runs, by the package its binary id
     /// names.
     fn owns(&self, property: &Property) -> bool {
-        let binary = property.class.split(' ').next().unwrap_or_default();
-        let (package, _) = target(binary);
+        let package = package_of(property);
         self.members().iter().any(|member| member.name == package)
+    }
+
+    /// Whether `property` has a test's path, which cargo and nextest choose a test by.
+    fn alone(&self, property: &Property) -> bool {
+        tested(property).is_some()
+    }
+
+    /// The directory of the package its binary id names, which cargo runs its tests in; the
+    /// module's when the workspace has no such member.
+    fn home(&self, module: &Module, property: &Property) -> PathBuf {
+        let package = package_of(property);
+        self.workspace
+            .packages
+            .iter()
+            .find(|member| member.name == package)
+            .map_or_else(|| module.dir.clone(), |member| member.dir.clone())
+    }
+
+    /// The directories of the members in scope, as cargo runs each one's tests in its own.
+    fn homes(&self) -> Vec<PathBuf> {
+        self.members()
+            .iter()
+            .map(|member| member.dir.clone())
+            .collect()
     }
 
     /// The members' test binaries built and said as JSON, their diagnostics written for a
@@ -187,6 +219,21 @@ impl Host for Cargo {
         args.extend(self.selection());
         args.extend(cargos.cloned());
         Some(self.invocation(args))
+    }
+
+    /// The test binaries of the properties `chosen` alone, built and not run: `-p` and the target
+    /// of each, or the members in scope for a property no test's path names.
+    fn compile(&self, chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        let tests: Vec<(&str, &str)> = chosen
+            .iter()
+            .filter_map(|(_, property)| tested(property))
+            .collect();
+        let selection = if tests.is_empty() {
+            self.selection()
+        } else {
+            selected(&tests)
+        };
+        Some(self.invocation([words(&["test", "--no-run"]), selection].concat()))
     }
 
     /// The binary ids of the test binaries cargo said it built.

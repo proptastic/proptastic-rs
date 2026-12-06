@@ -399,7 +399,7 @@
           "description": "The project's directory, absolute."
         },
         "host": {
-          "enum": ["gradle", "maven"],
+          "enum": ["gradle", "maven", "cargo", "nextest"],
           "description": "The build tool whose test runner runs the properties, as the edition's `hosts` binding (E19) names it. Within v1 a host may be added."
         },
         "command": {

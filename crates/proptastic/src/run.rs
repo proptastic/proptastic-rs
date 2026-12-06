@@ -41,6 +41,7 @@ use crate::source::{SplitMix64, mixed};
 use crate::source_form::written::writing;
 use crate::spans::Label;
 use crate::statistics::Labels;
+use crate::statistics::sizes::Sizes;
 use crate::steps::Played;
 use crate::targeting::Targeting;
 use crate::{Domain, Source};
@@ -143,6 +144,8 @@ pub(crate) struct Run {
     pub width: usize,
     /// What the counted tries marked with `classify` and `require`, and the shares asked.
     labels: RefCell<Labels>,
+    /// How big the sized values the counted tries drew came out (decision 100).
+    sizes: RefCell<Sizes>,
     /// The health checks `.allow(…)` says are fine, each with why.
     allowed: Vec<(&'static str, String)>,
     /// Whether a pass prints what `classify` counted: `PROPTASTIC_STATISTICS`.
@@ -196,6 +199,7 @@ impl Run {
             shrink: settings.shrink,
             width: settings.width,
             labels: RefCell::default(),
+            sizes: RefCell::default(),
             allowed: Vec::new(),
             statistics: settings.statistics,
             certainty: settings.certainty,
@@ -730,7 +734,7 @@ impl Run {
             profile: profile(self.profile),
             budget: None,
             statistics: self.labels.borrow().recorded(),
-            sizes: None,
+            sizes: self.sizes.borrow().recorded(),
             targets: tries.targeting.scores(),
             duration_ms: self.milliseconds(),
             how_sure: (random > 0).then(|| how_sure(random, self.unit())),
@@ -788,6 +792,7 @@ impl Run {
             fails_for_any: Some(shown.fails_for_any().to_vec()),
             rerun: self.rerun_line(found.seed),
             statistics: Some(self.labels.borrow().recorded()),
+            sizes: self.sizes.borrow().recorded(),
             duration_ms: Some(self.milliseconds()),
             ..self.failing(&found.failure, shown, rendered)
         }))

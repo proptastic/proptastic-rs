@@ -300,6 +300,29 @@ fn the_saved_counterexample_runs_first_then_goes_once_it_passes() {
     assert_eq!(saved(&dir), None);
 }
 
+/// The tries the manifest's line for this test's property says.
+fn manifest_tries(dir: &Path) -> u64 {
+    let manifest = manifest::read(&dir.join("out")).unwrap().unwrap();
+    manifest.property(&id()).unwrap().tries
+}
+
+#[test]
+fn a_saved_counterexample_failing_again_still_writes_the_manifest_line() {
+    let below_3 = |digit: u64| assert!(digit < 3, "digit {digit}");
+    let dir = scratch();
+    let tried = |tries| {
+        let property = for_all(Digits).seed(1).tries(tries);
+        property.run(settings(&dir, &[]), below_3)
+    };
+    assert!(tried(5).is_err());
+    let again = tried(9).unwrap_err();
+    assert!(
+        again.contains("failed on its saved counterexample"),
+        "{again}"
+    );
+    assert_eq!(manifest_tries(&dir), 9);
+}
+
 #[test]
 fn with_replay_off_nothing_is_replayed_or_saved_but_the_id_is_said() {
     let dir = scratch();

@@ -12,7 +12,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
 | `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven, cargo and nextest |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
-| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
+| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
@@ -55,8 +55,8 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by `run` alone so far, the other commands saying so (`edition-not-released`); Swift's waits
-  for its edition;
+  is, by `run`, `explain`, `corpus` and `example` so far, `fuzz` saying so
+  (`edition-not-released`); Swift's waits for its edition;
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -66,23 +66,33 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
   that started since the CLI started the build, never from the build's output: `summary.rs`'s
   summary, or the events a line each under `agent` and `jsonl`. A Rust property is named by its id,
-  its test's path, the name its failure prints or its function's.
+  its test's path, the name its failure prints or its function's; `--at` reads a Rust path from
+  where it's typed, as the manifest's are from the workspace's root, and a command the CLI offers
+  names a property by its id when its header is another's too (`select::name_in`).
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
   followed model from the event's `outcomes`. It runs the property alone only when there's no last
-  run of it, and exits 0 whatever it finds.
+  run of it and the host can run it alone, and exits 0 whatever it finds. A Rust card shows the
+  `for_all` line from its path in the workspace, and the test binary that runs it.
 - `example.rs` keeps a counterexample as an `.example(…)` when a person says so: bare, what's
   waiting; with an id, the pin line from the failure's event, put in by `proptastic-pin`, then the
   property alone with `--replay`, the line taken out again when the build fails before it runs
   (`pin-not-compiling`); `--propose` into `.proptastic/proposals.yaml` with all it takes to pin
   after a clean, `--accept`, `--remove` and `--prune`. With `CI` set it pins nothing
-  (`ci-refused`).
+  (`ci-refused`). On cargo, the chain is `for_all(…)`'s, in the file the manifest names from the
+  workspace's root, refused inside a macro or outside the test function (`proptastic_pin::rust`,
+  which reads the file up to the call for the brackets open there), and the property's own test
+  binary is compiled first, `cargo test --no-run`, so a line that doesn't compile is told from a
+  property that fails.
 - `corpus.rs` shows each property's inputs kept, the stale ones and the orphans with their likely
   cause; `--merge` copies another corpus's entries in by name; `--prune` drops the orphans, runs
   the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
   those that still decode and drops the rest, keeps a minimal cover from mutastic's record
-  (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries.
+  (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries. A property's corpus is
+  where its tests run, the host's `home` for it: its module's directory, or on cargo its package's,
+  and the roots read are the host's `homes`, so a package with no property left still shows its
+  orphans.
 - `fuzz.rs` searches for as long as it's given. `fuzz/guided.rs` asks the host for the test
   task's JVM and class path (`proptastic-hosts`' `runtime`: a Gradle init script, or Maven's
   dependency plugin), finds `proptastic-fuzz` and `proptastic-agent` at the project's proptastic
@@ -152,6 +162,10 @@ rev here.
 - `statistics`: `classify` and `require`, which mark the try that's running through a
   thread-local, and the labels a run counted, in the order first used, as the `classify` table
   prints them under a failure, or on a pass with `PROPTASTIC_STATISTICS` (decision 23).
+  `statistics::sizes` is how big the counted tries' sized values came out (decision 100): each
+  collection and string says its size to the `Source` as it's drawn, under the property's draw it
+  belongs to, and the run keeps the 50th, 90th and 99th percentiles of each draw's, and of each kind
+  inside it, for the `sizes` table under the `classify` one and the events.
 - `coverage`: the sequential test a `require` label is judged by (decision 107): nine tenths of
   the share asked as the line, Chernoff and Hoeffding's bound at each of at most 7 looks, so a
   label is too rare, enough, or, at 64 times the tries, incomplete.
@@ -253,7 +267,9 @@ rev here.
   (E15), never `serde_json`'s: whole numbers as their digits, at any size, and a set marked by
   `json::set` or `Set` compared as one. `following` counts each outcome, and after the tries
   fails an outcome that never came up, with the seed (decision 77), before a pass says what it
-  followed and its event names the model.
+  followed and its event names the model. `tests/lean.rs` builds `tests/lean`, a Lake project, with
+  a real `lake build` and follows its program by path and by name; CI's Lean job installs Lean
+  and sets `PROPTASTIC_TEST_LEAN=required`, so there it never skips.
 - `tla` and `models`: following a TLA+ spec (decisions 34, 36 and 37) and building the models
   before the tests (E31, D10). `property::stateful`'s `.follows(spec(…))` runs the steps with a
   `steps::Watch` that `tla` makes: it reads TLC's graph (`tla::graph`), its values as data

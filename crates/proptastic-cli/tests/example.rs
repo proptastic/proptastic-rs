@@ -331,6 +331,31 @@ fn a_counterexample_whose_event_is_gone_has_no_pin_line() {
         "{}",
         stderr(&pinned)
     );
+    let proposed = proptastic(&dir, &["example", ID, "--propose", "--reason=r"], &[]);
+    assert_eq!(proposed.status.code(), Some(1));
+    assert!(
+        stderr(&proposed).contains("has no pin line to insert"),
+        "{}",
+        stderr(&proposed)
+    );
+    assert_eq!(proposals(&dir), None);
+}
+
+#[test]
+fn a_proposal_whose_property_has_gone_is_refused_with_the_line_to_paste() {
+    let dir = project("gone");
+    proptastic(&dir, &["example", ID, "--propose", "--reason=r"], &[]);
+    let yaml = proposals(&dir).unwrap();
+    let gone = yaml.replace("novemberHas30Days()", "novemberHas31Days()");
+    assert_ne!(gone, yaml);
+    std::fs::write(dir.join(".proptastic/proposals.yaml"), gone).unwrap();
+    let accepted = proptastic(&dir, &["example", ID, "--accept"], &[]);
+    assert_eq!(accepted.status.code(), Some(1));
+    assert!(
+        stderr(&accepted).contains("which the manifests no longer have"),
+        "{}",
+        stderr(&accepted)
+    );
 }
 
 #[test]

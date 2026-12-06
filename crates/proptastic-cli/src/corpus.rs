@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use proptastic_files::corpus::{self, Entry, Kept};
-use proptastic_hosts::Module;
+use proptastic_hosts::Host;
 use proptastic_hosts::process::{self, Output, Variable};
 use tastic_output::{glyphs, paint};
 
@@ -53,7 +53,7 @@ pub fn corpus(asked: &Asked<'_>) -> Result<Answer, Failure> {
         )));
     }
     let host = run::host(asked.project, asked.environment, false)?;
-    let known = run::known(&host.registered())?;
+    let known = run::owned(host.as_ref(), run::known(&host.registered())?);
     if known.is_empty() {
         return Ok(done(format!(
             "proptastic knows no property here yet, so it can't tell whose inputs are whose: a \
@@ -63,14 +63,14 @@ pub fn corpus(asked: &Asked<'_>) -> Result<Answer, Failure> {
     }
     let only = asked.line.values("only");
     let chosen = select::chosen(&known, &only, &[], asked.args)?;
-    let mut held = Held::read(&known, &chosen, asked.environment)?;
+    let mut held = Held::read(&known, &chosen, host.as_ref(), asked.environment)?;
     if let Some(dir) = asked.line.value("merge") {
         return merge(dir, &held, asked);
     }
     if asked.line.flag("prune") {
         return prune(&mut held, &chosen, asked);
     }
-    Ok(done(shown(&held, asked)))
+    Ok(done(shown(&held, &known, asked)))
 }
 
 fn done(stdout: String) -> Answer {
@@ -95,9 +95,10 @@ impl<'a> Held<'a> {
     fn read(
         known: &'a [Known],
         chosen: &[&'a Known],
+        host: &dyn Host,
         environment: &Environment,
     ) -> Result<Held<'a>, Failure> {
-        let roots: Vec<PathBuf> = roots(known, environment);
+        let roots: Vec<PathBuf> = roots(&host.homes(), environment);
         let mut kept = Vec::new();
         let mut orphans = Vec::new();
         let mut read = Vec::new();
@@ -106,7 +107,7 @@ impl<'a> Held<'a> {
             read.extend(dirs.into_iter().map(|dir| (root.clone(), dir)));
         }
         for (root, dir) in read {
-            let owner = owner(known, &root, &dir.dir, environment);
+            let owner = owner(known, &root, &dir.dir, host, environment);
             let wanted = owner.filter(|owner| chosen.iter().any(|c| std::ptr::eq(*c, *owner)));
             match (owner, wanted) {
                 (None, _) => orphans.push(dir),
@@ -116,7 +117,7 @@ impl<'a> Held<'a> {
         }
         for known in chosen {
             if !kept.iter().any(|(had, _, _)| std::ptr::eq(*had, *known)) {
-                let root = root_of(&known.0, environment);
+                let root = root_of(&host.home(&known.0, &known.1), environment);
                 let dir = corpus::dir(&root, &known.1.key);
                 kept.push((*known, root, empty(dir)));
             }
@@ -134,10 +135,12 @@ fn owner<'a>(
     known: &'a [Known],
     root: &Path,
     dir: &Path,
+    host: &dyn Host,
     environment: &Environment,
 ) -> Option<&'a Known> {
     known.iter().find(|(module, property)| {
-        root_of(module, environment) == root && corpus::dir(root, &property.key) == dir
+        root_of(&host.home(module, property), environment) == root
+            && corpus::dir(root, &property.key) == dir
     })
 }
 
@@ -149,20 +152,20 @@ fn empty(dir: PathBuf) -> Kept {
     }
 }
 
-/// The corpus root of `module`: `PROPTASTIC_CORPUS`, from the module's directory when it's
-/// relative, else `.proptastic/corpus` in it.
-fn root_of(module: &Module, environment: &Environment) -> PathBuf {
+/// The corpus root of the tests that run in `home`: `PROPTASTIC_CORPUS`, from `home` when it's
+/// relative, as the library reads it there, else `.proptastic/corpus` in it.
+pub(crate) fn root_of(home: &Path, environment: &Environment) -> PathBuf {
     match environment.get("PROPTASTIC_CORPUS") {
-        Some(root) => module.dir.join(root),
-        None => module.dir.join(corpus::DIR),
+        Some(root) => home.join(root),
+        None => home.join(corpus::DIR),
     }
 }
 
-/// Every corpus root the modules have, once each.
-fn roots(known: &[Known], environment: &Environment) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = known
+/// Every corpus root the directories the tests run in have, once each.
+fn roots(homes: &[PathBuf], environment: &Environment) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = homes
         .iter()
-        .map(|(module, _)| root_of(module, environment))
+        .map(|home| root_of(home, environment))
         .collect();
     roots.sort();
     roots.dedup();
@@ -186,15 +189,16 @@ fn stale(entries: &[Entry], domains: &str) -> usize {
         .count()
 }
 
-/// The corpus, shown: each property's inputs, then the orphans with their cause, then the facts.
-fn shown(held: &Held<'_>, asked: &Asked<'_>) -> String {
+/// The corpus, shown: each property's inputs, by the name it has among `known`, then the orphans
+/// with their cause, then the facts.
+fn shown(held: &Held<'_>, known: &[Known], asked: &Asked<'_>) -> String {
     let color = asked.color;
     let mut out = heading(" Inputs kept ", color);
     let mut rows: Vec<(String, String)> = held
         .kept
         .iter()
-        .map(|(known, _, kept)| {
-            let stale = stale(&kept.entries, &known.1.domains);
+        .map(|(property, _, kept)| {
+            let stale = stale(&kept.entries, &property.1.domains);
             let mut said = if kept.entries.is_empty() {
                 "none".to_string()
             } else {
@@ -203,7 +207,7 @@ fn shown(held: &Held<'_>, asked: &Asked<'_>) -> String {
             if stale > 0 {
                 said.push_str(&format!(" · {} stale", thousands(stale as u64)));
             }
-            (select::header(&known.1), said)
+            (select::name_in(known, &property.1), said)
         })
         .collect();
     rows.sort();
@@ -539,14 +543,20 @@ fn rekeyed(held: &mut Held<'_>, chosen: &[&Known], asked: &Asked<'_>) -> Result<
     ))
 }
 
-/// Runs the properties `staled` once, replaying only, with `PROPTASTIC_CORPUS_REKEY=true`.
+/// Runs the properties `staled` once, replaying only, with `PROPTASTIC_CORPUS_REKEY=true`: each
+/// alone, or every test when the host can't run one alone, as a Rust property named by its
+/// `.id(…)` alone.
 fn rekeying(staled: &[&Known], asked: &Asked<'_>) -> Result<(), Failure> {
     let host = run::host(asked.project, asked.environment, true)?;
     let pairs: Vec<_> = staled
         .iter()
         .map(|(module, property)| (module, property))
         .collect();
-    let invocation = host.only(&pairs, &[], &[]);
+    let invocation = if staled.iter().all(|(_, property)| host.alone(property)) {
+        host.only(&pairs, &[], &[])
+    } else {
+        host.everything(&[])
+    };
     let ran = invocation.shown(&asked.environment.cwd);
     {
         use std::io::Write as _;

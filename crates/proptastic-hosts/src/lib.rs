@@ -60,6 +60,12 @@ pub trait Host {
     fn build(&self, _build: &[String]) -> Option<Invocation> {
         None
     }
+    /// The command that compiles only the tests of the properties `chosen`, without running them,
+    /// so a pinned line that doesn't compile is told from a property that failed; `None` where
+    /// running them compiles them.
+    fn compile(&self, _chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        None
+    }
     /// What the build's stdout, `said`, says it built, as [`Host::runs`] reads it.
     fn built(&self, _said: &str) -> Vec<String> {
         Vec::new()
@@ -67,6 +73,23 @@ pub trait Host {
     /// Whether `property` can run, of what was `built`.
     fn runs(&self, _property: &Property, _built: &[String]) -> bool {
         true
+    }
+    /// Whether `property` can run alone, by [`Host::only`]: each can, but one the host has no
+    /// name for.
+    fn alone(&self, _property: &Property) -> bool {
+        true
+    }
+    /// The directory `property`'s test runs in, where a path it's given that isn't whole is
+    /// read from, as its corpus's is: its module's.
+    fn home(&self, module: &Module, _property: &Property) -> PathBuf {
+        module.dir.clone()
+    }
+    /// The directories the tests run in, each once: each registered module's.
+    fn homes(&self) -> Vec<PathBuf> {
+        self.registered()
+            .into_iter()
+            .map(|module| module.dir)
+            .collect()
     }
     /// What `module`'s test task `task` (its default without one) runs its tests on, its classes
     /// compiled: the JVM, `fallback` when the build doesn't say one, and the class path. Why not,
