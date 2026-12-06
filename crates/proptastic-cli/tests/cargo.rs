@@ -762,7 +762,7 @@ fn saved_id(dir: &Path) -> String {
     id.unwrap().to_string()
 }
 
-/// The bank's fee property, its chain on two lines, so a pin has a line to go before.
+/// The bank's fee property, its chain on two lines, as a person might break it.
 fn chain_on_two_lines(dir: &Path) -> PathBuf {
     let lib = dir.join("bank/src/lib.rs");
     let text = std::fs::read_to_string(&lib).unwrap().replace(
@@ -774,52 +774,141 @@ fn chain_on_two_lines(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn example_pins_a_counterexample_in_rust_source_and_takes_it_out() {
+fn example_breaks_a_one_line_chain_to_pin_a_counterexample_and_takes_it_out() {
     let _held = afresh();
     let dir = copied("example-pinned");
     let broken = [("BANK_BROKEN", "1")];
     answered(&proptastic(&dir, &["run", "--format=concise"], &broken), 1);
     let id = saved_id(&dir);
+    let lib = dir.join("bank/src/lib.rs");
+    let one_line = std::fs::read_to_string(&lib).unwrap();
 
-    let one_line = proptastic(&dir, &["example", &id], &[]);
-    answered(&one_line, 1);
-    assert_eq!(
-        text(&one_line.stderr),
-        format!(
-            "proptastic: {id} wasn't pinned, as in bank/src/lib.rs:18, its chain doesn't go on to \
-             a line of its own after for_all(…): proptastic changed nothing. Paste this line into \
-             the chain of tests::a_fee_is_never_more_than_the_amount yourself:\n  \
-             .example(0_i64).via(\"proptastic: {id}\")\n"
-        )
-    );
-
-    let lib = chain_on_two_lines(&dir);
-    let before = std::fs::read_to_string(&lib).unwrap();
     let pinned = answered(&proptastic(&dir, &["example", &id], &[]), 0);
-    let line = format!("            .example(0_i64).via(\"proptastic: {id}\")\n");
-    let after = std::fs::read_to_string(&lib).unwrap();
+    let chain = one_line.replace(
+        "for_all(0..1_000_000_i64).check(",
+        "for_all(0..1_000_000_i64)\n            .check(",
+    );
+    let pin = format!("            .example(0_i64)\n            .via(\"proptastic: {id}\")\n");
     assert_eq!(
-        after,
-        before.replace(
+        std::fs::read_to_string(&lib).unwrap(),
+        chain.replace(
             "            .check(|amount|",
-            &format!("{line}            .check(|amount|")
+            &format!("{pin}            .check(|amount|")
         )
     );
     assert_eq!(
         pinned,
         format!(
             "pinned {id} in bank/src/lib.rs:19, tests::a_fee_is_never_more_than_the_amount:\n  \
-             .example(0_i64).via(\"proptastic: {id}\")\nand cargo test --no-fail-fast -p bank \
-             --lib -- --exact tests::a_fee_is_never_more_than_the_amount passes with it: the fix \
-             is in, and it stays checked first every run.\n\nTo take it out again:\n  proptastic \
-             example {id} --remove\n"
+             .example(0_i64)\n  .via(\"proptastic: {id}\")\nand cargo test --no-fail-fast -p \
+             bank --lib -- --exact tests::a_fee_is_never_more_than_the_amount passes with it: the \
+             fix is in, and it stays checked first every run.\n\nTo take it out again:\n  \
+             proptastic example {id} --remove\n"
         )
     );
     let left = answered(&proptastic(&dir, &["example"], &[]), 0);
     holds(&left, "nothing is waiting");
 
-    answered(&proptastic(&dir, &["example", &id, "--remove"], &[]), 0);
-    assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+    let removed = answered(&proptastic(&dir, &["example", &id, "--remove"], &[]), 0);
+    assert_eq!(
+        removed,
+        format!(
+            "took out the line pinning {id}, bank/src/lib.rs:19:\n  .example(0_i64)\n  \
+             .via(\"proptastic: {id}\")\nTo put it back, paste it into the chain again.\n"
+        )
+    );
+    assert_eq!(std::fs::read_to_string(&lib).unwrap(), chain);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A copy of the fixture with a file of `pins/`, `test`, among the bank's tests, run once so its
+/// property fails and has a counterexample saved: the counterexample's id, as `example` lists it
+/// by `property`'s name.
+fn pin_saved(name: &str, test: &str, property: &str) -> (PathBuf, String) {
+    let dir = copied(name);
+    let pins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pins");
+    let file = format!("{test}.rs");
+    std::fs::copy(pins.join(&file), dir.join("bank/tests").join(&file)).unwrap();
+    answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 1);
+    let listed = answered(&proptastic(&dir, &["example"], &[]), 0);
+    let line = listed
+        .lines()
+        .find(|line| line.contains(&format!("  {property}")));
+    let line = line.unwrap_or_else(|| panic!("{property} in {listed}"));
+    let id = line.split_whitespace().next().unwrap().to_string();
+    (dir, id)
+}
+
+/// `cargo fmt` on the workspace at `dir`, by the cargo running these tests.
+fn cargo_fmt(dir: &Path) {
+    let cargo = std::env::var_os("CARGO").unwrap();
+    let formatted = Command::new(cargo)
+        .arg("fmt")
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    answered(&formatted, 0);
+}
+
+#[test]
+fn example_lays_a_wide_pin_out_as_rustfmt_and_finds_it_after_cargo_fmt() {
+    let _held = afresh();
+    let (dir, id) = pin_saved("example-wide", "wide", "a_dozen_amounts_are_never_all_paid");
+    let id = id.as_str();
+    let wide = dir.join("bank/tests/wide.rs");
+    let pinned = answered(&proptastic(&dir, &["example", id], &[]), 0);
+    let zeros = ["0_i64,"; 12].join(" ");
+    let pin = format!(
+        "        .example(vec![\n            {zeros}\n        ])\n        .via(\"proptastic: {id}\")\n"
+    );
+    let laid_out = std::fs::read_to_string(&wide).unwrap();
+    let chain = "    for_all(lists(0..1_000_000_i64).of_size(at_least(12)))\n";
+    let check = "        .check(|amounts| {\n            assert!(";
+    holds(&laid_out, &format!("{chain}{pin}{check}"));
+    holds(
+        &pinned,
+        &format!("  .example(vec![\n      {zeros}\n  ])\n  .via("),
+    );
+
+    cargo_fmt(&dir);
+    assert_eq!(std::fs::read_to_string(&wide).unwrap(), laid_out);
+    std::fs::write(dir.join("rustfmt.toml"), "max_width = 80\n").unwrap();
+    cargo_fmt(&dir);
+    let reflowed = std::fs::read_to_string(&wide).unwrap();
+    assert_ne!(reflowed, laid_out);
+    answered(&proptastic(&dir, &["example", id, "--remove"], &[]), 0);
+    let removed = std::fs::read_to_string(&wide).unwrap();
+    assert!(!removed.contains(".example("), "{removed}");
+    assert!(!removed.contains(id), "{removed}");
+    holds(&removed, ".check(|amounts| {");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn example_pins_steps_on_threads_by_proptastics_paths_with_no_use() {
+    let _held = afresh();
+    let (dir, id) = pin_saved("example-threads", "threads", "withdrawals_never_overdraw");
+    let threads = dir.join("bank/tests/threads.rs");
+    let before = std::fs::read_to_string(&threads).unwrap();
+    assert!(!before.contains("use proptastic::{first"), "{before}");
+    let pinned = answered(&proptastic(&dir, &["example", &id], &[]), 0);
+    let after = std::fs::read_to_string(&threads).unwrap();
+    for function in [
+        "first([",
+        "thread([",
+        "step(\"open\"",
+        "handle(\"account\", 1)",
+    ] {
+        holds(&after, &format!("proptastic::{function}"));
+    }
+    holds(
+        &after,
+        "    for_all(steps)\n        .threads(2)\n        .example([\n            \
+         proptastic::first([",
+    );
+    holds(&pinned, &format!("pinned {id}"));
+    cargo_fmt(&dir);
+    assert_eq!(std::fs::read_to_string(&threads).unwrap(), after);
     std::fs::remove_dir_all(dir).ok();
 }
 

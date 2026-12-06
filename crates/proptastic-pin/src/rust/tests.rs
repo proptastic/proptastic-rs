@@ -1,5 +1,4 @@
 use super::*;
-use crate::{find, remove};
 
 const TELLER: &str = "fn receipt(amount: i64) -> String {
     format!(\"paid {amount}\")
@@ -30,15 +29,13 @@ fn a_pin_goes_after_the_for_all_line_indented_as_the_chain() {
     )
     .unwrap();
     assert_eq!(pinned.line, 12);
-    assert_eq!(
-        pinned.inserted,
-        "            .example(5_i64).via(\"proptastic: c4f1a2b9e\")"
-    );
+    let lines = "            .example(5_i64)\n            .via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(pinned.inserted, lines);
     assert_eq!(
         pinned.text,
         TELLER.replace(
             "            .check(",
-            "            .example(5_i64).via(\"proptastic: c4f1a2b9e\")\n            .check("
+            &format!("{lines}\n            .check(")
         )
     );
     let (back, found) = remove(&pinned.text, ID).unwrap();
@@ -285,9 +282,9 @@ fn a_line_with_no_for_all_or_past_the_end_is_said_as_in_java() {
         insert(TELLER, 99, ".example(1)", ID, "a_receipt_shows_the_amount"),
         Err(Refused::NoForAll(None))
     );
-    let one = "fn holds() {\n    for_all(0..9).check(|x| ());\n}\n";
+    let alone = "fn holds() {\n    for_all(0..9);\n}\n";
     assert_eq!(
-        insert(one, 2, ".example(1)", ID, "holds"),
+        insert(alone, 2, ".example(1)", ID, "holds"),
         Err(Refused::OneLine)
     );
     let spans = "fn holds() {\n    for_all((0..9,\n        0..9))\n        .check(|x| ());\n}\n";

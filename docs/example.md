@@ -95,22 +95,29 @@ proptastic: CI is set, and CI doesn't edit source, so c890c8808 wasn't pinned: p
 
 ## On a Rust project
 
-On a Cargo workspace, the chain starts with `for_all(…)`, and the pin goes on a line of its own
+On a Cargo workspace, the chain starts with `for_all(…)`, and the pin goes on lines of its own
 after it, or after the chain's last `.example(…)`, in the file the manifest names from the
-workspace's root:
+workspace's root. Rust's code is rustfmt's, so the pin goes in as rustfmt would have it: a chain
+rustfmt kept on one line, `for_all(…).check(…)`, is broken before the pin, each call on a line of
+its own, and the pin is laid out as rustfmt lays a call, `.via(…)` on a line of its own:
 
 ```rust
 #[test]
 fn a_fee_is_never_more_than_the_amount() {
     for_all(0..1_000_000_i64)
-        .example(0_i64).via("proptastic: cf8318a86")
+        .example(0_i64)
+        .via("proptastic: cf8318a86")
         .check(|amount| assert!(fee(amount) <= amount));
 }
 ```
 
-A chain on one line, `for_all(…).check(…)`, a `for_all(…)` across lines, a chain inside a macro,
-and one built outside the test function, in a helper every property calling it shares, are
-refused with the line to paste. cargo compiles the property's own test binary first, `cargo test
---no-run -p bank --lib`, and a line that doesn't compile is taken out again, with the compiler's
-last lines; then the property runs alone, as on Java. `tests/cargo.rs` holds the command to this
-on a real workspace.
+So `cargo fmt` leaves the pin be, and `--remove` finds it by its `.via(…)` and its code, not its
+layout, wherever `cargo fmt` has moved it since. A pin of steps writes proptastic's own functions
+by their path, `proptastic::step(…)`, `proptastic::thread([…])`, `proptastic::first([…])` and
+`proptastic::handle(…)`, so it compiles in a test that doesn't `use` them.
+
+A `for_all(…)` across lines, a chain inside a macro, and one built outside the test function, in
+a helper every property calling it shares, are refused with the line to paste. cargo compiles the
+property's own test binary first, `cargo test --no-run -p bank --lib`, and a line that doesn't
+compile is taken out again, with the compiler's last lines; then the property runs alone, as on
+Java. `tests/cargo.rs` holds the command to this on a real workspace.

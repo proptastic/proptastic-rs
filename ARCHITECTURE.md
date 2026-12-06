@@ -82,9 +82,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   after a clean, `--accept`, `--remove` and `--prune`. With `CI` set it pins nothing
   (`ci-refused`). On cargo, the chain is `for_all(…)`'s, in the file the manifest names from the
   workspace's root, refused inside a macro or outside the test function (`proptastic_pin::rust`,
-  which reads the file up to the call for the brackets open there), and the property's own test
-  binary is compiled first, `cargo test --no-run`, so a line that doesn't compile is told from a
-  property that fails.
+  which reads the file up to the call for the brackets open there), the pin laid out as rustfmt
+  lays it, a one-line chain broken to take it, and found again by its tokens; and the property's
+  own test binary is compiled first, `cargo test --no-run`, so a line that doesn't compile is told
+  from a property that fails.
 - `corpus.rs` shows each property's inputs kept, the stale ones and the orphans with their likely
   cause; `--merge` copies another corpus's entries in by name; `--prune` drops the orphans, runs
   the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
