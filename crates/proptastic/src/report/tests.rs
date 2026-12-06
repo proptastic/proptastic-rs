@@ -301,4 +301,17 @@ fn a_property_s_domain_seen_through_its_showing_draws_as_it_does() {
     assert!(both.several());
     assert_eq!(both.draws(), 2);
     assert_eq!(both.showing(&(true, false)).values().len(), 2);
+    let kept = crate::Domain::filter(pairs, |_| true);
+    assert_eq!(Shown::written(&kept, &(true, false)).values().len(), 1);
+}
+
+/// A tuple struct whose source doesn't name its fields.
+#[derive(Debug, crate::SourceForm)]
+struct Point(i64, i64);
+
+#[test]
+fn a_value_its_domain_writes_names_the_types_whose_source_doesn_t_name_their_fields() {
+    let points = crate::domain(|source| Point(source.draw(crate::integers()), 0));
+    let shown = Shown::written(&points, &Point(1, 0));
+    assert_eq!(shown.note(), "Point(i64, i64)");
 }

@@ -13,7 +13,7 @@ use crate::{
 struct Cents(u64);
 
 /// A tuple struct whose source doesn't name its fields.
-#[derive(Debug, Clone, PartialEq, SourceForm)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SourceForm)]
 struct Point(i64, i64);
 
 fn cents() -> impl Writes<Cents> + Clone {
@@ -105,6 +105,10 @@ fn a_map_is_written_through_its_keys_and_values_domains_in_a_stable_order() {
         "HashMap::from([(2_u8, Cents::of(4)), (10_u8, Cents::of(3))])",
     );
     assert_eq!(written(&prices, &map), said);
+    let many: HashMap<u8, Cents> = (0..20).map(|key| (key, Cents(u64::from(key)))).collect();
+    let keys: Vec<String> = (0..20).map(|key| format!("{key}: Cents({key})")).collect();
+    let in_order = format!("{{{}}}", keys.join(", "));
+    assert_eq!(written(&prices, &many).0, in_order);
     let unwritable = maps(
         integers::<u8>(),
         integers::<u8>().written_as(|_| -> String { panic!("no") }),
@@ -155,6 +159,13 @@ fn a_type_whose_source_doesn_t_name_its_fields_is_named_through_every_part() {
     assert_eq!(unnamed(&tuple, &(Point(1, 2), 3)), shape);
     let by_key = maps(integers::<u8>(), points());
     assert_eq!(unnamed(&by_key, &HashMap::from([(1, Point(1, 2))])), shape);
+    let spread = sets(points());
+    assert_eq!(unnamed(&spread, &HashSet::from([Point(1, 2)])), shape);
+    let by_point = maps(points(), integers::<u8>());
+    assert_eq!(
+        unnamed(&by_point, &HashMap::from([(Point(1, 2), 3)])),
+        shape
+    );
     let flagged = sets(booleans());
     assert!(unnamed(&flagged, &HashSet::from([true])).is_empty());
     let made = integers::<i64>().map(|n| Point(n, n));
