@@ -76,10 +76,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("unreachable", "models, RL17 (E15)"),
     ("urls", "the `internet` module, not yet in a slice"),
     ("uuids", "the value types, PD7 (E24)"),
-    (
-        "written_as",
-        "a pin for a type of one's own, not yet in a slice",
-    ),
     ("zones", "the value types, PD7 (E24)"),
 ];
 

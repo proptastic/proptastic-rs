@@ -238,7 +238,51 @@ impl<T, D> Property<T, D> {
 // A domain will say its own shape, `integers(0..=9)`, once each can describe itself: its type
 // names the domains and their element types, not yet their bounds.
 fn shape<D>() -> String {
-    std::any::type_name::<D>().to_string()
+    unwritten(std::any::type_name::<D>())
+}
+
+/// `name` with each `WrittenAs<D, F>` in it read as its `D`: saying how to write a domain's values
+/// changes neither what it draws nor its shape, so no corpus entry goes stale (decision 95).
+fn unwritten(name: &str) -> String {
+    const WRITTEN: &str = "WrittenAs<";
+    let mut name = name.to_string();
+    while let Some(at) = name.find(WRITTEN) {
+        let open = at + WRITTEN.len();
+        let Some((first, close)) = first_argument(&name[open..]) else {
+            break;
+        };
+        let path = name[..at]
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+            .map_or(0, |before| before + 1);
+        name = format!(
+            "{}{}{}",
+            &name[..path],
+            &name[open..open + first],
+            &name[open + close..]
+        );
+    }
+    name
+}
+
+/// In `arguments`, a type's generic arguments after its `<`: where the first ends, and where the
+/// `>` that closes them ends; none when nothing closes them.
+fn first_argument(arguments: &str) -> Option<(usize, usize)> {
+    let mut depth = 0_usize;
+    let mut first = None;
+    let mut previous = ' ';
+    for (at, c) in arguments.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            // a function pointer's arrow, `fn(u8) -> u8`
+            '>' if previous == '-' => {}
+            '>' if depth == 0 => return Some((first.unwrap_or(at), at + 1)),
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 && first.is_none() => first = Some(at),
+            _ => {}
+        }
+        previous = c;
+    }
+    None
 }
 
 /// A property needs its tries' panics caught, which `panic = "abort"` can't do.

@@ -37,6 +37,7 @@ use crate::rerun;
 use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
+use crate::source_form::written::writing;
 use crate::spans::Label;
 use crate::statistics::Labels;
 use crate::steps::Played;
@@ -809,12 +810,15 @@ struct Tried<'a> {
 }
 
 /// The input `found` names, drawn again from its choices to show it, as the check took the value
-/// it was handed; shown as its choices if the domain won't draw it again.
+/// it was handed, writing it for the pin line; shown as its choices if the domain won't draw it
+/// again.
 fn redrawn<T: Shows>(domain: &impl Domain<T>, found: &Found) -> Shown {
-    match caught(|| Source::replay(&found.choices).draw(domain)) {
-        Ok(value) => value.showing(domain.several()),
-        Err(_) => Shown::undrawn(found.choices.text()),
-    }
+    writing(
+        || match caught(|| Source::replay(&found.choices).draw(domain)) {
+            Ok(value) => value.showing(domain.several()),
+            Err(_) => Shown::undrawn(found.choices.text()),
+        },
+    )
 }
 
 /// One try of `check` on what `source` draws from `domain`, its draw in the property's span.

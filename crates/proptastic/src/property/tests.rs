@@ -524,3 +524,40 @@ fn a_bad_seed_suggests_the_property_s_own_rerun_line() {
     let said = for_all(Numbers).reseeded(Refused::Said("proptastic: no".into()));
     assert_eq!(said, "proptastic: no");
 }
+
+#[test]
+fn a_written_domain_s_shape_is_its_domain_s() {
+    let plain = shape::<crate::domains::Integers<u8>>();
+    let written = |n: &u8| n.to_string();
+    let domain = crate::integers::<u8>().written_as(written);
+    assert_eq!(shape_of(&domain), plain);
+    let listed = crate::lists(crate::integers::<u8>().written_as(written));
+    assert_eq!(
+        shape_of(&listed),
+        shape_of(&crate::lists(crate::integers::<u8>()))
+    );
+    let twice = crate::integers::<u8>()
+        .written_as(written)
+        .written_as(written);
+    assert_eq!(shape_of(&twice), plain);
+}
+
+/// The shape of `domain`'s type.
+fn shape_of<D>(_domain: &D) -> String {
+    shape::<D>()
+}
+
+#[test]
+fn a_written_domain_s_other_arguments_are_dropped_however_they_nest() {
+    let name = "p::WrittenAs<p::Map<(u8, [u8; 2]), fn(u8) -> u8>, fn(&u8) -> String>";
+    assert_eq!(unwritten(name), "p::Map<(u8, [u8; 2]), fn(u8) -> u8>");
+    assert_eq!(
+        unwritten("Vec<p::WrittenAs<u8, F<(a, b)>>, q::WrittenAs<i8, G>>"),
+        "Vec<u8, i8>"
+    );
+    assert_eq!(unwritten("WrittenAs<u8>"), "u8");
+    assert_eq!(unwritten("p::WrittenAs<u8, F"), "p::WrittenAs<u8, F");
+    assert_eq!(unwritten("Lists<u8>"), "Lists<u8>");
+}
+
+mod written;
