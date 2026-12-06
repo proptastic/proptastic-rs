@@ -48,6 +48,9 @@ jobs:
         with:
           tool: just@1.59.0, cargo-llvm-cov@0.9.1, cargo-nextest@0.9.150
       - run: cargo --version
+      # TLC, pinned by its checksum, for the tests that follow a TLA+ spec and dump its graph:
+      # they skip where it isn't given, and here it is, so they never skip. Java is the runner's.
+      - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
       # The format, every lint, then the tests measured with every feature, failing below the
       # coverage floor. The tests of `run` on nextest skip where it isn't installed; here it is, so
       # they never skip.
@@ -64,9 +67,10 @@ jobs:
       - name: Package the library's crates
         run: sh .github/crates-publish.sh --dry-run
 
-  # The library's crates, `proptastic-files` they write through, and `proptastic-probes`, on the
-  # systems their users build on, with every feature. The probes' end-to-end test builds a crate with sanitizer
-  # coverage on stable and checks its counters move, so each system's linker is checked here.
+  # The library's crates, `proptastic-files` they write through, and `proptastic-probes`, with
+  # every feature, on the systems their users build on. The probes' end-to-end test builds a crate
+  # with sanitizer coverage on stable and checks its counters move, so each system's linker is
+  # checked here.
   library:
     name: Library on ${{ matrix.system }}
     strategy:

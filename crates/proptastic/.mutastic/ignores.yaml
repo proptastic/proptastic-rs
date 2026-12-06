@@ -272,3 +272,78 @@ ignores:
     code: 'proptastic_probes::take_compares()'
     reason: 'Caught by tests/searched.rs alone, which builds the fixture with sanitizer coverage and runs its test binary in a process of its own, where mutastic''s coverage can''t see it: in this crate''s own test binaries, built without coverage, the probes are empty whatever this returns.'
     kind: accepted-risk
+  - id: mb6b49e09
+    at: 'models::built, line 101'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let work = Work::new()?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: m2fb8fca6
+    at: 'models::Lake::built, line 332'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let work = Work::new()?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: m2ebd6b05
+    at: 'tla::tlc::run, line 34'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let work = Work::new()?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: mfdfc983f
+    at: 'tla::tlc::Work::new, line 136'
+    change: '`?` becomes `.unwrap()`'
+    code: '.map_err(|error| format!("couldn''t make {}: {error}", path.display()))?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: m4d9a174f
+    at: 'tla::tlc::printed, line 61'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let errors = file.try_clone().map_err(|error| error.to_string())?;'
+    reason: 'Cloning a file just created fails only when the process has run out of file handles, which no test can arrange on purpose.'
+  - id: m9490e775
+    at: 'tla::tlc::printed, line 76'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let output = std::fs::read_to_string(out).map_err(|error| error.to_string())?;'
+    reason: 'Reading back the file the command''s output went to, just after it exited, fails only if something else removed it in between.'
+  - id: m736f6d75
+    at: 'tla::tlc::printed, line 79'
+    change: '`>` becomes `>=`'
+    code: 'if started.elapsed() > limit {'
+    reason: 'Differs only when the time elapsed equals the limit to the nanosecond, which no test can arrange.'
+  - id: m8e295e1b
+    at: 'tla::tlc::printed, line 81'
+    change: '`let _ = child.wait();` is removed'
+    code: 'let _ = child.wait();'
+    reason: 'Waiting on a killed child only reaps it: the function returns the same refusal either way, and nothing a test can see changes.'
+  - id: m998ca173
+    at: 'tla::config::uncommented, line 258'
+    change: '`<` becomes `<=`'
+    code: 'let block_first = block.filter(|open| line.is_none_or(|line| *open < line));'
+    reason: 'A block comment and a line comment can''t start at the same place, `(*` and `\\*` differing in their first character, so < and <= never differ.'
+  - id: mec6f8a8e
+    at: 'tla::followed::next::Parser<''a>::until, line 164'
+    change: '`+=` becomes `-=`'
+    code: 'depth += match token.text.as_str() {'
+    reason: 'Brackets are balanced wherever the separator is looked for, so counting depth down instead of up is zero at the same tokens.'
+  - id: ma0c096c3
+    at: 'tla::value::Reader<''_>::items, line 240'
+    change: 'returns `Ok(Vec::new())` instead'
+    code: 'return Ok(out);'
+    reason: 'That return is reached only when nothing was read into the list, so it returns an empty list whatever the mutant puts in its place.'
+  - id: m417ddfcc
+    at: 'models::write_modules, line 258'
+    change: '`?` becomes `.unwrap()`'
+    code: 'std::fs::write(&file, text).map_err(|error| written(&file, &error))?;'
+    reason: 'Writing a file into the directory made just before fails only when the disk is full or the directory was removed in between, which no test can arrange on purpose.'
+  - id: m5224817d
+    at: 'models::built, line 100'
+    change: '`specs.is_empty()` is always false'
+    code: 'if !specs.is_empty() {'
+    reason: 'With no spec there''s nothing to dump, and a directory of its own made and removed again changes nothing a test or a person can see.'
+  - id: mc887ffe5
+    at: 'models::checked, line 126'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let work = Work::new()?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'
+  - id: ma0aa880d
+    at: 'tla::tlc::printed, line 75'
+    change: '`?` becomes `.unwrap()`'
+    code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
+    reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'

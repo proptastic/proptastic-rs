@@ -2,6 +2,7 @@
 //! is; every integer an exact whole number, `i128` and `u128` too; a set marked by
 //! [`super::set`] kept a set; a map's keys as strings.
 
+use std::cell::Cell;
 use std::fmt::Display;
 
 use serde::Serialize;
@@ -12,6 +13,20 @@ use super::{Json, SET};
 /// `value` as a model's JSON, or why serde couldn't write it.
 pub(crate) fn written<T: Serialize + ?Sized>(value: &T) -> Result<Json, String> {
     value.serialize(Writer).map_err(|Refused(why)| why)
+}
+
+thread_local! {
+    /// Whether the value being written leaves out a sum type's tags, as a spec's variables do.
+    static UNTAGGED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `value` as a model's JSON without a sum type's tag, a variant with data as its data alone, as
+/// a spec's variables are compared (the `tlaValues` binding, E30); or why serde couldn't write it.
+pub(crate) fn untagged<T: Serialize + ?Sized>(value: &T) -> Result<Json, String> {
+    let outer = UNTAGGED.with(|untagged| untagged.replace(true));
+    let written = written(value);
+    UNTAGGED.with(|untagged| untagged.set(outer));
+    written
 }
 
 /// Why a value couldn't be written: what its `Serialize` said, or a map key that isn't a string,
@@ -41,8 +56,11 @@ fn whole(value: impl Display) -> Result<Json, Refused> {
     Ok(Json::Whole(value.to_string()))
 }
 
-/// `{"<variant>": value}`.
+/// `{"<variant>": value}`, or the value alone when the tags are left out.
 fn tagged(variant: &str, value: Json) -> Json {
+    if UNTAGGED.with(Cell::get) {
+        return value;
+    }
     Json::Object(vec![(variant.to_string(), value)])
 }
 

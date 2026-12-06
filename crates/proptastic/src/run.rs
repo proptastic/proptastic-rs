@@ -26,7 +26,7 @@ use crate::colour;
 use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
-use crate::following::{Followed, Following};
+use crate::following::{Floor, Followed};
 use crate::found::Found;
 use crate::health::Health;
 use crate::how_sure::{self, Unit};
@@ -164,7 +164,7 @@ pub(crate) struct Run {
     /// Whether its steps run on threads, whose runs a pass counts as runs on threads.
     threaded: bool,
     /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
-    pub(crate) following: Option<std::rc::Rc<Following>>,
+    pub(crate) following: Option<std::rc::Rc<dyn Floor>>,
     /// The command that runs its test alone, without the seed, for the rerun line; none where
     /// it can't be told, or the chain fixes the seed ([`crate::rerun`]).
     rerun: Option<String>,

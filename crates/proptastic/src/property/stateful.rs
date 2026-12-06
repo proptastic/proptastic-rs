@@ -3,11 +3,16 @@
 //! assertions (decision 32).
 
 use std::any::Any;
+use std::rc::Rc;
 
 use super::{Chain, Property};
+use crate::following::Floor;
+use crate::how_sure;
 use crate::run::Example;
+use crate::search::armed::Armed;
 use crate::settings::Settings;
-use crate::steps::{Run, Steps};
+use crate::steps::{Run, Steps, Watch};
+use crate::tla::Spec;
 
 // These take `&mut self`, so that method lookup, which tries `self` first, finds a plain property's
 // `.example(value)` and `.check(|value| …)` before them wherever they apply; a run of steps isn't a
@@ -36,6 +41,50 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
         if let Err(failure) = self.taken().played(settings) {
             panic!("{failure}");
         }
+    }
+
+    /// Runs it now against `spec`, in place of `.check()`: after every step, the step taken must be
+    /// one the spec allows from the state before it, `does not follow spec Counter sha256:989bea44
+    /// (TLA+)`, then `step 4 is not one spec Counter allows: increment()`, what the spec allowed,
+    /// what the code did, what differs, and which of the invariants the spec's config names the
+    /// state keeps, as TLC says (`PROPTASTIC_TLC`). Then the floor: every action of the spec came
+    /// up, or `.unreachable(action, reason)` says why it can't. A pass prints what it followed.
+    #[track_caller]
+    pub fn follows(&mut self, spec: Spec<S>) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        match self.taken().spec_followed(settings, &spec) {
+            Ok(claim) => println!("{claim}"),
+            Err(failure) => panic!("{failure}"),
+        }
+    }
+
+    /// The stateful test run under `settings` against `spec`: what a pass claims, or what it
+    /// failed with.
+    pub(crate) fn spec_followed(
+        mut self,
+        settings: Result<Settings, String>,
+        spec: &Spec<S>,
+    ) -> Result<String, String> {
+        let settings = settings?;
+        let (colours, explain) = (settings.colours, settings.explain);
+        let steps = self.domain.ready()?;
+        if steps.of_values() {
+            return Err(
+                "proptastic: a spec's actions are steps by name: follow it with \
+                        steps(…) and .step(…), not steps_of(…)"
+                    .to_string(),
+            );
+        }
+        let unreachable = std::mem::take(&mut self.unreachable);
+        let following = Rc::new(spec.following(&settings, unreachable)?);
+        let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
+        self.stateful = true;
+        let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
+        let random = self.ran_with(Ok(settings), Armed::taken, |run| steps.play(run), floor)?;
+        Ok(crate::colour::painted_if(
+            colours,
+            following.claim(random, explain, &how_sure::POINTED),
+        ))
     }
 
     /// The stateful test run under `settings`: what it failed with, if it did.

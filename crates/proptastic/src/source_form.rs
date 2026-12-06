@@ -79,6 +79,15 @@ pub trait SourceForm: Debug {
         vec![self]
     }
 
+    /// The value as a plain kind of value, which a TLA+ spec's `last` compares a step's argument
+    /// with: a whole number, text, a boolean, a list or a set, or an enum's unit variant as the
+    /// text of its name; none when its kind isn't one of these, as a float's or a struct's, and a
+    /// spec then never matches it.
+    #[doc(hidden)]
+    fn plain(&self) -> Option<Plain> {
+        None
+    }
+
     /// A `Vec` of these written as a literal of its own, where the type has one: bytes as a byte
     /// string (decision 93). Any other `Vec` is `vec![…]`.
     #[doc(hidden)]
@@ -89,6 +98,28 @@ pub trait SourceForm: Debug {
         let _ = items;
         None
     }
+}
+
+/// A value as a TLA+ spec's `last` compares a step's argument with it: each kind compared only
+/// with its own, so `"1"` is never `1`, nor `"true"` `true` (decision 133, and the `tlaValues`
+/// binding, E30).
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Plain {
+    /// A whole number, by its digits.
+    Whole(String),
+    /// A string, or an enum's unit variant by its name.
+    Text(String),
+    Bool(bool),
+    /// A list, in order.
+    List(Vec<Plain>),
+    /// A set, in any order.
+    Set(Vec<Plain>),
+}
+
+/// Each of `items` as a plain value, none when one has no plain kind.
+fn plains<'a, T: SourceForm + 'a>(items: impl Iterator<Item = &'a T>) -> Option<Vec<Plain>> {
+    items.map(SourceForm::plain).collect()
 }
 
 /// Adds `shape` to `shapes` unless it's there, so each type is named once, where it first appears.
@@ -113,6 +144,10 @@ macro_rules! signed {
             fn shown(&self) -> Form {
                 Form::text(self.to_string())
             }
+
+            fn plain(&self) -> Option<Plain> {
+                Some(Plain::Whole(self.to_string()))
+            }
         }
     )*};
 }
@@ -127,6 +162,10 @@ macro_rules! unsigned {
             fn shown(&self) -> Form {
                 Form::text(self.to_string())
             }
+
+            fn plain(&self) -> Option<Plain> {
+                Some(Plain::Whole(self.to_string()))
+            }
         }
     )*};
 }
@@ -139,6 +178,10 @@ unsigned!(u16, u32, u64, u128, usize);
 impl SourceForm for u8 {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(format!("{self}_u8")))
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        Some(Plain::Whole(self.to_string()))
     }
 
     fn shown(&self) -> Form {
@@ -187,6 +230,10 @@ impl SourceForm for bool {
         Some(self.shown())
     }
 
+    fn plain(&self) -> Option<Plain> {
+        Some(Plain::Bool(*self))
+    }
+
     fn shown(&self) -> Form {
         Form::text(self.to_string())
     }
@@ -225,6 +272,10 @@ impl SourceForm for &str {
         Some(self.shown())
     }
 
+    fn plain(&self) -> Option<Plain> {
+        Some(Plain::Text((*self).to_string()))
+    }
+
     fn shown(&self) -> Form {
         Form::text(quoted(self))
     }
@@ -233,6 +284,10 @@ impl SourceForm for &str {
 impl SourceForm for String {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(format!("{}.to_string()", quoted(self))))
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        Some(Plain::Text(self.clone()))
     }
 
     fn shown(&self) -> Form {
@@ -250,6 +305,10 @@ impl<T: SourceForm> SourceForm for Vec<T> {
 
     fn shown(&self) -> Form {
         byte_vec(self).unwrap_or_else(|| Form::call("[", self.iter().map(T::shown).collect(), "]"))
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        plains(self.iter()).map(Plain::List)
     }
 
     fn unnamed(&self, shapes: &mut Vec<String>) {
@@ -291,11 +350,19 @@ impl<T: SourceForm> SourceForm for Box<T> {
     fn unnamed(&self, shapes: &mut Vec<String>) {
         (**self).unnamed(shapes);
     }
+
+    fn plain(&self) -> Option<Plain> {
+        (**self).plain()
+    }
 }
 
 impl<T: SourceForm> SourceForm for BTreeSet<T> {
     fn source_form(&self) -> Option<Form> {
         set_source("BTreeSet", sources(self.iter())?)
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        plains(self.iter()).map(Plain::Set)
     }
 
     fn shown(&self) -> Form {
@@ -329,6 +396,10 @@ impl<K: SourceForm, V: SourceForm> SourceForm for BTreeMap<K, V> {
 impl<T: SourceForm, S> SourceForm for HashSet<T, S> {
     fn source_form(&self) -> Option<Form> {
         set_source("HashSet", sources(in_order(self.iter()).into_iter())?)
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        plains(self.iter()).map(Plain::Set)
     }
 
     fn shown(&self) -> Form {
