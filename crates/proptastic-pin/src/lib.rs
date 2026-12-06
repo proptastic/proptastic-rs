@@ -92,18 +92,35 @@ impl Refused {
 /// `source` with `pin` inserted for the counterexample `id`, in the chain whose `forAll(` is on
 /// line `at` (from 1).
 pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Refused> {
-    inserted(source, at, pin, id, JAVA)
+    let chain = Chain {
+        call: JAVA,
+        after: &[],
+    };
+    inserted(source, at, pin, id, &chain)
 }
 
-/// [`insert`], in a chain that starts with `call`.
-fn inserted(source: &str, at: usize, pin: &str, id: &str, call: &str) -> Result<Pinned, Refused> {
+/// A language's chains: the call one starts with, and the calls of it that a pin goes after, as
+/// well as after its examples.
+struct Chain<'a> {
+    call: &'a str,
+    after: &'a [&'a str],
+}
+
+/// [`insert`], in a chain of `chain`'s language.
+fn inserted(
+    source: &str,
+    at: usize,
+    pin: &str,
+    id: &str,
+    chain: &Chain,
+) -> Result<Pinned, Refused> {
     let ending = if source.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
     let mut lines: Vec<&str> = source.lines().collect();
-    let place = chain_end(&lines, at, call)?;
+    let place = chain_end(&lines, at, chain)?;
     let indent = indent_of(lines[at]);
     let inserted = format!("{indent}{}", pinned(pin, id));
     lines.insert(place, &inserted);
@@ -118,9 +135,11 @@ fn inserted(source: &str, at: usize, pin: &str, id: &str, call: &str) -> Result<
     })
 }
 
-/// The index of the line a pin goes before, in the chain whose `call(` is on line `at`: after
-/// the chain's last `.example(…)` or `.examples(…)`, else after the `call(…)` line.
-fn chain_end(lines: &[&str], at: usize, call: &str) -> Result<usize, Refused> {
+/// The index of the line a pin goes before, in the chain whose call is on line `at`: after the
+/// chain's last `.example(…)` or `.examples(…)`, or line starting with one of `chain.after`'s
+/// calls, else after the call's line.
+fn chain_end(lines: &[&str], at: usize, chain: &Chain) -> Result<usize, Refused> {
+    let call = chain.call;
     let Some(first) = at.checked_sub(1).and_then(|index| lines.get(index)) else {
         return Err(Refused::NoForAll(None));
     };
@@ -134,7 +153,7 @@ fn chain_end(lines: &[&str], at: usize, call: &str) -> Result<usize, Refused> {
     if !lines.get(at).is_some_and(chained) {
         return Err(Refused::OneLine);
     }
-    let mut after = at;
+    let mut place = at;
     for (index, line) in lines.iter().enumerate().skip(at) {
         if !chained(line) {
             break;
@@ -144,10 +163,13 @@ fn chain_end(lines: &[&str], at: usize, call: &str) -> Result<usize, Refused> {
             if !closes(&trimmed[trimmed.find('(').unwrap_or(0)..]) {
                 return Err(Refused::ExampleSpans(index + 1));
             }
-            after = index + 1;
+            place = index + 1;
+        }
+        if chain.after.iter().any(|after| trimmed.starts_with(after)) {
+            place = place.max(index + 1);
         }
     }
-    Ok(after)
+    Ok(place)
 }
 
 /// Whether the parenthesis `text` opens with closes within it, strings and characters skipped.

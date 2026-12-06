@@ -68,6 +68,33 @@ fn deposits_add_up() {
 }
 
 #[test]
+fn a_pin_on_threads_goes_after_the_threads_line() {
+    let source = "#[test]
+fn appends_in_turn() {
+    for_all(appends)
+        .threads(2)
+        .tries(50)
+        .check();
+}
+";
+    let pin = ".example([thread([step(\"append\", ())]), thread([step(\"append\", ())])])";
+    let pinned = insert(source, 3, pin, ID, "appends_in_turn").unwrap();
+    assert_eq!(pinned.line, 5, "{}", pinned.text);
+    let examples = "        .threads(2)
+        .example([thread([step(\"append\", ())])])
+        .tries(50)";
+    let pinned = insert(
+        &source.replace("        .threads(2)\n        .tries(50)", examples),
+        3,
+        pin,
+        ID,
+        "appends_in_turn",
+    )
+    .unwrap();
+    assert_eq!(pinned.line, 6, "{}", pinned.text);
+}
+
+#[test]
 fn a_chain_in_a_macro_is_refused() {
     let in_a_call = "fn sorts() {
     assert_holds!(for_all(lists(integers()))
