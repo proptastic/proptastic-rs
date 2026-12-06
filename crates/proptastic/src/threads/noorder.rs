@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use super::linearizer::{Closest, Linearizer, Tried};
+use super::linearizer::{Linearizer, Tried};
 use crate::run::grouped;
 
 /// The most orders shown. Two threads of a step each, the shape shrinking leaves most races in,
@@ -29,30 +29,14 @@ const ONE_AT_A_TIME: &str = "one at a time:";
 const THREADS_LEFT: &str = "the threads left:";
 
 /// The reason, its lines no wider than `width` where they can break: every order the search tried,
-/// or the closest alone when it can't say them.
+/// and an overlap of `focus`, the step that stopped fitting first, when there's one.
 pub(crate) fn said<S: 'static>(
     linearizer: &mut Linearizer<'_, S>,
-    closest: &Closest,
+    focus: Option<usize>,
     width: usize,
 ) -> Result<String, String> {
-    let mut orders = linearizer.tried()?;
-    if orders.is_empty() {
-        orders.push(as_tried(linearizer, closest));
-    }
-    Ok(lines(linearizer, &orders, closest.call, width))
-}
-
-/// The closest order the search came to, as one it tried.
-fn as_tried<S: 'static>(linearizer: &Linearizer<'_, S>, closest: &Closest) -> Tried {
-    let stopped = match closest.call {
-        Some(call) => format!("{} → {}", linearizer.shown(call), closest.got),
-        None => closest.got.clone(),
-    };
-    Tried {
-        fitted: closest.fitted.clone(),
-        stopped,
-        ended: closest.call.is_none(),
-    }
+    let orders = linearizer.tried()?;
+    Ok(lines(linearizer, &orders, focus, width))
 }
 
 fn lines<S: 'static>(
@@ -63,10 +47,7 @@ fn lines<S: 'static>(
 ) -> String {
     let shown = furthest(orders);
     let ended = shown.iter().any(|order| order.ended);
-    let key = if ended { THREADS_LEFT } else { ONE_AT_A_TIME }
-        .chars()
-        .count()
-        + 2;
+    let key = key(ended);
     let mut lines =
         vec!["no order of the threads' steps, one at a time, gives what they saw".to_string()];
     lines.extend(keyed(THEY_SAW, &saw_by_thread(linearizer), key));
@@ -81,6 +62,13 @@ fn lines<S: 'static>(
     }
     lines.extend(wrapped(&overlap(linearizer, focus), width));
     lines.join("\n")
+}
+
+/// Where the values start after the labels: past the longest label, and two spaces; `the threads
+/// left:` is one only when an order `ended` with every step fitted.
+fn key(ended: bool) -> usize {
+    let longest = if ended { THREADS_LEFT } else { ONE_AT_A_TIME };
+    longest.chars().count() + 2
 }
 
 /// `values` under `label`: the first beside it, the rest below, lined up `key` in.
@@ -98,21 +86,15 @@ fn keyed(label: &str, values: &[String], key: usize) -> Vec<String> {
 
 /// `thread 1: withdraw(1) → true`: each thread's steps as they ended, in its order.
 fn saw_by_thread<S: 'static>(linearizer: &Linearizer<'_, S>) -> Vec<String> {
-    let mut by_thread: BTreeMap<usize, Vec<(u32, String)>> = BTreeMap::new();
+    // A thread's steps return in the order it takes them, as it takes one at a time.
+    let mut by_thread: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     for (index, call) in linearizer.calls.iter().enumerate() {
         let said = linearizer.said(index);
-        by_thread
-            .entry(call.thread)
-            .or_default()
-            .push((call.start, said));
+        by_thread.entry(call.thread).or_default().push(said);
     }
     by_thread
         .into_iter()
-        .map(|(thread, mut steps)| {
-            steps.sort();
-            let steps: Vec<String> = steps.into_iter().map(|(_, said)| said).collect();
-            format!("thread {}: {}", thread + 1, steps.join(", "))
-        })
+        .map(|(thread, steps)| format!("thread {}: {}", thread + 1, steps.join(", ")))
         .collect()
 }
 
@@ -318,6 +300,119 @@ mod tests {
         }
     }
 
+    use crate::threads::linearizer::tests::{adds, call, left, run};
+
+    /// The overlap sentence for calls of one `add` a thread, each from its start to its end and
+    /// recording 1, its focus on `focus`.
+    fn overlapped(times: &[(u32, u32)], focus: Option<usize>) -> String {
+        let steps = adds();
+        let run = run(&steps, times.len());
+        let calls: Vec<_> = times
+            .iter()
+            .enumerate()
+            .map(|(thread, &time)| call(thread, time, 1))
+            .collect();
+        let state = left(1);
+        let linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        overlap(&linearizer, focus)
+    }
+
+    #[test]
+    fn the_overlap_named_is_one_step_inside_another_else_one_across_it() {
+        assert_eq!(
+            overlapped(&[(0, 5), (1, 2), (3, 4)], None),
+            "thread 1's add() → 1 began before thread 2's add() and ended after it"
+        );
+        assert_eq!(
+            overlapped(&[(0, 5), (1, 2), (3, 4)], Some(2)),
+            "thread 1's add() → 1 began before thread 3's add() and ended after it"
+        );
+        assert_eq!(
+            overlapped(&[(1, 2), (0, 5)], None),
+            "thread 2's add() → 1 began before thread 1's add() and ended after it"
+        );
+        assert_eq!(
+            overlapped(&[(0, 2), (1, 3)], None),
+            "thread 1's add() → 1 began before thread 2's add() and ended while it ran"
+        );
+        assert_eq!(
+            overlapped(&[(1, 3), (0, 2)], None),
+            "thread 2's add() → 1 began before thread 1's add() and ended while it ran"
+        );
+        assert_eq!(
+            overlapped(&[(0, 1), (2, 3)], None),
+            "no two of the threads' steps overlapped"
+        );
+        assert_eq!(
+            overlapped(&[(0, 1), (2, 3)], Some(1)),
+            "no two of the threads' steps overlapped"
+        );
+    }
+
+    #[test]
+    fn each_thread_s_steps_are_said_in_its_order_with_their_numbers() {
+        let steps = adds();
+        let parts = vec![
+            crate::threads::thread([crate::step("add", ()), crate::step("add", ())]),
+            crate::threads::thread([crate::step("add", ())]),
+        ];
+        let run = crate::threads::Threads::new(steps.clone(), 2)
+            .unwrap()
+            .pinned(parts);
+        let mut second = call(0, (4, 5), 3);
+        second.number = 2;
+        let calls = [call(1, (1, 2), 1), call(0, (0, 3), 2), second];
+        let state = left(3);
+        let linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        assert_eq!(
+            saw_by_thread(&linearizer),
+            ["thread 1: add() → 2, add() → 3", "thread 2: add() → 1"]
+        );
+        assert_eq!(
+            overlap(&linearizer, None),
+            "thread 1's add() → 2 (step 1) began before thread 2's add() and ended after it"
+        );
+    }
+
+    #[test]
+    fn the_threads_left_widens_the_labels_only_when_an_order_ended() {
+        assert_eq!(key(false), 16);
+        assert_eq!(key(true), 19);
+        let steps = adds().compared();
+        let run = run(&steps, 1);
+        let calls = [call(0, (0, 1), 1)];
+        let state = left(0);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        assert_eq!(
+            said(&mut linearizer, None, 100).unwrap(),
+            "no order of the threads' steps, one at a time, gives what they saw\n  \
+             they saw:          thread 1: add() → 1\n  \
+             one at a time:     add() → 1, and the state ends as count 1\n  \
+             the threads left:  count 0\n  \
+             no two of the threads' steps overlapped"
+        );
+        let orders = [tried(&["a"], "b", false), tried(&["a"], "count 2", true)];
+        let lines = lines(&linearizer, &orders, None, 100);
+        assert!(
+            lines.contains("\n  the threads left:  count 0\n"),
+            "{lines}"
+        );
+    }
+
+    #[test]
+    fn a_search_past_its_budget_says_so_in_place_of_why() {
+        let steps = adds();
+        let run = run(&steps, 2);
+        let calls = [call(0, (0, 3), 1), call(1, (1, 2), 1)];
+        let state = left(2);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        linearizer.budget = 0;
+        assert_eq!(
+            said(&mut linearizer, None, 100),
+            Err(super::super::linearizer::TOO_MANY.to_string())
+        );
+    }
+
     #[test]
     fn the_orders_line_up_in_columns() {
         let orders = [
@@ -397,9 +492,36 @@ mod tests {
     }
 
     #[test]
+    fn a_line_as_wide_as_the_room_isn_t_broken() {
+        let orders = [tried(&["ab"], "cd", false)];
+        assert_eq!(listed(&orders, 1, 12), ["ab, then cd"]);
+        assert_eq!(listed(&orders, 1, 11), ["ab, then cd"]);
+        assert_eq!(listed(&orders, 1, 10), ["ab,", "  then cd"]);
+        let row = pieces(&tried(&["ab", "cd"], "ef", false));
+        assert_eq!(broken(&row, 16), ["ab, then cd,", "  then ef"]);
+        assert_eq!(broken(&row, 15), ["ab, then cd,", "  then ef"]);
+        assert_eq!(broken(&row, 11), ["ab,", "  then cd,", "  then ef"]);
+    }
+
+    #[test]
+    fn a_column_is_as_wide_as_its_widest_part_with_more_after() {
+        let rows = [
+            pieces(&tried(&["a"], "a long ending", false)),
+            pieces(&tried(&["bb", "c"], "d", false)),
+        ];
+        assert_eq!(
+            aligned(&rows),
+            ["a,  then a long ending", "bb, then c, then d"]
+        );
+    }
+
+    #[test]
     fn a_sentence_too_wide_breaks_before_its_ending() {
         let sentence = "thread 1's a began before thread 2's b and ended after it";
         assert_eq!(wrapped(sentence, 100), [format!("  {sentence}")]);
+        let exact = sentence.chars().count() + 2;
+        assert_eq!(wrapped(sentence, exact), [format!("  {sentence}")]);
+        assert_eq!(wrapped(sentence, exact - 1).len(), 2);
         assert_eq!(
             wrapped(sentence, 40),
             [

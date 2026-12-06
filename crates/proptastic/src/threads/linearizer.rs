@@ -30,6 +30,8 @@ pub(crate) struct Linearizer<'a, S> {
     /// The states searched from, each after the steps done, when states are compared.
     seen: Vec<(u64, S)>,
     taken: usize,
+    /// The most steps it takes one at a time, [`BUDGET`] but in its own tests.
+    pub(super) budget: usize,
     closest: Closest,
     /// Every order tried and where it stopped, while [`Linearizer::tried`] searches.
     collected: Option<Vec<Tried>>,
@@ -74,6 +76,7 @@ impl<'a, S: 'static> Linearizer<'a, S> {
             shared,
             seen: Vec::new(),
             taken: 0,
+            budget: BUDGET,
             closest: Closest::default(),
             collected: None,
         }
@@ -197,7 +200,7 @@ impl<'a, S: 'static> Linearizer<'a, S> {
         }
         for &next in order {
             self.taken += 1;
-            if self.taken > BUDGET {
+            if self.taken > self.budget {
                 return Err(TOO_MANY.to_string());
             }
             let calls = self.calls;
@@ -287,5 +290,209 @@ impl<'a, S: 'static> Linearizer<'a, S> {
             })
             .collect();
         format!("{} | {}", calls.join(" "), self.shared())
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::fmt::{self, Debug};
+
+    use super::*;
+    use crate::sync::{Mutex, lock_of};
+    use crate::threads::recorded::recording;
+    use crate::threads::{Threads, shared_steps, thread};
+    use crate::{record, step};
+
+    /// A count, compared and shown by its value.
+    pub(crate) struct Count(Mutex<i64>);
+
+    impl Count {
+        fn value(&self) -> i64 {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    impl PartialEq for Count {
+        fn eq(&self, other: &Self) -> bool {
+            self.value() == other.value()
+        }
+    }
+
+    impl Debug for Count {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "count {}", self.value())
+        }
+    }
+
+    /// A count from 0, `add` adding one and recording what it left.
+    pub(crate) fn adds() -> SharedSteps<Count> {
+        shared_steps(|| Count(lock_of("count", 0))).step("add", (), |count: &Count, ()| {
+            let mut value = count.0.lock().unwrap();
+            *value += 1;
+            record(*value);
+        })
+    }
+
+    /// `threads` threads of one `add` each.
+    pub(crate) fn run(steps: &SharedSteps<Count>, threads: usize) -> Threaded<Count> {
+        let parts = (0..threads).map(|_| thread([step("add", ())])).collect();
+        Threads::new(steps.clone(), threads).unwrap().pinned(parts)
+    }
+
+    /// The first step of `thread`, from `start` to `end`, having recorded `answer`.
+    pub(crate) fn call(thread: usize, (start, end): (u32, u32), answer: i64) -> Call {
+        let (_, answer) = recording(|| record(answer));
+        Call {
+            thread,
+            number: 1,
+            start,
+            end,
+            took: Took::Answer(answer.unwrap()),
+        }
+    }
+
+    /// A count left at `value`.
+    pub(crate) fn left(value: i64) -> Count {
+        Count(lock_of("count", value))
+    }
+
+    #[test]
+    fn answers_some_order_gives_fit() {
+        let steps = adds();
+        let run = run(&steps, 2);
+        let calls = [call(0, (0, 3), 2), call(1, (1, 2), 1)];
+        let state = left(2);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        assert_eq!(linearizer.check(), Ok(None));
+        assert_eq!(linearizer.said(0), "add() → 2");
+        assert_eq!(linearizer.shown(1), "add()");
+        assert_eq!(linearizer.shared(), "");
+        assert_eq!(
+            linearizer.history(),
+            "0.1:0-3=Answer(2) 1.1:1-2=Answer(1) | "
+        );
+    }
+
+    #[test]
+    fn the_closest_order_is_the_first_that_got_furthest() {
+        let steps = adds();
+        let run = run(&steps, 2);
+        let calls = [call(0, (0, 3), 1), call(1, (1, 2), 1)];
+        let state = left(2);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        let closest = Closest {
+            fitted: vec!["add() → 1".into()],
+            call: Some(1),
+            got: "2".into(),
+            invariant: None,
+        };
+        assert_eq!(linearizer.check(), Ok(Some(closest)));
+        let tried = |fitted: &str, stopped: &str| Tried {
+            fitted: vec![fitted.into()],
+            stopped: stopped.into(),
+            ended: false,
+        };
+        // Both orders stop at the same text, said once.
+        let once = vec![tried("add() → 1", "add() → 2")];
+        assert_eq!(linearizer.tried(), Ok(once));
+    }
+
+    #[test]
+    fn a_step_that_returned_before_another_started_goes_first() {
+        let steps = adds();
+        let run = run(&steps, 2);
+        let state = left(2);
+        let overlapping = [call(0, (0, 2), 2), call(1, (1, 3), 1)];
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &overlapping, &state);
+        assert_eq!(linearizer.check(), Ok(None));
+        let one_then_the_other = [call(0, (0, 1), 2), call(1, (2, 3), 1)];
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &one_then_the_other, &state);
+        let closest = linearizer.check().unwrap().unwrap();
+        assert_eq!((closest.fitted.len(), closest.call), (0, Some(0)));
+    }
+
+    #[test]
+    fn compared_states_must_end_alike() {
+        let steps = adds().compared();
+        let run = run(&steps, 1);
+        let calls = [call(0, (0, 1), 1)];
+        let lost = left(0);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &lost);
+        let closest = linearizer.check().unwrap().unwrap();
+        assert_eq!((closest.call, closest.got), (None, "count 1".to_string()));
+        assert_eq!(linearizer.shared(), "count 0");
+        assert_eq!(linearizer.history(), "0.1:0-1=Answer(1) | count 0");
+        let kept = left(1);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &kept);
+        assert_eq!(linearizer.check(), Ok(None));
+    }
+
+    #[test]
+    fn a_step_one_at_a_time_breaks_an_invariant_ending_as_it_did() {
+        let steps = adds().invariant("at most one", |count| count.value() <= 1);
+        let run = run(&steps, 2);
+        let calls = [call(0, (0, 3), 1), call(1, (1, 2), 2)];
+        let state = left(1);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        let closest = linearizer.check().unwrap().unwrap();
+        assert_eq!(closest.invariant, Some(0));
+        assert_eq!(closest.got, "broke invariant \"at most one\"");
+    }
+
+    #[test]
+    fn a_state_already_searched_from_isn_t_searched_again() {
+        let steps =
+            shared_steps(|| Count(lock_of("count", 0))).step("add", (), |count: &Count, ()| {
+                *count.0.lock().unwrap() += 1;
+            });
+        let steps = steps.compared();
+        let run = run(&steps, 3);
+        let done = |thread, (start, end)| Call {
+            thread,
+            number: 1,
+            start,
+            end,
+            took: Took::Done,
+        };
+        let calls = [done(0, (0, 5)), done(1, (1, 4)), done(2, (2, 3))];
+        let lost = left(1);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &lost);
+        let closest = linearizer.check().unwrap().unwrap();
+        assert_eq!(
+            (closest.fitted.len(), closest.got),
+            (3, "count 3".to_string())
+        );
+        let taken = linearizer.taken;
+        let again = linearizer.tried().unwrap();
+        let mut fresh = Linearizer::new(&steps, &run, &[], &calls, &lost);
+        assert_eq!(fresh.tried().unwrap(), again);
+        assert_eq!(
+            (again.len(), taken, fresh.taken, fresh.seen.len()),
+            (1, 15, 15, 7)
+        );
+    }
+
+    #[test]
+    fn a_search_past_its_budget_gives_up_saying_so() {
+        let steps = adds().compared();
+        let two = run(&steps, 2);
+        let calls = [call(0, (0, 3), 1), call(1, (1, 2), 1)];
+        let state = left(2);
+        let budgeted = |budget| {
+            let mut linearizer = Linearizer::new(&steps, &two, &[], &calls, &state);
+            linearizer.budget = budget;
+            (linearizer.check(), linearizer.taken)
+        };
+        let (checked, taken) = budgeted(BUDGET);
+        assert!(checked.as_ref().unwrap().is_some());
+        assert_eq!(budgeted(taken), (checked.clone(), taken));
+        assert_eq!(budgeted(taken - 1).0, Err(TOO_MANY.to_string()));
+        assert_eq!(budgeted(0).0, Err(TOO_MANY.to_string()));
+        let one = run(&steps, 1);
+        let alone = [call(0, (0, 1), 1)];
+        let mut linearizer = Linearizer::new(&steps, &one, &[], &alone, &state);
+        linearizer.budget = 0;
+        assert_eq!(linearizer.check(), Err(TOO_MANY.to_string()));
+        assert_eq!(linearizer.tried(), Err(TOO_MANY.to_string()));
     }
 }

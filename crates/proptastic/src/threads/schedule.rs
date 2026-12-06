@@ -339,8 +339,9 @@ impl Control {
 
     /// The clock's time now, which then moves on.
     fn tick(&mut self) -> u32 {
+        let now = self.clock;
         self.clock += 1;
-        self.clock - 1
+        now
     }
 
     fn all_done(&self) -> bool {

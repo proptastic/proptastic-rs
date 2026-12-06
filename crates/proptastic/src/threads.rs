@@ -293,7 +293,7 @@ impl<S: Send + Sync + 'static> Threads<S> {
             Some(invariant) => format!("invariant {}", self.steps.invariants[invariant].name),
             None => "no order".to_string(),
         };
-        let said = noorder::said(linearizer, &closest, self.width);
+        let said = noorder::said(linearizer, closest.call, self.width);
         Some((said.unwrap_or_else(|error| panic!("{error}")), key))
     }
 
