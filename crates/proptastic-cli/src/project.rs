@@ -472,10 +472,14 @@ mod tests {
         find(&dir.display().to_string(), None, &[], Some(&cargo_path()))
     }
 
-    /// The PATH's value with the cargo running these tests on it.
+    /// The PATH's value, with the cargo running these tests first on it when cargo runs them: a
+    /// test binary run alone, as mutastic runs it, has no `CARGO`, and finds the PATH's.
     fn cargo_path() -> String {
-        let cargo = std::env::var("CARGO").unwrap();
-        Path::new(&cargo).parent().unwrap().display().to_string()
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let running = std::env::var_os("CARGO")
+            .map(|cargo| Path::new(&cargo).parent().unwrap().to_path_buf());
+        let dirs = running.into_iter().chain(std::env::split_paths(&path));
+        std::env::join_paths(dirs).unwrap().into_string().unwrap()
     }
 
     /// `dir` with a package's `Cargo.toml`, named `app`, and its `src/lib.rs`, its dependencies
