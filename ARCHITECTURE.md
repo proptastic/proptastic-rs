@@ -15,7 +15,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]` and `#[derive(Arbitrary)]`; `#[step_builder]` later |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -166,7 +166,10 @@ rev here.
   panic (`failed`) or its `Err` (`threw`); `trace` shows the steps, the state with `.show()`, and
   the pin. `property::stateful` is `for_all(steps)`'s own `.example([…])` and `.check()`, which take
   `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
-  bug of its name alone (`bug`).
+  bug of its name alone (`bug`). `Steps::built`, hidden, is a step `#[step_builder]` made from a
+  trait's method (decision 38): taken as a step by hand is, but shown and pinned as its pin
+  function's call, `BankingStep::deposit(…)`, each argument apart, with no note; the pin function
+  returns a `Step`, so a typed pin and one by name replay alike, and mix in one `.example([…])`.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
@@ -355,3 +358,16 @@ the events schema's. It also holds the readers to the contract's counterexamples
 `goldenIds` binding (E23): each golden id, each golden corpus entry name, and each of the choices'
 texts read, written back or refused. `tests/docs.rs` holds `docs/commands.json` and
 `docs/reference/commands.md` to the declarations (`just docs-output` writes them again).
+
+`crates/proptastic/tests/contract.rs` holds the library to the same copy, as Java's `ContractTest`
+holds Java's. Every contract word Rust has is a public name in snake case, and every public name is
+a word, a type, an item of a Rust difference, or one of Rust's own in `tests/contract/ledger.rs`,
+which also lists the words not built yet and the test that holds each binding and difference Rust
+has. The public names are read from the sources as rustfmt lays them out
+(`tests/contract/surface.rs`), since rustdoc's JSON needs a nightly toolchain. Each entry the
+contract marks implemented for Rust must be held, and one it still marks pending that is held is
+printed for the contract to catch up (`just contract` shows it). The conformance scenarios run in
+child processes, their reports masked and compared with the contract's, and their files validated
+against the schemas, whose copies are held to the pinned hashes. The settings and the golden ids,
+corpus names and file names go through the library's own reader and store, in the unit tests of
+`settings` and `files`.

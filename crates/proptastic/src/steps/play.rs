@@ -104,7 +104,6 @@ impl<S: 'static> Steps<S> {
             taken,
             state: self.state.as_ref().map(|text| text(state)),
             ending,
-            by_name: !self.records,
         }
     }
 }

@@ -39,7 +39,7 @@ family: `just --list` shows them.
 | `check` | `lint` and `test`: everything a pull request needs |
 | `ci` | What CI runs |
 | `audit` | The dependencies' advisories, licences and sources, with cargo-deny |
-| `contract` | The CLI checked against proptastic's contract at its pin |
+| `contract` | The CLI and the library checked against proptastic's contract at its pin |
 | `pin-contract` | Moves the contract's pin, and its copy |
 | `changelog-check`, `changelog-preview` | The changelog's entries checked, and the next release's section |
 | `merge` | Merges a pull request, its message checked first |

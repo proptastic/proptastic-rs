@@ -12,6 +12,8 @@ use crate::attempt::{Outcome, caught};
 use crate::settings::Settings;
 use crate::{Property, assume, for_all, integers, one_of};
 
+mod built;
+
 /// A purse: what's in it, and what was paid in.
 #[derive(Debug, Default)]
 struct Purse {
@@ -231,13 +233,13 @@ fn every_invariant_is_checked_at_the_start() {
     .invariant("paid in", |purse| purse.paid_in >= 0)
     .invariant("never in debt", |purse| purse.cents >= 0)
     .show();
+    // A pin of no steps names none by its name, so it has no note.
     let message = failure(steps, |property| property);
     assert!(
         message.starts_with(
             "invariant \"never in debt\" broke at the start\n\n\
              every_invariant_is_checked_at_the_start failed after 1 try (seed 0x5eed)\n  shrunk \
-             steps: (none: it failed at the start)\n        pin it: .example([])  // typed pins \
-             come from #[step_builder]\n"
+             steps: (none: it failed at the start)\n        pin it: .example([])\n"
         ),
         "{message}"
     );
