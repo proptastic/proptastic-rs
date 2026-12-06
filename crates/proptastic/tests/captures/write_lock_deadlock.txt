@@ -1,0 +1,17 @@
+deadlock: thread 1 holds the write lock of RwLock made at books.rs:17, waits for the write lock of RwLock made at books.rs:16; thread 2 holds the write lock of RwLock made at books.rs:16, waits for the write lock of RwLock made at books.rs:17
+
+write_lock_deadlock failed after 1 try (seed 0x1)
+  shrunk steps:
+    thread 1                                                                   thread 2
+    1. move_one(false)
+         locks the write lock of RwLock made at books.rs:17
+         paused before it takes the write lock of RwLock made at books.rs:16
+                                                                               1. move_one(true)
+                                                                                    locks the write lock of RwLock made at books.rs:16
+                                                                                    waits for the write lock of RwLock made at books.rs:17
+         waits for the write lock of RwLock made at books.rs:16
+  pin it:
+    .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
+    // typed pins come from #[step_builder]
+  saved:
+    $DIR/events/proptastic__races_books__write_lock_deadlock-32e314aa.json
