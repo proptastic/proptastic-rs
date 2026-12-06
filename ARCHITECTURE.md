@@ -16,10 +16,13 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]` and `#[derive(Arbitrary)]`; `#[step_builder]` later |
+| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
-CLI reads what the library writes, never its code.
+CLI reads what the library writes, never its code. `proptastic-probes` sits below the library and
+uses nothing: the library's search will read coverage through it, and the CLI's `fuzz` will build
+by its wrapper rules.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
@@ -246,6 +249,30 @@ rev here.
   is, so an enum past 4 levels draws only the variants that end it, a collection a quarter as
   many each level, and an `Option` `None` (Java's `ByType`). `Parts`, the types a type holds,
   refuses a `with` whose field is never drawn.
+
+## The coverage probes
+
+`proptastic-probes` is what a coverage-guided search reads, from a test binary built with the
+compiler's sanitizer coverage on stable: `-Cpasses=sancov-module` at level 3, with inline 8-bit
+counters, the PC table and trace-compares (RS2, `spikes/rs2-coverage-on-stable`). It defines every
+callback such a build can call, as a link fails with one missing, and is never instrumented
+itself, or each comparison callback would call itself.
+
+- `callbacks`: the C functions LLVM names. The two init callbacks run before `main`, from each
+  module's constructor, and hand their regions to `regions`, which keeps each once: macOS hands
+  the binary's one region over once for each codegen unit. The comparison and switch callbacks
+  keep what they see in `compares`, only while armed.
+- `counters`: the counters read safely, a word at a time where aligned: `counters()`, `snapshot()`,
+  `reached()` and `reset()`; the PC table; and `loaded()`, the counters less the PC table's
+  entries the linker dropped, which include std's code inlined into the workspace's crates. A
+  probe is its counter's index, valid for one build (R22).
+- `features`: decision 66's buckets, read from a count that wraps at 256 (R22), and `Features`,
+  each counter at a bucket, which says whether an input reached anything new.
+- `wrapper`: which crates the `RUSTC_WORKSPACE_WRAPPER` instruments, every one cargo hands it but
+  the probes, build scripts and proc macros, and the flags. `tests/instrumented.rs` is such a
+  wrapper for `tests/fixture`, and checks on Linux, macOS and Windows that its counters move.
+- `coff`: on Windows MSVC, the markers that bound the counters' and the PC table's sections,
+  which link.exe doesn't make.
 
 ## The files a run leaves
 

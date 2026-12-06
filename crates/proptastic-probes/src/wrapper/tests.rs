@@ -1,0 +1,75 @@
+use std::ffi::OsString;
+
+use super::{FLAGS, instruments, rustc};
+
+fn args(words: &str) -> Vec<OsString> {
+    words.split_whitespace().map(OsString::from).collect()
+}
+
+#[test]
+fn a_workspace_crate_is_instrumented_as_a_library_or_a_test() {
+    assert!(instruments(&args(
+        "--crate-name parser --edition=2024 src/lib.rs --crate-type lib"
+    )));
+    assert!(instruments(&args(
+        "--crate-name coverage --edition=2024 tests/coverage.rs --test"
+    )));
+    assert!(instruments(&args(
+        "--crate-name parser_cli --crate-type bin"
+    )));
+}
+
+#[test]
+fn the_probes_build_scripts_and_proc_macros_are_not() {
+    assert!(!instruments(&args(
+        "--crate-name proptastic_probes --crate-type lib"
+    )));
+    assert!(!instruments(&args(
+        "--crate-name build_script_build build.rs --crate-type bin"
+    )));
+    assert!(!instruments(&args(
+        "--crate-name derives --crate-type proc-macro"
+    )));
+}
+
+#[test]
+fn a_call_without_a_crate_of_the_users_is_not() {
+    assert!(!instruments(&args("-vV")));
+    assert!(!instruments(&args(
+        "- --crate-name ___ --print=file-names --crate-type bin"
+    )));
+}
+
+#[test]
+fn only_the_names_themselves_are_left_out() {
+    assert!(instruments(&args("--crate-name proptastic_probes_extra")));
+    assert!(instruments(&args("--crate-name my_build_script_build")));
+    assert!(instruments(&args(
+        "--crate-name proc-macro --crate-type lib"
+    )));
+}
+
+#[test]
+fn rustc_runs_with_the_flags_after_an_instrumented_crates_arguments() {
+    let command = rustc(args("rustc --crate-name parser --crate-type lib")).unwrap();
+
+    assert_eq!(command.get_program(), "rustc");
+    let given: Vec<_> = command.get_args().collect();
+    assert_eq!(
+        given[..4],
+        ["--crate-name", "parser", "--crate-type", "lib"]
+    );
+    assert_eq!(given[4..], FLAGS);
+}
+
+#[test]
+fn rustc_runs_as_it_was_for_a_crate_left_out() {
+    let command = rustc(args("rustc -vV")).unwrap();
+
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["-vV"]);
+}
+
+#[test]
+fn without_rustc_there_is_nothing_to_run() {
+    assert!(rustc(args("")).is_none());
+}

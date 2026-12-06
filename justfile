@@ -65,7 +65,7 @@ check: lint test
 # Builds the library's crates on the oldest toolchain their rust-version names
 [group('check')]
 msrv:
-    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib -p proptastic -p proptastic-macros -p proptastic-files
+    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
 
 # Runs the tests measured, and fails below the coverage floor: set where the code was, then held
 [group('check')]
