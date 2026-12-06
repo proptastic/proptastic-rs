@@ -68,8 +68,12 @@ fn one_draw_is_the_value() {
     let mut sizes = Sizes::default();
     sizes.add(&[drawn(0, true, Kind::Map, 1)], 1);
     sizes.add(&[drawn(0, false, Kind::List, 0)], 1);
+    sizes.add(&[drawn(0, false, Kind::Map, 2)], 1);
     let labels: Vec<String> = sizes.rows().into_iter().map(|(label, _)| label).collect();
-    assert_eq!(labels, ["the value", "lists in the value"]);
+    assert_eq!(
+        labels,
+        ["the value", "lists in the value", "maps in the value"]
+    );
 }
 
 #[test]

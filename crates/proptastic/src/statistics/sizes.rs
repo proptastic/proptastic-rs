@@ -5,9 +5,9 @@
 //! order of the draws, each draw's own row first, so two runs compare line for line:
 //!
 //! ```text
-//!   sizes                     p50   p90   p99
-//!   value 1                     5    15    30
-//!   strings in value 1          6    16    33
+//!   sizes                   p50   p90   p99
+//!   value 1                   5    15    30
+//!   strings in value 1        6    16    33
 //! ```
 
 use std::collections::BTreeMap;
