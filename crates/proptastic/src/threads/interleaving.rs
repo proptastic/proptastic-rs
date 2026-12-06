@@ -230,6 +230,7 @@ mod tests {
         Said {
             shown: Form::text(shown),
             source: source.map(Form::text),
+            by_name: true,
         }
     }
 

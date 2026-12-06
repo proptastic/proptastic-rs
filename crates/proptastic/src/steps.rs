@@ -118,6 +118,7 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
     let said = |value: &T| Said {
         shown: value.shown(),
         source: value.source_form(),
+        by_name: false,
     };
     steps.kinds.push(Kind::new("step", domain, said, take, 0));
     steps
@@ -271,6 +272,39 @@ impl<S: 'static> Steps<S> {
         take: impl Fn(&mut S, A) -> R + 'static,
     ) -> Self {
         self.refuse_records("a step");
+        let named = name.to_string();
+        let said = move |arguments: &A| named_said(&named, arguments);
+        self.push(name, domains, said, take);
+        self
+    }
+
+    /// A step `#[step_builder]` made: as [`step`](Self::step), named as the last part of `pin`,
+    /// which its pin calls with each argument apart, `BankingStep::deposit("alice".to_string(),
+    /// 1_i64)`. `arguments` is how many the step takes, as one is drawn as itself, not as a tuple
+    /// of one.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn built<A: SourceForm + 'static, R: CheckResult>(
+        mut self,
+        pin: &'static str,
+        arguments: usize,
+        domains: impl IntoDomain<A, Domain: 'static>,
+        take: impl Fn(&mut S, A) -> R + 'static,
+    ) -> Self {
+        let said = move |drawn: &A| built_said(pin, arguments, drawn);
+        self.push(last_part(pin), domains, said, take);
+        self
+    }
+
+    /// Adds the step `name`, shown as `said` says, refused when there's one of its name already.
+    #[track_caller]
+    fn push<A: 'static, R: CheckResult>(
+        &mut self,
+        name: &str,
+        domains: impl IntoDomain<A, Domain: 'static>,
+        said: impl Fn(&A) -> Said + 'static,
+        take: impl Fn(&mut S, A) -> R + 'static,
+    ) {
         if self.kinds.iter().any(|kind| kind.name == name) {
             panic!(
                 "proptastic: there's a step called {} already: a pin names a step by its name",
@@ -278,10 +312,7 @@ impl<S: 'static> Steps<S> {
             );
         }
         let index = self.kinds.len();
-        let named = name.to_string();
-        let said = move |arguments: &A| named_said(&named, arguments);
         self.kinds.push(Kind::new(name, domains, said, take, index));
-        self
     }
 
     /// The step before this is taken only when `holds` says the state allows it; otherwise the run
@@ -432,7 +463,37 @@ pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A) -> Said {
     Said {
         shown: Form::call(format!("{name}("), shown, ")"),
         source,
+        by_name: true,
     }
+}
+
+/// A step `#[step_builder]` made as a failure shows it, `deposit("alice", 1)`, and pins it, as a
+/// call of `pin` with each of its `arguments` apart, `BankingStep::deposit("alice".to_string(),
+/// 1_i64)`. One argument is the value drawn, whatever its type; any other number, a tuple's parts.
+pub(crate) fn built_said<A: SourceForm>(pin: &str, arguments: usize, drawn: &A) -> Said {
+    let each: Vec<&dyn SourceForm> = if arguments == 1 {
+        vec![drawn]
+    } else {
+        drawn.draws()
+    };
+    let shown = each.iter().map(|argument| argument.shown()).collect();
+    let source = each
+        .iter()
+        .map(|argument| argument.source_form())
+        .collect::<Option<Vec<Form>>>()
+        .map(|arguments| Form::call(format!("{pin}("), arguments, ")"));
+    Said {
+        shown: Form::call(format!("{}(", last_part(pin)), shown, ")"),
+        source,
+        by_name: false,
+    }
+}
+
+/// The last part of a path, as a name: `deposit` of `BankingStep::deposit`, and `type` of
+/// `BankingStep::r#type`.
+fn last_part(path: &str) -> &str {
+    let last = path.rsplit("::").next().unwrap_or(path);
+    last.strip_prefix("r#").unwrap_or(last)
 }
 
 /// What a stateful test's failing run did: its steps on one thread, or how its threads interleaved
