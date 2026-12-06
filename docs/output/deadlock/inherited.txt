@@ -1,0 +1,22 @@
+deadlock: thread 1 holds "NewYork", waits for "London"; thread 2 holds "London", waits for "NewYork"
+
+the_inherited_desk_never_deadlocks failed after 12 tries (seed 0x2)
+  shrunk steps:
+    thread 1                               thread 2
+    1. transfer("NewYork", "London", 1)
+         locks "NewYork"
+         paused before it takes "London"
+                                           1. transfer("London", "NewYork", 1)
+                                                locks "London"
+                                                waits for "NewYork"
+         waits for "London"
+  pin it:
+    .example([
+        thread([step("transfer", ("NewYork", "London", 1_i64))]),
+        thread([step("transfer", ("London", "NewYork", 1_i64))]),
+    ])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x2 cargo test -p docs --test deadlock -- --exact the_inherited_desk_never_deadlocks
+  saved:
+    target/proptastic/events/docs__deadlock_the_inherited_desk_never_deadlocks-8447d7b2.json

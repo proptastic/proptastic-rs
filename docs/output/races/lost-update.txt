@@ -1,0 +1,20 @@
+no order of the threads' steps, one at a time, gives what they saw
+  they saw:          thread 1: increment()
+                     thread 2: increment()
+  one at a time:     increment(), then increment(), and the state ends as Counter { count: 2 }
+  the threads left:  Counter { count: 1 }
+  thread 1's increment() began before thread 2's increment() and ended after it
+
+a_lost_update_is_found failed after 2 tries (seed 0x1)
+  shrunk steps:
+    thread 1                                      thread 2
+    1. increment()
+         paused before it stores at races.rs:33
+                                                  1. increment()
+  pin it:
+    .example([thread([step("increment", ())]), thread([step("increment", ())])])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_lost_update_is_found
+  saved:
+    target/proptastic/events/docs__races_a_lost_update_is_found-ed56b6a4.json
