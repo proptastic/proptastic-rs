@@ -13,7 +13,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "big_integers",
         "the scalars' `bigint` row, behind the `num-bigint` feature",
     ),
-    ("bytes", "byte strings (decision 88), not yet in a slice"),
     ("command", "models, RL17 (E15)"),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
@@ -47,11 +46,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "handles (decision 105), planned with the step builder (E12)",
     ),
     ("ibans", "the `identifiers` module, not yet in a slice"),
-    (
-        "in_base64",
-        "byte strings (decision 88), not yet in a slice",
-    ),
-    ("in_hex", "byte strings (decision 88), not yet in a slice"),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
@@ -68,10 +62,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the `identifiers` module, not yet in a slice",
     ),
     ("mistyped", "the `identifiers` module, not yet in a slice"),
-    (
-        "non_canonical",
-        "byte strings (decision 88), not yet in a slice",
-    ),
     ("offsets", "the value types, PD7 (E24)"),
     ("on", "the value types, PD7 (E24)"),
     ("places", "the value types, PD7 (E24)"),
@@ -218,6 +208,16 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "text",
         Some("R3"),
         "`Form::text`, a literal a hand-written `SourceForm` writes",
+    ),
+    (
+        "unpadded",
+        None,
+        "`InBase64::unpadded`: base64 without `=`, as Java's encoder `withoutPadding()` writes it",
+    ),
+    (
+        "url_safe",
+        None,
+        "`InBase64::url_safe`: the URL-safe alphabet, as Java's `getUrlEncoder()` writes it",
     ),
     // Types beside the domains'.
     (

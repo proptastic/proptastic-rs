@@ -6,8 +6,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use proptastic::{
-    Choices, Domain, Source, SourceForm, alphabets, at_least, at_most, booleans, doubles, for_all,
-    integers, lists, one_of, sets, strings,
+    Choices, Domain, Source, SourceForm, alphabets, at_least, at_most, booleans, bytes, doubles,
+    for_all, integers, lists, one_of, sets, strings,
 };
 use serde_json::Value;
 
@@ -156,4 +156,22 @@ fn a_set_or_a_pick_draws_inside_a_property() {
             assert_eq!(digits.len(), 3);
             assert!([0, 1, 100, 101].contains(&pick));
         });
+}
+
+#[test]
+fn a_property_draws_byte_strings_and_their_text_and_takes_their_pins() {
+    for_all((
+        bytes().of_size(at_most(8)),
+        bytes().in_base64().url_safe().unpadded(),
+        bytes().in_hex().non_canonical(),
+    ))
+    .id("bytes_and_text")
+    .tries(100)
+    // A failure's pin line, `b"…".to_vec()`, compiles where it's pasted (decision 93).
+    .example((b"\xca\xfe".to_vec(), "-_8".to_string(), "cafe0".to_string()))
+    .check(|(data, base64, hex)| {
+        assert!(data.len() <= 8);
+        assert!(!base64.contains(['=', '+', '/']));
+        assert_eq!(hex.len() % 2, 1);
+    });
 }

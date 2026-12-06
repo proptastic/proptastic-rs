@@ -155,3 +155,12 @@ fn bytes_long() {
         .seed(0x5eed)
         .check(|text| assert!(text.len() <= 5, "{} bytes", text.len()));
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn byte_string() {
+    // Named in full, so an import doesn't move the lines the cases above name.
+    for_all(proptastic::bytes())
+        .seed(0x5eed)
+        .check(|data| assert!(data.len() < 3, "{} bytes", data.len()));
+}

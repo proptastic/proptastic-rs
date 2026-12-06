@@ -61,6 +61,17 @@ pub trait SourceForm: Debug {
     {
         vec![self]
     }
+
+    /// A `Vec` of these written as a literal of its own, where the type has one: bytes as a byte
+    /// string (decision 93). Any other `Vec` is `vec![…]`.
+    #[doc(hidden)]
+    fn byte_string(items: &[Self]) -> Option<String>
+    where
+        Self: Sized,
+    {
+        let _ = items;
+        None
+    }
 }
 
 /// Adds `shape` to `shapes` unless it's there, so each type is named once, where it first appears.
@@ -104,7 +115,24 @@ macro_rules! unsigned {
 }
 
 signed!(i8, i16, i32, i64, i128, isize);
-unsigned!(u8, u16, u32, u64, u128, usize);
+unsigned!(u16, u32, u64, u128, usize);
+
+/// A byte alone is a number, `255_u8`; a `Vec` of them is a byte string, every byte escaped in
+/// hex, `b"\xca\xfe".to_vec()`, on the counterexample line and the pin line alike (decision 93).
+impl SourceForm for u8 {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("{self}_u8")))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+
+    fn byte_string(bytes: &[u8]) -> Option<String> {
+        let escaped: String = bytes.iter().map(|byte| format!("\\x{byte:02x}")).collect();
+        Some(format!("b\"{escaped}\""))
+    }
+}
 
 macro_rules! floats {
     ($($float:ident),*) => {$(
@@ -197,11 +225,14 @@ impl SourceForm for String {
 
 impl<T: SourceForm> SourceForm for Vec<T> {
     fn source_form(&self) -> Option<Form> {
+        if let Some(bytes) = byte_vec(self) {
+            return Some(bytes);
+        }
         Some(Form::call("vec![", sources(self.iter())?, "]"))
     }
 
     fn shown(&self) -> Form {
-        Form::call("[", self.iter().map(T::shown).collect(), "]")
+        byte_vec(self).unwrap_or_else(|| Form::call("[", self.iter().map(T::shown).collect(), "]"))
     }
 
     fn unnamed(&self, shapes: &mut Vec<String>) {
@@ -318,6 +349,11 @@ impl<K: SourceForm, V: SourceForm, S> SourceForm for HashMap<K, V, S> {
             value.unnamed(shapes);
         }
     }
+}
+
+/// `items` as a byte string made a `Vec`, `b"\x00".to_vec()`, where they're bytes.
+fn byte_vec<T: SourceForm>(items: &[T]) -> Option<Form> {
+    T::byte_string(items).map(|literal| Form::text(format!("{literal}.to_vec()")))
 }
 
 /// Each item's source, or `None` if any has none.

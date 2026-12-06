@@ -237,6 +237,11 @@ fn an_infinity_is_shown_as_every_edition_shows_it() {
 }
 
 #[test]
+fn a_byte_string_shrinks_to_the_fewest_zero_bytes_shown_in_hex() {
+    golden("cases::byte_string", &[]);
+}
+
+#[test]
 fn the_saved_counterexample_fails_first_next_time() {
     let dir = scratch("saved");
     let replay = [("PROPTASTIC_REPLAY", "true")];
