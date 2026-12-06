@@ -74,6 +74,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ),
     ("offsets", "the value types, PD7 (E24)"),
     ("on", "the value types, PD7 (E24)"),
+    (
+        "paths",
+        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
+    ),
     ("places", "the value types, PD7 (E24)"),
     ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
@@ -103,6 +107,10 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "handles (decision 105), planned with the step builder (E12)",
     ),
     ("Model", "models, RL17 (E15)"),
+    (
+        "PathProfile",
+        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
+    ),
     ("Points", "switch points, RL16 (R13)"),
     ("Probes", "coverage probes, RL19 (R14)"),
     ("Serial", "the `serials` feature, PD7 (E24)"),
