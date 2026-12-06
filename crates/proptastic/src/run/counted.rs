@@ -10,10 +10,11 @@ use crate::attempt::{CheckResult, Outcome, attempt, caught};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
 use crate::exhaustive;
 use crate::health::{self, Drawing, Health, measured};
+use crate::report::Shows;
 use crate::report::block;
 use crate::statistics;
 use crate::targeting::{Scores, scoring};
-use crate::{Domain, Source, SourceForm};
+use crate::{Domain, Source};
 
 impl Run {
     /// The run, with the health checks `allowed` says are fine, each with why.
@@ -25,6 +26,13 @@ impl Run {
     /// With `.exhaustively()` said or not.
     pub(crate) fn exhaustively(mut self, every: bool) -> Self {
         self.exhaustively = every;
+        self
+    }
+
+    /// A stateful test's run or not: its tries are runs of steps, which a pass counts as runs and
+    /// never hints to check exhaustively.
+    pub(crate) fn stateful(mut self, stateful: bool) -> Self {
+        self.stateful = stateful;
         self
     }
 
@@ -96,7 +104,7 @@ impl Run {
     /// Whether each label `require` asked for came up often enough: more tries while that's
     /// unsure, doubling up to 64 times those asked; a failure once a label is surely too rare; and
     /// the labels still unsure at the cap, incomplete, as the pass's event records them.
-    pub(super) fn covered<T: SourceForm, R: CheckResult>(
+    pub(super) fn covered<T: Shows, R: CheckResult>(
         &self,
         tries: &mut Tries,
         domain: &impl Domain<T>,
@@ -193,7 +201,7 @@ impl Run {
             let discarded = u64::from(tries.count.discarded);
             return Some(exhaustive::passed(name, ran, discarded));
         }
-        if ran == 0 {
+        if ran == 0 || self.stateful {
             return None;
         }
         let every = exhaustive::every(domain, tries.count.tried as usize)?;

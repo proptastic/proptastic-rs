@@ -81,6 +81,7 @@ mod source_form;
 mod spans;
 mod splittable;
 mod statistics;
+mod steps;
 mod targeting;
 mod typed;
 
@@ -102,4 +103,5 @@ pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
 pub use statistics::{classify, require};
+pub use steps::{Run, Step, Steps, step, steps, steps_of};
 pub use targeting::{Score, target};

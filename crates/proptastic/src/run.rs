@@ -27,14 +27,14 @@ use crate::found::Found;
 use crate::health::Health;
 use crate::identity::Identity;
 use crate::property::fresh_seed;
-use crate::report::{self, Report, Said, Shown};
+use crate::report::{self, Report, Said, Shown, Shows};
 use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
 use crate::spans::Label;
 use crate::statistics::Labels;
 use crate::targeting::Targeting;
-use crate::{Domain, Source, SourceForm};
+use crate::{Domain, Source};
 
 mod counted;
 
@@ -143,6 +143,8 @@ pub(crate) struct Run {
     exhaustively: bool,
     /// How many times each draw of a shrunk failure is drawn afresh: `PROPTASTIC_REDRAWS`.
     redraws: u32,
+    /// Whether the property is a stateful test's, whose tries are runs of steps.
+    stateful: bool,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -173,6 +175,7 @@ impl Run {
             incomplete_fails: settings.incomplete_fails,
             exhaustively: false,
             redraws: settings.redraws,
+            stateful: false,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -190,7 +193,7 @@ impl Run {
     }
 
     /// The pinned examples, in order, each shown before it runs, since the check takes it.
-    pub(crate) fn examples<T: SourceForm, R: CheckResult>(
+    pub(crate) fn examples<T: Shows, R: CheckResult>(
         &self,
         examples: Vec<Example<T>>,
         several: bool,
@@ -198,8 +201,9 @@ impl Run {
     ) -> Result<(), String> {
         let count = examples.len() as u64;
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
-            let shown = Shown::of(&value, several);
+            let shown = value.showing(several);
             if let Outcome::Failed(failed) = attempt(|| check(value)) {
+                let shown = failed.steps.as_deref().map_or(shown, Shown::steps);
                 let number = index as u64 + 1;
                 let header = format!(
                     "{} failed on example {} of {}{}",
@@ -222,6 +226,7 @@ impl Run {
         failed: &Failure,
         shown: &Shown,
     ) -> String {
+        let lead = failed.lead();
         let report = Report {
             header,
             said: Said {
@@ -231,7 +236,7 @@ impl Run {
                 at: failed.at.as_ref(),
             },
             warnings: Vec::new(),
-            message: &failed.message,
+            message: &lead,
             statistics: String::new(),
         };
         let event = |rendered: &str| {
@@ -255,7 +260,7 @@ impl Run {
     }
 
     /// The counterexample the last run saved, first: it fails the property again, or it goes.
-    pub(crate) fn saved<T: SourceForm, R: CheckResult>(
+    pub(crate) fn saved<T: Shows, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         check: &mut impl FnMut(T) -> R,
@@ -335,7 +340,7 @@ impl Run {
     /// The corpus entries, then every value or the random tries, until one fails or the tries are
     /// made; then the health checks, if the tries were too few to fill their window, and the shares
     /// `require` asked for, which may draw more tries; then what the pass says.
-    pub(crate) fn tries<T: SourceForm, R: CheckResult>(
+    pub(crate) fn tries<T: Shows, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
@@ -384,7 +389,7 @@ impl Run {
 
     /// The tries up to the limit, until one fails: the corpus entries left, then every value, or
     /// targeted and random ones. A draw a corpus entry already ran isn't run again or counted.
-    fn more<T: SourceForm, R: CheckResult>(
+    fn more<T: Shows, R: CheckResult>(
         &self,
         tries: &mut Tries,
         domain: &impl Domain<T>,
@@ -496,7 +501,7 @@ impl Run {
     /// A failure, replayed and shrunk, and its files: the shrunk input saved to replay first next
     /// time, added to the corpus as it's shown when failing inputs are recorded, and the event;
     /// then the failure's message.
-    fn found<T: SourceForm, R: CheckResult>(
+    fn found<T: Shows, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         check: &mut impl FnMut(T) -> R,
@@ -504,10 +509,15 @@ impl Run {
     ) -> String {
         let found = shrunk(found, self.shrink, domain, check);
         let id = self.files.save(found.seed, &found.choices);
-        let shown = redrawn(domain, &found).explained(self.free(domain, check, &found));
+        // A stateful test's steps as the failing run took them, which name their own failure.
+        let shown = match found.failure.steps.as_deref() {
+            Some(steps) => Shown::steps(steps),
+            None => redrawn(domain, &found).explained(self.free(domain, check, &found)),
+        };
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
         }
+        let lead = found.failure.lead();
         let report = Report {
             header: report::header(&self.identity.name, &found),
             said: Said {
@@ -517,7 +527,7 @@ impl Run {
                 at: found.failure.at.as_ref(),
             },
             warnings: report::warnings(&found),
-            message: &found.failure.message,
+            message: &lead,
             statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
@@ -604,7 +614,7 @@ impl Run {
             sizes: None,
             targets: tries.targeting.scores(),
             duration_ms: self.milliseconds(),
-            how_sure: (random > 0).then(|| how_sure(random)),
+            how_sure: (random > 0).then(|| how_sure(random, self.stateful)),
             model: None,
             outcomes: None,
             incomplete,
@@ -633,7 +643,7 @@ impl Run {
             pin: None,
             fails_for_any: None,
             rerun: None,
-            assertion: Some(failed.message.clone()),
+            assertion: Some(failed.assertion()),
             location: failed.at.as_ref().map(|at| At {
                 path: at.file.clone(),
                 line: at.line,
@@ -689,9 +699,9 @@ struct Tried<'a> {
 
 /// The input `found` names, drawn again from its choices to show it, as the check took the value
 /// it was handed; shown as its choices if the domain won't draw it again.
-fn redrawn<T: SourceForm>(domain: &impl Domain<T>, found: &Found) -> Shown {
+fn redrawn<T: Shows>(domain: &impl Domain<T>, found: &Found) -> Shown {
     match caught(|| Source::replay(&found.choices).draw(domain)) {
-        Ok(value) => Shown::of(&value, domain.several()),
+        Ok(value) => value.showing(domain.several()),
         Err(_) => Shown::undrawn(found.choices.text()),
     }
 }
@@ -725,12 +735,13 @@ fn decodes<T>(domain: &impl Domain<T>, choices: &Choices) -> bool {
     caught(|| source.draw(domain)).is_ok() && source.choices().choices() == choices.choices()
 }
 
-/// The numbers the `how sure:` line is worked from, for `passed` random tries none failed: the
-/// share of tries drawn this way that may fail, at 95% confidence (decision 41).
-fn how_sure(passed: u32) -> HowSure {
+/// The numbers the `how sure:` line is worked from, for `passed` random tries none failed, or a
+/// stateful test's runs: the share of tries drawn this way that may fail, at 95% confidence
+/// (decision 41).
+fn how_sure(passed: u32, stateful: bool) -> HowSure {
     HowSure {
         passed: u64::from(passed),
-        unit: "tries".to_string(),
+        unit: if stateful { "runs" } else { "tries" }.to_string(),
         bound: 1.0 - 0.05_f64.powf(1.0 / f64::from(passed)),
     }
 }

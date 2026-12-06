@@ -2,30 +2,39 @@
 //! fails some other way is another bug, and its counterexample would explain a failure nobody saw.
 
 use crate::attempt::{Failure, Place};
+use crate::steps::Trace;
 
 /// A failure as a bug: where it panicked, none for a check that returned an `Err`, and its
 /// message with the values in it taken out.
 ///
 /// Two failures are the same bug when both panicked or both returned, and either panicked at the
 /// same place or say a message of the same shape, as Java's are the same bug when they're of one
-/// type and share a place or a shape.
+/// type and share a place or a shape. A stateful test's broken invariant is keyed on its name
+/// alone, so shrinking can't trade it for another; a step's own failure is that failure's bug
+/// (decision 32).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bug {
     place: Option<Place>,
     shape: String,
+    broke: Option<String>,
 }
 
 impl Bug {
     /// The bug `failure` is.
     pub(crate) fn of(failure: &Failure) -> Self {
+        let broke = failure.steps.as_deref().and_then(Trace::broke);
         Self {
             place: failure.at.clone(),
             shape: shape(&failure.message),
+            broke: broke.map(str::to_string),
         }
     }
 
     /// Whether `other` is this bug.
     pub(crate) fn same(&self, other: &Bug) -> bool {
+        if self.broke.is_some() || other.broke.is_some() {
+            return self.broke == other.broke;
+        }
         let panicked = self.place.is_some();
         panicked == other.place.is_some()
             && ((panicked && self.place == other.place) || self.shape == other.shape)
@@ -137,6 +146,7 @@ fn numbers(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::steps::Ending;
 
     fn panicked(message: &str, place: &str) -> Failure {
         let (file, line) = place.split_once(':').unwrap();
@@ -147,6 +157,7 @@ mod tests {
                 line: line.parse().unwrap(),
                 column: 1,
             }),
+            steps: None,
         }
     }
 
@@ -172,6 +183,32 @@ mod tests {
         assert!(here.same(&Bug::of(&panicked("other words", "a.rs:1"))));
         assert!(here.same(&Bug::of(&panicked("left: 9", "b.rs:2"))));
         assert!(!here.same(&Bug::of(&panicked("other words", "b.rs:2"))));
+    }
+
+    /// A failure of a stateful test's run that ended as `ending`, saying `message` at `place`.
+    fn stepped(message: &str, place: &str, ending: Ending) -> Failure {
+        let steps = Trace {
+            taken: Vec::new(),
+            state: None,
+            ending,
+            by_name: true,
+        };
+        Failure {
+            steps: Some(Box::new(steps)),
+            ..panicked(message, place)
+        }
+    }
+
+    #[test]
+    fn a_broken_invariant_is_keyed_on_its_name_and_a_step_s_failure_on_its_own() {
+        let broke =
+            |name: &str, place| Bug::of(&stepped("sums", place, Ending::Broke(name.into())));
+        assert!(broke("sums", "a.rs:1").same(&broke("sums", "b.rs:2")));
+        assert!(!broke("sums", "a.rs:1").same(&broke("debts", "a.rs:1")));
+        let failed = Bug::of(&stepped("left: 3", "a.rs:1", Ending::Failed));
+        assert!(failed.same(&Bug::of(&panicked("left: 9", "c.rs:3"))));
+        assert!(!failed.same(&broke("sums", "a.rs:1")));
+        assert!(!broke("sums", "a.rs:1").same(&failed));
     }
 
     #[test]

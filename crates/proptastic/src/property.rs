@@ -10,9 +10,12 @@ use std::panic::Location;
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
 use crate::identity::{Identity, checked_id};
+use crate::report::Shows;
 use crate::run::{Example, Run, Seeding};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
+
+mod stateful;
 
 /// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
@@ -28,6 +31,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         id: None,
         allowed: Vec::new(),
         exhaustively: false,
+        stateful: false,
         at: Location::caller(),
     }
 }
@@ -42,10 +46,16 @@ pub struct Property<T, D> {
     id: Option<String>,
     allowed: Vec<(&'static str, String)>,
     exhaustively: bool,
+    /// Whether it's a stateful test's, `for_all(steps)`.
+    stateful: bool,
     at: &'static Location<'static>,
 }
 
-impl<T, D: Domain<T>> Property<T, D> {
+// A value a property's check takes is a `SourceForm`; a stateful test's run of steps isn't one, so
+// `for_all(steps)` has its own `.example([…])` and `.check()` ([`stateful`]), which take `&mut self`:
+// method lookup tries these by value first, so where a domain's type isn't known yet, as for a bare
+// range, `for_all(1..=6)`, these are the only ones it finds.
+impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// Pins an input, run before the random tries: examples run in order, don't count toward the
     /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
     pub fn example(mut self, value: T) -> Self {
@@ -60,6 +70,20 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
+    /// Runs the property now: the examples, then the random tries, each handing `check` a value
+    /// drawn from the domain. A try fails when `check` panics, as an assertion does, or returns an
+    /// `Err`; then the property panics with the assertion's message, a blank line, and the line
+    /// that says which property failed, after how many tries and from which seed, with the input
+    /// under it and the line that pins it, `.example(…)` ([`SourceForm`]).
+    #[track_caller]
+    pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
+        if let Err(failure) = self.run(Settings::from_env(), check) {
+            panic!("{failure}");
+        }
+    }
+}
+
+impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
     #[track_caller]
     pub fn via(mut self, text: impl Into<String>) -> Self {
@@ -121,21 +145,6 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
-    /// Runs the property now: the examples, then the random tries, each handing `check` a value
-    /// drawn from the domain. A try fails when `check` panics, as an assertion does, or returns an
-    /// `Err`; then the property panics with the assertion's message, a blank line, and the line
-    /// that says which property failed, after how many tries and from which seed, with the input
-    /// under it and the line that pins it, `.example(…)` ([`SourceForm`]).
-    #[track_caller]
-    pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R)
-    where
-        T: SourceForm,
-    {
-        if let Err(failure) = self.run(Settings::from_env(), check) {
-            panic!("{failure}");
-        }
-    }
-
     /// The property run under `settings`: what it failed with, if it did. As Java runs one: stale
     /// corpus entries re-keyed, the examples, the counterexample the last run saved, the manifest's
     /// line, mutastic's record on a mutant's run, then the corpus entries and the random tries.
@@ -145,7 +154,7 @@ impl<T, D: Domain<T>> Property<T, D> {
         mut check: impl FnMut(T) -> R,
     ) -> Result<(), String>
     where
-        T: SourceForm,
+        T: Shows,
     {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
@@ -165,7 +174,8 @@ impl<T, D: Domain<T>> Property<T, D> {
             shape::<D>(),
         )
         .allowing(self.allowed)
-        .exhaustively(self.exhaustively);
+        .exhaustively(self.exhaustively)
+        .stateful(self.stateful);
         run.rekey(&self.domain);
         run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;

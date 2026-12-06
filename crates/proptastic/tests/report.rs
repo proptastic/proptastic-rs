@@ -22,6 +22,9 @@ mod counted;
 #[path = "report/explored.rs"]
 mod explored;
 
+#[path = "report/stateful.rs"]
+mod stateful;
+
 /// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
 /// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
 // `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
@@ -56,6 +59,7 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
+        .replace(stateful::FILE, &stateful::FILE.replace('\\', "/"))
 }
 
 /// Runs the ignored test `case`, which passes, alone in a child process, with its files in `dir`
@@ -311,4 +315,34 @@ fn a_pass_of_every_value_says_so_and_what_it_discarded() {
 #[test]
 fn a_random_pass_over_few_values_says_how_to_check_them_all() {
     printed_golden("explored::few_values", "few_values", &[]);
+}
+
+#[test]
+fn a_broken_invariant_leads_and_the_steps_are_numbered_with_the_state_after() {
+    golden("stateful::steps_shrunk", &[]);
+}
+
+#[test]
+fn steps_too_wide_to_pin_on_a_line_stack_with_the_note_under_the_pin() {
+    golden("stateful::steps_stacked", &[]);
+}
+
+#[test]
+fn a_step_that_returns_an_err_threw() {
+    golden("stateful::step_threw", &[]);
+}
+
+#[test]
+fn a_step_that_panics_failed() {
+    golden("stateful::step_failed", &[]);
+}
+
+#[test]
+fn a_pinned_example_of_steps_lists_them_and_pins_nothing() {
+    golden("stateful::steps_example", &[]);
+}
+
+#[test]
+fn an_enum_s_steps_pin_as_its_values_with_no_note() {
+    golden("stateful::enum_steps", &[]);
 }

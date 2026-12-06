@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target` and the explain phase; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase and stateful steps; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -155,6 +155,15 @@ rev here.
   turn is drawn afresh `PROPTASTIC_REDRAWS` times from a stream of its own, the others held, and a
   draw for which every counted try fails as the same `bug` is named in the `fails for any` fact
   and the event's `failsForAny`, `value <n>` or `the value`.
+- `steps`: stateful tests (decision 32): `Steps`, its named steps or an enum's values
+  (`steps_of`), preconditions and invariants, and a domain of runs, each step a span of its flag,
+  its pick and its arguments, at most 50, each step's arguments drawn with their shown and source
+  forms and taken once. `play` takes a run on a new state, skipping a step whose precondition
+  doesn't hold or that calls `assume`, and unwinds with a `Trace` on a broken invariant, a step's
+  panic (`failed`) or its `Err` (`threw`); `trace` shows the steps, the state with `.show()`, and
+  the pin. `property::stateful` is `for_all(steps)`'s own `.example([…])` and `.check()`, which take
+  `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
+  bug of its name alone (`bug`).
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.

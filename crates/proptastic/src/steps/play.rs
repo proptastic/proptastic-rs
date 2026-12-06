@@ -1,0 +1,136 @@
+//! A run of steps taken on a new state (decision 32): every invariant checked at the start and
+//! after each step taken; a step whose precondition doesn't hold, or that rejects its arguments
+//! with `assume`, skipped; and the first invariant to break, or step to fail, ending the run with
+//! its [`Trace`].
+
+use std::panic::{self, Location};
+
+use super::Steps;
+use super::trace::{self, Ending, Said, Trace};
+use crate::attempt::{Failure, Outcome, Place, Traced, caught};
+
+/// A try's steps, as drawn before any is taken, or as `.example([…])` pins them: what a stateful
+/// property's check plays on a new state. Its steps are taken once, as they take their arguments.
+pub struct Run<S> {
+    pub(super) steps: Vec<Drawn<S>>,
+}
+
+impl<S> Run<S> {
+    /// How many steps were drawn, those that will be skipped among them.
+    pub fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Whether no step was drawn.
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+}
+
+/// One step as drawn: which step, how a failure shows it, and the step itself with its arguments,
+/// taken at most once.
+pub(crate) struct Drawn<S> {
+    pub kind: usize,
+    pub said: Said,
+    pub take: Take<S>,
+}
+
+/// A step with its arguments, taken once: what its `Err` said, if it returned one.
+pub(crate) type Take<S> = Box<dyn FnOnce(&mut S) -> Option<String>>;
+
+/// How taking one step went.
+enum Took {
+    Done,
+    /// Skipped by an `assume` in it.
+    Skipped,
+    /// Failed, as the step's own failure.
+    Failed(Failure, Ending),
+}
+
+impl<S: 'static> Steps<S> {
+    /// Takes `run`'s steps on a new state, checking every invariant at the start and after each
+    /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches.
+    pub(crate) fn play(&self, run: Run<S>) {
+        let mut state = (self.start)();
+        let mut taken = Vec::new();
+        self.holds(&state, &taken);
+        for drawn in run.steps {
+            if !self.kinds[drawn.kind].allows(&state) {
+                continue;
+            }
+            match took(caught(|| (drawn.take)(&mut state))) {
+                Took::Done => {}
+                Took::Skipped => continue,
+                Took::Failed(failure, ending) => {
+                    taken.push(drawn.said);
+                    let steps = self.trace(taken, &state, ending);
+                    unwind(Failure {
+                        steps: Some(Box::new(steps)),
+                        ..failure
+                    });
+                }
+            }
+            taken.push(drawn.said);
+            self.holds(&state, &taken);
+        }
+    }
+
+    /// Each invariant, after `taken`: the first that doesn't hold ends the run, failing where it
+    /// was given.
+    fn holds(&self, state: &S, taken: &[Said]) {
+        let Some(broken) = self
+            .invariants
+            .iter()
+            .find(|invariant| !(invariant.holds)(state))
+        else {
+            return;
+        };
+        let failure = Failure {
+            message: trace::broke(&broken.name, taken),
+            at: Some(place(broken.at)),
+            steps: None,
+        };
+        let ending = Ending::Broke(broken.name.clone());
+        let steps = self.trace(taken.to_vec(), state, ending);
+        unwind(Failure {
+            steps: Some(Box::new(steps)),
+            ..failure
+        });
+    }
+
+    /// What the run did, `taken` and how it ended, with the state's text when the steps have one.
+    fn trace(&self, taken: Vec<Said>, state: &S, ending: Ending) -> Trace {
+        Trace {
+            taken,
+            state: self.state.as_ref().map(|text| text(state)),
+            ending,
+            by_name: !self.records,
+        }
+    }
+}
+
+/// How a step went, from what taking it returned or how it unwound: a returned `Err` is `threw`,
+/// a panic is `failed`, as a failed `assert!` can't be told from an `unwrap()` (the `threw`
+/// binding).
+fn took(taken: Result<Option<String>, Outcome>) -> Took {
+    match taken {
+        Ok(None) => Took::Done,
+        Ok(Some(error)) => Took::Failed(Failure::said(error), Ending::Threw),
+        Err(Outcome::Failed(failure)) => Took::Failed(failure, Ending::Failed),
+        Err(_) => Took::Skipped,
+    }
+}
+
+/// Ends the run with `failure`, its steps with it.
+fn unwind(failure: Failure) -> ! {
+    panic::panic_any(Traced(failure))
+}
+
+/// Where an invariant was given, as a failure names its place.
+fn place(at: &Location<'_>) -> Place {
+    Place {
+        file: at.file().to_string(),
+        line: at.line(),
+        column: at.column(),
+    }
+}

@@ -1,0 +1,202 @@
+//! [`Trace`], what a stateful test's run did up to its failure, as the failure shows it: the steps
+//! it took, numbered, the state after the last when the steps have a text for it, and the pin that
+//! replays them (decision 32).
+
+use crate::form::Form;
+use crate::source_form::quoted;
+
+/// What the pin of steps named by their names notes: typed pins are `#[step_builder]`'s (the
+/// `stepBuilder` binding).
+pub(crate) const TYPED_PINS: &str = "typed pins come from #[step_builder]";
+
+/// One step as a failure shows it: for people, `withdraw("alice", 1)`, and as the source that pins
+/// it, `step("withdraw", ("alice".to_string(), 1_i64))`, none when an argument has no source form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Said {
+    pub shown: Form,
+    pub source: Option<Form>,
+}
+
+/// How the run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// The invariant of this name didn't hold, at the start or after the last step.
+    Broke(String),
+    /// The last step panicked, as a failed assertion does.
+    Failed,
+    /// The last step returned an `Err`.
+    Threw,
+}
+
+/// What a stateful test's run did up to its failure: the steps it took, in order, the last of them
+/// the one that failed, the state after it when the steps have a text for it (`.show()`), and how
+/// it ended. A skipped step isn't here, so the steps replay as listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Trace {
+    pub taken: Vec<Said>,
+    pub state: Option<String>,
+    pub ending: Ending,
+    /// Whether the steps are named, so their pin notes where typed pins come from; an enum's
+    /// values pin as themselves.
+    pub by_name: bool,
+}
+
+impl Trace {
+    /// The invariant that broke, if one did.
+    pub(crate) fn broke(&self) -> Option<&str> {
+        match &self.ending {
+            Ending::Broke(name) => Some(name),
+            Ending::Failed | Ending::Threw => None,
+        }
+    }
+
+    /// The line under a step's own failure, `step 3 failed: withdraw("alice", 1)`, or `threw` for
+    /// one that returned an `Err`; none when an invariant broke, whose message says it all.
+    pub(crate) fn line(&self) -> Option<String> {
+        let how = match self.ending {
+            Ending::Broke(_) => return None,
+            Ending::Failed => "failed",
+            Ending::Threw => "threw",
+        };
+        Some(format!("step {} {how}: {}", self.taken.len(), self.last()))
+    }
+
+    /// The last step taken, as people read it: the one that failed, or after which an invariant
+    /// broke.
+    fn last(&self) -> String {
+        self.taken
+            .last()
+            .map_or_else(String::new, |said| said.shown.flat())
+    }
+
+    /// The steps numbered, a line each, and the state after the last when the steps have a text
+    /// for it: what a failure shows under `shrunk steps:`.
+    pub(crate) fn text(&self) -> String {
+        if self.taken.is_empty() {
+            return "(none: it failed at the start)".to_string();
+        }
+        let mut lines: Vec<String> = self
+            .taken
+            .iter()
+            .enumerate()
+            .map(|(index, said)| format!("{}. {}", index + 1, said.shown.flat()))
+            .collect();
+        if let (Some(state), Some(last)) = (&self.state, lines.last_mut()) {
+            last.push_str(&format!("    ← {state}"));
+        }
+        lines.join("\n")
+    }
+
+    /// The steps as the source `.example([…])` takes, `[step("deposit", …), …]`; none when an
+    /// argument has no source form.
+    pub(crate) fn source(&self) -> Option<Form> {
+        let steps = self
+            .taken
+            .iter()
+            .map(|said| said.source.clone())
+            .collect::<Option<Vec<Form>>>()?;
+        Some(Form::call("[", steps, "]"))
+    }
+
+    /// What the pin line notes: where typed pins come from, for steps named by their names.
+    pub(crate) fn note(&self) -> Option<&'static str> {
+        self.by_name.then_some(TYPED_PINS)
+    }
+}
+
+/// The message of an invariant that broke after `taken`, or at the start when there are none:
+/// `invariant "money is conserved" broke after step 3: withdraw("alice", 1)`.
+pub(crate) fn broke(invariant: &str, taken: &[Said]) -> String {
+    let name = quoted(invariant);
+    match taken.last() {
+        None => format!("invariant {name} broke at the start"),
+        Some(last) => format!(
+            "invariant {name} broke after step {}: {}",
+            taken.len(),
+            last.shown.flat()
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(shown: &str, source: Option<&str>) -> Said {
+        Said {
+            shown: Form::text(shown),
+            source: source.map(Form::text),
+        }
+    }
+
+    fn trace(taken: Vec<Said>, ending: Ending) -> Trace {
+        Trace {
+            taken,
+            state: None,
+            ending,
+            by_name: true,
+        }
+    }
+
+    #[test]
+    fn a_step_s_own_failure_is_named_under_it() {
+        let taken = vec![said("open()", None), said("withdraw(1)", None)];
+        let failed = trace(taken.clone(), Ending::Failed);
+        assert_eq!(failed.line().unwrap(), "step 2 failed: withdraw(1)");
+        assert_eq!(failed.broke(), None);
+        let threw = trace(taken.clone(), Ending::Threw);
+        assert_eq!(threw.line().unwrap(), "step 2 threw: withdraw(1)");
+        assert_eq!(threw.broke(), None);
+        let broke = trace(taken, Ending::Broke("sums".into()));
+        assert_eq!((broke.line(), broke.broke()), (None, Some("sums")));
+    }
+
+    #[test]
+    fn the_steps_are_numbered_and_the_state_follows_the_last() {
+        let taken = vec![said("open()", None), said("withdraw(1)", None)];
+        let mut shown = trace(taken, Ending::Failed);
+        assert_eq!(shown.text(), "1. open()\n2. withdraw(1)");
+        shown.state = Some("Purse { cents: -1 }".into());
+        assert_eq!(
+            shown.text(),
+            "1. open()\n2. withdraw(1)    ← Purse { cents: -1 }"
+        );
+        let at_the_start = Trace {
+            state: Some("Purse { cents: 0 }".into()),
+            ..trace(Vec::new(), Ending::Broke("sums".into()))
+        };
+        assert_eq!(at_the_start.text(), "(none: it failed at the start)");
+        assert_eq!(at_the_start.last(), "");
+    }
+
+    #[test]
+    fn the_pin_is_every_step_s_source_or_none() {
+        let taken = vec![
+            said("open()", Some("step(\"open\", ())")),
+            said("pay(1)", Some("step(\"pay\", 1_i64)")),
+        ];
+        let pinned = trace(taken, Ending::Failed);
+        assert_eq!(
+            pinned.source().unwrap().flat(),
+            "[step(\"open\", ()), step(\"pay\", 1_i64)]"
+        );
+        assert_eq!(pinned.note(), Some(TYPED_PINS));
+        let opaque = trace(vec![said("open()", None)], Ending::Failed);
+        assert_eq!(opaque.source(), None);
+        let records = Trace {
+            by_name: false,
+            ..opaque
+        };
+        assert_eq!(records.note(), None);
+    }
+
+    #[test]
+    fn a_broken_invariant_says_after_which_step_or_at_the_start() {
+        let taken = vec![said("open()", None), said("pay(\"a\")", None)];
+        assert_eq!(
+            broke("no \"debt\"", &taken),
+            "invariant \"no \\\"debt\\\"\" broke after step 2: pay(\"a\")"
+        );
+        assert_eq!(broke("sums", &[]), "invariant \"sums\" broke at the start");
+    }
+}
