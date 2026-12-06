@@ -453,6 +453,11 @@ fn a_field_token_says_its_name() {
         "Line::QUANTITY Line::QUANTITY"
     );
     assert_eq!((Pair::_0.index, Pair::_1.index), (0, 1));
+    let made: Field<Line, u32> = Field::new(3, "Line::MADE");
+    assert_eq!(
+        (made.index, format!("{made:?}")),
+        (3, "Line::MADE".to_string())
+    );
 }
 
 #[test]

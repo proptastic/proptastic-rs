@@ -136,6 +136,8 @@ fn proptastic_s_attribute_goes_only_on_a_variant_with_a_weight() {
     }
     assert!(read("enum Side { #[proptastic] Buy }").is_err());
     assert!(read("enum Side { #[serde(x)] #[doc] Buy }").is_ok());
+    // Only `#[…]` is an attribute.
+    assert!(read("x [proptastic(weighted = 2)] struct Line;").is_ok());
 }
 
 #[test]
