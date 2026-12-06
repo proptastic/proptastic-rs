@@ -453,6 +453,14 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_pick_and_arguments() {
         .map(|step| step.said.shown.flat())
         .collect();
     assert_eq!(said, ["spend(5)", "pay(3)"]);
+    // Drawn as a part of a domain of one's own, the steps' span ends where they do.
+    let mut source = Source::spanned(&choices);
+    source.draw(purse());
+    source.draw_in(Label::Field, &cents());
+    assert_eq!(
+        source.drawn().spans.text(),
+        "steps[0,7){step[0,3){argument[2,3)} step[3,6){argument[5,6)}} field[7,8)"
+    );
 }
 
 #[test]
@@ -480,6 +488,7 @@ fn a_type_s_name_is_written_without_its_paths() {
         plain("(alloc::string::String, core::option::Option<i64>)"),
         "(String, Option<i64>)"
     );
+    assert_eq!(plain("my_crate::bank::Purse_2"), "Purse_2");
     assert_eq!(plain("i64"), "i64");
     assert_eq!(plain("&str"), "&str");
 }
