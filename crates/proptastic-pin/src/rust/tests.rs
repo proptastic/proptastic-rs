@@ -360,3 +360,19 @@ fn a_function_is_named_by_the_word_after_fn() {
         ("g".to_string(), false)
     );
 }
+
+#[test]
+fn a_file_is_read_in_pieces_as_finding_brackets_needs() {
+    let text = "a.b_1('x', r#\"(\"#) // c\n/* d */ &'l é _e";
+    let read: Vec<&str> = pieces(text, 0).map(|(_, piece)| piece).collect();
+    assert_eq!(
+        read,
+        [
+            "a", ".", "b_1", "(", "'x'", ",", " ", "r#\"(\"#", ")", " ", "// c", "\n", "/* d */",
+            " ", "&", "'", "l", " ", "é", " ", "_e"
+        ]
+    );
+    assert_eq!(pieces(text, 2).next(), Some((2, "b_1")));
+    assert!(comment("// c") && comment("/* d */"));
+    assert!(!comment("a//") && !comment("a/*") && !comment("/"));
+}

@@ -52,7 +52,54 @@ const PINS: &[&str] = &[
      (proptastic::handle(\"account\", 1), 100_i64))])])",
     ".example([open(), deposit(account(1), 1_i64), withdraw(account(1), 2_i64), \
      withdraw(account(1), 3_i64)])",
+    ".example(Point(1_i64, 2_i64, 3_i64, 4_i64, 5_i64, 6_i64, 7_i64, 8_i64, 9_i64, 10_i64, \
+     11_i64))",
+    ".example(Order { lines: vec![1_i64, 2_i64, 3_i64, 4_i64, 5_i64, 6_i64, 7_i64, 8_i64, 9_i64, \
+     10_i64] })",
+    ".example(Order { point: (1_000_000_i64, 2_000_000_i64, 3_000_000_i64, 4_000_000_i64, \
+     5_i64) })",
+    ".example(Order { a: 1, b: 2, c: 3, d: 4 })",
+    ".example(vec![12345678901, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, \
+     20, 21])",
+    ".example((\"a value too wide to be flat, though alone in a tuple of one: and on\".to_string(),))",
 ];
+
+/// Pins at each of rustfmt's widths and one past it: a line of 100 columns, arguments of 60, a
+/// struct literal's fields of 18, and a line of items filled to 100.
+fn at_the_widths() -> Vec<String> {
+    let mut pins = Vec::new();
+    for extra in 0..3 {
+        let text = "a".repeat(67 + extra);
+        pins.push(format!(".example(\"{text}\".to_string())"));
+        let text = "b".repeat(38 + extra);
+        pins.push(format!(".example((1_i64, \"{text}\".to_string()))"));
+        let text = "b".repeat(28 + extra);
+        pins.push(format!(
+            ".example([\"{text}\".to_string(), \"c\".to_string()])"
+        ));
+        let digits = "8".repeat(extra);
+        pins.push(format!(".example(Order {{ held: 1234567{digits}_i64 }})"));
+        let items = ["12345"; 12].join(", ");
+        let last = "9".repeat(2 + extra);
+        pins.push(format!(".example(vec![{items}, {last}])"));
+    }
+    pins
+}
+
+/// `code`'s tokens, the commas rustfmt puts before a closing bracket left out.
+fn tokens(code: &str) -> Vec<&str> {
+    let tokens: Vec<&str> = crate::rust::pieces(code, 0)
+        .map(|(_, piece)| piece)
+        .filter(|piece| !piece.trim().is_empty())
+        .collect();
+    let closing = |next: Option<&&str>| next.is_some_and(|next| [")", "]", "}"].contains(next));
+    tokens
+        .iter()
+        .enumerate()
+        .filter(|(at, token)| **token != "," || !closing(tokens.get(at + 1)))
+        .map(|(_, token)| *token)
+        .collect()
+}
 
 /// `pins` laid out in a chain in a test, as a file rustfmt reads.
 fn chained(pins: &[&str]) -> String {
@@ -87,9 +134,20 @@ fn rustfmt(file: &str) -> String {
 }
 
 #[test]
-fn each_pin_is_laid_out_as_rustfmt_lays_it() {
-    let file = chained(PINS);
+fn each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens() {
+    let widths = at_the_widths();
+    let pins: Vec<&str> = PINS
+        .iter()
+        .copied()
+        .chain(widths.iter().map(String::as_str))
+        .collect();
+    let file = chained(&pins);
     assert_eq!(rustfmt(&file), file);
+    for pin in pins {
+        let laid_out = laid_out(pin, "v", "        ").join("\n");
+        let via = format!("{pin}.via(\"v\")");
+        assert_eq!(tokens(&laid_out), tokens(&via), "{laid_out}");
+    }
 }
 
 #[test]
@@ -135,8 +193,10 @@ fn a_pin_is_read_into_its_brackets() {
     assert_eq!(one.flat(), "(1_i64,)");
     assert_eq!(one.render(0, 0, false), "(\n    1_i64,\n)");
     assert_eq!(read("Unit {}").flat(), "Unit {}");
+    assert_eq!(read("( 1_i64, )").flat(), "(1_i64,)");
+    assert_eq!(read("(1_i64, 2_i64,)").flat(), "(1_i64, 2_i64)");
+    assert_eq!(read("\"a\"").render(0, 0, false), "\"a\"");
     assert_eq!(read("x: 1").flat(), "x: 1");
     assert_eq!(read("Side::Buy"), Node::Text("Side::Buy".to_string()));
-    assert_eq!(field("::a"), None);
     assert_eq!(split("1, (2, 3), \"4, 5\","), ["1", "(2, 3)", "\"4, 5\""]);
 }

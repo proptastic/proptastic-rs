@@ -53,7 +53,7 @@ fn a_one_line_chain_breaks_before_the_pin_and_its_closure_moves_in() {
 
 #[test]
 fn each_call_takes_a_line_and_the_pin_goes_after_the_last_example() {
-    let source = "fn holds() {\n    let _ = for_all(0..9).example(1).tries(5).check(|x| x < 9); // keep\n}\n";
+    let source = "fn holds() {\n    let _ = for_all(0..9).example(1).tries(5)._then().check(|x| x.abs() < 9); // keep\n}\n";
     let pinned = insert(source, 2, ".example(2)", ID, "holds").unwrap();
     assert_eq!(
         pinned.text,
@@ -63,7 +63,8 @@ fn each_call_takes_a_line_and_the_pin_goes_after_the_last_example() {
         .example(2)
         .via(\"proptastic: c4f1a2b9e\")
         .tries(5)
-        .check(|x| x < 9); // keep
+        ._then()
+        .check(|x| x.abs() < 9); // keep
 }
 "
     );
@@ -117,9 +118,33 @@ fn a_chain_that_isnt_the_lines_whole_expression_isnt_broken() {
         insert(on, 2, ".example(1)", ID, "holds").map(|p| p.line),
         Ok(3)
     );
-    let ranged = "fn holds() {\n    for_all(0..9)..;\n}\n";
+    let ranged = "fn holds() {\n    for_all(0..9)..x;\n}\n";
     assert_eq!(broken(ranged, 2), None);
-    assert_eq!(broken(ranged, 9), None);
+    let spaced =
+        "fn holds() {\n    for_all(0..9).map(|x| {\n        x\n    }) .check(|x| ());\n}\n";
+    assert_eq!(broken(spaced, 2), None);
+}
+
+#[test]
+fn a_line_that_isnt_there_breaks_nothing() {
+    let source = "fn holds() {\n    for_all(0..9).check(|x| ());\n}\n";
+    assert_eq!(broken(source, 0), None);
+    assert_eq!(broken(source, 4), None);
+    assert_eq!(broken(source, 9), None);
+}
+
+#[test]
+fn a_space_before_the_first_call_or_a_bracket_closed_after_the_last_is_kept() {
+    let spaced = "fn holds() {\n    for_all(0..9) .check(|x| ());\n}\n";
+    assert_eq!(
+        broken(spaced, 2).unwrap(),
+        "fn holds() {\n    for_all(0..9)\n        .check(|x| ());\n}\n"
+    );
+    let wrapped = "fn holds() {\n    run(for_all(0..9).check(|x| {\n        x\n    }));\n}\n";
+    assert_eq!(
+        broken(wrapped, 2).unwrap(),
+        "fn holds() {\n    run(for_all(0..9)\n        .check(|x| {\n            x\n        }));\n}\n"
+    );
 }
 
 #[test]

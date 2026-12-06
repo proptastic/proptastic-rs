@@ -21,15 +21,12 @@ fn a_pin_on_its_lines_is_taken_out_with_them() {
         }))
         .via(\"proptastic: c4f1a2b9e\")";
     let source = pinned(pin);
-    let (back, found) = remove(&source, ID).unwrap();
-    assert_eq!(back, CHAIN);
-    assert_eq!(
-        found,
-        Found {
-            line: 3,
-            text: pin.to_string()
-        }
-    );
+    let found = Found {
+        line: 3,
+        text: pin.to_string(),
+    };
+    assert_eq!(find(&source, ID), Some(found.clone()));
+    assert_eq!(remove(&source, ID), Some((CHAIN.to_string(), found)));
 }
 
 #[test]
@@ -45,13 +42,25 @@ fn a_pin_cargo_fmt_moved_is_found_by_its_tokens() {
     let (back, found) = remove(joined, ID).unwrap();
     assert_eq!(back, "fn holds() {\n    for_all(0..9).check(|x| ());\n}\n");
     assert_eq!(found.line, 2);
+    let nested = "    .example((vec![(1, [2])], { 3 })).via(\"proptastic: c4f1a2b9e\")\n";
+    assert_eq!(remove(nested, ID).unwrap().0, "");
+}
+
+#[test]
+fn a_pin_first_or_last_in_the_file_takes_one_line_break_with_it() {
     let ending = "fn holds() {\n    for_all(0..9)\n        .check(|x| ())\n        .example(1)\n        .via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(
         remove(ending, ID).unwrap().0,
         "fn holds() {\n    for_all(0..9)\n        .check(|x| ())"
     );
+    let crlf = "a\r\n.example(1).via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(remove(crlf, ID).unwrap().0, "a");
     let first = ".example(1).via(\"proptastic: c4f1a2b9e\")\nrest\n";
     assert_eq!(remove(first, ID).unwrap().0, "rest\n");
+    let alone = ".example(1).via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(remove(alone, ID).unwrap().0, "");
+    let then = "x.example(1).via(\"proptastic: c4f1a2b9e\")\n";
+    assert_eq!(remove(then, ID).unwrap().0, "x\n");
 }
 
 #[test]
@@ -66,9 +75,12 @@ fn a_crlf_file_loses_the_pins_lines_and_their_endings() {
 }
 
 #[test]
-fn a_pin_that_changed_isnt_found() {
-    let commented = "        .example(1) // why\n        .via(\"proptastic: c4f1a2b9e\")";
-    assert_eq!(find(&pinned(commented), ID), None);
+fn a_pin_that_changed_or_isnt_there_isnt_found() {
+    assert_eq!(remove(CHAIN, ID), None);
+    let commented = "        .example(1 /* why */)\n        .via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(remove(&pinned(commented), ID), None);
+    let after = "        .example(1) // why\n        .via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(find(&pinned(after), ID), None);
     let examples = "        .examples(1)\n        .via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(find(&pinned(examples), ID), None);
     let alone = "        .via(\"proptastic: c4f1a2b9e\")";
@@ -77,6 +89,8 @@ fn a_pin_that_changed_isnt_found() {
     assert_eq!(find(&pinned(after_a_call), ID), None);
     let unopened = ".example)).via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(find(unopened, ID), None);
+    let at_the_start = "(1).via(\"proptastic: c4f1a2b9e\")";
+    assert_eq!(find(at_the_start, ID), None);
     let more = "        .example(1)\n        .via(\"proptastic: c4f1a2b9e\", 2)";
     assert_eq!(find(&pinned(more), ID), None);
     let other = "        .example(1)\n        .via(\"proptastic: c00000000\")";

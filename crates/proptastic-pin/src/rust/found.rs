@@ -13,40 +13,31 @@ fn span(source: &str, id: &str) -> Option<(usize, usize)> {
         .filter(|(_, piece)| !piece.trim().is_empty())
         .collect();
     let texts: Vec<&str> = tokens.iter().map(|(_, text)| *text).collect();
-    let at = (3..texts.len()).find(|at| {
-        texts[at - 3..=*at] == [".", "via", "(", quoted.as_str()]
-            && texts[..at - 3].ends_with(&[")"])
-    })?;
-    let close = match texts.get(at + 1..at + 3) {
-        Some([",", ")"]) => at + 2,
-        _ if texts.get(at + 1) == Some(&")") => at + 1,
+    let via = (4..texts.len())
+        .find(|at| texts[at - 4..=*at] == [")", ".", "via", "(", quoted.as_str()])?;
+    let close = match texts.get(via + 1..via + 3) {
+        Some([",", ")"]) => via + 2,
+        _ if texts.get(via + 1) == Some(&")") => via + 1,
         _ => return None,
     };
-    let opened = opening(&texts[..at - 3])?;
+    let opened = opening(&texts, via - 4)?;
     let example = opened.checked_sub(2)?;
     if texts[example..opened] != [".", "example"] {
         return None;
     }
-    let end = tokens[close].0 + 1;
-    let pin = &tokens[example..=close];
-    if pin.iter().any(|(_, piece)| comment(piece)) {
-        return None;
-    }
-    Some((tokens[example].0, end))
+    let (start, end) = (tokens[example].0, tokens[close].0 + 1);
+    let commented = pieces(&source[..end], start).any(|(_, piece)| comment(piece));
+    (!commented).then_some((start, end))
 }
 
-/// The index of the bracket that the last of `tokens`, a closing bracket, closes.
-fn opening(tokens: &[&str]) -> Option<usize> {
+/// The index of the bracket that the closing bracket at `close` in `tokens` closes.
+fn opening(tokens: &[&str], close: usize) -> Option<usize> {
     let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().rev() {
-        match *token {
+    for index in (0..=close).rev() {
+        match tokens[index] {
             ")" | "]" | "}" => depth += 1,
-            "(" | "[" | "{" => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
+            "(" | "[" | "{" if depth == 1 => return Some(index),
+            "(" | "[" | "{" => depth -= 1,
             _ => {}
         }
     }
@@ -57,35 +48,55 @@ fn opening(tokens: &[&str]) -> Option<usize> {
 /// the line it starts on (from 1) and the lines it's on.
 pub fn find(source: &str, id: &str) -> Option<Found> {
     let (start, end) = span(source, id)?;
-    let first = source[..start].rfind('\n').map_or(0, |at| at + 1);
-    let last = source[end..].find('\n').map_or(source.len(), |at| end + at);
-    Some(Found {
-        line: source[..start].matches('\n').count() + 1,
-        text: source[first..last].trim_end_matches('\r').to_string(),
-    })
+    Some(Lines::around(source, start, end).found(source))
 }
 
 /// `source` without the pin proptastic inserted for `id`, and the pin found; `None` when it isn't
-/// there, or has changed. The lines it was alone on go with it; on a line with other code, only
-/// its text does.
+/// there, or has changed. The lines it was alone on go with it, and one line break; on a line with
+/// other code, only its text does.
 pub fn remove(source: &str, id: &str) -> Option<(String, Found)> {
-    let found = find(source, id)?;
     let (start, end) = span(source, id)?;
-    let first = source[..start].rfind('\n').map_or(0, |at| at + 1);
-    let last = source[end..].find('\n').map_or(source.len(), |at| end + at);
-    let left = format!("{}{}", &source[first..start], &source[end..last]);
-    let text = if left.trim().is_empty() {
-        let after = source[last..].strip_prefix('\n').map_or(last, |_| last + 1);
-        let before = if after == last && first > 0 {
-            first - 1
-        } else {
-            first
-        };
-        format!("{}{}", &source[..before], &source[after..])
-    } else {
+    let lines = Lines::around(source, start, end);
+    let left = format!(
+        "{}{}",
+        &source[lines.first..start],
+        &source[end..lines.last]
+    );
+    let text = if !left.trim().is_empty() {
         format!("{}{}", &source[..start], &source[end..])
+    } else if lines.last < source.len() {
+        format!("{}{}", &source[..lines.first], &source[lines.last + 1..])
+    } else {
+        let kept = &source[..lines.first.saturating_sub(1)];
+        kept.strip_suffix('\r').unwrap_or(kept).to_string()
     };
-    Some((text, found))
+    Some((text, lines.found(source)))
+}
+
+/// The lines a pin is on: where the first starts, and where the last ends, before its line break.
+struct Lines {
+    first: usize,
+    last: usize,
+}
+
+impl Lines {
+    /// The lines the text from `start` to `end` in `source` is on.
+    fn around(source: &str, start: usize, end: usize) -> Self {
+        Self {
+            first: source[..start].rfind('\n').map_or(0, |at| at + 1),
+            last: source[end..].find('\n').map_or(source.len(), |at| end + at),
+        }
+    }
+
+    /// These lines of `source` as found: the first's number (from 1), and their text.
+    fn found(&self, source: &str) -> Found {
+        Found {
+            line: source[..self.first].matches('\n').count() + 1,
+            text: source[self.first..self.last]
+                .trim_end_matches('\r')
+                .to_string(),
+        }
+    }
 }
 
 #[cfg(test)]

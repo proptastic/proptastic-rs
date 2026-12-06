@@ -5,16 +5,18 @@
 //!
 //! A value is flat when it fits within rustfmt's 100 columns and within its widths for what's in
 //! brackets: 60 for a call's arguments, an array's items or a tuple's, 18 for a struct literal's
-//! fields; a call of one plain argument, `"…".to_string()`, stays flat to the 100. Broken, a call
-//! of one bracketed argument keeps it on its line, `.example(Some(vec![`, and breaks that; items
-//! no wider than 10, `1_i64`, fill lines four spaces in; any others take a line each, a comma
-//! after each, and a struct literal's fields always do.
+//! fields. A call of one argument with nothing in brackets to break, `"…".to_string()`, stays flat
+//! to the 100, and a method's call of one tuple or array, `.example((…))`, as wide as that tuple
+//! or array may be. Broken, a call of one bracketed argument keeps it on its line,
+//! `.example(Some(vec![`, and breaks that; items no wider than 10, `1_i64`, fill lines four spaces
+//! in; any others take a line each, a comma after each, and a struct literal's fields always do.
+//! A literal wider than the line is left whole, where rustfmt breaks its own calls too.
 
 use super::pieces;
 
 /// The columns rustfmt fills.
 const WIDTH: usize = 100;
-/// The widest a call's arguments, an array's or a tuple's items, may be on one line.
+/// The widest a call's arguments, or an array's or a tuple's items, may be on one line.
 const ITEMS_WIDTH: usize = 60;
 /// The widest a struct literal's fields may be on one line.
 const FIELDS_WIDTH: usize = 18;
@@ -38,7 +40,8 @@ pub(crate) fn laid_out(pin: &str, via: &str, indent: &str) -> Vec<String> {
     lines
 }
 
-/// A value as a pin writes it: a literal, brackets around items, or a struct literal's field.
+/// A value as a pin writes it: a literal, or brackets around items. What comes before the
+/// brackets is part of what opens them, a field's name too, `held: vec![`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
     Text(String),
@@ -48,39 +51,17 @@ enum Node {
         items: Vec<Node>,
         close: String,
     },
-    /// `prefix` then `value`: `held: 0_i64`.
-    Field {
-        prefix: String,
-        value: Box<Node>,
-    },
-}
-
-/// What brackets hold, which sets how wide they may be on one line and how they break.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Held {
-    /// A function's or a method's arguments, `Some(…)`.
-    Arguments,
-    /// A tuple's items, or an array's, `(…)` or `vec![…]`, which may fill lines.
-    Items,
-    /// A struct literal's fields, `Order { … }`.
-    Fields,
 }
 
 /// `text`, a value written flat, read as the brackets it's made of. A value with brackets after
 /// its brackets, `a(1).b(2)`, or none, is a literal, which never breaks.
 fn read(text: &str) -> Node {
-    if let Some((prefix, value)) = field(text) {
-        return Node::Field {
-            prefix: prefix.to_string(),
-            value: Box::new(read(value)),
-        };
-    }
     let groups = groups(text);
     let [(open, close)] = groups.as_slice() else {
         return Node::Text(text.to_string());
     };
     let inner = &text[open + 1..*close];
-    let one_tuple = text[..=*open].ends_with('(') && inner.trim_end().ends_with(',');
+    let one_tuple = inner.trim_end().ends_with(',');
     let items: Vec<Node> = split(inner).into_iter().map(read).collect();
     let close = &text[*close..];
     Node::Items {
@@ -92,15 +73,6 @@ fn read(text: &str) -> Node {
         },
         items,
     }
-}
-
-/// A struct literal's field, `held: 0_i64`, as its name and colon, then its value.
-fn field(text: &str) -> Option<(&str, &str)> {
-    let name = text
-        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|end| *end > 0)?;
-    let value = text[name..].strip_prefix(": ")?;
-    Some((&text[..text.len() - value.len()], value))
 }
 
 /// Where each bracket at the top of `text` opens and closes, strings and characters skipped.
@@ -154,10 +126,9 @@ impl Node {
     fn flat(&self) -> String {
         match self {
             Node::Text(text) => text.clone(),
-            Node::Field { prefix, value } => format!("{prefix}{}", value.flat()),
             Node::Items { open, items, close } => {
                 let inner = joined(items);
-                if self.held() == Held::Fields && !items.is_empty() {
+                if self.fields() && !items.is_empty() {
                     format!("{open} {inner} {close}")
                 } else {
                     format!("{open}{inner}{close}")
@@ -166,39 +137,34 @@ impl Node {
         }
     }
 
-    /// What its brackets hold.
-    fn held(&self) -> Held {
-        match self {
-            Node::Items { open, .. } if open.ends_with('{') => Held::Fields,
-            Node::Items { open, .. } if open.ends_with('[') || open == "(" => Held::Items,
-            _ => Held::Arguments,
-        }
+    /// Whether its brackets are a struct literal's braces, `Order { … }`, around its fields.
+    fn fields(&self) -> bool {
+        matches!(self, Node::Items { open, .. } if open.ends_with('{'))
     }
 
     /// Whether it may be flat as far as rustfmt's widths for brackets go, its own and those
     /// inside it.
     fn narrow(&self) -> bool {
-        match self {
-            Node::Text(_) => true,
-            Node::Field { value, .. } => value.narrow(),
-            Node::Items { items, .. } => {
-                let limit = match self.held() {
-                    Held::Fields => FIELDS_WIDTH,
-                    Held::Arguments | Held::Items => ITEMS_WIDTH,
-                };
-                let plain = matches!(items.as_slice(), [only] if !only.breaks());
-                (plain || width(&joined(items)) <= limit) && items.iter().all(Node::narrow)
-            }
-        }
+        let Node::Items { open, items, .. } = self else {
+            return true;
+        };
+        let limit = if self.fields() {
+            FIELDS_WIDTH
+        } else {
+            ITEMS_WIDTH
+        };
+        let held = match items.as_slice() {
+            _ if self.fields() => false,
+            [only] if !only.breaks() => true,
+            [Node::Items { open: inner, .. }] => open.starts_with('.') && bare(inner),
+            _ => false,
+        };
+        (held || width(&joined(items)) <= limit) && items.iter().all(Node::narrow)
     }
 
     /// Whether it has brackets with items in them to break.
     fn breaks(&self) -> bool {
-        match self {
-            Node::Text(_) => false,
-            Node::Field { value, .. } => value.breaks(),
-            Node::Items { items, .. } => !items.is_empty(),
-        }
+        matches!(self, Node::Items { items, .. } if !items.is_empty())
     }
 
     /// Written from `column` of a line indented `indent`: flat, if `flat` allows it and it fits,
@@ -208,25 +174,25 @@ impl Node {
         if flat && column + width(&one_line) <= WIDTH && self.narrow() {
             return one_line;
         }
-        match self {
-            Node::Text(_) => one_line,
-            Node::Field { prefix, value } => {
-                let column = column + width(prefix);
-                format!("{prefix}{}", value.render(column, indent, flat))
+        let Node::Items { open, items, close } = self else {
+            return one_line;
+        };
+        match items.as_slice() {
+            [] => one_line,
+            [only] if !self.fields() && only.breaks() => {
+                let column = column + width(open);
+                format!("{open}{}{close}", only.render(column, indent, false))
             }
-            Node::Items { open, items, close } => match items.as_slice() {
-                [] => one_line,
-                [only] if self.held() != Held::Fields && only.breaks() => {
-                    let column = column + width(open);
-                    format!("{open}{}{close}", only.render(column, indent, false))
-                }
-                _ if self.held() != Held::Fields && items.iter().all(short) => {
-                    filled(open, items, close, indent)
-                }
-                _ => stacked(open, items, close, indent),
-            },
+            _ if !self.fields() && items.iter().all(short) => filled(open, items, close, indent),
+            _ => stacked(open, items, close, indent),
         }
     }
+}
+
+/// Whether `open` opens a tuple or an array with nothing before it, which a method's call of it
+/// alone, `.example((…))`, lets its own width decide, as rustfmt does.
+fn bare(open: &str) -> bool {
+    open == "(" || open == "["
 }
 
 /// `items` flat, a comma between each.

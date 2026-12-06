@@ -4,7 +4,7 @@
 //! `});`, move four spaces in with it, but for a line that starts inside a string or a comment,
 //! whose text isn't the code's layout.
 
-use super::{CALL, comment, pieces};
+use super::{CALL, pieces};
 use crate::{closing, indent_of};
 
 /// `source` with the chain whose `for_all(` is on line `at` (from 1) broken, when that line holds
@@ -51,23 +51,16 @@ fn line_start(source: &str, at: usize) -> Option<usize> {
 }
 
 /// The calls `rest` chains, `.tries(5)` and `.check(|x| {`, and how many brackets the last leaves
-/// open; `None` when it doesn't start with one, or a call before the last doesn't close in it, or
-/// it closes a bracket it didn't open.
+/// open; `None` when it doesn't start with one, or closes a bracket it didn't open.
 fn calls(rest: &str) -> Option<(Vec<&str>, usize)> {
     let mut starts = Vec::new();
     let mut depth = 0usize;
-    let mut last = "";
     for (at, piece) in pieces(rest, 0) {
         match piece {
             "(" | "[" | "{" => depth += 1,
             ")" | "]" | "}" => depth = depth.checked_sub(1)?,
-            "." if depth == 0 && last != "." && !rest[at + 1..].starts_with('.') => {
-                starts.push(at);
-            }
+            "." if depth == 0 && named(&rest[at + 1..]) => starts.push(at),
             _ => {}
-        }
-        if !piece.trim().is_empty() && !comment(piece) {
-            last = piece;
         }
     }
     if starts.first() != Some(&(rest.len() - rest.trim_start().len())) {
@@ -76,6 +69,11 @@ fn calls(rest: &str) -> Option<(Vec<&str>, usize)> {
     let ends = starts.iter().skip(1).copied().chain([rest.len()]);
     let calls = starts.iter().zip(ends).map(|(s, e)| &rest[*s..e]).collect();
     Some((calls, depth))
+}
+
+/// Whether `text`, after a `.`, starts with a name, as a call does: not a range's `..`.
+fn named(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_alphabetic() || c == '_')
 }
 
 /// The lines the last call's arguments go on to, after the line broken.
