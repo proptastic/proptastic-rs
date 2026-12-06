@@ -1,0 +1,18 @@
+does not follow spec Reserve 1 (TLA+)
+step 2 is not one spec Reserve allows: reserve("B")
+  allowed position = 80, reserved = 15, status = {A=approved, B=rejected, C=new}
+  did     position = 80, reserved = 30, status = {A=approved, B=approved, C=new}
+  differs reserved 15 → 30 · status[B] rejected → approved
+  keeps   invariants Within, Accounted
+
+a_check_then_execute_desk_doesnt failed after 1 try (seed 0x5eed)
+  shrunk steps:
+    1. reserve("A")
+    2. reserve("B")    ← position 80, reserved 30, {"A": Approved, "B": Approved}
+  pin it:
+    .example([reserve("A".to_string()), reserve("B".to_string())])
+    // use crate::reserve_step::*
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test reserve -- --exact a_check_then_execute_desk_doesnt
+  saved:
+    target/proptastic/events/docs__reserve_a_check_then_execute_desk_doesnt-19bf745e.json

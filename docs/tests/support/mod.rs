@@ -42,6 +42,13 @@ pub fn writing() -> bool {
     std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some_and(|value| value == "1")
 }
 
+/// TLA+'s `tla2tools.jar`, as `PROPTASTIC_TEST_TLC` names it, which CI fetches pinned by its
+/// checksum (`scripts/tlc.sh`): a page that follows a spec is checked only where it's given, as
+/// what a failure says of the spec's invariants comes from TLC.
+pub fn tlc() -> Option<std::ffi::OsString> {
+    std::env::var_os("PROPTASTIC_TEST_TLC").filter(|jar| !jar.is_empty())
+}
+
 /// One property that fails on purpose, run for a page.
 pub struct Failing<'a> {
     /// The capture's name: a page shows it as `<page>/<name>`.
@@ -138,6 +145,10 @@ fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str])
         if key.starts_with("PROPTASTIC_") || key.starts_with("NEXTEST") || UNSET.contains(&&*key) {
             command.env_remove(key);
         }
+    }
+    // TLC, where the run has it, for a spec's invariants on a failure that doesn't follow it.
+    if let Some(jar) = tlc() {
+        command.env("PROPTASTIC_TLC", jar);
     }
     let output = command
         .env("PROPTASTIC_DIR", root().join("target").join("proptastic"))
