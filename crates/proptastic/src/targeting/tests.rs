@@ -11,6 +11,15 @@ fn choices(pairs: &[(u64, u64)]) -> Choices {
     )
 }
 
+/// Runs `run` as a try whose scores count: what it returned, and the scores it said.
+fn scoring<T>(run: impl FnOnce() -> T) -> (T, Scores) {
+    let mut scoring = Scoring::new();
+    scoring.swap();
+    let returned = run();
+    scoring.swap();
+    (returned, scoring.scores())
+}
+
 /// The choices' values.
 fn values(choices: &Choices) -> Vec<u64> {
     choices

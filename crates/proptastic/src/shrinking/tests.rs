@@ -4,7 +4,8 @@ use std::fmt::Debug;
 use proptastic_files::choices::Choices;
 
 use super::*;
-use crate::attempt::Failure;
+use crate::attempt::{CheckResult, Failure};
+use crate::checker::{Synchronous, now};
 use crate::{IntoDomain, integers, lists};
 
 /// What shrinking a failure left, with the input drawn again from its choices.
@@ -42,7 +43,7 @@ fn shrinks<T, R: CheckResult>(
         flaky: false,
         searched: false,
     };
-    let found = shrunk(found, shrinking, domain, check);
+    let found = now(shrunk(found, shrinking, domain, &mut Synchronous(check)));
     Seen {
         value: crate::attempt::caught(|| Source::replay(&found.choices).draw(domain)).ok(),
         choices: found.choices,
@@ -60,7 +61,11 @@ fn failing<T, R: CheckResult>(
     choices: &Choices,
     check: &mut impl FnMut(T) -> R,
 ) -> Failure {
-    match tried(&mut Source::replay(choices), domain, check) {
+    match now(tried(
+        &mut Source::replay(choices),
+        domain,
+        &mut Synchronous(check),
+    )) {
         Outcome::Failed(failure) => failure,
         other => panic!("{choices} must fail, not {other:?}"),
     }
@@ -86,7 +91,8 @@ fn shrunk_at_random<T: Debug, D: IntoDomain<T>>(domain: D, fails: impl Fn(&T) ->
     let mut check = |value: T| assert!(!fails(&value), "fails on {value:?}");
     for seed in 0..1_000 {
         let mut source = Source::random(seed);
-        if let Outcome::Failed(failure) = tried(&mut source, &domain, &mut check) {
+        let outcome = now(tried(&mut source, &domain, &mut Synchronous(&mut check)));
+        if let Outcome::Failed(failure) = outcome {
             let found = shrinks(failure, &source.choices(), true, &domain, &mut check);
             return found.value.unwrap();
         }

@@ -10,12 +10,12 @@ type Limbs = Vec<u64>;
 impl Shrinker<'_, '_> {
     /// Each run of two or more full 64-bit choices lowered as one number: by halving, then by
     /// stepping down a few.
-    pub(super) fn lower_wide_each(&mut self) -> bool {
+    pub(super) async fn lower_wide_each(&mut self) -> bool {
         let mut progress = false;
         let mut at = 0;
         while at + 1 < self.len() && !self.spent() {
             if self.bound(at) == u64::MAX && self.bound(at + 1) == u64::MAX {
-                progress |= self.lower_wide(at, self.full_from(at));
+                progress |= self.lower_wide(at, self.full_from(at)).await;
             }
             at += 1;
         }
@@ -31,19 +31,19 @@ impl Shrinker<'_, '_> {
 
     /// The `count` choices from `at` lowered as one number: to 0, else by binary search, then by
     /// stepping down a few at a time from the least failing value it found.
-    fn lower_wide(&mut self, at: usize, count: usize) -> bool {
+    async fn lower_wide(&mut self, at: usize, count: usize) -> bool {
         let value: Limbs = self.current.choices[at..at + count]
             .iter()
             .map(|choice| choice.value)
             .collect();
         let zero = vec![0; count];
-        if value == zero || self.try_wide(at, &zero) {
+        if value == zero || self.try_wide(at, &zero).await {
             return value != zero;
         }
         let (mut low, mut high) = (zero, value.clone());
         while more_than_one_apart(&low, &high) && !self.spent() {
             let mid = midpoint(&low, &high);
-            if self.try_wide(at, &mid) {
+            if self.try_wide(at, &mid).await {
                 high = mid;
             } else {
                 low = mid;
@@ -52,7 +52,7 @@ impl Shrinker<'_, '_> {
         let mut step = 1;
         while step <= STEPS && !self.spent() {
             match less(&high, step) {
-                Some(lower) if self.try_wide(at, &lower) => {
+                Some(lower) if self.try_wide(at, &lower).await => {
                     high = lower;
                     step = 1;
                 }
@@ -63,13 +63,13 @@ impl Shrinker<'_, '_> {
     }
 
     /// The best with the choices from `at` written as `limbs`, if they're all still in it.
-    fn try_wide(&mut self, at: usize, limbs: &[u64]) -> bool {
+    async fn try_wide(&mut self, at: usize, limbs: &[u64]) -> bool {
         let values: Vec<(usize, u64)> = limbs
             .iter()
             .enumerate()
             .map(|(place, &limb)| (at + place, limb))
             .collect();
-        self.try_values(&values)
+        self.try_values(&values).await
     }
 }
 

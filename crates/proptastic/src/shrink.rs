@@ -30,6 +30,9 @@ mod gather;
 mod lower;
 mod wide;
 
+use std::future::Future;
+use std::pin::Pin;
+
 use proptastic_files::choices::Choice;
 
 use crate::typed::{Typed, simpler};
@@ -45,8 +48,20 @@ const LONGEST: usize = 8;
 const STEPS: u64 = 8;
 
 /// Runs the property on a candidate's choices: what it drew if it failed the same way, none if it
-/// passed or failed otherwise.
-pub(crate) type Test<'a> = dyn FnMut(&[Choice]) -> Option<Typed> + 'a;
+/// passed or failed otherwise. Its run is a future, as the property's check may wait.
+pub(crate) trait Test {
+    /// The run on `candidate`.
+    fn run<'a>(&'a mut self, candidate: &'a [Choice]) -> Running<'a>;
+}
+
+/// A [`Test`]'s run on one candidate.
+pub(crate) type Running<'a> = Pin<Box<dyn Future<Output = Option<Typed>> + 'a>>;
+
+impl<F: AsyncFnMut(&[Choice]) -> Option<Typed>> Test for F {
+    fn run<'a>(&'a mut self, candidate: &'a [Choice]) -> Running<'a> {
+        Box::pin(self(candidate))
+    }
+}
 
 /// What shrinking found, and how many steps it took.
 #[derive(Debug)]
@@ -58,7 +73,7 @@ pub(crate) struct Shrunk {
 
 /// The smallest failing choices found from `start`, which fail the property, within `budget`
 /// runs of `test`.
-pub(crate) fn shrink(start: Typed, test: &mut Test<'_>, budget: u32) -> Shrunk {
+pub(crate) async fn shrink(start: Typed, test: &mut dyn Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker {
         test,
         budget,
@@ -67,7 +82,7 @@ pub(crate) fn shrink(start: Typed, test: &mut Test<'_>, budget: u32) -> Shrunk {
         runs: 0,
         steps: 0,
     };
-    shrinker.run();
+    shrinker.run().await;
     Shrunk {
         choices: shrinker.current,
         steps: shrinker.steps,
@@ -76,7 +91,7 @@ pub(crate) fn shrink(start: Typed, test: &mut Test<'_>, budget: u32) -> Shrunk {
 
 /// One shrink: the test, the budget, the best so far, and what it has cost.
 struct Shrinker<'t, 'a> {
-    test: &'t mut Test<'a>,
+    test: &'t mut (dyn Test + 'a),
     budget: u32,
     current: Typed,
     /// Whether this shrinks from another's edges, so it doesn't do so again.
@@ -87,29 +102,29 @@ struct Shrinker<'t, 'a> {
 
 impl Shrinker<'_, '_> {
     /// Every pass, round after round, until a round makes no progress or the budget is spent.
-    fn run(&mut self) {
+    async fn run(&mut self) {
         let mut progress = true;
         while progress && !self.spent() {
             // Every pass runs each round, whether or not one before it made progress.
-            progress = self.delete_spans();
-            progress |= self.delete_long_spans();
-            progress |= self.zero_spans();
-            progress |= self.zero_long_spans();
-            progress |= self.lower_each();
-            progress |= self.lower_together();
-            progress |= self.swap_closer();
-            progress |= self.gather_each();
+            progress = self.delete_spans().await;
+            progress |= self.delete_long_spans().await;
+            progress |= self.zero_spans().await;
+            progress |= self.zero_long_spans().await;
+            progress |= self.lower_each().await;
+            progress |= self.lower_together().await;
+            progress |= self.swap_closer().await;
+            progress |= self.gather_each().await;
             // The dearest passes, and rarely needed: only once the others are stuck.
             if !progress {
-                progress = self.step_each_down();
-                progress |= self.everyday_each();
-                progress |= self.lower_wide_each();
+                progress = self.step_each_down().await;
+                progress |= self.everyday_each().await;
+                progress |= self.lower_wide_each().await;
             }
             if !progress {
-                progress = self.plainer();
+                progress = self.plainer().await;
             }
             if !progress {
-                progress = self.among_edges();
+                progress = self.among_edges().await;
             }
         }
     }
@@ -132,9 +147,9 @@ impl Shrinker<'_, '_> {
     }
 
     /// Whether `candidate` fails, simpler than the best so far: then what it drew is the best.
-    fn try_it(&mut self, candidate: Vec<Choice>) -> bool {
+    async fn try_it(&mut self, candidate: Vec<Choice>) -> bool {
         self.runs += 1;
-        match (self.test)(&candidate) {
+        match self.test.run(&candidate).await {
             Some(drawn) if simpler(&drawn, &self.current) => {
                 self.current = drawn;
                 self.steps += 1;
@@ -145,12 +160,12 @@ impl Shrinker<'_, '_> {
     }
 
     /// The best with the choice at `at` made `value`.
-    fn try_at(&mut self, at: usize, value: u64) -> bool {
-        self.try_values(&[(at, value)])
+    async fn try_at(&mut self, at: usize, value: u64) -> bool {
+        self.try_values(&[(at, value)]).await
     }
 
     /// The best with each `(at, value)` written in, if each place is still in it.
-    fn try_values(&mut self, values: &[(usize, u64)]) -> bool {
+    async fn try_values(&mut self, values: &[(usize, u64)]) -> bool {
         if values.iter().any(|&(at, _)| at >= self.len()) {
             return false;
         }
@@ -158,15 +173,15 @@ impl Shrinker<'_, '_> {
         for &(at, value) in values {
             candidate[at].value = value;
         }
-        self.try_it(candidate)
+        self.try_it(candidate).await
     }
 
     /// The best's edges each drawn by its domain's plain path, the same values: tried once the
     /// other passes are stuck, so an edge has shrunk among its kind, and taken, as no edge is
     /// simpler, so the passes go on from the plain choices to any smaller value that fails.
-    fn plainer(&mut self) -> bool {
+    async fn plainer(&mut self) -> bool {
         match self.current.plain.clone() {
-            Some(plain) if !self.spent() => self.try_it(plain),
+            Some(plain) if !self.spent() => self.try_it(plain).await,
             _ => false,
         }
     }
@@ -174,7 +189,7 @@ impl Shrinker<'_, '_> {
     /// The best's plain values that are edges each drawn as that edge, shrunk again from there
     /// with what's left of the budget, and taken if what that finds is simpler: so a value only
     /// an edge gives shrinks among the edges whether it was found plainly or as an edge.
-    fn among_edges(&mut self) -> bool {
+    async fn among_edges(&mut self) -> bool {
         let Some(as_edges) = self.current.as_edges.clone() else {
             return false;
         };
@@ -182,7 +197,7 @@ impl Shrinker<'_, '_> {
             return false;
         }
         self.runs += 1;
-        let Some(start) = (self.test)(&as_edges) else {
+        let Some(start) = self.test.run(&as_edges).await else {
             return false;
         };
         let mut inner = Shrinker {
@@ -193,7 +208,8 @@ impl Shrinker<'_, '_> {
             runs: 0,
             steps: 0,
         };
-        inner.run();
+        // Boxed, as a shrink that runs a shrink would be a future of endless size.
+        Box::pin(inner.run()).await;
         let (found, runs, steps) = (inner.current, inner.runs, inner.steps);
         self.runs += runs;
         if !simpler(&found, &self.current) {

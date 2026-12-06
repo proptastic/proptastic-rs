@@ -74,6 +74,7 @@ mod argument;
 mod attempt;
 mod binary;
 mod bug;
+mod checker;
 mod colour;
 mod coverage;
 mod domain;
