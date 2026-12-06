@@ -389,6 +389,26 @@ fn a_class_run_whole_goes_under_its_task_beside_the_properties() {
 }
 
 #[test]
+fn the_sources_changed_are_found_in_order_of_their_set_then_their_file() {
+    // A directory is read in the file system's order, which is none: with eight sets of eight
+    // sources each, that is the sorted order by chance one time in 8! for each.
+    let sources: Vec<String> = (0..8)
+        .flat_map(|set| (0..8).map(move |class| format!("src/set{set}/java/p/C{class}.java")))
+        .collect();
+    let files: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|source| (source.as_str(), "forAll"))
+        .collect();
+    let dir = tree(&files);
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let expected: Vec<(String, String)> = (0..8)
+        .flat_map(|set| (0..8).map(move |class| (format!("p.C{class}"), format!("set{set}"))))
+        .collect();
+    assert_eq!(crate::changed(&dir, before), expected);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn the_sources_changed_since_a_time_that_call_forall_are_found_by_class_and_set() {
     let dir = tree(&[
         ("src/main/java/a/Sort.java", "forAll"),
