@@ -5,4 +5,4 @@ fails_whatever_its_input failed after 1 try (seed 0x5eed)
           fails for any: value 1, value 2
                  pin it: .example((0_u8, false))
               failed at: crates/proptastic/tests/report/explored.rs:23:28
-                  saved: $DIR/events/explored__fails_whatever_its_input-4900a0d3.json
+                  saved: $DIR/events/proptastic__report_explored__fails_whatever_its_input-59c7ebcf.json

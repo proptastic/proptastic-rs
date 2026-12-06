@@ -44,9 +44,10 @@ fn settings(dir: &Path, variables: &[(&str, &str)]) -> Result<Settings, String> 
     Settings::read(&|name| map.get(name).cloned())
 }
 
-/// The test's thread's name, which its property is known by.
+/// The test binary's id and the test's thread's name, which its property is known by.
 fn id() -> String {
-    std::thread::current().name().unwrap().to_string()
+    let binary = crate::binary::binary_id(&crate::binary::Seen::here(), file!()).unwrap();
+    format!("{binary} {}", std::thread::current().name().unwrap())
 }
 
 /// The test's own name, as a failure names its property.
@@ -68,7 +69,7 @@ fn passed(dir: &Path) -> events::Passed {
 /// A run of the property `p`, seeded 0x5eed, under `settings`.
 fn run_of(settings: &Settings) -> Run {
     Run::new(
-        Identity::of(Some("tests::p"), None, std::panic::Location::caller()).unwrap(),
+        Identity::of(Some("tests::p"), None, None, std::panic::Location::caller()).unwrap(),
         Seeding::of(Some(0x5eed), None),
         100,
         settings,

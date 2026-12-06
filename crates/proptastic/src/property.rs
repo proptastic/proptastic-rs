@@ -8,6 +8,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::panic::Location;
 
 use crate::attempt::CheckResult;
+use crate::binary::{Seen, binary_id};
 use crate::identity::{Identity, checked_id};
 use crate::run::{Example, Run, Seeding};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
@@ -149,7 +150,13 @@ impl<T, D: Domain<T>> Property<T, D> {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
         let thread = std::thread::current();
-        let identity = Identity::of(thread.name(), self.id.as_deref(), self.at)?;
+        let binary = binary_id(&Seen::here(), self.at.file());
+        let identity = Identity::of(
+            thread.name(),
+            self.id.as_deref(),
+            binary.as_deref(),
+            self.at,
+        )?;
         let run = Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),

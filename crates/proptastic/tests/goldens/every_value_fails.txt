@@ -4,4 +4,4 @@ every_value_fails failed after 7 tries (seed 0x5eed)
   shrunk counterexample: 7
                  pin it: .example(7_u8)
               failed at: crates/proptastic/tests/report/explored.rs:33:25
-                  saved: $DIR/events/explored__every_value_fails-5e7ca3fc.json
+                  saved: $DIR/events/proptastic__report_explored__every_value_fails-84809e76.json

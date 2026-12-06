@@ -4,4 +4,4 @@ several_draws failed after 1 try (seed 0x5eed)
   shrunk counterexample: [0, 0], true
                  pin it: .example((vec![0_u8, 0_u8], true))
               failed at: crates/proptastic/tests/report/cases.rs:47:31
-                  saved: $DIR/events/cases__several_draws-c541a3f7.json
+                  saved: $DIR/events/proptastic__report_cases__several_draws-f0ebf43d.json

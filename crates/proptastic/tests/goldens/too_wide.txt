@@ -15,4 +15,4 @@ too_wide failed after 1 try (seed 0x5eed)
   failed at:
     crates/proptastic/tests/report/cases.rs:75:24
   saved:
-    $DIR/events/cases__too_wide-4eb934f8.json
+    $DIR/events/proptastic__report_cases__too_wide-9f3f88e6.json

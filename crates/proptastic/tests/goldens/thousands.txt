@@ -4,4 +4,4 @@ thousands failed after 1,234 tries (seed 0x5eed)
   counterexample: 12
           pin it: .example(12_u8)
        failed at: crates/proptastic/tests/report/cases.rs:130:13
-           saved: $DIR/events/cases__thousands-b65f0311.json
+           saved: $DIR/events/proptastic__report_cases__thousands-05033e2c.json

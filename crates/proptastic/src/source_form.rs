@@ -117,8 +117,15 @@ macro_rules! floats {
                 }))
             }
 
+            /// As every edition prints it (decision 117): the infinities `Infinity` and
+            /// `-Infinity`, as Java does, where Rust's `Debug` writes `inf`.
             fn shown(&self) -> Form {
-                Form::text(format!("{self:?}"))
+                Form::text(if self.is_infinite() {
+                    let sign = if self.is_sign_negative() { "-" } else { "" };
+                    format!("{sign}Infinity")
+                } else {
+                    format!("{self:?}")
+                })
             }
         }
     )*};
