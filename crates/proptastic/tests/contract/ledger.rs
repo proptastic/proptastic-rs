@@ -30,7 +30,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("places", "the value types, PD7 (E24)"),
     ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
-    ("uuids", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
