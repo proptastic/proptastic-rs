@@ -173,3 +173,33 @@ fn race() {
     );
     for_all(withdrawals).threads(2).seed(0x90).check();
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn threads_pass_twice() {
+    for seed in [0x5eed, 0x5eee] {
+        for_all(an_account(100, Account::withdraw_held))
+            .threads(2)
+            .seed(seed)
+            .tries(20)
+            .check();
+    }
+}
+
+#[test]
+#[ignore = "run beside alongside_second by its test, in one child process"]
+fn alongside_first() {
+    for_all(an_account(100, Account::withdraw_held))
+        .threads(2)
+        .tries(5)
+        .check();
+}
+
+#[test]
+#[ignore = "run beside alongside_first by its test, in one child process"]
+fn alongside_second() {
+    for_all(an_account(100, Account::withdraw_held))
+        .threads(2)
+        .tries(5)
+        .check();
+}

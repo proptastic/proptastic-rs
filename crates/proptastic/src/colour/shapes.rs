@@ -20,6 +20,17 @@ const KEYS: [&str; 9] = [
 /// What a lock does under a thread's step, a longer one before any it starts with.
 const LOCK_EVENTS: [&str; 4] = ["locks and unlocks", "locks", "unlocks", "waits for"];
 
+/// The facts of the long form under `how sure:`, with `PROPTASTIC_EXPLAIN` on (decision 41).
+const EXPLAINED_KEYS: [&str; 7] = [
+    "the tries:",
+    "the runs:",
+    "the schedules:",
+    "the bound:",
+    "drawn this way:",
+    "edge cases:",
+    "shrinking:",
+];
+
 /// The lines under a thread failure's first that say what the threads saw.
 const ORDER_KEYS: [&str; 3] = ["they saw:", "one at a time:", "the threads left:"];
 
@@ -50,11 +61,13 @@ pub(super) fn is_warning(line: &str) -> bool {
 
 /// A line of any shape this knows that isn't a fact, painted; any other as it is.
 pub(super) fn line(line: &str) -> String {
-    let shapes: [Shape; 9] = [
+    let shapes: [Shape; 11] = [
         header,
         exhaustible,
         passed_on_threads,
         how_sure,
+        why,
+        explained,
         invariant,
         step_failed,
         deadlock,
@@ -181,6 +194,32 @@ fn how_sure(line: &str) -> Option<Vec<Part>> {
             (start, start + bound.len(), BOLD),
         ]
     })
+}
+
+/// `       why: https://…`, under the first `how sure:` line a process prints: the key dim, the
+/// guide's address cyan, as what to follow.
+fn why(line: &str) -> Option<Vec<Part>> {
+    let rest = line.trim_start_matches(' ');
+    let guide = rest.strip_prefix("why: ")?;
+    let start = offset(line, rest);
+    let address = start > 0 && !guide.is_empty() && !guide.contains(char::is_whitespace);
+    let guide_at = offset(line, guide);
+    address.then(|| {
+        vec![
+            (start, start + "why:".len(), DIM),
+            (guide_at, line.len(), CYAN),
+        ]
+    })
+}
+
+/// `    the bound: if 2.95% of inputs …`: a fact of the long form under `how sure:`, its key dim.
+fn explained(line: &str) -> Option<Vec<Part>> {
+    let rest = line.strip_prefix("    ")?;
+    let key = EXPLAINED_KEYS.into_iter().find(|key| {
+        rest.strip_prefix(key)
+            .is_some_and(|after| after.starts_with(' '))
+    })?;
+    Some(vec![(4, 4 + key.len(), DIM)])
 }
 
 /// `invariant "never overdrawn" broke after step 3: …`, `… after the threads' steps` or `… at the

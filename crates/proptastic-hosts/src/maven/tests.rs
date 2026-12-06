@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::script::script;
 use proptastic_files::manifest::{Profile, Seeded};
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -53,9 +55,8 @@ fn a_build_runs_with_its_wrapper_or_maven_on_the_path_or_none() {
     std::fs::remove_file(dir.join("mvnw")).unwrap();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let mvn = dir.join("bin/mvn");
-        std::fs::set_permissions(&mvn, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(&mvn, "");
         let path = dir.join("bin").display().to_string();
         let maven = Maven::at(&dir, Some(&path), None).unwrap();
         assert_eq!(maven.program, vec![mvn.display().to_string()]);
@@ -280,11 +281,10 @@ fn a_class_run_whole_is_named_alone_beside_the_properties() {
 #[cfg(unix)]
 #[test]
 fn the_test_runtime_is_mavens_test_class_path_and_the_jvm_given() {
-    use std::os::unix::fs::PermissionsExt;
-    let script = "#!/bin/sh\nfor arg in \"$@\"; do case $arg in -Dmdep.outputFile=*) \
+    let text = "#!/bin/sh\nfor arg in \"$@\"; do case $arg in -Dmdep.outputFile=*) \
                   out=${arg#-Dmdep.outputFile=};; esac; done\nprintf '/m2/proptastic-0.1.0.jar:/m2/junit.jar' > \"$out\"\n";
-    let dir = tree(&[("pom.xml", "<project/>"), ("mvnw", script)]);
-    std::fs::set_permissions(dir.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dir = tree(&[("pom.xml", "<project/>")]);
+    script(&dir.join("mvnw"), text);
     let maven = Maven::at(&dir, None, None).unwrap();
     let module = Module {
         dir: dir.clone(),
@@ -305,17 +305,16 @@ fn the_test_runtime_is_mavens_test_class_path_and_the_jvm_given() {
         ]
     );
     assert_eq!(tests.proptastic().as_deref(), Some("0.1.0"));
-    std::fs::write(
-        dir.join("mvnw"),
+    script(
+        &dir.join("mvnw"),
         "#!/bin/sh\necho no dependency plugin\nexit 1\n",
-    )
-    .unwrap();
+    );
     let failed = maven.test_runtime(&module, None, Path::new("java"));
     assert_eq!(
         failed,
         Err("the build couldn't say its test class path:\nno dependency plugin".to_string())
     );
-    std::fs::write(dir.join("mvnw"), "#!/bin/sh\nexit 0\n").unwrap();
+    script(&dir.join("mvnw"), "#!/bin/sh\nexit 0\n");
     assert!(
         maven
             .test_runtime(&module, None, Path::new("java"))

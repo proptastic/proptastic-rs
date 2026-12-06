@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG` and how sure a pass is; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
 
@@ -140,6 +140,10 @@ rev here.
 - `health`: the health checks (decision 46), `filter` and `large` failing the run and `slow`
   warning, over the first 100 random draws, or all of them from 20; `.allow(…)`'s names.
 - `shares`: shares and chances written digit for digit as Java writes them.
+- `how_sure`: how sure a pass is (decisions 37, 40 and 41): the `how sure:` line under a pass's
+  claim, worked from the random tries or runs it passed, its long form under `PROPTASTIC_EXPLAIN`,
+  word for word as the CLI's `explain` gives it, and the `why:` line pointing to the docs' guide,
+  under the first `how sure:` line a process prints and no later one.
 - `found`: a failing input as the run hands it to the report, where the search and shrinking meet
   what a failure says.
 - `exhaustive`: every value of a small domain for `.exhaustively()` (decision 47), found by

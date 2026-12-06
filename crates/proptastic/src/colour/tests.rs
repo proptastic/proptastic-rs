@@ -522,6 +522,50 @@ fn a_pass_on_threads_says_passed_green_and_what_it_searched_bold() {
 }
 
 #[test]
+fn the_guide_is_cyan_under_a_dim_why_and_the_long_form_s_keys_are_dim() {
+    let guide = "https://docs.proptastic.io/concepts/how-sure-is-a-pass/";
+    assert_eq!(
+        paint(&format!("       why: {guide}")),
+        format!("       {} {}", dim("why:"), cyan(guide))
+    );
+    let told = "    the bound: if 2.95% of runs drawn this way failed, all 100 runs would pass\n      \
+                only 5% of the time\n    shrinking: only runs after a failure";
+    assert_eq!(
+        paint(told),
+        format!(
+            "    {} if 2.95% of runs drawn this way failed, all 100 runs would pass\n      only 5% \
+             of the time\n    {} only runs after a failure",
+            dim("the bound:"),
+            dim("shrinking:")
+        )
+    );
+    for key in [
+        "the tries:",
+        "the runs:",
+        "the schedules:",
+        "drawn this way:",
+        "edge cases:",
+    ] {
+        assert_eq!(
+            paint(&format!("    {key} x")),
+            format!("    {} x", dim(key))
+        );
+    }
+    for line in [
+        "why: https://x/",
+        "       why: ",
+        "       why: two words",
+        "       why:https://x/",
+        "  the bound: x",
+        "    the bound:x",
+        "     the bound: x",
+        "    the bounds: x",
+    ] {
+        assert_eq!(paint(line), line, "{line}");
+    }
+}
+
+#[test]
 fn the_check_s_own_message_is_left_as_it_is() {
     let message = "assertion `left != right` failed: four\n  left: 4\n right: 4\n";
     assert_eq!(paint(message), message);
