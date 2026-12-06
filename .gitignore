@@ -1,3 +1,5 @@
 target/
 .DS_Store
 ._*
+# The library's own doctests and tests keep a corpus where users' properties keep theirs.
+/crates/proptastic/.proptastic/

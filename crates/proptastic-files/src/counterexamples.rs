@@ -13,6 +13,10 @@
 //! library made when it first saved the file, and is kept from then on: it's the one to trust
 //! ([`crate::id`]). A file with an `id=` that isn't one, choices that break their grammar
 //! ([`crate::choices`]) or a `format=` line is refused (the contract's decision 67).
+//!
+//! The library saves through [`save`], the one place ids are made: saving over a file that holds
+//! the same choices, value for value, keeps its id, as when a replay finds it again; other choices
+//! are another counterexample, with an id of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -66,6 +70,67 @@ pub fn read(dir: &Path, property: &str) -> Result<Option<Counterexample>, Error>
     parse(&text, &file)
         .map(Some)
         .map_err(|problem| Error::new(&file, problem))
+}
+
+/// The id a counterexample of the property whose exact id is `property`, with `choices`, has: the
+/// one its saved file holds when that file's choices are these, value for value (or, in a file from
+/// before ids, the hash of its `choices=` line as written), else a new one
+/// ([`crate::id::compute`]), as a writer writes the choices.
+pub fn id_for(dir: &Path, property: &str, choices: &Choices) -> String {
+    read(dir, property)
+        .ok()
+        .flatten()
+        .filter(|saved| values(&saved.choices) == values(choices))
+        .map(|saved| saved.id_or_computed(property))
+        .unwrap_or_else(|| crate::id::compute(property, &choices.to_string()))
+}
+
+fn values(choices: &Choices) -> Vec<u64> {
+    choices
+        .choices()
+        .iter()
+        .map(|choice| choice.value)
+        .collect()
+}
+
+/// A counterexample file's text: `id=`, `seed=` and `choices=`, each ended by a line feed. The seed
+/// is written signed, as Java's `long` prints it, and the choices as a writer writes them.
+pub fn text(id: &str, seed: u64, choices: &Choices) -> String {
+    // Its bits as a signed number (`cast_signed` is 1.87's, past the library's 1.85).
+    let signed = seed as i64;
+    format!("id={id}\nseed={signed}\nchoices={choices}\n")
+}
+
+/// Saves a counterexample of the property whose exact id is `property` in proptastic's directory
+/// `dir`, over the one saved before: with that one's id when it holds the same choices, else a new
+/// one ([`id_for`]).
+pub fn save(
+    dir: &Path,
+    property: &str,
+    seed: u64,
+    choices: &Choices,
+) -> Result<Counterexample, Error> {
+    let id = id_for(dir, property, choices);
+    let file = file(dir, property);
+    crate::replace(&file, &text(&id, seed, choices))?;
+    Ok(Counterexample {
+        file,
+        id: Some(id),
+        seed,
+        choices: Choices::from(choices.choices().to_vec()),
+    })
+}
+
+/// Deletes the counterexample saved for the property whose exact id is `property`, once it passes:
+/// none there is no error.
+pub fn delete(dir: &Path, property: &str) -> Result<(), Error> {
+    let file = file(dir, property);
+    match std::fs::remove_file(&file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(Error::new(&file, error.to_string()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What [`read_all`] found: the counterexamples read, and each file it refused, which counts as
@@ -156,6 +221,7 @@ fn seed_of(said: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::id::compute;
 
     fn parsed(text: &str) -> Result<Counterexample, String> {
         parse(text, Path::new("c.txt"))
@@ -227,6 +293,100 @@ mod tests {
             "`seed=0x1` isn't a seed, a 64-bit number"
         );
         assert!(said("seed=1\nchoices=x\n").contains("isn't a choice"));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("proptastic-saving-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn choices(text: &str) -> Choices {
+        Choices::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_saved_counterexample_is_written_as_it_is_read() {
+        let dir = scratch("written");
+        let saved = save(&dir, "a.B#c()", u64::MAX, &choices("199/4294967295 1")).unwrap();
+        let text = std::fs::read_to_string(&saved.file).unwrap();
+        let id = compute("a.B#c()", "199/4294967295 1/18446744073709551615");
+        assert_eq!(
+            text,
+            format!("id={id}\nseed=-1\nchoices=199/4294967295 1/18446744073709551615\n")
+        );
+        assert_eq!(saved.file, file(&dir, "a.B#c()"));
+        assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap(), saved);
+        assert_eq!(text_of(1 << 63), "seed=-9223372036854775808");
+        assert_eq!(text_of(5), "seed=5");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn text_of(seed: u64) -> String {
+        text("c00000000", seed, &choices(""))
+            .lines()
+            .nth(1)
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn saving_the_same_choices_again_keeps_the_id() {
+        let dir = scratch("kept");
+        let file = file(&dir, "a.B#c()");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "id=c12345678\nseed=1\nchoices=3/9 4/9\n").unwrap();
+        assert_eq!(id_for(&dir, "a.B#c()", &choices("3/10 4/10")), "c12345678");
+        let again = save(&dir, "a.B#c()", 2, &choices("3/10 4/10")).unwrap();
+        assert_eq!(again.id.as_deref(), Some("c12345678"));
+        assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap().seed, 2);
+        let other = save(&dir, "a.B#c()", 2, &choices("3/10 5/10")).unwrap();
+        assert_eq!(other.id, Some(compute("a.B#c()", "3/10 5/10")));
+        let fewer = id_for(&dir, "a.B#c()", &choices("3/10"));
+        assert_eq!(fewer, compute("a.B#c()", "3/10"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_from_before_ids_keeps_the_id_its_choices_hash_to() {
+        let dir = scratch("before-ids");
+        let file = file(&dir, "a.B#c()");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "seed=1\nchoices=3\n").unwrap();
+        // the id hashes the text as that file wrote it, not as a writer writes it now
+        let kept = save(&dir, "a.B#c()", 1, &choices("3/1")).unwrap();
+        assert_eq!(kept.id, Some(compute("a.B#c()", "3")));
+        let again = save(&dir, "a.B#c()", 1, &choices("3/1")).unwrap();
+        assert_eq!(again.id, kept.id);
+        std::fs::write(&file, "id=bad\nseed=1\nchoices=3/1\n").unwrap();
+        assert_eq!(
+            id_for(&dir, "a.B#c()", &choices("3/1")),
+            compute("a.B#c()", "3/1")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_passing_property_s_counterexample_is_deleted() {
+        let dir = scratch("deleted");
+        assert_eq!(delete(&dir, "a.B#c()"), Ok(()));
+        save(&dir, "a.B#c()", 1, &choices("1/1")).unwrap();
+        assert_eq!(delete(&dir, "a.B#c()"), Ok(()));
+        assert_eq!(read(&dir, "a.B#c()").unwrap(), None);
+        std::fs::create_dir_all(file(&dir, "a.B#c()")).unwrap();
+        let error = delete(&dir, "a.B#c()").unwrap_err();
+        assert_eq!(error.file, file(&dir, "a.B#c()"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_counterexample_that_can_t_be_saved_is_an_error() {
+        let dir = scratch("unsaved");
+        std::fs::write(&dir, "a file where the directory should be").unwrap();
+        let error = save(&dir, "a.B#c()", 1, &choices("1/1")).unwrap_err();
+        assert_eq!(error.file, file(&dir, "a.B#c()"));
+        std::fs::remove_file(&dir).unwrap();
     }
 
     #[test]

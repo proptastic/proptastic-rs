@@ -1,0 +1,559 @@
+//! One run of a property, in Java's order: stale corpus entries re-keyed, the pinned examples, the
+//! counterexample the last run saved, the property's line in the manifest, mutastic's record on a
+//! mutant's run, then the corpus entries and the random tries, each random try drawn from a stream
+//! keyed on the run's seed and the test's name. A failure saves its input, adds it to the corpus
+//! when that's asked, and writes its event; a pass writes its own ([`crate::files`]).
+
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+use proptastic_files::choices::Choices;
+use proptastic_files::corpus::{Against, Entry};
+use proptastic_files::events::{self, Event, Failed, HowSure, Passed, Stamp};
+use proptastic_files::manifest::{self, Edition, Seeded};
+
+use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::files::{Files, run_stamp, written};
+use crate::identity::Identity;
+use crate::property::fresh_seed;
+use crate::settings::{Profile, Settings};
+use crate::source::{SplitMix64, mixed};
+use crate::{Domain, Source};
+
+/// At most this many discarded tries per try asked for before the property gives up.
+const DISCARDS_PER_TRY: u32 = 10;
+
+/// Mixed into the run's seed for its random stream.
+const STREAM: u64 = 0x012E_7177;
+
+/// An input pinned with `.example(…)`, and where it came from if `.via(…)` said.
+pub(crate) struct Example<T> {
+    pub value: T,
+    pub via: Option<String>,
+}
+
+/// The run's seed, and where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Seeding {
+    pub seed: u64,
+    pub seeded: Seeded,
+}
+
+impl Seeding {
+    /// The chain's `.seed(…)`, else `PROPTASTIC_SEED`'s, else a fresh one (decision 11).
+    pub(crate) fn of(chain: Option<u64>, setting: Option<u64>) -> Self {
+        match (chain, setting) {
+            (Some(seed), _) => Self {
+                seed,
+                seeded: Seeded::Chain,
+            },
+            (None, Some(seed)) => Self {
+                seed,
+                seeded: Seeded::Setting,
+            },
+            (None, None) => Self {
+                seed: fresh_seed(),
+                seeded: Seeded::Random,
+            },
+        }
+    }
+}
+
+/// The tries so far: those that passed, corpus entries among them; the corpus entries run; those
+/// an assumption discarded; and the random draws a corpus entry had already run.
+#[derive(Default)]
+struct Count {
+    limit: u32,
+    tried: u32,
+    from_corpus: u32,
+    discarded: u32,
+    duplicates: u32,
+}
+
+/// What a failing try found, for its event and its message.
+struct Found {
+    message: String,
+    header: String,
+    choices: Choices,
+    seed: u64,
+    tries: u64,
+    discarded: u32,
+    from_corpus: bool,
+    /// Whether the input goes into the corpus, when failing inputs are recorded: not a saved
+    /// counterexample replayed, as Java keeps it out.
+    corpus: bool,
+}
+
+/// One run of a property: who it is, its seed and how many tries it makes, where its files go, and
+/// when it started.
+pub(crate) struct Run {
+    pub identity: Identity,
+    pub seeding: Seeding,
+    pub tries: u32,
+    pub files: Files,
+    pub shape: String,
+    pub profile: Profile,
+    pub budget: Option<Duration>,
+    pub started: SystemTime,
+    pub clock: std::time::Instant,
+}
+
+impl Run {
+    /// The run of the property `identity` names, whose domains are of `shape`, under `settings`.
+    pub(crate) fn new(
+        identity: Identity,
+        seeding: Seeding,
+        tries: u32,
+        settings: &Settings,
+        shape: String,
+    ) -> Self {
+        Self {
+            files: Files::of(settings, &identity, &shape),
+            identity,
+            seeding,
+            tries,
+            shape,
+            profile: settings.profile,
+            budget: settings.budget,
+            started: SystemTime::now(),
+            clock: std::time::Instant::now(),
+        }
+    }
+
+    /// With `PROPTASTIC_CORPUS_REKEY` on, each stale corpus entry whose choices still decode under
+    /// the domains as they are now is written again under them: first, so a property that fails on
+    /// an example or a saved counterexample is re-keyed too.
+    pub(crate) fn rekey<T>(&self, domain: &impl Domain<T>) {
+        for entry in self.files.stale() {
+            if decodes(domain, &entry.choices) {
+                self.files.rekey(&entry);
+            }
+        }
+    }
+
+    pub(crate) fn examples<T, R: CheckResult>(
+        &self,
+        examples: Vec<Example<T>>,
+        check: &mut impl FnMut(T) -> R,
+    ) -> Result<(), String> {
+        let count = examples.len();
+        for (index, Example { value, via }) in examples.into_iter().enumerate() {
+            if let Outcome::Failed(message) = attempt(|| check(value)) {
+                let via = via.map_or_else(String::new, |via| format!(" (via {via:?})"));
+                let header = format!(
+                    "{} failed on example {} of {}{via}",
+                    self.identity.name,
+                    grouped(index as u64 + 1),
+                    grouped(count as u64),
+                );
+                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+                self.files
+                    .event(&self.example_failed(number, &message, &header));
+                return Err(failure(&message, &header));
+            }
+        }
+        Ok(())
+    }
+
+    /// The counterexample the last run saved, first: it fails the property again, or it goes.
+    pub(crate) fn saved<T, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+    ) -> Result<(), String> {
+        let Some(saved) = self.files.saved() else {
+            return Ok(());
+        };
+        let mut source = Source::replay(&saved.choices);
+        if let Outcome::Failed(message) = tried(&mut source, domain, check) {
+            let header = format!(
+                "{} failed on its saved counterexample (seed {:#x})",
+                self.identity.name, saved.seed
+            );
+            return Err(self.found(Found {
+                message,
+                header,
+                choices: source.choices(),
+                seed: saved.seed,
+                tries: 0,
+                discarded: 0,
+                from_corpus: false,
+                corpus: false,
+            }));
+        }
+        self.files.passed_saved();
+        Ok(())
+    }
+
+    /// Records the property's line in the manifest (decision 29).
+    pub(crate) fn manifest(&self) {
+        self.files.manifest(&manifest::Property {
+            id: self.identity.id.clone(),
+            class: self.identity.class.clone(),
+            method: self.identity.name.clone(),
+            signature: self.identity.name.clone(),
+            key: self.identity.key(),
+            domains: self.shape.clone(),
+            seed: hex(self.seeding.seed),
+            seeded: self.seeding.seeded,
+            tries: u64::from(self.tries),
+            budget: self.budget.map(said),
+            profile: profile(self.profile),
+            at: Some(self.identity.at.clone()),
+            task: None,
+        });
+    }
+
+    /// On a mutant's run that asks for it, every corpus entry is tried against the mutant, not only
+    /// up to the first that fails, and how it fared appended to mutastic's record, which `corpus
+    /// --prune` keeps a minimal cover from. The run then goes on as usual.
+    pub(crate) fn matrix<T, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        entries: &[Entry],
+        check: &mut impl FnMut(T) -> R,
+    ) {
+        if !self.files.measures() || entries.is_empty() {
+            return;
+        }
+        let outcomes: Vec<(&Entry, Against)> = entries
+            .iter()
+            .map(|entry| {
+                let against = match tried(&mut Source::replay(&entry.choices), domain, check) {
+                    Outcome::Failed(_) => Against::Caught,
+                    Outcome::Discarded => Against::Discarded,
+                    Outcome::Passed => Against::Passed,
+                };
+                (entry, against)
+            })
+            .collect();
+        self.files.measured(&outcomes);
+    }
+
+    /// The corpus entries, then the random tries, until one fails or the tries are made. A random
+    /// draw a corpus entry already ran isn't run again or counted.
+    pub(crate) fn tries<T, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        entries: &[Entry],
+        check: &mut impl FnMut(T) -> R,
+    ) -> Result<(), String> {
+        let mut stream = SplitMix64(stream_seed(self.seeding.seed, &self.identity.name));
+        let mut count = Count {
+            limit: self.limit(entries.len()),
+            ..Count::default()
+        };
+        let mut corpus = entries.iter();
+        while count.tried < count.limit {
+            let entry = corpus.next();
+            let mut source = entry.map_or_else(
+                || Source::random(stream.next()),
+                |entry| Source::replay(&entry.choices),
+            );
+            let outcome = match caught(|| source.draw(domain)) {
+                Ok(_) if entry.is_none() && already_ran(entries, &source) => None,
+                Ok(value) => Some(attempt(|| check(value))),
+                Err(outcome) => Some(outcome),
+            };
+            if outcome.is_none() && count.duplicate() {
+                break;
+            }
+            let Some(outcome) = outcome else {
+                continue;
+            };
+            count.from_corpus += u32::from(entry.is_some());
+            self.count(outcome, &mut count, &source, entry.is_some())?;
+        }
+        self.files.event(&self.passed(&count));
+        Ok(())
+    }
+
+    /// How many tries the run makes: its tries, corpus entries among them; but in the `pr` profile,
+    /// or with no tries asked for, as a replay asks (decision 53), every entry, then its tries.
+    fn limit(&self, entries: usize) -> u32 {
+        let entries = u32::try_from(entries).unwrap_or(u32::MAX);
+        if self.profile != Profile::Pr && self.tries > 0 {
+            self.tries
+        } else {
+            entries.saturating_add(self.tries)
+        }
+    }
+
+    /// Counts a try: passed, discarded, or failed, which ends the run with its failure, as too many
+    /// discarded tries end it with giving up.
+    fn count(
+        &self,
+        outcome: Outcome,
+        count: &mut Count,
+        source: &Source,
+        from_corpus: bool,
+    ) -> Result<(), String> {
+        match outcome {
+            Outcome::Passed => count.tried += 1,
+            Outcome::Discarded => {
+                count.discarded += 1;
+                if count.discarded > count.limit.saturating_mul(DISCARDS_PER_TRY) {
+                    return Err(self.gave_up(count.discarded, count.tried));
+                }
+            }
+            Outcome::Failed(message) => {
+                let tries = u64::from(count.tried) + 1;
+                let header = format!(
+                    "{} failed after {} (seed {:#x})",
+                    self.identity.name,
+                    counted(tries, "try", "tries"),
+                    self.seeding.seed
+                );
+                return Err(self.found(Found {
+                    message,
+                    header,
+                    choices: source.choices(),
+                    seed: self.seeding.seed,
+                    tries,
+                    discarded: count.discarded,
+                    from_corpus,
+                    corpus: true,
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    /// A failure's files: the input saved to replay first next time, added to the corpus when
+    /// failing inputs are recorded, and the event; then the failure's message.
+    fn found(&self, found: Found) -> String {
+        let id = self.files.save(found.seed, &found.choices);
+        if found.corpus {
+            self.files.add(&found.choices);
+        }
+        self.files.event(&self.failed(&found, id));
+        failure(&found.message, &found.header)
+    }
+
+    /// The error for a property whose assumptions discarded nearly every try.
+    pub(crate) fn gave_up(&self, discarded: u32, checked: u32) -> String {
+        let total = u64::from(discarded) + u64::from(checked);
+        let percent = (100 * u64::from(discarded) + total / 2) / total;
+        let were = if checked == 1 { "was" } else { "were" };
+        format!(
+            "proptastic: {} gave up after {}: assume rejected {percent}% of them ({}), so only {} \
+             {were} checked.\nBuild values that meet it, in place of discarding the rest: combine \
+             domains so every value qualifies, as in\n  for_all(domain_of((integers(), \
+             integers()), |(a, b)| (a.min(b), a.max(b))))",
+            self.identity.name,
+            counted(total, "try", "tries"),
+            grouped(u64::from(discarded)),
+            grouped(u64::from(checked)),
+        )
+    }
+
+    /// What every event carries: the property, the run, and when the property started.
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            edition: Edition::Rust,
+            property: self.identity.shown(),
+            run: run_stamp().to_string(),
+            started: written(self.started),
+        }
+    }
+
+    fn milliseconds(&self) -> u64 {
+        u64::try_from(self.clock.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The pass's event: the tries, corpus entries among them, and how sure it is, from the tries
+    /// drawn at random (decision 61).
+    fn passed(&self, count: &Count) -> Event {
+        let random = count.tried.saturating_sub(count.from_corpus);
+        Event::Passed(Box::new(Passed {
+            stamp: self.stamp(),
+            tries: u64::from(count.tried),
+            discarded: u64::from(count.discarded),
+            seed: hex(self.seeding.seed),
+            corpus: u64::from(count.from_corpus),
+            profile: profile(self.profile),
+            budget: None,
+            statistics: BTreeMap::new(),
+            sizes: None,
+            targets: None,
+            duration_ms: self.milliseconds(),
+            how_sure: (random > 0).then(|| how_sure(random)),
+            model: None,
+            outcomes: None,
+        }))
+    }
+
+    /// A failure's event with what every failure says: the check's message and the report.
+    // The input as the failure shows it, and the pin and rerun lines, come with the report (RL7,
+    // RL8); the shrink steps with shrinking (RL5).
+    fn failing(&self, message: &str, rendered: &str) -> Failed {
+        Failed {
+            stamp: self.stamp(),
+            id: None,
+            example: None,
+            tries: None,
+            discarded: None,
+            shrink_steps: None,
+            from_corpus: None,
+            seed: None,
+            shrunk: false,
+            flaky: false,
+            counterexample: events::Counterexample {
+                text: String::new(),
+                values: Vec::new(),
+            },
+            pin: None,
+            fails_for_any: None,
+            rerun: None,
+            assertion: Some(message.to_string()),
+            location: None,
+            statistics: None,
+            sizes: None,
+            duration_ms: None,
+            rendered: rendered.to_string(),
+        }
+    }
+
+    /// The event of a pinned example that failed, which is never saved or shrunk.
+    fn example_failed(&self, number: u32, message: &str, header: &str) -> Event {
+        Event::Failed(Box::new(Failed {
+            example: Some(number),
+            ..self.failing(message, header)
+        }))
+    }
+
+    /// The event of an input the run found failing, with its counterexample's id.
+    fn failed(&self, found: &Found, id: String) -> Event {
+        Event::Failed(Box::new(Failed {
+            id: Some(id),
+            tries: Some(found.tries),
+            discarded: Some(u64::from(found.discarded)),
+            shrink_steps: Some(0),
+            from_corpus: Some(found.from_corpus),
+            seed: Some(hex(found.seed)),
+            fails_for_any: Some(Vec::new()),
+            statistics: Some(BTreeMap::new()),
+            duration_ms: Some(self.milliseconds()),
+            ..self.failing(&found.message, &found.header)
+        }))
+    }
+}
+
+impl Count {
+    /// Counts a random draw a corpus entry already ran, and whether there have been so many that
+    /// the draws can't find anything new.
+    fn duplicate(&mut self) -> bool {
+        self.duplicates += 1;
+        self.duplicates > self.limit.saturating_mul(DISCARDS_PER_TRY)
+    }
+}
+
+/// One try of `check` on what `source` draws from `domain`.
+fn tried<T, R: CheckResult>(
+    source: &mut Source,
+    domain: &impl Domain<T>,
+    check: &mut impl FnMut(T) -> R,
+) -> Outcome {
+    match caught(|| source.draw(domain)) {
+        Ok(value) => attempt(|| check(value)),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Whether `source` drew the choices of one of the corpus's `entries`, which ran already.
+fn already_ran(entries: &[Entry], source: &Source) -> bool {
+    !entries.is_empty() && {
+        let drawn = source.choices();
+        entries
+            .iter()
+            .any(|entry| entry.choices.choices() == drawn.choices())
+    }
+}
+
+/// Whether `choices` draw from `domain` as they were found: each choice in order under the bound
+/// it was found with, none left over, and nothing discarding them. Then they're the same input.
+fn decodes<T>(domain: &impl Domain<T>, choices: &Choices) -> bool {
+    let mut source = Source::replay(choices);
+    caught(|| source.draw(domain)).is_ok() && source.choices().choices() == choices.choices()
+}
+
+/// The numbers the `how sure:` line is worked from, for `passed` random tries none failed: the
+/// share of tries drawn this way that may fail, at 95% confidence (decision 41).
+fn how_sure(passed: u32) -> HowSure {
+    HowSure {
+        passed: u64::from(passed),
+        unit: "tries".to_string(),
+        bound: 1.0 - 0.05_f64.powf(1.0 / f64::from(passed)),
+    }
+}
+
+/// A seed as a failure prints it, `0x5eed`.
+fn hex(seed: u64) -> String {
+    format!("{seed:#x}")
+}
+
+/// A budget as said: whole seconds, `2s`, else milliseconds, `500ms`, as Java says it.
+fn said(budget: Duration) -> String {
+    let millis = budget.as_millis();
+    if millis % 1_000 == 0 {
+        format!("{}s", millis / 1_000)
+    } else {
+        format!("{millis}ms")
+    }
+}
+
+/// The profile as the files write it.
+fn profile(profile: Profile) -> manifest::Profile {
+    match profile {
+        Profile::Local => manifest::Profile::Local,
+        Profile::Pr => manifest::Profile::Pr,
+        Profile::Nightly => manifest::Profile::Nightly,
+    }
+}
+
+/// The random stream for `seed`, keyed on the test's name: the two mixed, so seeds a few apart
+/// draw unrelated streams, and two tests of one name draw the same (decision 12).
+pub(crate) fn stream_seed(seed: u64, name: &str) -> u64 {
+    mixed(mixed(seed ^ STREAM).wrapping_add(fnv1a(name)))
+}
+
+/// FNV-1a, 64 bits: a name's hash that's the same on every platform and toolchain.
+pub(crate) fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The panic's text: the assertion's message, untouched but for the blank lines at its ends, a
+/// blank line, then the header (decision 13).
+pub(crate) fn failure(message: &str, header: &str) -> String {
+    let lines: Vec<&str> = message.lines().collect();
+    let first = lines.iter().position(|line| !line.trim().is_empty());
+    let last = lines.iter().rposition(|line| !line.trim().is_empty());
+    match first.zip(last) {
+        Some((first, last)) => format!("{}\n\n{header}", lines[first..=last].join("\n")),
+        None => header.to_string(),
+    }
+}
+
+/// `1 try`, `12 tries`, `1,000 tries` (decision 21).
+pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
+    let word = if count == 1 { one } else { many };
+    format!("{} {word}", grouped(count))
+}
+
+/// A count with its thousands grouped: `1,234,567`.
+pub(crate) fn grouped(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

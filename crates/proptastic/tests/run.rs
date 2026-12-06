@@ -27,6 +27,13 @@ fn child(name: &str, variables: &[(&str, &str)]) -> (bool, String) {
             command.env_remove(key);
         }
     }
+    // The files go where the tests' own do, no corpus is kept beside the sources, and no case
+    // replays another's counterexample, unless the case says.
+    let dir = std::env::temp_dir().join(format!("proptastic-run-{}", std::process::id()));
+    command.env("PROPTASTIC_DIR", dir);
+    command
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false");
     command.envs(variables.iter().copied());
     let Output {
         status,

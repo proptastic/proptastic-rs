@@ -14,6 +14,11 @@
 //! something: under another fingerprint the entry is stale, as its choices now decode to another
 //! input. `property.txt` in the directory names the key and the domains' shape, so a directory no
 //! property uses any more, an orphan, can be found.
+//!
+//! The Rust library keeps its corpus with [`describe`], [`add`] and [`rekey`], and on a mutant's
+//! run appends to mutastic's record of which entry caught which mutant ([`measured`], the file
+//! `PROPTASTIC_CORPUS_MATRIX` names). A write that fails is said to the library, which never fails
+//! a test for it.
 
 use std::path::{Path, PathBuf};
 
@@ -117,7 +122,7 @@ pub fn read(root: &Path) -> Result<Vec<Kept>, Error> {
 /// The property's directory `dir`: its description and its entries. A file that isn't an entry,
 /// half-written or foreign, is left out, as the library leaves it out.
 pub fn read_kept(dir: &Path) -> Result<Kept, Error> {
-    let property = crate::read_if_there(&dir.join(DESCRIPTION))?.map(|text| describe(&text));
+    let property = crate::read_if_there(&dir.join(DESCRIPTION))?.map(|text| describe_text(&text));
     let mut entries = Vec::new();
     for file in crate::files_in(dir, "txt")? {
         let Some(hash) = file.file_stem().and_then(|stem| stem.to_str()) else {
@@ -159,7 +164,107 @@ pub fn entry(hash: &str, text: &str) -> Option<Entry> {
     })
 }
 
-fn describe(text: &str) -> Description {
+/// Writes `property.txt` in the property's directory `dir`, unless it already says this: the key,
+/// the domains' fingerprint and their shape.
+pub fn describe(dir: &Path, key: &str, fingerprint: &str, shape: &str) -> Result<(), Error> {
+    let file = dir.join(DESCRIPTION);
+    let said = format!("key={key}\ndomain={fingerprint}\nshape={shape}\n");
+    if crate::read_if_there(&file).ok().flatten().as_deref() == Some(said.as_str()) {
+        return Ok(());
+    }
+    crate::replace(&file, &said)
+}
+
+/// An entry file's text: the header, its choices as a writer writes them, the fingerprint of the
+/// domains it was found under, and the input as the failure printed it, each line break `\n`.
+pub fn entry_text(choices: &Choices, input: &str, fingerprint: &str) -> String {
+    let input = input.replace('\n', "\\n");
+    format!("{HEADER}\nchoices={choices}\ndomain={fingerprint}\ninput={input}\n")
+}
+
+/// Adds an input found under domains with `fingerprint` to the property's directory `dir`, unless
+/// it's there already under it. One there under another fingerprint, stale, is written again under
+/// this one: it has earned its place under the domains as they are. A file of its name that isn't
+/// an entry is left as it is. Whether it was new or re-stamped.
+pub fn add(dir: &Path, choices: &Choices, input: &str, fingerprint: &str) -> Result<bool, Error> {
+    let hash = hash(choices);
+    let file = dir.join(format!("{hash}.txt"));
+    if let Some(text) = crate::read_if_there(&file)? {
+        let fresh = entry(&hash, &text).is_none_or(|there| !there.stale_under(fingerprint));
+        if fresh {
+            return Ok(false);
+        }
+    }
+    crate::replace(&file, &entry_text(choices, input, fingerprint))?;
+    Ok(true)
+}
+
+/// Writes `entry`, in the property's directory `dir`, again under `fingerprint`, the rest of it as
+/// it was: its choices still decode the same under domains that changed in some other way, so it's
+/// still the input it was.
+pub fn rekey(dir: &Path, entry: &Entry, fingerprint: &str) -> Result<(), Error> {
+    let file = dir.join(format!("{}.txt", entry.hash));
+    let text =
+        std::fs::read_to_string(&file).map_err(|error| Error::new(&file, error.to_string()))?;
+    let mut lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with("domain="))
+        .collect();
+    let after_choices = lines
+        .iter()
+        .position(|line| line.starts_with("choices="))
+        .map_or(lines.len(), |at| at + 1);
+    let domain = format!("domain={fingerprint}");
+    lines.insert(after_choices, &domain);
+    crate::replace(&file, &format!("{}\n", lines.join("\n")))
+}
+
+/// What a mutant did against one entry, as mutastic's record says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Against {
+    /// The entry failed the property: it caught the mutant.
+    Caught,
+    Passed,
+    /// An assumption threw the entry away.
+    Discarded,
+}
+
+/// A line of mutastic's record, `PROPTASTIC_CORPUS_MATRIX`, which `corpus --prune` keeps a minimal
+/// cover from: tab-separated, the property's key, the entry's hash, the mutant, how it fared, and
+/// whether the entry is `stale` or `fresh` under `fingerprint`, then a line feed.
+pub fn measured(
+    key: &str,
+    entry: &Entry,
+    mutant: &str,
+    against: Against,
+    fingerprint: &str,
+) -> String {
+    let against = match against {
+        Against::Caught => "caught",
+        Against::Passed => "passed",
+        Against::Discarded => "discarded",
+    };
+    let stale = if entry.stale_under(fingerprint) {
+        "stale"
+    } else {
+        "fresh"
+    };
+    format!("{key}\t{}\t{mutant}\t{against}\t{stale}\n", entry.hash)
+}
+
+/// Appends `lines` to mutastic's record `file`, in one write, so processes appending at once never
+/// interleave their lines.
+pub fn append(file: &Path, lines: &str) -> Result<(), Error> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut open| open.write_all(lines.as_bytes()))
+        .map_err(|error| Error::new(file, error.to_string()))
+}
+
+fn describe_text(text: &str) -> Description {
     let field = |name: &str| {
         text.lines()
             .find_map(|line| line.strip_prefix(name))
@@ -206,6 +311,170 @@ mod tests {
         assert_eq!(super::entry("x", "choices= 0/1\n"), None);
         let crlf = super::entry("x", "choices=0/1\r\ndomain=3f1c\r\n").unwrap();
         assert_eq!((crlf.choices.text(), crlf.domain.as_str()), ("0/1", "3f1c"));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("proptastic-keeping-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join(".proptastic").join("corpus").join("id.k-12345678")
+    }
+
+    fn remove(dir: &Path) {
+        std::fs::remove_dir_all(dir.ancestors().nth(3).unwrap()).unwrap();
+    }
+
+    fn choices(text: &str) -> Choices {
+        Choices::parse(text).unwrap()
+    }
+
+    #[test]
+    fn an_entry_is_written_as_it_is_read() {
+        let text = entry_text(&choices("1/1 124"), "xs = [124]\nys = []", "3f1c");
+        assert_eq!(
+            text,
+            "proptastic.corpus/v1\nchoices=1/1 124/18446744073709551615\ndomain=3f1c\ninput=xs = \
+             [124]\\nys = []\n"
+        );
+        let read = entry("h", &text).unwrap();
+        assert_eq!(read.input, "xs = [124]\nys = []");
+        assert_eq!(read.domain, "3f1c");
+    }
+
+    #[test]
+    fn an_input_is_added_once_and_re_stamped_when_stale() {
+        let dir = scratch("added");
+        let found = choices("1/1 124/255 0/1");
+        assert_eq!(add(&dir, &found, "xs = [124]", "aaaa"), Ok(true));
+        let file = dir.join(format!("{}.txt", hash(&found)));
+        assert!(file.is_file());
+        let gitignore = dir.ancestors().nth(2).unwrap().join(".gitignore");
+        assert_eq!(
+            std::fs::read_to_string(gitignore).unwrap(),
+            crate::folder::GITIGNORE
+        );
+        assert_eq!(add(&dir, &found, "xs = [124]", "aaaa"), Ok(false));
+        assert_eq!(add(&dir, &found, "xs = [0]", "bbbb"), Ok(true));
+        let kept = read_kept(&dir).unwrap();
+        assert_eq!(kept.entries.len(), 1);
+        assert_eq!(kept.entries[0].domain, "bbbb");
+        assert_eq!(kept.entries[0].input, "xs = [0]");
+        std::fs::write(&file, "half an entry").unwrap();
+        assert_eq!(add(&dir, &found, "xs = [124]", "cccc"), Ok(false));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "half an entry");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(&file).unwrap();
+        assert_eq!(add(&dir, &found, "", "cccc").unwrap_err().file, file);
+        remove(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_input_that_can_t_be_written_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("read-only");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let error = add(&dir, &choices("0/1"), "", "aaaa").unwrap_err();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            error.file,
+            dir.join(format!("{}.txt", hash(&choices("0/1"))))
+        );
+        remove(&dir);
+    }
+
+    #[test]
+    fn a_description_that_can_t_be_read_is_an_error() {
+        let dir = scratch("unreadable");
+        std::fs::create_dir_all(dir.join(DESCRIPTION)).unwrap();
+        assert_eq!(read_kept(&dir).unwrap_err().file, dir.join(DESCRIPTION));
+        remove(&dir);
+    }
+
+    #[test]
+    fn a_rekeyed_entry_keeps_all_but_its_fingerprint() {
+        let dir = scratch("rekeyed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("e.txt");
+        std::fs::write(
+            &file,
+            "proptastic.corpus/v1\r\nchoices=0/1\r\ndomain=old\r\ninput=x\r\n",
+        )
+        .unwrap();
+        let stale = entry("e", &std::fs::read_to_string(&file).unwrap()).unwrap();
+        rekey(&dir, &stale, "new").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "proptastic.corpus/v1\nchoices=0/1\ndomain=new\ninput=x\n"
+        );
+        std::fs::write(&file, "input=x\nchoices=0/1").unwrap();
+        rekey(&dir, &stale, "new").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "input=x\nchoices=0/1\ndomain=new\n"
+        );
+        std::fs::write(&file, "").unwrap();
+        rekey(&dir, &stale, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "domain=new\n");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(rekey(&dir, &stale, "new").unwrap_err().file, file);
+        remove(&dir);
+    }
+
+    #[test]
+    fn a_directory_says_its_property_once() {
+        let dir = scratch("described");
+        describe(&dir, "id.k", "3f1c", "u64").unwrap();
+        let file = dir.join(DESCRIPTION);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "key=id.k\ndomain=3f1c\nshape=u64\n"
+        );
+        let read = read_kept(&dir).unwrap().property.unwrap();
+        assert_eq!(
+            (read.key.as_str(), read.domain.as_str(), read.shape.as_str()),
+            ("id.k", "3f1c", "u64")
+        );
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        describe(&dir, "id.k", "3f1c", "u64").unwrap();
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+            written
+        );
+        describe(&dir, "id.k", "9999", "u32").unwrap();
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("shape=u32")
+        );
+        remove(&dir);
+    }
+
+    #[test]
+    fn a_mutant_s_record_is_a_tab_separated_line_an_entry() {
+        let fresh = entry("246d", "choices=0/1\ndomain=3f1c\n").unwrap();
+        assert_eq!(
+            measured("id.k", &fresh, "m1234abcd", Against::Caught, "3f1c"),
+            "id.k\t246d\tm1234abcd\tcaught\tfresh\n"
+        );
+        assert_eq!(
+            measured("id.k", &fresh, "m1", Against::Passed, "0000"),
+            "id.k\t246d\tm1\tpassed\tstale\n"
+        );
+        assert_eq!(
+            measured("id.k", &fresh, "m1", Against::Discarded, "3f1c"),
+            "id.k\t246d\tm1\tdiscarded\tfresh\n"
+        );
+        let dir = scratch("matrix");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("matrix.tsv");
+        append(&file, "a\n").unwrap();
+        append(&file, "b\tc\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a\nb\tc\n");
+        assert_eq!(append(&dir, "a\n").unwrap_err().file, dir);
+        remove(&dir);
     }
 
     #[test]

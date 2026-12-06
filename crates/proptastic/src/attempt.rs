@@ -67,15 +67,26 @@ thread_local! {
 
 /// Runs `check` as one try, its panic caught and not printed.
 pub(crate) fn attempt<R: CheckResult>(check: impl FnOnce() -> R) -> Outcome {
+    match caught(check) {
+        Ok(returned) => returned.failure().map_or(Outcome::Passed, Outcome::Failed),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Runs `run` as part of a try, as drawing its input is: what it returned, or, if it panicked,
+/// quietly, how that ends the try.
+pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Result<T, Outcome> {
     quiet_hook();
     let outer = INSIDE_A_TRY.with(|inside| inside.replace(true));
-    let result = panic::catch_unwind(AssertUnwindSafe(check));
+    let result = panic::catch_unwind(AssertUnwindSafe(run));
     INSIDE_A_TRY.with(|inside| inside.set(outer));
-    match result {
-        Ok(returned) => returned.failure().map_or(Outcome::Passed, Outcome::Failed),
-        Err(payload) if payload.is::<Rejected>() => Outcome::Discarded,
-        Err(payload) => Outcome::Failed(message(payload.as_ref())),
-    }
+    result.map_err(|payload| {
+        if payload.is::<Rejected>() {
+            Outcome::Discarded
+        } else {
+            Outcome::Failed(message(payload.as_ref()))
+        }
+    })
 }
 
 /// Installs, once for the process, the hook that keeps a try's panic quiet and hands every other
@@ -153,6 +164,17 @@ mod tests {
     fn an_assumption_discards_the_try() {
         assert_eq!(attempt(|| assume(false)), Outcome::Discarded);
         assert_eq!(attempt(|| assume(true)), Outcome::Passed);
+    }
+
+    #[test]
+    fn a_part_of_a_try_gives_what_it_returned_or_how_it_ended() {
+        assert_eq!(caught(|| 7), Ok(7));
+        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded));
+        assert_eq!(
+            caught(|| fail("drawn")),
+            Err(Outcome::Failed("drawn".into()))
+        );
+        assert!(!INSIDE_A_TRY.with(Cell::get));
     }
 
     #[test]

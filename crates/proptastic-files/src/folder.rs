@@ -1,9 +1,9 @@
 //! The project's `.proptastic/` folder, where the corpus, the proposals and a search's kept inputs
-//! go. The first time the CLI makes it, it writes a `.gitignore` there leaving out `fuzz/`, a
-//! search's working inputs, so nobody commits them by accident; the corpus and the proposals stay
-//! where git sees them. A `.gitignore` already there is never touched, and a folder that exists
-//! gets none: a person who deleted it meant to (decision 97). The Java library writes the same file,
-//! byte for byte, the contract's `gitignore` store's text.
+//! go. The first time the CLI or the library makes it, it writes a `.gitignore` there leaving out
+//! `fuzz/`, a search's working inputs, so nobody commits them by accident; the corpus and the
+//! proposals stay where git sees them. A `.gitignore` already there is never touched, and a folder
+//! that exists gets none: a person who deleted it meant to (decision 97). The Java library writes
+//! the same file, byte for byte, the contract's `gitignore` store's text.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

@@ -1,6 +1,6 @@
-//! The files proptastic's libraries leave, read for the CLI. A run of a project's properties
-//! leaves them, and the CLI drives the host build and reads them, so it never has to parse a test
-//! runner's output:
+//! The files proptastic's libraries leave, read for the CLI and written for the Rust library. A run
+//! of a project's properties leaves them, and the CLI drives the host build and reads them, so it
+//! never has to parse a test runner's output:
 //!
 //! - the manifest, `properties.json`, which properties there are and where ([`manifest`]);
 //! - the events, `events/<name>.json`, each property's last outcome ([`events`]);
@@ -15,6 +15,11 @@
 //! last two are under the project. Each reader takes the directory it reads from. Reading is pure:
 //! no process is started and nothing is written.
 //!
+//! The Rust library writes every one of them through the writers here, beside the readers, so
+//! what it writes is what the CLI reads (the plan's D12). Each file is written whole to a temporary
+//! file beside it and moved into place, so a reader never sees half of one; the manifest, which
+//! every test process shares, is rewritten under a lock ([`manifest::record`]).
+//!
 //! The manifest and the events are read as their schemas in proptastic's contract say, and within
 //! v1 those only gain fields: a field this doesn't know is ignored, and an event whose reason it
 //! doesn't know is [`events::Event::Other`]. The tests hold the readers to the schemas, closed.
@@ -28,7 +33,9 @@ pub mod choices;
 pub mod corpus;
 pub mod counterexamples;
 pub mod events;
+pub mod folder;
 pub mod id;
+mod lock;
 pub mod manifest;
 pub mod proposals;
 pub mod time;
@@ -67,6 +74,30 @@ pub(crate) fn read_if_there(file: &Path) -> Result<Option<String>, Error> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(Error::new(file, error.to_string())),
     }
+}
+
+/// Writes `text` to `file`, the directories above it made first: to a temporary file beside it,
+/// then moved over it, so a reader, in this process or another, sees the old file or the new one,
+/// never half of one. The temporary file's name ends `.tmp`, which no reader reads.
+pub(crate) fn replace(file: &Path, text: &str) -> Result<(), Error> {
+    let fail = |error: std::io::Error| Error::new(file, error.to_string());
+    let dir = file.parent().unwrap_or(Path::new("."));
+    folder::create_dir_all(dir).map_err(fail)?;
+    let temp = dir.join(temporary_name(file));
+    std::fs::write(&temp, text).map_err(fail)?;
+    std::fs::rename(&temp, file).map_err(|error| {
+        let _ = std::fs::remove_file(&temp);
+        fail(error)
+    })
+}
+
+/// A name no other writer, in this process or another, gives its temporary file at the same time:
+/// the file's own, the process, and a count.
+fn temporary_name(file: &Path) -> String {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let count = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    format!(".{name}.{}.{count}.tmp", std::process::id())
 }
 
 /// The files in `dir` whose extension is `extension`, in order of their names; none when there's
@@ -217,6 +248,54 @@ mod tests {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert_eq!(read_if_there(&here.join("no-such-file")).unwrap(), None);
         assert!(read_if_there(&here.join("src")).is_err());
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("proptastic-replace-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn leftovers(dir: &Path) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path());
+        entries
+            .filter(|path| path.extension().is_some_and(|e| e == "tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole() {
+        let dir = scratch("whole");
+        let file = dir.join("below").join("a.json");
+        replace(&file, "one").unwrap();
+        replace(&file, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+        assert_eq!(leftovers(&dir.join("below")), [] as [PathBuf; 0]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_whose_temporary_file_can_t_be_written_is_an_error() {
+        let dir = scratch("too-long");
+        // Its own name fits, but not with the temporary file's around it.
+        let file = dir.join("a".repeat(250));
+        assert_eq!(replace(&file, "text").unwrap_err().file, file);
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_can_t_be_moved_into_place_is_an_error_and_leaves_nothing() {
+        let dir = scratch("unmoved");
+        let file = dir.join("taken");
+        std::fs::create_dir_all(file.join("inside")).unwrap();
+        assert_eq!(replace(&file, "text").unwrap_err().file, file);
+        assert_eq!(leftovers(&dir), [] as [PathBuf; 0]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

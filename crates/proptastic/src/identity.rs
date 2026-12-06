@@ -7,11 +7,13 @@
 
 use std::panic::Location;
 
+use proptastic_files::manifest::At;
+
 /// What a doctest's or a custom harness's thread is called: no test's name.
 const MAIN: &str = "main";
 
 /// A property's place among the tests: the run's core keys the stream on its name and names it
-/// in a failure; the files (RL9) write the rest into the manifest.
+/// in a failure; the files write the rest into the manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Identity {
     /// The manifest's `id`: `path::name`, or the property's own `.id(…)` where no test's name is
@@ -22,7 +24,9 @@ pub(crate) struct Identity {
     /// The manifest's `method` and `signature`, and the failure's first word: the function's name.
     pub name: String,
     /// The manifest's `at`: where `for_all(…)` was called, its file as cargo passed it to rustc.
-    pub at: String,
+    pub at: At,
+    /// The property's own `.id(…)`, which keys its corpus when it has one.
+    pub own: Option<String>,
 }
 
 impl Identity {
@@ -33,7 +37,11 @@ impl Identity {
         own: Option<&str>,
         at: &Location<'_>,
     ) -> Result<Self, String> {
-        let at = format!("{}:{}", at.file(), at.line());
+        let at = At {
+            path: at.file().to_string(),
+            line: at.line(),
+        };
+        let mine = own.map(str::to_string);
         match (thread.filter(|name| *name != MAIN), own) {
             (Some(path), _) => {
                 let (class, name) = path.rsplit_once("::").unwrap_or(("", path));
@@ -42,6 +50,7 @@ impl Identity {
                     class: class.to_string(),
                     name: name.to_string(),
                     at,
+                    own: mine,
                 })
             }
             (None, Some(own)) => Ok(Self {
@@ -49,8 +58,31 @@ impl Identity {
                 class: String::new(),
                 name: own.to_string(),
                 at,
+                own: mine,
             }),
             (None, None) => Err(unnamed(thread)),
+        }
+    }
+
+    /// The manifest's `key`, its corpus's: `id.` and its own `.id(…)`, which keeps the corpus
+    /// through a rename or a move, else its path.
+    pub(crate) fn key(&self) -> String {
+        self.own
+            .as_ref()
+            .map_or_else(|| self.id.clone(), |own| format!("id.{own}"))
+    }
+
+    /// The property as its events name it, after its module as Java's after its class: the last
+    /// part of its module's path and its name, `tests::total`, or its name alone at a crate's top.
+    pub(crate) fn shown(&self) -> String {
+        match self
+            .class
+            .rsplit("::")
+            .next()
+            .filter(|module| !module.is_empty())
+        {
+            Some(module) => format!("{module}::{}", self.name),
+            None => self.name.clone(),
         }
     }
 }
@@ -103,9 +135,15 @@ mod tests {
                 id: "cart::tests::total".into(),
                 class: "cart::tests".into(),
                 name: "total".into(),
-                at: format!("{}:{}", file!(), at.line()),
+                at: At {
+                    path: file!().into(),
+                    line: at.line(),
+                },
+                own: None,
             }
         );
+        assert_eq!(identity.key(), "cart::tests::total");
+        assert_eq!(identity.shown(), "tests::total");
     }
 
     #[test]
@@ -116,13 +154,16 @@ mod tests {
             ("total", "")
         );
         assert_eq!(identity.name, "total");
+        assert_eq!(identity.shown(), "total");
     }
 
     #[test]
-    fn a_test_s_thread_wins_over_its_own_id() {
+    fn a_test_s_thread_wins_over_its_own_id_which_keys_its_corpus() {
         let identity = Identity::of(Some("cart::total"), Some("totals"), here()).unwrap();
         assert_eq!(identity.id, "cart::total");
         assert_eq!(identity.name, "total");
+        assert_eq!(identity.key(), "id.totals");
+        assert_eq!(identity.shown(), "cart::total");
     }
 
     #[test]
@@ -132,6 +173,8 @@ mod tests {
             assert_eq!(identity.id, "totals", "{thread:?}");
             assert_eq!(identity.name, "totals");
             assert_eq!(identity.class, "");
+            assert_eq!(identity.key(), "id.totals");
+            assert_eq!(identity.shown(), "totals");
         }
     }
 

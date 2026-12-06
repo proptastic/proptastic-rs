@@ -4,6 +4,9 @@ use std::thread;
 
 use super::*;
 use crate::assume;
+use crate::run::{counted, failure, fnv1a, grouped, stream_seed};
+use crate::source::mixed;
+use crate::{Domain, Source};
 
 /// A digit, one choice up to 9.
 struct Digits;
@@ -23,9 +26,21 @@ impl Domain<u64> for Numbers {
     }
 }
 
+/// The settings `variables` give, the files going to a directory of the tests' own and no corpus
+/// kept unless they say.
 fn settings(variables: &[(&str, &str)]) -> Result<Settings, String> {
-    let map: HashMap<&str, &str> = variables.iter().copied().collect();
-    Settings::read(&|name| map.get(name).map(|value| (*value).to_string()))
+    let dir = std::env::temp_dir().join(format!("proptastic-property-{}", std::process::id()));
+    let mut map: HashMap<String, String> = HashMap::from([
+        ("PROPTASTIC_DIR".into(), dir.display().to_string()),
+        ("PROPTASTIC_CORPUS".into(), "off".into()),
+        ("PROPTASTIC_REPLAY".into(), "false".into()),
+    ]);
+    map.extend(
+        variables
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
+    );
+    Settings::read(&|name| map.get(name).cloned())
 }
 
 /// What a property over `Numbers` hands its check, under `variables`, and how it ended.
@@ -114,7 +129,7 @@ fn the_stream_mixes_the_seed_and_the_name() {
     assert_eq!(fnv1a("a"), 0xaf63_dc4c_8601_ec8c);
     assert_eq!(
         stream_seed(0, ""),
-        mixed(mixed(STREAM).wrapping_add(fnv1a("")))
+        mixed(mixed(0x012E_7177).wrapping_add(fnv1a("")))
     );
     assert_eq!(
         stream_seed(0x5eed, "sorts"),
@@ -293,11 +308,13 @@ fn giving_up_counts_the_tries_checked() {
 
 #[test]
 fn a_property_given_up_on_rounds_its_share() {
-    let run = Run {
-        identity: Identity::of(Some("p"), None, Location::caller()).unwrap(),
-        seed: 0,
-        tries: 3,
-    };
+    let run = crate::run::Run::new(
+        Identity::of(Some("p"), None, Location::caller()).unwrap(),
+        crate::run::Seeding::of(Some(0), None),
+        3,
+        &settings(&[]).unwrap(),
+        String::new(),
+    );
     assert!(
         run.gave_up(31, 3)
             .contains("rejected 91% of them (31), so only 3 were")
@@ -391,10 +408,12 @@ fn check_panics_with_the_failure() {
     }));
     let payload = failed.err().unwrap();
     let said = payload.downcast_ref::<String>().unwrap();
+    // After 1 try, or on the counterexample an earlier run of this test saved, as the settings in
+    // the tests' own environment say.
+    let failed = ["after 1 try", "on its saved counterexample"]
+        .map(|how| format!("always\n\ncheck_panics_with_the_failure failed {how} (seed 0x5eed)"));
     assert!(
-        said.starts_with(
-            "always\n\ncheck_panics_with_the_failure failed after 1 try (seed 0x5eed)"
-        ) || said.starts_with("proptastic: PROPTASTIC_"),
+        failed.contains(said) || said.starts_with("proptastic: PROPTASTIC_"),
         "{said}"
     );
 }

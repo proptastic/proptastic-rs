@@ -1,0 +1,16 @@
+# Mutants this project has decided not to test, written by `mutastic ignore`. Commit it:
+# each entry is a decision to review. One whose code has changed no longer holds; remove
+# those with `mutastic ignore --prune`.
+ignores:
+  - id: m61773d4d
+    at: 'lock::Lock::take_within, line 64'
+    change: '`>` becomes `>=`'
+    code: 'if began.elapsed() > patience {'
+    reason: 'Differs only when the time waited equals the patience to the nanosecond, then gives up one pause later: the error and its wording are the same.'
+    kind: equivalent
+  - id: ma9e18985
+    at: 'lock::older_than, line 89'
+    change: '`>` becomes `>=`'
+    code: '.is_some_and(|since| since > age)'
+    reason: 'Differs only when the lock''s age equals the stale age to the nanosecond, then removes it one try later: either way a dead holder''s lock is taken.'
+    kind: equivalent

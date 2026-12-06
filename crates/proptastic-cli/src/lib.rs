@@ -21,7 +21,6 @@ pub mod declared;
 pub mod example;
 pub mod explain;
 pub mod failure;
-pub mod folder;
 pub mod formats;
 pub mod fuzz;
 pub mod how_sure;
@@ -32,6 +31,9 @@ pub mod reports;
 pub mod run;
 pub mod select;
 pub mod summary;
+
+// The `.proptastic/` folder and its `.gitignore`, in the crate the library writes through too.
+pub use proptastic_files::folder;
 
 pub use declared::Proptastic;
 use failure::{Code, Failure};
