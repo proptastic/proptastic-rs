@@ -18,7 +18,7 @@ use proptastic_files::manifest::Property;
 use proptastic_files::time;
 use proptastic_hosts::cargo::{self, Cargo};
 use proptastic_hosts::process::{self, Output, Ran, Variable};
-use proptastic_hosts::{Host, Invocation, Module};
+use proptastic_hosts::{Host as _, Invocation, Module};
 
 use super::live::{Live, Now};
 use super::rounds::{self, Heard};
@@ -32,9 +32,6 @@ pub const WHY: &str = "cargo test built the test binaries without coverage count
 /// How long a test binary may run past its share of a round, at least, to shrink what it found and
 /// write it, before it's stopped; one with a longer share may run as long again.
 pub const OVERRUN: Duration = Duration::from_secs(10);
-
-/// The shortest round started: what's left of `--for` below it is too little to search in.
-const LEAST: Duration = Duration::from_millis(100);
 
 /// How often a running test binary is looked at.
 const POLL: Duration = Duration::from_millis(20);
@@ -75,7 +72,7 @@ pub fn search(plan: &Plan<'_>, cargo: &Cargo, asked: &Asked<'_>) -> Result<Searc
         let left = plan.budget.map_or(super::SLICE, |budget| {
             budget.saturating_sub(began.elapsed())
         });
-        if left < LEAST || targets.is_empty() {
+        if left.is_zero() || targets.is_empty() {
             break;
         }
         let round = Round {
@@ -99,9 +96,7 @@ fn built<'a>(
     asked: &Asked<'_>,
     searched: &mut Searched,
 ) -> Result<Option<Vec<Target<'a>>>, Failure> {
-    let building = cargo
-        .build(&asked.line.build)
-        .ok_or_else(|| Code::Internal.with("cargo has no command to build its test binaries."))?;
+    let building = cargo.test_binaries(&asked.line.build);
     let shown = building.shown(&asked.environment.cwd);
     let output = if matches!(asked.said.format, "agent" | "jsonl") {
         Output::Kept
@@ -132,8 +127,9 @@ fn built<'a>(
         return Err(none_built(&unbuilt, asked));
     }
     if !unbuilt.is_empty() {
+        let them = if unbuilt.len() == 1 { "it" } else { "them" };
         searched.notes.push(format!(
-            "cargo built no test binary for {}, so fuzz didn't search it.",
+            "cargo built no test binary that runs {}, so fuzz didn't search {them}.",
             select::listed(unbuilt.iter().map(|property| property.id.as_str()))
         ));
     }
@@ -190,10 +186,12 @@ fn one_round(
         let start = time::Instant::from_system(SystemTime::now())
             .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
         let (ran, overran) = ran(target, round, live, asked, searched)?;
-        match rounds::heard(target.module, target.property, start, searched) {
+        let heard = rounds::heard(target.module, target.property, start, searched);
+        match heard {
             Heard::Over => return Ok(true),
+            // Ctrl-C ends the search, whatever the test binary said as it was stopped.
+            _ if tastic_terminal::stopping() => return Ok(true),
             Heard::Passed => index += 1,
-            Heard::Silent if tastic_terminal::stopping() => return Ok(true),
             Heard::Silent if overran => {
                 searched
                     .notes
@@ -212,9 +210,6 @@ fn one_round(
                 searched.notes.push(silent_note(target.property));
                 targets.remove(index);
             }
-        }
-        if tastic_terminal::stopping() {
-            return Ok(true);
         }
     }
     Ok(false)
@@ -248,10 +243,7 @@ fn ran(
         live.show(&now);
         std::thread::sleep(POLL);
     }
-    let ran = running
-        .finish()
-        .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
-    Ok((ran, overran))
+    Ok((running.finish(), overran))
 }
 
 /// The variables `target`'s test binary runs with: a round's, and what cargo and nextest tell a

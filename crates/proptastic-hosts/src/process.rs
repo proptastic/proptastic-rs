@@ -122,7 +122,7 @@ fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<C
 /// Runs `command` with its output read from both streams at once, so neither fills and stops it,
 /// and its last lines held.
 fn kept(command: &mut Command) -> std::io::Result<Ran> {
-    Running::spawned(command)?.finish()
+    Ok(Running::spawned(command)?.finish())
 }
 
 /// Starts `invocation` with `variables` on top of this process's own, its output kept as [`run`]
@@ -186,18 +186,19 @@ impl Running {
     }
 
     /// How it ended, once it has: after its output's end, unless it was stopped, when a process
-    /// it started may hold its output open, and the lines it said by then are all there are.
-    pub fn finish(mut self) -> std::io::Result<Ran> {
-        let status = self.child.wait()?;
+    /// it started may hold its output open, and the lines it said by then are all there are. An
+    /// exit that can't be waited for is said as a signal's, with none.
+    pub fn finish(mut self) -> Ran {
+        let status = self.child.wait().ok();
         if !self.stopped {
             for reader in self.readers {
                 let _ = reader.join();
             }
         }
-        Ok(Ran {
-            exit: status.code(),
+        Ran {
+            exit: status.and_then(|status| status.code()),
             tail: held(&self.tail),
-        })
+        }
     }
 }
 
@@ -348,18 +349,31 @@ mod tests {
             assert!(began.elapsed().as_secs() < 30, "it never ended");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let ran = running.finish().unwrap();
+        let ran = running.finish();
         assert_eq!((ran.exit, ran.tail), (Some(2), vec!["said".to_string()]));
         assert!(start(&sh(""), &[Variable::Removed("HOME".into())]).is_ok());
+        let none = Invocation {
+            program: vec![],
+            ..sh("")
+        };
+        assert!(start(&none, &[]).is_err());
+        let missing = Invocation {
+            program: vec!["/no/such/cargo".into()],
+            ..sh("")
+        };
+        assert!(start(&missing, &[]).is_err());
+        assert!(run(&missing, &[], Output::Kept).is_err());
     }
 
     #[test]
     fn a_started_command_stopped_ends_at_once_though_its_child_holds_its_output() {
         let began = std::time::Instant::now();
         let mut running = start(&sh("sleep 30 & echo waiting; wait"), &[]).unwrap();
+        // Long enough for the shell to start `sleep`, which holds the output open.
+        std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(!running.ended());
         running.stop();
-        let ran = running.finish().unwrap();
+        let ran = running.finish();
         assert_eq!(ran.exit, None);
         assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }

@@ -156,3 +156,75 @@ pub(super) fn variables(tries: Option<u64>, share: Duration) -> Vec<Variable> {
         set("PROPTASTIC_CORPUS_RECORD", "true".to_string()),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptastic_files::manifest::{Profile, Seeded};
+    use std::path::PathBuf;
+
+    fn property() -> Property {
+        Property {
+            id: "bank::transfers keeps".into(),
+            class: "bank::transfers".into(),
+            method: "keeps".into(),
+            signature: "keeps".into(),
+            key: "bank::transfers keeps".into(),
+            domains: String::new(),
+            seed: "0x1".into(),
+            seeded: Seeded::Random,
+            tries: 100,
+            budget: None,
+            profile: Profile::Local,
+            at: None,
+            task: None,
+        }
+    }
+
+    /// A failure's event, started at `started`, with `fields` added.
+    fn failed(started: &str, fields: &str) -> String {
+        format!(
+            r#"{{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"keeps","run":"0123456789abcdef","started":"{started}","shrunk":true,"flaky":false,"counterexample":{{"text":"x = 1","values":[]}},"assertion":"no","rendered":"keeps failed"{fields}}}"#
+        )
+    }
+
+    #[test]
+    fn what_a_round_left_of_a_property_is_counted_and_ends_the_search_on_a_failure() {
+        let dir = std::env::temp_dir().join(format!("proptastic-heard-{}", std::process::id()));
+        let module = Module {
+            dir: dir.clone(),
+            files: dir.clone(),
+            path: String::new(),
+        };
+        let property = property();
+        let file: PathBuf = events::file(&dir, &property.id);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let start = time::Instant::parse("2026-01-01T00:00:00.000Z").unwrap();
+        let heard_of = |event: &str| {
+            std::fs::write(&file, event).unwrap();
+            let mut searched = Searched::default();
+            let heard = heard(&module, &property, start, &mut searched);
+            (heard, searched)
+        };
+        let late = "2999-01-01T00:00:00.000Z";
+        let (silent, _) = heard_of(&failed("2025-01-01T00:00:00.000Z", r#","tries":3"#));
+        assert_eq!(silent, Heard::Silent);
+        let (over, searched) = heard_of(&failed(late, r#","tries":3,"id":"c0123abcd""#));
+        assert_eq!(over, Heard::Over);
+        assert_eq!(searched.tries, 3);
+        assert_eq!(
+            searched.found,
+            Some((property.id.clone(), Some("c0123abcd".to_string())))
+        );
+        for before in [r#","tries":3,"example":1"#, r#","tries":0"#] {
+            let (over, searched) = heard_of(&failed(late, before));
+            assert_eq!(over, Heard::Over);
+            assert_eq!(searched.found, None);
+            assert_eq!(
+                searched.before,
+                Some(("keeps".to_string(), "no".to_string()))
+            );
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
