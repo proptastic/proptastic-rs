@@ -1,0 +1,10 @@
+# Mutants this project has decided not to test, written by `mutastic ignore`. Commit it:
+# each entry is a decision to review. One whose code has changed no longer holds; remove
+# those with `mutastic ignore --prune`.
+ignores:
+  - id: md63bc69f
+    at: 'rust::insert, line 27'
+    change: '`..` becomes `..=`'
+    code: 'let within = within(&source[..offset]);'
+    reason: 'Differs only in reading one more character, the f that starts for_all, which is a name''s first letter: it opens no bracket and follows no fn, so what the call is within is the same.'
+    kind: equivalent

@@ -254,18 +254,6 @@ fn unread_by(unread: Unread, package: &Path) -> Failure {
     }
 }
 
-/// A Rust project with proptastic in its graph, in `dir`, which `command` doesn't run on cargo
-/// yet: until it does, `run` runs its properties, and `explain` and `corpus` read what they left.
-pub fn not_run_yet(dir: &Path, command: &str) -> Failure {
-    let shown = dir.display().to_string();
-    Code::EditionNotReleased.with(format!(
-        "{shown} is a Rust project that depends on proptastic, and proptastic {command} doesn't \
-         run on cargo yet: of proptastic's commands, run, explain, corpus and fuzz do. To run its properties:\n  \
-         proptastic run {}",
-        proptastic_hosts::quoted(&shown)
-    ))
-}
-
 /// A build of an edition whose CLI support isn't released yet.
 fn not_released(edition: &str, build: &str, project: &Path) -> Failure {
     let name = title(edition);
@@ -537,17 +525,6 @@ mod tests {
         assert_eq!(project.edition(), "rust");
         assert_eq!(workspace.root, dir.join("app"));
         assert!(workspace.proptastic);
-        let refused = not_run_yet(&project.dir, "example");
-        assert_eq!(refused.code, Code::EditionNotReleased);
-        assert_eq!(
-            refused.message,
-            format!(
-                "{0} is a Rust project that depends on proptastic, and proptastic example doesn't \
-                 run on cargo yet: of proptastic's commands, run, explain, corpus and fuzz do. To run its properties:\n  \
-                 proptastic run {0}",
-                project.dir.display()
-            )
-        );
         std::fs::remove_dir_all(dir).ok();
     }
 
