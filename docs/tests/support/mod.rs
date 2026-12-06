@@ -42,15 +42,32 @@ pub fn writing() -> bool {
     std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some_and(|value| value == "1")
 }
 
-/// Runs each of `failing`, a capture's name, the ignored test that makes it (its path in this
-/// test binary) and the seed it runs with, alone in a child process, and holds the message it
-/// panicked with to `docs/output/<page>/<name>.txt`, which a page shows as `<page>/<name>`. A
-/// capture of the page's that no test here makes fails, so one can't go stale.
-pub fn failures(page: &str, failing: &[(&str, &str, &str)]) {
+/// One property that fails on purpose, run for a page.
+pub struct Failing<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The ignored test that fails, by its path in this test binary.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+    /// The variables a runner sets, beyond cargo's: nextest's `NEXTEST_BINARY_ID`, say.
+    pub under: &'a [(&'a str, &'a str)],
+}
+
+/// Runs each of `failing` alone in a child process, and holds the message it panicked with to
+/// `docs/output/<page>/<name>.txt`. A capture of the page's that no test here makes fails, so one
+/// can't go stale.
+pub fn failures(page: &str, failing: &[Failing]) {
     let dir = docs().join("output").join(page);
     let mut kept = BTreeSet::new();
-    for (name, test, seed) in failing {
-        let printed = run_alone(test, seed);
+    for Failing {
+        name,
+        test,
+        seed,
+        under,
+    } in failing
+    {
+        let printed = run_alone(test, seed, under);
         let message = message_of(&printed).unwrap_or_else(|| {
             panic!("{page}/{name} didn't fail, so a page can't show it:\n{printed}")
         });
@@ -67,7 +84,7 @@ pub fn failures(page: &str, failing: &[(&str, &str, &str)]) {
 /// The test binary itself, running the ignored test `test` alone with the seed `seed`, as cargo
 /// runs it: what it printed. Its files go to `target/proptastic`, where a reader's go, wherever
 /// this run's binaries were built (`cargo llvm-cov` builds them elsewhere).
-fn run_alone(test: &str, seed: &str) -> String {
+fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
     let mut command = Command::new(std::env::current_exe().unwrap());
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
@@ -80,6 +97,7 @@ fn run_alone(test: &str, seed: &str) -> String {
         .env("PROPTASTIC_SEED", seed)
         .env("PROPTASTIC_CORPUS", "off")
         .env("PROPTASTIC_REPLAY", "false")
+        .envs(under.iter().copied())
         .args([test, "--exact", "--ignored", "--test-threads=1"])
         .output()
         .unwrap();
