@@ -72,11 +72,10 @@ pub(crate) fn read_if_there(file: &Path) -> Result<Option<String>, Error> {
 /// The files in `dir` whose extension is `extension`, in order of their names; none when there's
 /// no such directory.
 pub(crate) fn files_in(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Error> {
+    no_file_above(dir)?;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return missing_dir(dir).map(|()| Vec::new());
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(Error::new(dir, error.to_string())),
     };
     let mut files: Vec<PathBuf> = entries
@@ -88,10 +87,10 @@ pub(crate) fn files_in(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Erro
     Ok(files)
 }
 
-/// Says whether a directory that isn't there is simply missing, or can't be, as a file is where
-/// one of the directories above it should be. Linux says the second "not a directory", but
-/// Windows says "not found" for both, so it's asked of the nearest path that is there.
-pub(crate) fn missing_dir(dir: &Path) -> Result<(), Error> {
+/// Refuses `dir` when a file is where one of the directories above it should be, so it can't be
+/// there, rather than reading it as missing: Linux says "not a directory", but Windows says "not
+/// found" as for a directory that's simply missing, so the nearest path that is there is asked.
+pub(crate) fn no_file_above(dir: &Path) -> Result<(), Error> {
     let nearest = dir
         .ancestors()
         .skip(1)
@@ -221,12 +220,15 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_under_a_file_is_an_error_and_a_missing_one_none() {
+    fn a_directory_under_a_file_is_refused_and_a_missing_one_empty() {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(missing_dir(&here.join("no-such-dir")).is_ok());
-        assert!(missing_dir(&here.join("no-such-dir/below")).is_ok());
+        assert_eq!(
+            files_in(&here.join("no-such-dir"), "json").unwrap(),
+            [] as [PathBuf; 0]
+        );
+        assert!(no_file_above(&here.join("no-such-dir").join("below")).is_ok());
         let under_a_file = here.join("Cargo.toml").join("events").join("below");
-        let error = missing_dir(&under_a_file).unwrap_err();
+        let error = files_in(&under_a_file, "json").unwrap_err();
         assert_eq!(error.file, under_a_file);
         assert_eq!(
             error.problem,
@@ -235,6 +237,5 @@ mod tests {
                 here.join("Cargo.toml").display()
             )
         );
-        assert!(files_in(&under_a_file, "json").is_err());
     }
 }
