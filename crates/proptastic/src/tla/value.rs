@@ -182,10 +182,9 @@ pub(crate) fn is_argument(spec: &Value, argument: &Plain) -> bool {
                     .all(|(item, it)| is_argument(item, it))
         }
         (Value::Set(members), Plain::Set(given)) => {
-            members.len() == given.len()
-                && members
-                    .iter()
-                    .all(|member| given.iter().any(|it| is_argument(member, it)))
+            members
+                .iter()
+                .all(|member| given.iter().any(|it| is_argument(member, it)))
                 && given
                     .iter()
                     .all(|it| members.iter().any(|member| is_argument(member, it)))

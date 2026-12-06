@@ -430,3 +430,22 @@ fn a_graph_that_can_t_be_written_beside_its_spec_fails_the_build() {
         "{refused}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn tlc_that_fails_after_dumping_a_graph_fails_the_build() {
+    let models = copied(&["Counter"]);
+    let dumps_then_fails = "while [ \"$1\" != dot,actionlabels ]; do shift; done; : > \"$2.dot\"; \
+                            echo broken; exit 1";
+    let (_bin, java) = java(dumps_then_fails);
+    let place = Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
+    };
+    let work = Work::new().unwrap();
+    let refused = dumped(&place, "Counter", &work.path).unwrap_err();
+    assert!(
+        refused.ends_with("(exit 1), so its graph wasn't dumped:\nbroken"),
+        "{refused}"
+    );
+}

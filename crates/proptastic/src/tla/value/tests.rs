@@ -302,26 +302,6 @@ fn a_step_s_argument_of_the_spec_s_own_kind_is_it() {
     assert!(!matches("<<1, 2>>", plain(&vec![1_u8])));
     assert!(!matches("<<1, 2>>", plain(&vec![1_u8, 3])));
     assert!(matches(
-        "{1, 2}",
-        plain(&std::collections::HashSet::from([2_u8, 1]))
-    ));
-    assert!(matches(
-        "{1, 2}",
-        plain(&std::collections::BTreeSet::from([1_u8, 2]))
-    ));
-    assert!(!matches(
-        "{1, 2}",
-        plain(&std::collections::BTreeSet::from([1_u8]))
-    ));
-    assert!(!matches(
-        "{1, 2}",
-        plain(&std::collections::BTreeSet::from([1_u8, 3]))
-    ));
-    assert!(!matches(
-        "{1, 1}",
-        plain(&std::collections::BTreeSet::from([1_u8, 2]))
-    ));
-    assert!(matches(
         "<<\"a\">>",
         plain(&std::rc::Rc::new(vec!["a".to_string()]))
     ));
@@ -404,4 +384,35 @@ fn a_value_in_brackets_ends_with_its_bracket() {
     let same = state(&[("f", read("(A :> 1 @@ B :> 2)").unwrap())]);
     let other = state(&[("f", read("(A :> 1 @@ C :> 3)").unwrap())]);
     assert_eq!(differences(&same, &other), ["f {A=1, B=2} → {A=1, C=3}"]);
+}
+
+#[test]
+fn a_set_argument_is_a_set_of_the_same_members_in_any_order() {
+    let matches = |spec: &str, argument: Option<Plain>| {
+        argument.is_some_and(|argument| is_argument(&read(spec).unwrap(), &argument))
+    };
+    assert!(matches(
+        "{1, 2}",
+        plain(&std::collections::HashSet::from([2_u8, 1]))
+    ));
+    assert!(matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8, 2]))
+    ));
+    assert!(!matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8]))
+    ));
+    assert!(!matches(
+        "{1, 2}",
+        plain(&std::collections::BTreeSet::from([1_u8, 3]))
+    ));
+    assert!(!matches(
+        "{1, 1}",
+        plain(&std::collections::BTreeSet::from([1_u8, 2]))
+    ));
+    assert!(!matches(
+        "{1}",
+        plain(&std::collections::BTreeSet::from([1_u8, 3]))
+    ));
 }
