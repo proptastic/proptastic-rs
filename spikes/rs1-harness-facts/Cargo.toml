@@ -1,0 +1,5 @@
+# RS1's spike: facts about the test harnesses the library will run under, checked rather than
+# assumed (the Rust edition plan's RS1). Its own workspace, so the CLI's builds never see it.
+[workspace]
+members = ["facts", "facts-2021"]
+resolver = "3"
