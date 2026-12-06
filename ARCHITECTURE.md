@@ -14,8 +14,8 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]` and `#[derive(Arbitrary)]`; `#[step_builder]` later |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -166,7 +166,10 @@ rev here.
   panic (`failed`) or its `Err` (`threw`); `trace` shows the steps, the state with `.show()`, and
   the pin. `property::stateful` is `for_all(steps)`'s own `.example([…])` and `.check()`, which take
   `&mut self` so a plain property's are found first wherever they apply. A broken invariant is the
-  bug of its name alone (`bug`).
+  bug of its name alone (`bug`). `Steps::built`, hidden, is a step `#[step_builder]` made from a
+  trait's method (decision 38): taken as a step by hand is, but shown and pinned as its pin
+  function's call, `BankingStep::deposit(…)`, each argument apart, with no note; the pin function
+  returns a `Step`, so a typed pin and one by name replay alike, and mix in one `.example([…])`.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
@@ -249,9 +252,11 @@ rev here.
   `sizes` reads `of_size(…)`; `collections` draws `Vec`, `HashSet`, `HashMap` and `Option`, a flag
   before each element; `strings` draws `String`s, a flag before each character, each character
   one choice, its place in strings' order (`characters`: printable ASCII, the controls, then the
-  rest), an alphabet's evenly, and `alphabets` names eight; `picks` has `booleans`, `elements`,
-  `one_of` and `weighted`; `combinators` the domains made from others, and `domain` and
-  `domain_of` (R4).
+  rest), an alphabet's evenly, and `alphabets` names eight; `matching` reads a regex with
+  `regex-syntax`, the `regex` crate's parser, into alternatives, repeats and classes, refusing what
+  draws no character, and checks each draw with `regex` (decision 42); `picks` has `booleans`,
+  `elements`, `one_of` and `weighted`; `combinators` the domains made from others, and `domain`
+  and `domain_of` (R4).
 - `arbitrary`: `Arbitrary` and `any::<T>()` (R5), each standard type drawn as its word draws it
   (`standard`, `collections`, the BTree kinds by type alone, D3), and a struct or an enum of
   yours by `#[derive(Arbitrary)]`, whose field tokens, `Trade::QUANTITY`, name a field for

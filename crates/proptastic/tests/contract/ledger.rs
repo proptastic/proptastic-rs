@@ -67,7 +67,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "luhn_numbers",
         "the `identifiers` module, not yet in a slice",
     ),
-    ("matching", "regular expressions, RL4 (E16)"),
     ("mistyped", "the `identifiers` module, not yet in a slice"),
     (
         "non_canonical",
@@ -210,6 +209,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`SourceForm`'s literal for a value",
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
+    (
+        "step_builder",
+        Some("R10"),
+        "the attribute macro on a trait of steps, `StepBuilder`'s",
+    ),
     (
         "text",
         Some("R3"),
@@ -414,5 +418,17 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R21",
         "src/threads/tests.rs#a_thread_stuck_where_proptastic_can_t_see_fails_saying_so",
+    ),
+    (
+        "E12",
+        "src/steps/tests/built.rs#a_trait_s_methods_are_steps_pinned_as_their_own_calls",
+    ),
+    (
+        "E16",
+        "src/domains/strings/matching/tests.rs#every_draw_matches_in_full",
+    ),
+    (
+        "R10",
+        "src/steps/tests/built.rs#a_trait_s_methods_are_steps_pinned_as_their_own_calls",
     ),
 ];

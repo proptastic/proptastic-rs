@@ -192,7 +192,6 @@ mod tests {
             taken: Vec::new(),
             state: None,
             ending,
-            by_name: true,
         };
         Failure {
             steps: Some(Box::new(Played::Alone(steps))),

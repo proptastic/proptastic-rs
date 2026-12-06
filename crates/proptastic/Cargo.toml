@@ -18,6 +18,11 @@ publish = false
 proptastic-files = { path = "../proptastic-files" }
 # `#[derive(SourceForm)]`, re-exported: users depend on this crate alone.
 proptastic-macros = { path = "../proptastic-macros" }
+# `strings().matching(regex)` reads the `regex` crate's own syntax with the parser that crate uses,
+# and checks each draw with that crate (E16, decision 42): a regex engine and its parser are no
+# small dependency to build in-house. Without the crate's default features, which only speed it up.
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode"] }
+regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode"] }
 
 [dev-dependencies]
 # What the library writes is held to the contract's schemas, as the readers are.
