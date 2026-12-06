@@ -110,6 +110,8 @@ fn domains_are_host_names_within_their_length() {
             .any(|name| name.contains('-') && !name.contains("xn--"))
     );
     assert!(drawn.iter().any(|name| name.matches('.').count() == 3));
+    let mut before_top = drawn.iter().map(|name| name.rsplit('.').nth(1).unwrap());
+    assert!(before_top.any(|label| label != "a"));
     let tops = drawn.iter().map(|name| name.rsplit('.').next().unwrap());
     let tops: std::collections::BTreeSet<&str> = tops.collect();
     assert_eq!(tops.len(), TOP_LEVEL.len());
@@ -236,8 +238,10 @@ fn urls_are_as_a_parser_leaves_them() {
     }
     assert!(parts.iter().any(|part| &part["scheme"] == "http"));
     assert!(parts.iter().any(|part| part.name("port").is_some()));
-    assert!(parts.iter().any(|part| part.name("query").is_some()));
-    assert!(parts.iter().any(|part| part.name("fragment").is_some()));
+    let filled =
+        |part: &&regex::Captures, name: &str| part.name(name).is_some_and(|text| !text.is_empty());
+    assert!(parts.iter().any(|part| filled(&part, "query")));
+    assert!(parts.iter().any(|part| filled(&part, "fragment")));
     assert!(parts.iter().any(|part| part["path"].contains('/')));
     assert_eq!(smallest(urls(), "urls").0, "\"https://a.com/\"".to_string());
 }
