@@ -6,8 +6,9 @@
 mod characters;
 mod matching;
 
-use super::sizes::{MORE, Size, Sizing};
+use super::sizes::{Size, Sizing, more, refuse_average};
 use crate::spans::Label;
+use crate::statistics::sizes::Kind;
 use crate::{Domain, Source};
 use characters::{CodePoints, Letters};
 
@@ -46,23 +47,18 @@ const LINE_BREAKS: [char; 7] = [
 /// controls. Only the random draw leans to them, so a saved counterexample draws as it always did.
 pub fn strings() -> Strings {
     Strings::new(Spec {
-        sizing: Sizing {
-            least: 0,
-            most: super::sizes::MAX,
-        },
+        sizing: Sizing::unbounded(),
         alphabet: None,
-        average: None,
         non_blank: false,
         single_line: false,
     })
 }
 
-/// What a string domain was asked for: its lengths, its alphabet, its average length and its words.
+/// What a string domain was asked for: its lengths and average length, its alphabet and its words.
 #[derive(Debug, Clone, PartialEq)]
 struct Spec {
     sizing: Sizing,
     alphabet: Option<Vec<char>>,
-    average: Option<f64>,
     non_blank: bool,
     single_line: bool,
 }
@@ -109,7 +105,7 @@ impl Strings {
     #[track_caller]
     pub fn of_length(self, length: impl Into<Size>) -> Self {
         Self::new(Spec {
-            sizing: Sizing::of_length(length),
+            sizing: self.spec.sizing.of_length(length),
             ..self.spec
         })
     }
@@ -128,11 +124,9 @@ impl Strings {
     /// draw off, so an average near it comes out a little shorter.
     #[track_caller]
     pub fn average_length(self, n: f64) -> Self {
-        if !(n >= 0.0 && n.is_finite()) {
-            panic!("proptastic: average_length() needs a length of 0 or more, not {n}.");
-        }
+        refuse_average("average_length", "length", n);
         Self::new(Spec {
-            average: Some(n),
+            sizing: self.spec.sizing.averaging(n),
             ..self.spec
         })
     }
@@ -206,15 +200,7 @@ impl Strings {
 
     /// The chance of one more character past the least: about 7 more, or what the average needs.
     fn more(&self) -> f64 {
-        match self.spec.average {
-            // Each character past the least is one more flag, so the extra is geometric, its mean
-            // p / (1 - p).
-            Some(average) => {
-                let extra = (average - self.least as f64).max(0.0);
-                extra / (extra + 1.0)
-            }
-            None => MORE,
-        }
+        more(self.spec.sizing.average, self.least)
     }
 
     /// `text`, all whitespace, with the character at a drawn place drawn again from the solid
@@ -246,6 +232,7 @@ fn refuse_nothing_to_draw(spec: &Spec, letters: &Letters, solid: &Letters) {
 impl Domain<String> for Strings {
     /// In a string's span, each character in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> String {
+        let depth = source.sizing();
         let string = source.open(Label::String);
         let mut text = Vec::new();
         let mut blank = true;
@@ -264,6 +251,7 @@ impl Domain<String> for Strings {
             text = self.mended(text, source);
         }
         source.close(string);
+        source.sized(depth, Kind::String, text.len());
         text.into_iter().collect()
     }
 }

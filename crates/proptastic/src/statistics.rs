@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 
 use crate::shares::{grouped, one_place};
 
+pub(crate) mod sizes;
+
 /// The most cells a bar takes, at 100%.
 const CELLS: f64 = 20.0;
 

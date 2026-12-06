@@ -74,21 +74,26 @@ fn a_size_with_nothing_between_its_bounds_is_refused_as_written() {
     reason = "an empty range is what's refused"
 )]
 fn a_sizing_panics_where_its_size_is_refused() {
-    let refused = std::panic::catch_unwind(|| Sizing::of(5..3)).err().unwrap();
+    let refused = std::panic::catch_unwind(|| Sizing::unbounded().of(5..3))
+        .err()
+        .unwrap();
     let message = refused.downcast_ref::<String>().unwrap();
     assert!(message.contains("of_size(5..3) has no sizes"), "{message}");
-    assert_eq!(Sizing::of(2..=4), Sizing { least: 2, most: 4 });
+    assert_eq!(Sizing::unbounded().of(2..=4), sizing(2, 4));
 }
 
 #[test]
 fn non_empty_raises_both_ends_to_one() {
-    assert_eq!(Sizing::of(0).non_empty(), Sizing { least: 1, most: 1 });
-    assert_eq!(Sizing::of(3..=5).non_empty(), Sizing { least: 3, most: 5 });
-    assert_eq!(
-        Sizing::unbounded().non_empty(),
-        Sizing {
-            least: 1,
-            most: 100
-        }
-    );
+    assert_eq!(Sizing::unbounded().of(0).non_empty(), sizing(1, 1));
+    assert_eq!(Sizing::unbounded().of(3..=5).non_empty(), sizing(3, 5));
+    assert_eq!(Sizing::unbounded().non_empty(), sizing(1, 100));
+}
+
+/// A sizing from `least` to `most`, with no average asked for.
+fn sizing(least: usize, most: usize) -> Sizing {
+    Sizing {
+        least,
+        most,
+        average: None,
+    }
 }
