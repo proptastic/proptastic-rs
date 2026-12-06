@@ -5,8 +5,8 @@
 
 use std::panic::{self, Location};
 
-use super::Steps;
 use super::trace::{self, Ending, Said, Trace};
+use super::{Played, Steps};
 use crate::attempt::{Failure, Outcome, Place, Traced, caught};
 
 /// A try's steps, as drawn before any is taken, or as `.example([…])` pins them: what a stateful
@@ -65,7 +65,7 @@ impl<S: 'static> Steps<S> {
                     taken.push(drawn.said);
                     let steps = self.trace(taken, &state, ending);
                     unwind(Failure {
-                        steps: Some(Box::new(steps)),
+                        steps: Some(Box::new(Played::Alone(steps))),
                         ..failure
                     });
                 }
@@ -93,7 +93,7 @@ impl<S: 'static> Steps<S> {
         let ending = Ending::Broke(broken.name.clone());
         let steps = self.trace(taken.to_vec(), state, ending);
         unwind(Failure {
-            steps: Some(Box::new(steps)),
+            steps: Some(Box::new(Played::Alone(steps))),
             ..failure
         });
     }

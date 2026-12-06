@@ -2,7 +2,7 @@
 //! fails some other way is another bug, and its counterexample would explain a failure nobody saw.
 
 use crate::attempt::{Failure, Place};
-use crate::steps::Trace;
+use crate::steps::Played;
 
 /// A failure as a bug: where it panicked, none for a check that returned an `Err`, and its
 /// message with the values in it taken out.
@@ -11,29 +11,30 @@ use crate::steps::Trace;
 /// same place or say a message of the same shape, as Java's are the same bug when they're of one
 /// type and share a place or a shape. A stateful test's broken invariant is keyed on its name
 /// alone, so shrinking can't trade it for another; a step's own failure is that failure's bug
-/// (decision 32).
+/// (decision 32). On threads, what went wrong keys it: a deadlock, a stuck thread, the invariant's
+/// name (decision 39).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bug {
     place: Option<Place>,
     shape: String,
-    broke: Option<String>,
+    key: Option<String>,
 }
 
 impl Bug {
     /// The bug `failure` is.
     pub(crate) fn of(failure: &Failure) -> Self {
-        let broke = failure.steps.as_deref().and_then(Trace::broke);
+        let key = failure.steps.as_deref().and_then(Played::key);
         Self {
             place: failure.at.clone(),
             shape: shape(&failure.message),
-            broke: broke.map(str::to_string),
+            key,
         }
     }
 
     /// Whether `other` is this bug.
     pub(crate) fn same(&self, other: &Bug) -> bool {
-        if self.broke.is_some() || other.broke.is_some() {
-            return self.broke == other.broke;
+        if self.key.is_some() || other.key.is_some() {
+            return self.key == other.key;
         }
         let panicked = self.place.is_some();
         panicked == other.place.is_some()
@@ -146,7 +147,7 @@ fn numbers(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::steps::Ending;
+    use crate::steps::{Ending, Trace};
 
     fn panicked(message: &str, place: &str) -> Failure {
         let (file, line) = place.split_once(':').unwrap();
@@ -194,7 +195,7 @@ mod tests {
             by_name: true,
         };
         Failure {
-            steps: Some(Box::new(steps)),
+            steps: Some(Box::new(Played::Alone(steps))),
             ..panicked(message, place)
         }
     }

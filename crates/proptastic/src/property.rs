@@ -16,6 +16,7 @@ use crate::settings::{Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
 
 mod stateful;
+mod threaded;
 
 /// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
@@ -32,6 +33,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         allowed: Vec::new(),
         exhaustively: false,
         stateful: false,
+        threaded: false,
         at: Location::caller(),
     }
 }
@@ -48,6 +50,8 @@ pub struct Property<T, D> {
     exhaustively: bool,
     /// Whether it's a stateful test's, `for_all(steps)`.
     stateful: bool,
+    /// Whether its steps run on threads, `.threads(n)`.
+    threaded: bool,
     at: &'static Location<'static>,
 }
 
@@ -151,8 +155,21 @@ impl<T, D: Domain<T>> Property<T, D> {
     pub(crate) fn run<R: CheckResult>(
         self,
         settings: Result<Settings, String>,
-        mut check: impl FnMut(T) -> R,
+        check: impl FnMut(T) -> R,
     ) -> Result<(), String>
+    where
+        T: Shows,
+    {
+        self.ran(settings, check).map(|_| ())
+    }
+
+    /// The property run under `settings`, as [`Property::run`] runs it: what it failed with, or,
+    /// on a pass, how many random tries passed, which say how sure it is.
+    pub(crate) fn ran<R: CheckResult>(
+        self,
+        settings: Result<Settings, String>,
+        mut check: impl FnMut(T) -> R,
+    ) -> Result<u32, String>
     where
         T: Shows,
     {
@@ -175,7 +192,8 @@ impl<T, D: Domain<T>> Property<T, D> {
         )
         .allowing(self.allowed)
         .exhaustively(self.exhaustively)
-        .stateful(self.stateful);
+        .stateful(self.stateful)
+        .threaded(self.threaded);
         run.rekey(&self.domain);
         run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;

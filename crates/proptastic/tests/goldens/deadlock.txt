@@ -1,0 +1,20 @@
+deadlock: thread 1 holds "London", waits for "NewYork"; thread 2 holds "NewYork", waits for "London"
+
+deadlock failed after 3 tries (seed 0x2)
+  shrunk steps:
+    thread 1                                thread 2
+    1. move("London", "NewYork")
+         locks "London"
+         paused before it takes "NewYork"
+                                            1. move("NewYork", "London")
+                                                 locks "NewYork"
+                                                 waits for "London"
+         waits for "NewYork"
+  pin it:
+    .example([
+        thread([step("move", ("London".to_string(), "NewYork".to_string()))]),
+        thread([step("move", ("NewYork".to_string(), "London".to_string()))]),
+    ])
+    // typed pins come from #[step_builder]
+  saved:
+    $DIR/events/proptastic__report_threads__deadlock-e5866652.json

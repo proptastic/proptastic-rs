@@ -11,7 +11,7 @@ use std::fmt::{self, Debug, Display};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
-use crate::steps::Trace;
+use crate::steps::Played;
 
 /// What `assume` and a domain that can't draw unwind with: a try the property isn't about, not a
 /// failure, and what rejected it, as a give-up message names it: `assume`, `a filter`.
@@ -71,12 +71,12 @@ pub(crate) enum Outcome {
 
 /// What a failing try said: the assertion's message, where it panicked, if it did, and, for a
 /// stateful test, the steps it took ([`crate::steps`]), whose last failed or after which an
-/// invariant broke.
+/// invariant broke, or how its threads interleaved ([`crate::threads`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub message: String,
     pub at: Option<Place>,
-    pub steps: Option<Box<Trace>>,
+    pub steps: Option<Box<Played>>,
 }
 
 impl Failure {
@@ -106,7 +106,7 @@ impl Failure {
     }
 
     fn step_line(&self) -> Option<String> {
-        self.steps.as_deref().and_then(Trace::line)
+        self.steps.as_deref().and_then(Played::line)
     }
 }
 

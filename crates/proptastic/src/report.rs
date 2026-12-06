@@ -135,11 +135,17 @@ impl Shown {
     /// A stateful test's steps as its run took them: numbered, a line each, and pinned as the
     /// run that replays them (decision 32).
     pub(crate) fn steps(trace: &Trace) -> Self {
+        Self::stepped(trace.text(), trace.source(), trace.note())
+    }
+
+    /// Steps shown as `text`, pinned as `source` with `note` after the pin: one thread's, or the
+    /// interleaving of several ([`crate::threads`]).
+    pub(crate) fn stepped(text: String, source: Option<Form>, note: Option<&'static str>) -> Self {
         Self {
-            source: trace.source(),
+            source,
             steps: true,
-            pin_note: trace.note(),
-            ..Self::described(trace.text())
+            pin_note: note,
+            ..Self::described(text)
         }
     }
 

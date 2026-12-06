@@ -4,7 +4,7 @@
 //! a reviewer reads. The cases in `report/counted.rs` do the same for what `classify`, `require`
 //! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass, and those
 //! in `report/explored.rs` for what `.exhaustively()` and the explain phase say (decisions 47 and
-//! 60). The proptastic directory, a fresh one in the system's temporary directory,
+//! 60), and those in `report/threads.rs` for what steps on threads say (decisions 39, 40 and 109). The proptastic directory, a fresh one in the system's temporary directory,
 //! reads `$DIR` there.
 //!
 //! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
@@ -24,6 +24,9 @@ mod explored;
 
 #[path = "report/stateful.rs"]
 mod stateful;
+
+#[path = "report/threads.rs"]
+mod threads;
 
 /// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
 /// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
@@ -60,6 +63,7 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
         .replace(stateful::FILE, &stateful::FILE.replace('\\', "/"))
+        .replace(threads::FILE, &threads::FILE.replace('\\', "/"))
 }
 
 /// Runs the ignored test `case`, which passes, alone in a child process, with its files in `dir`
@@ -363,4 +367,29 @@ fn a_pinned_example_of_steps_lists_them_and_pins_nothing() {
 #[test]
 fn an_enum_s_steps_pin_as_its_values_with_no_note() {
     golden("stateful::enum_steps", &[]);
+}
+
+#[test]
+fn a_deadlock_is_named_lock_by_lock_and_shown_as_the_interleaving() {
+    golden("threads::deadlock", &[]);
+}
+
+#[test]
+fn a_broken_invariant_after_the_threads_shows_how_they_interleaved() {
+    golden("threads::overdrawn", &[]);
+}
+
+#[test]
+fn the_steps_taken_first_are_numbered_above_the_threads_and_pinned_first() {
+    golden("threads::overdrawn_after_first", &[]);
+}
+
+#[test]
+fn a_pinned_example_on_threads_tries_every_schedule() {
+    golden("threads::threads_pinned", &[]);
+}
+
+#[test]
+fn a_pass_on_threads_says_what_it_searched_and_how_sure() {
+    printed_golden("threads::threads_pass", "threads_pass", &[]);
 }

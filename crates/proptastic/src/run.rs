@@ -33,6 +33,7 @@ use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
 use crate::spans::Label;
 use crate::statistics::Labels;
+use crate::steps::Played;
 use crate::targeting::Targeting;
 use crate::{Domain, Source};
 
@@ -145,6 +146,8 @@ pub(crate) struct Run {
     redraws: u32,
     /// Whether the property is a stateful test's, whose tries are runs of steps.
     stateful: bool,
+    /// Whether its steps run on threads, whose runs a pass counts as runs on threads.
+    threaded: bool,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -176,6 +179,7 @@ impl Run {
             exhaustively: false,
             redraws: settings.redraws,
             stateful: false,
+            threaded: false,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -203,7 +207,7 @@ impl Run {
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
             let shown = value.showing(several);
             if let Outcome::Failed(failed) = attempt(|| check(value)) {
-                let shown = failed.steps.as_deref().map_or(shown, Shown::steps);
+                let shown = failed.steps.as_deref().map_or(shown, Played::shown);
                 let number = index as u64 + 1;
                 let header = format!(
                     "{} failed on example {} of {}{}",
@@ -339,13 +343,14 @@ impl Run {
 
     /// The corpus entries, then every value or the random tries, until one fails or the tries are
     /// made; then the health checks, if the tries were too few to fill their window, and the shares
-    /// `require` asked for, which may draw more tries; then what the pass says.
+    /// `require` asked for, which may draw more tries; then what the pass says: how many random
+    /// tries passed.
     pub(crate) fn tries<T: Shows, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
-    ) -> Result<(), String> {
+    ) -> Result<u32, String> {
         let every = self.every(domain)?;
         let mut tries = Tries {
             stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
@@ -368,7 +373,7 @@ impl Run {
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete));
-        Ok(())
+        Ok(random(&tries))
     }
 
     /// With `.exhaustively()`, every value the domain draws, refused when there are too many.
@@ -511,7 +516,7 @@ impl Run {
         let id = self.files.save(found.seed, &found.choices);
         // A stateful test's steps as the failing run took them, which name their own failure.
         let shown = match found.failure.steps.as_deref() {
-            Some(steps) => Shown::steps(steps),
+            Some(steps) => steps.shown(),
             None => redrawn(domain, &found).explained(self.free(domain, check, &found)),
         };
         if found.corpus {
@@ -587,6 +592,15 @@ impl Run {
         }
     }
 
+    /// What a pass counts: tries, a stateful test's runs, or runs on threads.
+    fn unit(&self) -> &'static str {
+        match (self.stateful, self.threaded) {
+            (_, true) => "threadedRuns",
+            (true, false) => "runs",
+            (false, false) => "tries",
+        }
+    }
+
     fn milliseconds(&self) -> u64 {
         u64::try_from(self.clock.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -595,13 +609,7 @@ impl Run {
     /// sure it is, from the tries drawn at random, none when every value ran (decision 61).
     fn passed(&self, tries: &Tries, incomplete: Option<Vec<Incomplete>>) -> Event {
         let count = &tries.count;
-        let random = match tries.every {
-            Some(_) => 0,
-            None => count
-                .tried
-                .saturating_sub(count.from_corpus)
-                .saturating_sub(tries.targeted),
-        };
+        let random = random(tries);
         Event::Passed(Box::new(Passed {
             stamp: self.stamp(),
             tries: u64::from(count.tried),
@@ -614,7 +622,7 @@ impl Run {
             sizes: None,
             targets: tries.targeting.scores(),
             duration_ms: self.milliseconds(),
-            how_sure: (random > 0).then(|| how_sure(random, self.stateful)),
+            how_sure: (random > 0).then(|| how_sure(random, self.unit())),
             model: None,
             outcomes: None,
             incomplete,
@@ -735,13 +743,25 @@ fn decodes<T>(domain: &impl Domain<T>, choices: &Choices) -> bool {
     caught(|| source.draw(domain)).is_ok() && source.choices().choices() == choices.choices()
 }
 
-/// The numbers the `how sure:` line is worked from, for `passed` random tries none failed, or a
-/// stateful test's runs: the share of tries drawn this way that may fail, at 95% confidence
-/// (decision 41).
-fn how_sure(passed: u32, stateful: bool) -> HowSure {
+/// How many of the tries that passed were drawn at random: not every value, a corpus entry or a
+/// change of the best-scoring try.
+fn random(tries: &Tries) -> u32 {
+    match tries.every {
+        Some(_) => 0,
+        None => tries
+            .count
+            .tried
+            .saturating_sub(tries.count.from_corpus)
+            .saturating_sub(tries.targeted),
+    }
+}
+
+/// The numbers the `how sure:` line is worked from, for `passed` random tries none failed, counted
+/// in `unit`: the share of tries drawn this way that may fail, at 95% confidence (decision 41).
+fn how_sure(passed: u32, unit: &str) -> HowSure {
     HowSure {
         passed: u64::from(passed),
-        unit: if stateful { "runs" } else { "tries" }.to_string(),
+        unit: unit.to_string(),
         bound: 1.0 - 0.05_f64.powf(1.0 / f64::from(passed)),
     }
 }
