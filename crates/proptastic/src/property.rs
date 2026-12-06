@@ -197,14 +197,19 @@ impl<T, D: Domain<T>> Property<T, D> {
         run.rekey(&self.domain);
         let before = run
             .examples(self.examples, self.domain.several(), &mut check)
-            .and_then(|()| run.saved(&self.domain, &mut check));
+            .and_then(|()| {
+                // Once its examples pass, as one that fails on an example isn't recorded, but
+                // before its saved counterexample, so one failing again still says this run's
+                // tries and seed (decision 29).
+                run.manifest();
+                run.saved(&self.domain, &mut check)
+            });
         if let Err(failed) = before {
             if let Some(armed) = &armed {
                 armed.failed_before(&run.identity.name, &failed);
             }
             return Err(failed);
         }
-        run.manifest();
         let entries = run.files.entries();
         run.matrix(&self.domain, &entries, &mut check);
         match armed {
