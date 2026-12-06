@@ -56,7 +56,8 @@ fn fails_on_the_third_try() {
 
 #[test]
 fn fails_quietly_until_the_property_fails() {
-    let (passed, printed) = child("fails_on_the_third_try", &[]);
+    // Not shrunk, so the message is the third call's, as it was found.
+    let (passed, printed) = child("fails_on_the_third_try", &[("PROPTASTIC_SHRINK", "false")]);
     assert!(!passed, "{printed}");
     assert_eq!(printed.matches("panicked at").count(), 1, "{printed}");
     assert!(
@@ -66,6 +67,38 @@ fn fails_quietly_until_the_property_fails() {
     // libtest's `panicked at` names the property's `.check(` line, not the library's.
     assert!(
         printed.contains(&format!("panicked at {}:", file!())),
+        "{printed}"
+    );
+}
+
+#[test]
+#[ignore = "run by a_flaky_failure_says_so_and_isn_t_shrunk, in a child process"]
+fn fails_once() {
+    let mut calls = 0;
+    for_all(Numbers).seed(0x5eed).check(|_| {
+        calls += 1;
+        assert!(calls != 3, "call {calls}");
+    });
+}
+
+#[test]
+fn a_flaky_failure_says_so_and_isn_t_shrunk() {
+    let (passed, printed) = child("fails_once", &[]);
+    assert!(!passed, "{printed}");
+    assert_eq!(printed.matches("panicked at").count(), 1, "{printed}");
+    assert!(
+        printed.contains(
+            "call 3\n\nfails_once failed on try 3, then passed when that input ran again (seed \
+             0x5eed)\n  counterexample: 18\n"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(
+            "\n  ! flaky: the same input passed and failed, so the result depends on more than \
+             the input:\n    time, shared state, threads or iteration order. A pinned example \
+             will be flaky too.\n"
+        ),
         "{printed}"
     );
 }

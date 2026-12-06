@@ -1,6 +1,6 @@
-109
+10
 
 returned_err failed after 1 try (seed 0x5eed)
-  counterexample: 109
-          pin it: .example(109_u8)
-           saved: $DIR/events/cases__returned_err-99edcc67.json
+  shrunk counterexample: 10
+                 pin it: .example(10_u8)
+                  saved: $DIR/events/cases__returned_err-99edcc67.json

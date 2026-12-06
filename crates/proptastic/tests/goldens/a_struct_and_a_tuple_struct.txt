@@ -1,7 +1,7 @@
-Order { at: Point(1, -8459803271696990498), side: Buy }
+Order { at: Point(0, 0), side: Buy }
 
 a_struct_and_a_tuple_struct failed after 1 try (seed 0x5eed)
-  counterexample: Order { at: Point(1, -8459803271696990498), side: Side::Buy }  // Point(i64, i64)
-          pin it: .example(Order { at: Point(1_i64, -8459803271696990498_i64), side: Side::Buy })
-       failed at: crates/proptastic/tests/report/cases.rs:59:24
-           saved: $DIR/events/cases__a_struct_and_a_tuple_struct-918d09b8.json
+  shrunk counterexample: Order { at: Point(0, 0), side: Side::Buy }  // Point(i64, i64)
+                 pin it: .example(Order { at: Point(0_i64, 0_i64), side: Side::Buy })
+              failed at: crates/proptastic/tests/report/cases.rs:59:24
+                  saved: $DIR/events/cases__a_struct_and_a_tuple_struct-918d09b8.json

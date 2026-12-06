@@ -11,8 +11,9 @@ use std::fmt::{self, Debug, Display};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
-/// What `assume` unwinds with: a try the property isn't about, not a failure.
-struct Rejected;
+/// What `assume` and a domain that can't draw unwind with: a try the property isn't about, not a
+/// failure, and what rejected it, as a give-up message names it: `assume`, `a filter`.
+struct Rejected(&'static str);
 
 /// Discards the try when `condition` is false: the input is outside what the property is about,
 /// so it neither passes nor fails, and doesn't count as a try. A property whose tries are nearly
@@ -29,8 +30,13 @@ struct Rejected;
 /// ```
 pub fn assume(condition: bool) {
     if !condition {
-        panic::panic_any(Rejected);
+        reject("assume");
     }
+}
+
+/// Discards the try, `by` saying what rejected it: `a filter`, as a give-up message names it.
+pub(crate) fn reject(by: &'static str) -> ! {
+    panic::panic_any(Rejected(by))
 }
 
 /// What a property's check returns: nothing, so an assertion's panic is the failure, or a
@@ -56,7 +62,8 @@ impl<E: Debug> CheckResult for Result<(), E> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Passed,
-    Discarded,
+    /// Discarded, saying what rejected it.
+    Discarded(&'static str),
     Failed(Failure),
 }
 
@@ -116,15 +123,12 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Result<T, Outcome> {
     let result = panic::catch_unwind(AssertUnwindSafe(run));
     INSIDE_A_TRY.with(|inside| inside.set(outer));
     let at = PANICKED_AT.with(RefCell::take);
-    result.map_err(|payload| {
-        if payload.is::<Rejected>() {
-            Outcome::Discarded
-        } else {
-            Outcome::Failed(Failure {
-                message: message(payload.as_ref()),
-                at,
-            })
-        }
+    result.map_err(|payload| match payload.downcast_ref::<Rejected>() {
+        Some(Rejected(by)) => Outcome::Discarded(by),
+        None => Outcome::Failed(Failure {
+            message: message(payload.as_ref()),
+            at,
+        }),
     })
 }
 
@@ -225,7 +229,7 @@ mod tests {
         // The place is taken with the failure, so the next try starts with none.
         let outcome = attempt(|| Err::<(), _>("returned"));
         assert_eq!(outcome, Outcome::Failed(Failure::said("\"returned\"")));
-        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded));
+        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded("assume")));
         assert_eq!(PANICKED_AT.with(RefCell::take), None);
     }
 
@@ -238,15 +242,19 @@ mod tests {
     }
 
     #[test]
-    fn an_assumption_discards_the_try() {
-        assert_eq!(attempt(|| assume(false)), Outcome::Discarded);
+    fn an_assumption_discards_the_try_saying_so() {
+        assert_eq!(attempt(|| assume(false)), Outcome::Discarded("assume"));
         assert_eq!(attempt(|| assume(true)), Outcome::Passed);
+        assert_eq!(
+            attempt(|| -> () { reject("a filter") }),
+            Outcome::Discarded("a filter")
+        );
     }
 
     #[test]
     fn a_part_of_a_try_gives_what_it_returned_or_how_it_ended() {
         assert_eq!(caught(|| 7), Ok(7));
-        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded));
+        assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded("assume")));
         assert_eq!(
             said(caught(|| fail("drawn")).unwrap_err()),
             Some("drawn".into())

@@ -212,7 +212,12 @@ pub(crate) fn width(columns: Option<&str>) -> usize {
 /// that it failed once and then passed; or that it was the counterexample the last run saved.
 pub(crate) fn header(name: &str, found: &Found) -> String {
     let seed = found.seed;
-    if found.flaky {
+    if found.flaky && found.saved {
+        format!(
+            "{name} failed on its saved counterexample, then passed when it ran again (seed \
+             {seed:#x})"
+        )
+    } else if found.flaky {
         format!(
             "{name} failed on try {}, then passed when that input ran again (seed {seed:#x})",
             crate::run::grouped(found.tries)

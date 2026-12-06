@@ -118,12 +118,14 @@ rev here.
 - `run`: the run itself: the examples first, uncounted (decision 5); the counterexample the last
   run saved, which fails again or goes; the corpus entries, counted among the tries but in the
   `pr` profile or a replay; then the random tries, each drawn from a stream mixed from the seed and
-  the test function's name (decision 12), a draw an entry already ran skipped. A failure saves
-  its input, draws it again from its choices to show it, adds it to the corpus as shown when
-  `PROPTASTIC_CORPUS_RECORD` says, and writes its event with its report; a pass writes its own,
-  with `howSure` (decision 61). `run::counted` is what a run counts besides passes and failures:
-  each counted try's labels, the health checks over its first random draws, and the shares
-  `require` asked for, which draw more tries while unsure.
+  the test function's name (decision 12), a draw an entry already ran skipped. With no tries
+  asked for, as a replay asks, no random try is drawn (decision 53). A failure is replayed and
+  shrunk (`shrinking`), then saves the shrunk input, draws it again from its choices to show it,
+  adds it to the corpus as shown when `PROPTASTIC_CORPUS_RECORD` says, and writes its event with
+  its report and the shrink steps; a pass writes its own, with `howSure` (decision 61).
+  `run::counted` is what a run counts besides passes and failures: each counted try's labels, the
+  health checks over its first random draws, and the shares `require` asked for, which draw more
+  tries while unsure.
 - `statistics`: `classify` and `require`, which mark the try that's running through a
   thread-local, and the labels a run counted, in the order first used, as the `classify` table
   prints them under a failure, or on a pass with `PROPTASTIC_STATISTICS` (decision 23).
@@ -135,6 +137,13 @@ rev here.
 - `shares`: shares and chances written digit for digit as Java writes them.
 - `found`: a failing input as the run hands it to the report, where the search and shrinking meet
   what a failure says.
+- `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
+  `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
+  at one place or with one message shape, or both returned `Err`s of one shape.
+- `shrink`: Java's shrinker, pass for pass (`delete`, `lower`, `gather`, `wide`), over `typed`
+  choices: each with its bound, the draws' `spans`, which a replay for the shrinker records, and,
+  where `.edges(…)` found an edge, the plain choices of the same value, so a counterexample is
+  ordered by its value (`simpler`), and a plain value that is an edge shrinks among the edges.
 - `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
   header, then the counterexample, the pin line, `failed at` and `saved` (R6), keys right-aligned
   on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A closure's
@@ -156,8 +165,9 @@ rev here.
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
 - `attempt`: one try, its panic caught and kept quiet by one hook for the process that's quiet
-  only on a thread inside a try (RS1), which notes where it panicked; `assume`'s discard, and
-  `CheckResult`, which lets a check return `()` or a `Result`.
+  only on a thread inside a try (RS1), which keeps where it panicked; a discard, saying what
+  discarded it (`assume`, `a filter`), and `CheckResult`, which lets a check return `()` or a
+  `Result`.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
   `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
   draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,

@@ -55,6 +55,7 @@
 extern crate self as proptastic;
 
 mod attempt;
+mod bug;
 mod coverage;
 mod domain;
 pub mod domains;
@@ -69,9 +70,13 @@ mod report;
 mod run;
 mod settings;
 mod shares;
+mod shrink;
+mod shrinking;
 mod source;
 mod source_form;
+mod spans;
 mod statistics;
+mod typed;
 
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};

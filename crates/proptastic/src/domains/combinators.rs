@@ -3,13 +3,18 @@
 
 use std::marker::PhantomData;
 
-use crate::{Domain, IntoDomain, Source, assume};
+use crate::attempt::reject;
+use crate::spans::Label;
+use crate::{Domain, IntoDomain, Source};
 
 /// How many values a filter draws before it discards the try.
 const FILTER_ATTEMPTS: usize = 100;
 
 /// How often `.edges(…)` draws one of its values: one try in this many.
 const EDGES_ONE_IN: u64 = 8;
+
+/// The part `.edges(…)` picks to draw one of its values, the last of its eight.
+const LAST: u64 = EDGES_ONE_IN - 1;
 
 /// A domain's values passed through a function: made by [`Domain::map`] and [`domain_of`].
 pub struct Map<D, F, T> {
@@ -47,16 +52,17 @@ impl<D, P> Filter<D, P> {
 }
 
 impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
+    /// In a filter's span, each value drawn in an attempt's.
     fn draw(&self, source: &mut Source) -> T {
-        for _ in 1..FILTER_ATTEMPTS {
-            let value = self.domain.draw(source);
+        let filter = source.open(Label::Filter);
+        for _ in 0..FILTER_ATTEMPTS {
+            let value = source.draw_in(Label::Attempt, &self.domain);
             if kept(&self.keep, &value) {
+                source.close(filter);
                 return value;
             }
         }
-        let last = self.domain.draw(source);
-        assume(kept(&self.keep, &last));
-        last
+        reject("a filter")
     }
 }
 
@@ -108,12 +114,27 @@ impl<D, T> Edges<D, T> {
     }
 }
 
-impl<T: Clone, D: Domain<T>> Domain<T> for Edges<D, T> {
+impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
+    /// A part, then its value. An edge says the choices the domain draws it from plainly, and a
+    /// plain value that is an edge says its edge's, so a counterexample shrinks to the smallest
+    /// value that fails, among the edges first.
     fn draw(&self, source: &mut Source) -> T {
-        if source.even(EDGES_ONE_IN - 1) < EDGES_ONE_IN - 1 {
-            return self.domain.draw(source);
+        let mark = source.mark();
+        if source.even(LAST) < LAST {
+            let value = self.domain.draw(source);
+            let edge = self.values.iter().position(|edge| *edge == value);
+            source.as_edge(mark, self, &value, edge.map(|at| vec![LAST, at as u64]));
+            return value;
         }
-        self.values[source.even(self.values.len() as u64 - 1) as usize].clone()
+        let value = self.values[source.even(self.values.len() as u64 - 1) as usize].clone();
+        source.plainly(mark, self, &value, self.plain_choices(&value));
+        value
+    }
+
+    /// The domain's part, then its choices for `value`.
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        let plain = self.domain.plain_choices(value)?;
+        Some([0].into_iter().chain(plain).collect())
     }
 }
 

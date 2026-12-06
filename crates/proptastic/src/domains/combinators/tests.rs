@@ -1,5 +1,7 @@
 use std::cell::Cell;
 
+use proptastic_files::choices::Choices;
+
 use super::*;
 use crate::attempt::{Outcome, attempt};
 use crate::domains::{replayed, sampled};
@@ -27,7 +29,7 @@ fn filter_discards_the_try_after_a_hundred_values() {
     let outcome = attempt(|| {
         Source::random(1).draw(&never);
     });
-    assert_eq!(outcome, Outcome::Discarded);
+    assert_eq!(outcome, Outcome::Discarded("a filter"));
     assert_eq!(draws.get(), 100);
     let last = Cell::new(0);
     let hundredth = integers::<u8>().filter(|_| {
@@ -109,4 +111,36 @@ fn both_forms_read_the_same_choices_the_same_way() {
         let mut again = Source::replay(&source.choices());
         assert_eq!(again.draw(&combined), value);
     }
+}
+
+#[test]
+fn edges_say_their_plain_choices_through_the_domain_s() {
+    let years = integers::<i32>()
+        .at_least(0)
+        .at_most(3000)
+        .edges([1900, 2000, 2100]);
+    assert_eq!(years.plain_choices(&2000), Some(vec![0, 2000]));
+    assert_eq!(years.plain_choices(&4000), None);
+    let mapped = integers::<u8>().map(u32::from).edges([7]);
+    assert_eq!(mapped.plain_choices(&7), None);
+    assert_eq!(booleans().plain_choices(&true), None);
+}
+
+#[test]
+fn an_edge_drawn_knows_its_plain_choices_and_a_plain_edge_its_edge_s() {
+    let years = integers::<i32>()
+        .at_least(0)
+        .at_most(3000)
+        .edges([1900, 2000, 2100]);
+    let mut edge = Source::replay(&Choices::parse("7 1").unwrap());
+    assert_eq!(edge.draw(&years), 2000);
+    let plain = edge.drawn().plain.unwrap();
+    assert_eq!(Choices::from(plain).text(), "0/7 2000/3000");
+    let mut plain = Source::replay(&Choices::parse("0 2100").unwrap());
+    assert_eq!(plain.draw(&years), 2100);
+    let as_edge = plain.drawn().as_edges.unwrap();
+    assert_eq!(Choices::from(as_edge).text(), "7/7 2/2");
+    let mut other = Source::replay(&Choices::parse("0 2101").unwrap());
+    other.draw(&years);
+    assert_eq!(other.drawn().as_edges, None);
 }

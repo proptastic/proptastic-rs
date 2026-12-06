@@ -24,7 +24,8 @@ pub(crate) struct Found {
     pub failure: Failure,
     /// The smaller failing inputs shrinking went through.
     pub shrink_steps: u64,
-    /// Whether shrinking made the input smaller.
+    /// Whether shrinking ran and kept the same failure, however few steps it took: the report's
+    /// `shrunk counterexample`.
     pub shrunk: bool,
     /// Whether the input passed when it ran again, so it wasn't shrunk.
     pub flaky: bool,

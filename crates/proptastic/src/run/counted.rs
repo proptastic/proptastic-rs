@@ -195,7 +195,7 @@ impl Run {
 
 /// Whether a try that went this way is counted, as one that ran: not discarded.
 fn counts(outcome: &Outcome) -> bool {
-    !matches!(outcome, Outcome::Discarded)
+    !matches!(outcome, Outcome::Discarded(_))
 }
 
 #[cfg(test)]

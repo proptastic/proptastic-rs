@@ -1,31 +1,7 @@
-9 entries
+3 entries
 
 map_in_order failed after 1 try (seed 0x5eed)
-  counterexample:
-    {
-        2: false,
-        3: true,
-        114: true,
-        122: false,
-        139: true,
-        161: true,
-        199: true,
-        208: true,
-        233: false,
-    }
-  pin it:
-    .example(HashMap::from([
-        (2_u8, false),
-        (3_u8, true),
-        (114_u8, true),
-        (122_u8, false),
-        (139_u8, true),
-        (161_u8, true),
-        (199_u8, true),
-        (208_u8, true),
-        (233_u8, false),
-    ]))
-  failed at:
-    crates/proptastic/tests/report/cases.rs:118:22
-  saved:
-    $DIR/events/cases__map_in_order-582ebb6a.json
+  shrunk counterexample: {0: false, 1: false, 2: false}
+                 pin it: .example(HashMap::from([(0_u8, false), (1_u8, false), (2_u8, false)]))
+              failed at: crates/proptastic/tests/report/cases.rs:118:22
+                  saved: $DIR/events/cases__map_in_order-582ebb6a.json

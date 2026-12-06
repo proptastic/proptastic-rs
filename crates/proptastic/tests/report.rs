@@ -141,7 +141,8 @@ fn an_input_with_no_source_form_pins_the_seed() {
 
 #[test]
 fn too_wide_every_fact_stacks_and_breaks_as_rustfmt_breaks_a_call() {
-    golden("cases::too_wide", &[]);
+    // Not shrunk, so the input stays too wide to fit.
+    golden("cases::too_wide", &[("PROPTASTIC_SHRINK", "false")]);
 }
 
 #[test]
@@ -180,7 +181,8 @@ fn a_map_is_written_in_a_stable_order() {
 
 #[test]
 fn a_count_has_its_thousands_grouped() {
-    golden("cases::thousands", &[]);
+    // Not shrunk, so the message is the failing call's, as found.
+    golden("cases::thousands", &[("PROPTASTIC_SHRINK", "false")]);
 }
 
 #[test]
@@ -249,12 +251,12 @@ fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");
     let (stdout, stderr) = printed("counted::slow", &dir, &[]);
     assert_eq!(stdout, "");
-    assert!(
-        stderr.starts_with(
-            "proptastic: slow drew slowly: drawing its first 20 tries' values took 1."
-        ),
-        "{stderr}"
-    );
+    // At least the 1.2 s the draws sleep, and more on a busy machine.
+    let took = stderr
+        .strip_prefix("proptastic: slow drew slowly: drawing its first 20 tries' values took ")
+        .and_then(|rest| rest.split_once(" s,"))
+        .and_then(|(seconds, _)| seconds.parse::<f64>().ok());
+    assert!(took.is_some_and(|seconds| seconds >= 1.2), "{stderr}");
     assert!(
         stderr.ends_with(
             " s, not counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")\n"

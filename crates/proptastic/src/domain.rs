@@ -5,6 +5,7 @@ use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
 use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple};
+use crate::spans::Label;
 
 /// Draws values of `T` from a [`Source`]'s choices, laid out so that smaller choices draw simpler
 /// values: then shrinking the choices shrinks the input, whatever the domain.
@@ -48,12 +49,13 @@ pub trait Domain<T> {
 
     /// This domain, with `values` drawn as well, one try in 8: edge values of your own, such as
     /// `integers::<i32>().at_least(1).at_most(3000).edges([1900, 2000, 2100])` for a leap-year
-    /// rule. The other tries draw from this domain as before. Each value is cloned as it's drawn.
+    /// rule. The other tries draw from this domain as before. Each value is cloned as it's drawn, and
+    /// one found at an edge shrinks among the edges, then to any smaller value of this domain.
     #[track_caller]
     fn edges(self, values: impl IntoIterator<Item = T>) -> Edges<Self, T>
     where
         Self: Sized,
-        T: Clone,
+        T: Clone + PartialEq,
     {
         Edges::new(self, values.into_iter().collect())
     }
@@ -63,6 +65,14 @@ pub trait Domain<T> {
     #[doc(hidden)]
     fn weight(&self) -> u64 {
         1
+    }
+
+    /// The choices this domain's plain path, edges aside, draws `value` from, so an edge drawn as
+    /// one is ordered by its value and shrinking can leave it; none where the domain can't say.
+    #[doc(hidden)]
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        let _ = value;
+        None
     }
 
     /// Whether this domain is several draws, a tuple of them, whose values a failure shows one
@@ -82,6 +92,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
         (**self).weight()
     }
 
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        (**self).plain_choices(value)
+    }
+
     fn several(&self) -> bool {
         (**self).several()
     }
@@ -94,6 +108,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn weight(&self) -> u64 {
         (**self).weight()
+    }
+
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        (**self).plain_choices(value)
     }
 
     fn several(&self) -> bool {
@@ -192,8 +210,12 @@ macro_rules! tuples {
         }
 
         impl<$($value, $domain: Domain<$value>),+> Domain<($($value,)+)> for Tuple<($($domain,)+)> {
+            /// Each part in a field's span, the whole in a record's.
             fn draw(&self, source: &mut Source) -> ($($value,)+) {
-                ($(self.0.$index.draw(source),)+)
+                let record = source.open(Label::Record);
+                let value = ($(source.draw_in(Label::Field, &self.0.$index),)+);
+                source.close(record);
+                value
             }
 
             fn several(&self) -> bool {

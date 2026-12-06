@@ -1,10 +1,13 @@
 //! One run of a property, in Java's order: stale corpus entries re-keyed, the pinned examples, the
 //! counterexample the last run saved, the property's line in the manifest, mutastic's record on a
 //! mutant's run, then the corpus entries and the random tries, each random try drawn from a stream
-//! keyed on the run's seed and the test's name. A failure saves its input, adds it to the corpus
-//! when that's asked, and writes its event; a pass writes its own ([`crate::files`]).
+//! keyed on the run's seed and the test's name. A failure is replayed once and shrunk
+//! ([`crate::shrinking`]), then saves the shrunk input, adds it to the corpus when that's asked, and
+//! writes its event; a pass writes its own ([`crate::files`]). With no tries asked for, as a replay
+//! asks (decision 53), no random try is drawn.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use proptastic_files::choices::Choices;
@@ -20,7 +23,9 @@ use crate::identity::Identity;
 use crate::property::fresh_seed;
 use crate::report::{self, Report, Said, Shown};
 use crate::settings::{Profile, Settings};
+use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
+use crate::spans::Label;
 use crate::statistics::Labels;
 use crate::{Domain, Source, SourceForm};
 
@@ -66,13 +71,15 @@ impl Seeding {
 }
 
 /// The tries so far: those that passed, corpus entries among them; the corpus entries run; those
-/// an assumption discarded; and the random draws a corpus entry had already run.
+/// an assumption or a domain discarded, and how many each discarded; and the random draws a corpus
+/// entry had already run.
 #[derive(Default)]
 struct Count {
     limit: u32,
     tried: u32,
     from_corpus: u32,
     discarded: u32,
+    discards: BTreeMap<&'static str, u32>,
     duplicates: u32,
 }
 
@@ -95,6 +102,8 @@ pub(crate) struct Run {
     pub shape: String,
     pub profile: Profile,
     pub budget: Option<Duration>,
+    /// Whether a failure is shrunk: `PROPTASTIC_SHRINK`.
+    pub shrink: bool,
     /// How wide a failure's lines may be.
     pub width: usize,
     /// What the counted tries marked with `classify` and `require`, and the shares asked.
@@ -128,6 +137,7 @@ impl Run {
             shape,
             profile: settings.profile,
             budget: settings.budget,
+            shrink: settings.shrink,
             width: settings.width,
             labels: RefCell::default(),
             allowed: Vec::new(),
@@ -228,6 +238,7 @@ impl Run {
         if let Outcome::Failed(failure) = tried(&mut source, domain, check) {
             return Err(self.found(
                 domain,
+                check,
                 Found {
                     choices: source.choices(),
                     seed: saved.seed,
@@ -283,7 +294,7 @@ impl Run {
             .map(|entry| {
                 let against = match tried(&mut Source::replay(&entry.choices), domain, check) {
                     Outcome::Failed(_) => Against::Caught,
-                    Outcome::Discarded => Against::Discarded,
+                    Outcome::Discarded(_) => Against::Discarded,
                     Outcome::Passed => Against::Passed,
                 };
                 (entry, against)
@@ -332,6 +343,9 @@ impl Run {
         while tries.count.tried < tries.count.limit {
             let entry = entries.get(tries.next);
             tries.next += usize::from(entry.is_some());
+            if entry.is_none() && self.tries == 0 {
+                break;
+            }
             let mut source = entry.map_or_else(
                 || Source::random(tries.stream.next()),
                 |entry| Source::replay(&entry.choices),
@@ -352,7 +366,9 @@ impl Run {
                 source: &source,
                 from_corpus: entry.is_some(),
             };
-            self.count(domain, outcome, &mut tries.count, tried)?;
+            if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
+                return Err(self.found(domain, check, found));
+            }
         }
         Ok(())
     }
@@ -368,48 +384,52 @@ impl Run {
         }
     }
 
-    /// Counts a try: passed, discarded, or failed, which ends the run with its failure, as too many
-    /// discarded tries end it with giving up.
-    fn count<T: SourceForm>(
+    /// Counts a try: passed, discarded, or failed, which gives the failing input, as too many
+    /// discarded tries end the run with giving up.
+    fn count(
         &self,
-        domain: &impl Domain<T>,
         outcome: Outcome,
         count: &mut Count,
         tried: Tried<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Found>, String> {
         match outcome {
             Outcome::Passed => count.tried += 1,
-            Outcome::Discarded => {
+            Outcome::Discarded(by) => {
                 count.discarded += 1;
+                *count.discards.entry(by).or_default() += 1;
                 if count.discarded > count.limit.saturating_mul(DISCARDS_PER_TRY) {
-                    return Err(self.gave_up(count.discarded, count.tried));
+                    return Err(self.gave_up(&count.discards, count.tried));
                 }
             }
             Outcome::Failed(failure) => {
-                return Err(self.found(
-                    domain,
-                    Found {
-                        choices: tried.source.choices(),
-                        seed: self.seeding.seed,
-                        tries: u64::from(count.tried) + 1,
-                        discarded: count.discarded,
-                        from_corpus: tried.from_corpus,
-                        corpus: true,
-                        saved: false,
-                        failure,
-                        shrink_steps: 0,
-                        shrunk: false,
-                        flaky: false,
-                    },
-                ));
+                return Ok(Some(Found {
+                    choices: tried.source.choices(),
+                    seed: self.seeding.seed,
+                    tries: u64::from(count.tried) + 1,
+                    discarded: count.discarded,
+                    from_corpus: tried.from_corpus,
+                    corpus: true,
+                    saved: false,
+                    failure,
+                    shrink_steps: 0,
+                    shrunk: false,
+                    flaky: false,
+                }));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
-    /// A failure's files: the input saved to replay first next time, added to the corpus as it's
-    /// shown when failing inputs are recorded, and the event; then the failure's message.
-    fn found<T: SourceForm>(&self, domain: &impl Domain<T>, found: Found) -> String {
+    /// A failure, replayed and shrunk, and its files: the shrunk input saved to replay first next
+    /// time, added to the corpus as it's shown when failing inputs are recorded, and the event;
+    /// then the failure's message.
+    fn found<T: SourceForm, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+        found: Found,
+    ) -> String {
+        let found = shrunk(found, self.shrink, domain, check);
         let id = self.files.save(found.seed, &found.choices);
         let shown = redrawn(domain, &found);
         if found.corpus {
@@ -431,19 +451,25 @@ impl Run {
         self.reported(&report, event)
     }
 
-    /// The error for a property whose assumptions discarded nearly every try.
-    pub(crate) fn gave_up(&self, discarded: u32, checked: u32) -> String {
+    /// The error for a property whose assumptions or domains discarded nearly every try, naming
+    /// what discarded the most of them: `assume`, `a filter`.
+    pub(crate) fn gave_up(&self, discards: &BTreeMap<&'static str, u32>, checked: u32) -> String {
+        let discarded: u32 = discards.values().sum();
+        // The most, and of two that discarded as many, the first in the map's order.
+        let (by, most) = discards.iter().fold(("assume", 0), |best, (&by, &count)| {
+            if count > best.1 { (by, count) } else { best }
+        });
         let total = u64::from(discarded) + u64::from(checked);
-        let percent = (100 * u64::from(discarded) + total / 2) / total;
+        let percent = (100 * u64::from(most) + total / 2) / total;
         let were = if checked == 1 { "was" } else { "were" };
         format!(
-            "proptastic: {} gave up after {}: assume rejected {percent}% of them ({}), so only {} \
+            "proptastic: {} gave up after {}: {by} rejected {percent}% of them ({}), so only {} \
              {were} checked.\nBuild values that meet it, in place of discarding the rest: combine \
              domains so every value qualifies, as in\n  for_all(domain_of((integers(), \
              integers()), |(a, b)| (a.min(b), a.max(b))))",
             self.identity.name,
             counted(total, "try", "tries"),
-            grouped(u64::from(discarded)),
+            grouped(u64::from(most)),
             grouped(u64::from(checked)),
         )
     }
@@ -570,13 +596,13 @@ fn redrawn<T: SourceForm>(domain: &impl Domain<T>, found: &Found) -> Shown {
     }
 }
 
-/// One try of `check` on what `source` draws from `domain`.
-fn tried<T, R: CheckResult>(
+/// One try of `check` on what `source` draws from `domain`, its draw in the property's span.
+pub(crate) fn tried<T, R: CheckResult>(
     source: &mut Source,
     domain: &impl Domain<T>,
     check: &mut impl FnMut(T) -> R,
 ) -> Outcome {
-    match caught(|| source.draw(domain)) {
+    match caught(|| source.draw_in(Label::Draw, domain)) {
         Ok(value) => attempt(|| check(value)),
         Err(outcome) => outcome,
     }

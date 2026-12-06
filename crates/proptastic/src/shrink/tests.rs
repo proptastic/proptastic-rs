@@ -1,0 +1,931 @@
+use std::cell::Cell;
+
+use proptastic_files::choices::Choices;
+
+use super::*;
+use crate::spans::{Label, Recorder};
+use crate::{
+    Domain, IntoDomain, Source, at_most, booleans, domain, integers, lists, maps, one_of, optionals,
+};
+
+/// Choices from `values`, each under `bound`.
+fn under(bound: u64, values: &[u64]) -> Vec<Choice> {
+    values
+        .iter()
+        .map(|&value| Choice { value, bound })
+        .collect()
+}
+
+fn values(choices: &[Choice]) -> Vec<u64> {
+    choices.iter().map(|choice| choice.value).collect()
+}
+
+/// `start` shrunk within `budget` runs, a candidate failing where `fails` says of its values,
+/// as it was written: no draw reads it, so it keeps no spans.
+fn shrunk_bare(start: Typed, budget: u32, fails: impl Fn(&[u64]) -> bool) -> Shrunk {
+    let mut test =
+        |candidate: &[Choice]| fails(&values(candidate)).then(|| Typed::bare(candidate.to_vec()));
+    shrink(start, &mut test, budget)
+}
+
+/// What `start` shrinks to as `domain` draws it, replayed without spans, a candidate failing
+/// where `fails` says of its value.
+fn drawn_without_spans<T, D: IntoDomain<T>>(
+    domain: D,
+    start: &str,
+    fails: impl Fn(&T) -> bool,
+) -> T {
+    let domain = domain.into_domain();
+    let mut test = |candidate: &[Choice]| {
+        let mut source = Source::replay(&Choices::from(candidate.to_vec()));
+        let value = source.draw(&domain);
+        fails(&value).then(|| Typed::bare(source.choices().choices().to_vec()))
+    };
+    let mut source = Source::replay(&Choices::parse(start).unwrap());
+    source.draw(&domain);
+    let start = Typed::bare(source.choices().choices().to_vec());
+    let shrunk = shrink(start, &mut test, BUDGET);
+    Source::replay(&shrunk.choices.kept()).draw(&domain)
+}
+
+#[test]
+fn shrinking_stops_when_its_budget_is_spent() {
+    let runs = Cell::new(0);
+    // No candidate fails, so every pass tries every place.
+    let mut test = |_: &[Choice]| {
+        runs.set(runs.get() + 1);
+        None
+    };
+    let start = Typed::bare(under(1000, &[900, 900, 900]));
+    let shrunk = shrink(start.clone(), &mut test, 0);
+    assert_eq!((runs.get(), shrunk.steps), (0, 0));
+    assert_eq!(shrunk.choices, start);
+    shrink(start, &mut test, 5);
+    assert_eq!(runs.get(), 5);
+}
+
+#[test]
+fn every_kept_candidate_is_a_step() {
+    let shrunk = shrunk_bare(Typed::bare(under(9, &[9, 9])), BUDGET, |_| true);
+    // Both deleted at once.
+    assert_eq!(values(&shrunk.choices.choices), Vec::<u64>::new());
+    assert_eq!(shrunk.steps, 1);
+}
+
+#[test]
+fn a_draw_too_long_to_go_as_a_run_goes_as_its_span() {
+    // Ten flags, which go all or none, then a number that fails from 5 up.
+    let mut recorder = Recorder::default();
+    let span = recorder.open(Label::Element, 0);
+    recorder.close(span, 10);
+    let mut choices = under(1, &[1; 10]);
+    choices.extend(under(9, &[9]));
+    let start = Typed {
+        spans: recorder.spans(11),
+        ..Typed::bare(choices)
+    };
+    let fails = |values: &[u64]| matches!(values.len(), 1 | 11) && values[values.len() - 1] >= 5;
+    let shrunk = shrunk_bare(start, BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [5]);
+}
+
+/// Ten equal choices in a span that ends at `end`, failing only while they stay equal and ten.
+fn ten_equal(end: usize) -> Vec<u64> {
+    let mut recorder = Recorder::default();
+    let span = recorder.open(Label::Record, 0);
+    recorder.close(span, end);
+    let start = Typed {
+        spans: recorder.spans(end),
+        ..Typed::bare(under(9, &[3; 10]))
+    };
+    let fails = |values: &[u64]| values.len() == 10 && values.iter().all(|&v| v == values[0]);
+    values(&shrunk_bare(start, BUDGET, fails).choices.choices)
+}
+
+#[test]
+fn a_draw_too_long_to_zero_as_a_run_is_zeroed_as_its_span() {
+    assert_eq!(ten_equal(10), [0; 10]);
+    // A span past the choices is zeroed as far as they go.
+    assert_eq!(ten_equal(12), [0; 10]);
+}
+
+#[test]
+fn an_item_without_spans_is_its_flag_and_its_choice() {
+    let items = lists(integers::<u32>().at_most(1000));
+    let start = "1 400 1 400 1 400 1 400 1 400 1 400 1 400 1 400 0";
+    let sum = |items: &Vec<u32>| items.iter().sum::<u32>() >= 3000;
+    assert_eq!(drawn_without_spans(&items, start, sum), [1000, 1000, 1000]);
+}
+
+#[test]
+fn an_item_s_flag_is_found_past_choices_that_could_be_nothing_else() {
+    // Each item a flag, a choice of bound 0, then its value.
+    let items = domain(|source: &mut Source| {
+        let mut out = Vec::new();
+        while source.flag(0.5) {
+            source.choice(0);
+            out.push(source.choice(1000));
+        }
+        out
+    });
+    let start = "1 0 500 1 0 500 1 0 500 1 0 500 1 0 500 1 0 500 0";
+    let sum = |items: &Vec<u64>| items.iter().sum::<u64>() >= 3000;
+    assert_eq!(drawn_without_spans(&items, start, sum), [1000, 1000, 1000]);
+}
+
+#[test]
+fn values_of_a_bound_past_the_largest_signed_one_aren_t_gathered() {
+    let items = lists(integers::<u64>());
+    let quarter = 1_u64 << 62;
+    let wraps = |items: &Vec<u64>| items.iter().fold(0_u64, |sum, &n| sum.wrapping_add(n));
+    // Three that sum past the threshold, or two that are the first two with the third added in.
+    let fails = |items: &Vec<u64>| {
+        (items.len() == 3 && wraps(items) >= (1 << 63) + 10)
+            || (items.len() == 2 && items[0] > quarter && items[1] == quarter)
+    };
+    let start = format!("1 {quarter} 1 {quarter} 1 20 0");
+    let shrunk = drawn_without_spans(&items, &start, fails);
+    assert_eq!(shrunk.len(), 3, "{shrunk:?}");
+}
+
+#[test]
+fn a_run_of_full_choices_lowers_as_one_number() {
+    let triples = (integers::<u64>(), integers::<u64>(), integers::<u64>());
+    let found = drawn_without_spans(triples, "1 0 0", |&(a, b, _)| a > 0 || b > 5);
+    assert_eq!(found, (0, 6, 0));
+}
+
+#[test]
+fn a_wide_value_steps_down_past_what_its_binary_search_skips() {
+    // Fails at [1, 0], and below it only at [0, 2^64 - 3], which a binary search misses.
+    let near = u64::MAX - 2;
+    let fails = |values: &[u64]| values == [1, 0] || values == [0, near];
+    let shrunk = shrunk_bare(Typed::bare(under(u64::MAX, &[1, 0])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [0, near]);
+}
+
+#[test]
+fn a_choice_steps_down_past_values_a_filter_rejects() {
+    // Fails on the even numbers from 100, and every odd one is rejected: a pass.
+    let fails = |values: &[u64]| values.len() == 1 && values[0] >= 100 && values[0] % 2 == 0;
+    let shrunk = shrunk_bare(Typed::bare(under(1000, &[300])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [100]);
+}
+
+#[test]
+fn halving_again_finds_a_failure_a_binary_search_passed_by() {
+    // Fails at 62 and at 1000, not between: the search stops at 1000, and halving finds 62.
+    let fails = |values: &[u64]| values.len() == 1 && matches!(values[0], 62 | 1000);
+    let shrunk = shrunk_bare(Typed::bare(under(1000, &[1000])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [62]);
+}
+
+#[test]
+fn choices_of_different_bounds_aren_t_swapped_or_lowered_together() {
+    let start = Typed::bare(vec![
+        Choice { value: 1, bound: 9 },
+        Choice { value: 0, bound: 8 },
+    ]);
+    let fails = |values: &[u64]| values.len() == 2 && values[0] + values[1] == 1;
+    let shrunk = shrunk_bare(start, BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [1, 0]);
+    let start = Typed::bare(vec![
+        Choice { value: 4, bound: 9 },
+        Choice { value: 4, bound: 8 },
+    ]);
+    let fails = |values: &[u64]| values.len() == 2 && values[0] == values[1] && values[0] > 0;
+    let shrunk = shrunk_bare(start, BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [4, 4]);
+}
+
+#[test]
+fn choices_more_than_eight_apart_aren_t_swapped() {
+    let mut start = under(9, &[1]);
+    start.extend(under(9, &[0; 9]));
+    let fails = |values: &[u64]| values.len() == 10 && values.iter().sum::<u64>() == 1;
+    let shrunk = shrunk_bare(Typed::bare(start), BUDGET, fails);
+    // Swapped as far as eight on, but no further.
+    assert_eq!(
+        values(&shrunk.choices.choices),
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    );
+}
+
+#[test]
+fn an_edge_is_drawn_plainly_once_the_other_passes_are_stuck() {
+    // `7 0` is an edge whose value the plain path draws as `0 9`.
+    let edge = Typed {
+        plain: Some(under(9, &[0, 9])),
+        ..Typed::bare(under(9, &[7, 0]))
+    };
+    let fails = |values: &[u64]| values == [7, 0] || values == [0, 9];
+    let shrunk = shrunk_bare(edge.clone(), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [0, 9]);
+    assert_eq!(shrunk.steps, 1);
+    let spent = shrunk_bare(edge, 0, fails);
+    assert_eq!(values(&spent.choices.choices), [7, 0]);
+}
+
+/// The draw of a domain whose edges are 5, 7 and 9, drawn as `7 0` to `7 2`, and whose plain
+/// path draws any digit `n` as `0 n`: each edge knows its plain choices, and each plain value
+/// that is an edge knows the edge's.
+fn edges_as_values(candidate: &[Choice]) -> Typed {
+    let drawn = values(candidate);
+    let value = match drawn[..] {
+        [7, edge] => [5, 7, 9][edge.min(2) as usize],
+        [_, value] => value,
+        _ => 0,
+    };
+    let edge = drawn.first() == Some(&7);
+    let as_edge = [5, 7, 9].iter().position(|&each| each == value);
+    Typed {
+        plain: edge.then(|| under(9, &[0, value])),
+        as_edges: as_edge
+            .filter(|_| !edge)
+            .map(|at| under(9, &[7, at as u64])),
+        ..Typed::bare(candidate.to_vec())
+    }
+}
+
+#[test]
+fn a_plain_value_that_is_an_edge_shrinks_among_the_edges() {
+    let runs = Cell::new(0);
+    // 9 fails however it's drawn, 5 only as an edge.
+    let mut test = |candidate: &[Choice]| {
+        runs.set(runs.get() + 1);
+        let drawn = edges_as_values(candidate);
+        let value = drawn.plain().get(1).map(|choice| choice.value);
+        let fails = value == Some(9) || (value == Some(5) && drawn.edged());
+        (candidate.len() == 2 && fails).then_some(drawn)
+    };
+    let start = edges_as_values(&under(9, &[0, 9]));
+    let shrunk = shrink(start.clone(), &mut test, BUDGET);
+    assert_eq!(values(&shrunk.choices.choices), [7, 0]);
+    // One step the shrink among the edges kept, and one for taking what it found.
+    assert_eq!(shrunk.steps, 2);
+    assert_eq!(runs.get(), 75);
+    runs.set(0);
+    let spent = shrink(start, &mut test, 1);
+    assert_eq!(runs.get(), 1);
+    assert_eq!(values(&spent.choices.choices), [0, 9]);
+}
+
+#[test]
+fn edges_that_find_nothing_simpler_are_left() {
+    // The value is an edge, but its edge doesn't fail, and is tried once.
+    let runs = Cell::new(0);
+    let mut test = |candidate: &[Choice]| {
+        runs.set(runs.get() + 1);
+        (values(candidate) == [0, 9]).then(|| edges_as_values(candidate))
+    };
+    let shrunk = shrink(edges_as_values(&under(9, &[0, 9])), &mut test, BUDGET);
+    assert!(runs.get() < 100, "{}", runs.get());
+    assert_eq!(values(&shrunk.choices.choices), [0, 9]);
+    assert_eq!(shrunk.steps, 0);
+    // Its edge fails, but drawn plainly it's no simpler than the value found, so isn't taken.
+    let mut test = |candidate: &[Choice]| {
+        matches!(values(candidate)[..], [0, 9] | [7, 2]).then(|| edges_as_values(candidate))
+    };
+    let shrunk = shrink(edges_as_values(&under(9, &[0, 9])), &mut test, BUDGET);
+    assert_eq!(values(&shrunk.choices.choices), [0, 9]);
+    assert_eq!(shrunk.steps, 0);
+}
+
+#[test]
+fn a_shrink_from_the_edges_doesn_t_shrink_from_them_again() {
+    let edges = Cell::new(0);
+    let mut test = |candidate: &[Choice]| {
+        let drawn = values(candidate);
+        edges.set(edges.get() + usize::from(drawn == [7, 2]));
+        matches!(drawn[..], [0, 9] | [7, 2]).then(|| edges_as_values(candidate))
+    };
+    shrink(edges_as_values(&under(9, &[0, 9])), &mut test, BUDGET);
+    assert_eq!(edges.get(), 1);
+}
+
+/// A domain over one digit.
+struct Digit;
+
+impl Domain<u64> for Digit {
+    fn draw(&self, source: &mut Source) -> u64 {
+        source.choice(9)
+    }
+}
+
+#[test]
+fn a_candidate_drawing_fewer_choices_ends_a_pass_at_its_end() {
+    // Two digits, then a third only when the first is 9: lowering the first drops the third.
+    let three = domain(|source: &mut Source| {
+        let first = source.draw(Digit);
+        let second = source.draw(Digit);
+        let third = (first == 9).then(|| source.draw(Digit));
+        (first, second, third)
+    });
+    let found = drawn_without_spans(&three, "9 9 9", |&(_, second, third)| {
+        second >= 4 || third.is_some_and(|third| third >= 4)
+    });
+    assert_eq!(found, (0, 4, None));
+}
+
+/// Every candidate a shrink ran, in order, and what it found.
+struct Trace {
+    candidates: Vec<Vec<u64>>,
+    shrunk: Shrunk,
+}
+
+impl Trace {
+    /// What the trace comes to: how many it ran, the steps, the choices found, and a hash of
+    /// every candidate in order.
+    fn summary(&self) -> (usize, u32, String, u64) {
+        let text: Vec<String> = self
+            .candidates
+            .iter()
+            .map(|candidate| format!("{candidate:?}"))
+            .collect();
+        (
+            self.candidates.len(),
+            self.shrunk.steps,
+            self.shrunk.choices.kept().text().to_string(),
+            crate::run::fnv1a(&text.join(";")),
+        )
+    }
+}
+
+/// The shrink of what `domain` draws from `start`, as the run shrinks it: each candidate
+/// replayed keeping its spans, failing where `fails` says, within `budget` runs.
+fn traced<T>(
+    domain: &impl Domain<T>,
+    start: &str,
+    fails: &dyn Fn(&T) -> bool,
+    budget: u32,
+) -> Trace {
+    let mut candidates = Vec::new();
+    let drawn = |choices: &[Choice]| {
+        let mut source = Source::spanned(choices);
+        let value = source.draw_in(Label::Draw, domain);
+        (value, source.drawn())
+    };
+    let (_, start) = drawn(Choices::parse(start).unwrap().choices());
+    let mut test = |candidate: &[Choice]| {
+        candidates.push(values(candidate));
+        let (value, drawn) = drawn(candidate);
+        fails(&value).then_some(drawn)
+    };
+    let shrunk = shrink(start, &mut test, budget);
+    Trace { candidates, shrunk }
+}
+
+/// A shrink a trace follows: the trace it makes within a budget.
+type Scenario = Box<dyn Fn(u32) -> Trace>;
+
+/// The shrink of what `domain` draws from `start`, failing where `fails` says.
+fn scenario<T, D: Domain<T> + 'static>(
+    domain: D,
+    start: impl Into<String>,
+    fails: impl Fn(&T) -> bool + 'static,
+) -> Scenario {
+    let start = start.into();
+    Box::new(move |budget| traced(&domain, &start, &fails, budget))
+}
+
+/// The shrinks the traces follow, between them every pass.
+fn scenarios() -> Vec<Scenario> {
+    let digits = || integers::<u32>().at_most(1000);
+    let three = || (digits(), digits(), digits()).into_domain();
+    let years = || {
+        integers::<i32>()
+            .at_least(0)
+            .at_most(3000)
+            .edges([1900, 2000, 2100])
+    };
+    let wide = (integers::<u64>(), integers::<u64>(), integers::<u64>()).into_domain();
+    let byte = integers::<u8>;
+    let rows = lists((
+        byte(),
+        byte(),
+        byte(),
+        byte(),
+        byte(),
+        lists(booleans()).of_size(4),
+    ));
+    let shortened = domain(|source: &mut Source| {
+        let first = source.draw(Digit);
+        let second = source.draw(Digit);
+        let third = (first == 9).then(|| source.draw(Digit));
+        (first, second, third)
+    });
+    vec![
+        scenario(
+            lists(digits()),
+            "1 700 1 300 1 900 1 800 1 100 1 600 0",
+            |items| items.iter().sum::<u32>() >= 3000,
+        ),
+        scenario(three(), "900 900 3", |&(a, b, c)| a == b && a >= 7 && c < 5),
+        scenario(three(), "1 0 0", |&(a, b, c)| a + b + c == 1),
+        scenario(years(), "7 1", |&year| year >= 1950),
+        scenario(years(), "0 2100", |&year| year == 1900 || year == 2100),
+        scenario(digits().filter(|n| n % 2 == 0), "301 300", |&n| n >= 100),
+        scenario(wide, "1 7 0", |&(a, b, _)| a > 0 || b > 5),
+        scenario(rows, "1 9 9 9 9 9 1 1 1 1 1 9 9 9 9 9 1 1 1 1 0", |rows| {
+            rows.len() >= 2
+        }),
+        scenario(shortened, "9 9 9", |&(_, second, third)| {
+            second >= 4 || third.is_some_and(|third| third >= 4)
+        }),
+    ]
+}
+
+#[test]
+fn shrinks_follow_their_traces() {
+    let summaries: Vec<_> = scenarios()
+        .iter()
+        .map(|scenario| scenario(BUDGET).summary())
+        .collect();
+    let sums = "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000 0/1";
+    let empty_row = "0/255 0/255 0/255 0/255 0/255 0/1 0/1 0/1 0/1";
+    let rows = format!("1/1 {empty_row} 1/1 {empty_row} 0/1");
+    let full = u64::MAX;
+    let wide = format!("0/{full} 6/{full} 0/{full}");
+    assert_eq!(
+        summaries,
+        [
+            (400, 7, sums.into(), 1130313528098497296),
+            (108, 8, "7/1000 7/1000 0/1000".into(), 237886765479326793),
+            (23, 2, "0/1000 0/1000 1/1000".into(), 17278455710538321483),
+            (84, 4, "0/7 1950/3000".into(), 7828731042983165770),
+            (121, 2, "0/7 1900/3000".into(), 11631231088986457004),
+            (43, 5, "100/1000".into(), 5327056315572552728),
+            (414, 63, wide, 5084259694347195407),
+            (432, 4, rows, 8706880198298626238),
+            (32, 3, "0/9 4/9".into(), 10016642978011010564),
+        ]
+    );
+}
+
+#[test]
+fn each_budget_runs_a_prefix_of_the_whole_shrink_and_no_more() {
+    for scenario in scenarios() {
+        let whole = scenario(BUDGET).candidates;
+        for budget in 0..=whole.len() + 1 {
+            let ran = budget.min(whole.len());
+            let part = scenario(budget as u32).candidates;
+            assert_eq!(part, whole[..ran], "budget {budget}");
+        }
+    }
+}
+
+/// The shrink of the first input `domain` draws from the seeds 0 on that fails where `fails`
+/// says, as a random try would find it.
+fn found_at_random<T, D: Domain<T> + 'static>(
+    domain: D,
+    fails: impl Fn(&T) -> bool + 'static,
+) -> Scenario {
+    let start = (0..1_000)
+        .find_map(|seed| {
+            let mut source = Source::random(seed);
+            let value = source.draw(&domain);
+            fails(&value).then(|| source.choices().text().to_string())
+        })
+        .unwrap();
+    scenario(domain, start, fails)
+}
+
+/// More shrinks, from inputs found at random, between them reaching each pass in more ways.
+fn found_scenarios() -> Vec<Scenario> {
+    let byte = integers::<u8>;
+    let small = || integers::<u32>().at_most(1000);
+    let pairs = || lists((byte(), byte()).into_domain());
+    let words = || lists(lists(byte().at_most(25)).of_size(at_most(12)));
+    vec![
+        found_at_random(pairs(), |pairs| {
+            pairs.iter().filter(|(a, b)| a > b).count() >= 2
+        }),
+        found_at_random(pairs(), |pairs| {
+            pairs.iter().map(|&(a, _)| u32::from(a)).sum::<u32>() > 300
+        }),
+        found_at_random(words(), |words| {
+            words.iter().map(Vec::len).sum::<usize>() >= 20
+        }),
+        found_at_random(words(), |words| {
+            words.iter().any(|word| word.len() >= 10 && word[0] > 3)
+        }),
+        found_at_random(lists(small()), |items| {
+            items.len() >= 3 && items[0] == items[2] && items[0] > 3
+        }),
+        found_at_random(lists(small()), |items| {
+            items.windows(2).any(|pair| pair[0] > pair[1] + 100)
+        }),
+        found_at_random(lists(small()), |items| {
+            items.iter().sum::<u32>() >= 2500 && items.len() >= 2
+        }),
+        found_at_random(maps(byte(), small()), |map| {
+            map.values().sum::<u32>() >= 1500
+        }),
+        found_at_random(lists(optionals(small())), |items| {
+            items.iter().flatten().count() >= 3
+        }),
+        found_at_random(
+            lists(one_of((small(), small().map(|n| n + 2000)))),
+            |items| items.iter().filter(|&&n| n >= 2000).count() >= 2,
+        ),
+        found_at_random(lists(small().filter(|n| n % 3 == 0)), |items| {
+            items.iter().sum::<u32>() >= 1000
+        }),
+        found_at_random(
+            (integers::<u64>(), integers::<u64>(), integers::<u64>()).into_domain(),
+            |&(a, b, c)| a.wrapping_add(b).wrapping_add(c) % 7 == 3 && a > b,
+        ),
+    ]
+}
+
+/// Yet more shrinks from inputs found at random: negative, edged, wide and eight-choice elements.
+fn more_found_scenarios() -> Vec<Scenario> {
+    let byte = integers::<u8>;
+    vec![
+        found_at_random(lists(integers::<i64>()), |items| {
+            items.iter().any(|&n| n < -1000) && items.len() >= 2
+        }),
+        found_at_random(
+            lists(
+                integers::<i32>()
+                    .at_least(0)
+                    .at_most(3000)
+                    .edges([1900, 2000, 2100]),
+            ),
+            |years| years.iter().filter(|&&year| year % 100 == 0).count() >= 2,
+        ),
+        found_at_random(lists(integers::<u128>()), |items| {
+            items.iter().any(|&n| n > 1 << 70)
+        }),
+        // Each element a flag and seven choices: eight, as long as a run goes.
+        found_at_random(
+            lists((byte(), byte(), byte(), byte(), byte(), (byte(), byte())).into_domain()),
+            |rows| rows.len() >= 2 && rows[1].0 > 9,
+        ),
+    ]
+}
+
+#[test]
+fn shrinks_from_inputs_found_at_random_follow_their_traces() {
+    let summaries: Vec<_> = found_scenarios()
+        .iter()
+        .chain(more_found_scenarios().iter())
+        .map(|scenario| scenario(BUDGET).summary())
+        .collect();
+    held(&summaries, FOUND);
+}
+
+#[test]
+fn a_round_after_stepping_down_goes_on_from_where_it_stepped() {
+    // 300 and 296 fail while the second is 5 or more, 292 whatever it is: stepping down finds 296,
+    // then 292, and only then can the next round delete the second.
+    let fails = |values: &[u64]| match values {
+        [300 | 296, second] => *second >= 5,
+        [292, _] | [292] => true,
+        _ => false,
+    };
+    let shrunk = shrunk_bare(Typed::bare(under(1000, &[300, 9])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [292]);
+}
+
+/// The trace of `start` shrunk as it was written, failing where `fails` says of its values.
+fn traced_bare(start: Typed, fails: &dyn Fn(&[u64]) -> bool) -> (usize, u32, String, u64) {
+    let mut candidates = Vec::new();
+    let mut test = |candidate: &[Choice]| {
+        candidates.push(values(candidate));
+        fails(&values(candidate)).then(|| Typed::bare(candidate.to_vec()))
+    };
+    let shrunk = shrink(start, &mut test, BUDGET);
+    Trace { candidates, shrunk }.summary()
+}
+
+/// A flag, then two values of 400 under `bound`.
+fn flag_and_two(bound: u64) -> Vec<Choice> {
+    [under(1, &[1]), under(bound, &[400, 400])].concat()
+}
+
+/// Whether a flag and two values sum to 800, or one value is 800 alone: so the first item is gathered
+/// into the second and deleted, and nothing else gets there.
+fn gathered(values: &[u64]) -> bool {
+    match values {
+        [1, first, second] => first + second >= 800,
+        [alone] => *alone >= 800,
+        _ => false,
+    }
+}
+
+/// `count` items of `value`, each its flag and its value up to 1,000, then the flag that ends them.
+fn even_items(value: u64, count: usize) -> Vec<Choice> {
+    let item = [under(1, &[1]), under(1000, &[value])].concat();
+    let mut items: Vec<Choice> = item.iter().cycle().take(2 * count).cloned().collect();
+    items.extend(under(1, &[0]));
+    items
+}
+
+/// A span of `length` choices from 0, labelled `label`, over `choices`.
+fn spanned_over(label: Label, length: usize, choices: Vec<Choice>) -> Typed {
+    let mut recorder = Recorder::default();
+    let span = recorder.open(label, 0);
+    recorder.close(span, length);
+    Typed {
+        spans: recorder.spans(choices.len()),
+        ..Typed::bare(choices)
+    }
+}
+
+/// Shrinks of choices written by hand, between them reaching each pass, and what they come to.
+fn hand_written_summaries() -> Vec<(usize, u32, String, u64)> {
+    let ten_flags = [under(1, &[1; 10]), under(9, &[9])].concat();
+    let ten_equal = |values: &[u64]| values.len() == 10 && values.iter().all(|&v| v == values[0]);
+    let sums = |values: &[u64]| {
+        values.chunks(2).all(|item| item[0] == 1 || item.len() == 1)
+            && values.iter().skip(1).step_by(2).sum::<u64>() >= 3000
+    };
+    let items = [
+        under(1, &[1]),
+        under(1000, &[700]),
+        under(1, &[1]),
+        under(1000, &[900]),
+    ]
+    .concat()
+    .into_iter()
+    .cycle()
+    .take(16)
+    .chain(under(1, &[0]))
+    .collect::<Vec<_>>();
+    vec![
+        traced_bare(spanned_over(Label::Element, 10, ten_flags), &|values| {
+            matches!(values.len(), 1 | 11) && values[values.len() - 1] >= 5
+        }),
+        traced_bare(
+            spanned_over(Label::Record, 10, under(9, &[3; 10])),
+            &ten_equal,
+        ),
+        traced_bare(Typed::bare(under(9, &[3; 10])), &ten_equal),
+        traced_bare(Typed::bare(items), &sums),
+        traced_bare(
+            Typed::bare(under(1000, &[300, 9])),
+            &|values| match values {
+                [300 | 296, second] => *second >= 5,
+                [292, _] | [292] => true,
+                _ => false,
+            },
+        ),
+        traced_bare(Typed::bare(under(1000, &[1000])), &|values| {
+            values.len() == 1 && matches!(values[0], 62 | 1000)
+        }),
+        traced_bare(Typed::bare(under(u64::MAX, &[1, 0])), &|values| {
+            values == [1, 0] || values == [0, u64::MAX - 2]
+        }),
+        traced_bare(Typed::bare(under(u64::MAX, &[0, 0, 9])), &|values| {
+            values.len() == 3 && values[2] >= 4
+        }),
+        traced_bare(
+            spanned_over(
+                Label::Element,
+                10,
+                [under(1, &[1; 10]), under(9, &[5])].concat(),
+            ),
+            &|values| matches!(values.len(), 1 | 11) && values[values.len() - 1] >= 5,
+        ),
+    ]
+}
+
+/// More shrinks of choices written by hand: where one pass alone makes progress in a round.
+fn more_hand_written_summaries() -> Vec<(usize, u32, String, u64)> {
+    let sums = |values: &[u64]| {
+        values.chunks(2).all(|item| item[0] == 1 || item.len() == 1)
+            && values.iter().skip(1).step_by(2).sum::<u64>() >= 3000
+    };
+    vec![
+        traced_bare(Typed::bare(under(9, &[3, 3])), &|values| {
+            values.len() == 2 && values[0] == values[1]
+        }),
+        traced_bare(Typed::bare(even_items(600, 5)), &sums),
+        traced_bare(Typed::bare(under(u64::MAX, &[1; 9])), &|values| {
+            values.len() == 9 && values.iter().all(|&v| v == values[0])
+        }),
+        traced_bare(Typed::bare(under(u64::MAX, &[0, 0])), &|values| {
+            values.len() == 2
+        }),
+        traced_bare(Typed::bare(flag_and_two(1000)), &gathered),
+        traced_bare(Typed::bare(flag_and_two(i64::MAX as u64)), &gathered),
+        traced_bare(
+            Typed::bare([under(0, &[0]), under(1000, &[400, 400])].concat()),
+            &|values| values.len() == 3 && values[1] + values[2] >= 800,
+        ),
+        traced_bare(Typed::bare(under(9, &[4, 4])), &|values| {
+            values.len() == 2 && values[0] == values[1] && values[0] >= 1
+        }),
+        traced_bare(Typed::bare(under(9, &[5, 3, 5, 3])), &|values| {
+            values.len() == 4
+                && values[0] == values[2]
+                && values[0] >= 2
+                && values[1] + values[3] >= 1
+        }),
+    ]
+}
+
+#[test]
+fn shrinks_of_choices_written_by_hand_follow_their_traces() {
+    let mut summaries = hand_written_summaries();
+    summaries.extend(more_hand_written_summaries());
+    held(&summaries, HAND_WRITTEN);
+}
+
+/// A test whose input, once its second choice is lowered, draws only its first, as a domain that
+/// draws differently on replay might: so the shrinker must look again before it reads a place.
+fn truncating(fails_at: &'static [u64]) -> impl FnMut(&[Choice]) -> Option<Typed> {
+    move |candidate: &[Choice]| match values(candidate)[..] {
+        [5, 9] => Some(Typed::bare(candidate.to_vec())),
+        [5, second] if fails_at.contains(&second) => Some(Typed::bare(candidate[..1].to_vec())),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_place_a_shorter_input_no_longer_has_is_never_read() {
+    // Found by halving (4), halving again (1) and stepping down (5).
+    for fails_at in [&[4][..], &[1], &[5]] {
+        let mut test = truncating(fails_at);
+        let shrunk = shrink(Typed::bare(under(9, &[5, 9])), &mut test, BUDGET);
+        assert_eq!(values(&shrunk.choices.choices), [5], "{fails_at:?}");
+    }
+}
+
+#[test]
+fn a_pair_a_shorter_input_no_longer_has_is_never_lowered() {
+    let runs = Cell::new(0);
+    let mut test = |candidate: &[Choice]| {
+        runs.set(runs.get() + 1);
+        match values(candidate)[..] {
+            [5, 1, 5] => Some(Typed::bare(candidate.to_vec())),
+            [2, 1, 2] => Some(Typed::bare(candidate[..2].to_vec())),
+            _ => None,
+        }
+    };
+    let shrunk = shrink(Typed::bare(under(9, &[5, 1, 5])), &mut test, BUDGET);
+    assert_eq!(values(&shrunk.choices.choices), [2, 1]);
+    assert_eq!(runs.get(), 42);
+}
+
+/// `summaries` held against `expected`, each a trace's runs, steps, the choices it found and its
+/// hash.
+fn held(summaries: &[(usize, u32, String, u64)], expected: &[(usize, u32, &str, u64)]) {
+    let expected: Vec<(usize, u32, String, u64)> = expected
+        .iter()
+        .map(|&(runs, steps, choices, hash)| (runs, steps, choices.to_string(), hash))
+        .collect();
+    assert_eq!(summaries, expected);
+}
+
+/// What the shrinks from inputs found at random come to.
+const FOUND: &[(usize, u32, &str, u64)] = &[
+    (
+        166,
+        19,
+        "1/1 1/255 0/255 1/1 1/255 0/255 0/1",
+        17933386210402566134,
+    ),
+    (
+        225,
+        9,
+        "1/1 133/255 0/255 1/1 168/255 0/255 0/1",
+        18354991115040851950,
+    ),
+    (
+        1919,
+        55,
+        "1/1 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 0/1 0/1",
+        10136493158756913970,
+    ),
+    (
+        1056,
+        34,
+        "1/1 1/1 4/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 1/1 0/25 0/1 0/1",
+        3738581729203243034,
+    ),
+    (
+        221,
+        11,
+        "1/1 4/1000 1/1 0/1000 1/1 4/1000 0/1",
+        16022785462787221147,
+    ),
+    (112, 6, "1/1 101/1000 1/1 0/1000 0/1", 708509551613869809),
+    (
+        474,
+        12,
+        "1/1 551/1000 1/1 949/1000 1/1 1000/1000 0/1",
+        15732026934146966340,
+    ),
+    (
+        496,
+        26,
+        "1/1 0/255 500/1000 1/1 1/255 1000/1000 0/1",
+        11540138971677447489,
+    ),
+    (
+        283,
+        4,
+        "1/1 1/1 0/1000 1/1 1/1 0/1000 1/1 1/1 0/1000 0/1",
+        18202489874727269168,
+    ),
+    (
+        156,
+        4,
+        "1/1 1/1 0/1000 1/1 1/1 0/1000 0/1",
+        2698816445258740604,
+    ),
+    (440, 14, "1/1 135/1000 1/1 867/1000 0/1", 833059873982486163),
+    (
+        2000,
+        244,
+        "4/18446744073709551615 0/18446744073709551615 16140901064495856011/18446744073709551615",
+        8922454761753124170,
+    ),
+    (
+        869,
+        313,
+        "1/1 0/18446744073709551615 1/1 2002/18446744073709551615 0/1",
+        12866461473237129147,
+    ),
+    (
+        139,
+        7,
+        "1/1 0/7 0/3000 1/1 0/7 0/3000 0/1",
+        6690805304541590598,
+    ),
+    (
+        348,
+        94,
+        "1/1 64/18446744073709551615 1/18446744073709551615 0/1",
+        11471703938196171091,
+    ),
+    (
+        412,
+        10,
+        "1/1 0/255 0/255 0/255 0/255 0/255 0/255 0/255 1/1 10/255 0/255 0/255 0/255 0/255 0/255 0/255 0/1",
+        6613344559113426515,
+    ),
+];
+/// What the shrinks of choices written by hand come to.
+const HAND_WRITTEN: &[(usize, u32, &str, u64)] = &[
+    (81, 3, "5/9", 11891606117493170592),
+    (
+        158,
+        1,
+        "0/9 0/9 0/9 0/9 0/9 0/9 0/9 0/9 0/9 0/9",
+        14972839460459184362,
+    ),
+    (
+        309,
+        0,
+        "3/9 3/9 3/9 3/9 3/9 3/9 3/9 3/9 3/9 3/9",
+        10870231427968273391,
+    ),
+    (
+        351,
+        7,
+        "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000",
+        15066036852524945847,
+    ),
+    (150, 9, "292/1000", 11156927397807939624),
+    (50, 1, "62/1000", 16984918850953790141),
+    (
+        298,
+        1,
+        "0/18446744073709551615 18446744073709551613/18446744073709551615",
+        2210400080154638459,
+    ),
+    (
+        47,
+        1,
+        "0/18446744073709551615 0/18446744073709551615 4/18446744073709551615",
+        14339998174140103944,
+    ),
+    (81, 1, "5/9", 10475155950234440206),
+    (7, 1, "0/9 0/9", 14537319469055055511),
+    (
+        507,
+        3,
+        "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000",
+        16384732989393705774,
+    ),
+    (
+        187,
+        1,
+        "0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615 0/18446744073709551615",
+        15363291166729407361,
+    ),
+    (
+        3,
+        0,
+        "0/18446744073709551615 0/18446744073709551615",
+        15314667036457115913,
+    ),
+    (90, 1, "800/1000", 1075395562596871590),
+    (90, 1, "800/9223372036854775807", 1075395562596871590),
+    (73, 0, "0/0 400/1000 400/1000", 1113793948353498289),
+    (30, 2, "1/9 1/9", 1308979332273788660),
+    (76, 3, "2/9 0/9 2/9 1/9", 17446098403546220289),
+];

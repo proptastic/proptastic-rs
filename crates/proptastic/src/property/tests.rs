@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::panic::{self, AssertUnwindSafe};
 use std::thread;
 
@@ -140,7 +140,9 @@ fn the_stream_mixes_the_seed_and_the_name() {
 #[test]
 fn a_failure_says_its_message_then_the_property_tries_and_seed() {
     let mut calls = 0;
-    let ended = for_all(Numbers).seed(0x5eed).run(settings(&[]), |_| {
+    // Not shrunk, so the message is the third call's.
+    let unshrunk = settings(&[("PROPTASTIC_SHRINK", "false")]);
+    let ended = for_all(Numbers).seed(0x5eed).run(unshrunk, |_| {
         calls += 1;
         assert!(calls < 3, "call {calls}");
     });
@@ -319,15 +321,26 @@ fn a_property_given_up_on_rounds_its_share() {
         &settings(&[]).unwrap(),
         String::new(),
     );
+    let assumed = |count| BTreeMap::from([("assume", count)]);
     assert!(
-        run.gave_up(31, 3)
+        run.gave_up(&assumed(31), 3)
             .contains("rejected 91% of them (31), so only 3 were")
     );
     assert!(
-        run.gave_up(1, 1)
+        run.gave_up(&assumed(1), 1)
             .contains("after 2 tries: assume rejected 50% of them (1)")
     );
-    assert!(run.gave_up(2, 1).contains("rejected 67% of them (2)"));
+    assert!(
+        run.gave_up(&assumed(2), 1)
+            .contains("rejected 67% of them (2)")
+    );
+    let both = BTreeMap::from([("a filter", 6), ("assume", 3)]);
+    assert!(
+        run.gave_up(&both, 1)
+            .contains("gave up after 10 tries: a filter rejected 60% of them (6), so only 1 was")
+    );
+    let tied = BTreeMap::from([("a filter", 3), ("assume", 3)]);
+    assert!(run.gave_up(&tied, 0).contains("a filter rejected 50%"));
 }
 
 #[test]

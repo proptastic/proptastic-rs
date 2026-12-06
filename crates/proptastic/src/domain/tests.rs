@@ -84,6 +84,14 @@ fn a_weight_reaches_through_a_reference_and_a_box() {
 }
 
 #[test]
+fn a_reference_or_a_box_says_its_domain_s_plain_choices() {
+    let digits = crate::integers::<u8>().at_most(9);
+    assert_eq!(Domain::plain_choices(&&digits, &4), Some(vec![4]));
+    let boxed: Box<dyn Domain<u8>> = Box::new(digits);
+    assert_eq!(boxed.plain_choices(&4), Some(vec![4]));
+}
+
+#[test]
 fn a_tuple_of_domains_is_several_draws_through_a_reference_and_a_box() {
     let pair = (Digit, Digit).into_domain();
     assert!(pair.several());

@@ -277,7 +277,7 @@ fn a_failure_while_drawing_more_for_a_share_fails_the_property() {
         .run(settings(&dir, &[]), |_| {
             tries.set(tries.get() + 1);
             require(10, tries.get() % 11 == 0, "one in eleven");
-            assert!(tries.get() != 150, "try 150");
+            assert!(tries.get() < 150, "try 150");
         });
     let failure = ended.unwrap_err();
     assert!(failure.starts_with("try 150\n\n"), "{failure}");

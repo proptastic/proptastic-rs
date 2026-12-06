@@ -201,6 +201,10 @@ impl<T: Integer> Domain<T> for Integers<T> {
     fn draw(&self, source: &mut Source) -> T {
         T::from_key(self.whole.draw(source))
     }
+
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        self.whole.choices_of(value.key())
+    }
 }
 
 /// A number in `[min, max]`, drawn as `integers::<T>()` draws one, for a domain that draws whole

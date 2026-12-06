@@ -41,6 +41,40 @@ impl Whole {
         self.at(source.wide(self.span, self.near_end(), NEAR_END))
     }
 
+    /// The choices that draw the number keyed `key`, as [`draw`](Self::draw) records them: its
+    /// index, in two 64-bit choices, the most significant first, when the span needs them; none
+    /// for a key outside the range.
+    pub(crate) fn choices_of(&self, key: u128) -> Option<Vec<u64>> {
+        let index = self.index_of(key)?;
+        Some(if self.span >> 64 == 0 {
+            vec![index as u64]
+        } else {
+            vec![(index >> 64) as u64, index as u64]
+        })
+    }
+
+    /// The index of the key `key`, the inverse of [`at`](Self::at); none outside the range.
+    fn index_of(&self, key: u128) -> Option<u128> {
+        let (out, above) = if key >= self.origin {
+            (key - self.origin, true)
+        } else {
+            (self.origin - key, false)
+        };
+        let index = if out <= self.near {
+            if above {
+                (2 * out).saturating_sub(1)
+            } else {
+                2 * out
+            }
+        } else if above == self.upper {
+            // The pairs, then the rest out: at most the far end's distance from the near end.
+            self.near + out
+        } else {
+            return None;
+        };
+        (index <= self.span).then_some(index)
+    }
+
     /// The near end's index, where it isn't the origin: the last of the pairs either side of it.
     fn near_end(&self) -> Option<u128> {
         if self.near == 0 {
@@ -132,6 +166,35 @@ mod tests {
         assert_eq!(Whole::new(110, 113, 100).near_end(), None);
         assert_eq!(Whole::new(80, 83, 100).near_end(), None);
         assert_eq!(Whole::new(100, 100, 100).near_end(), None);
+    }
+
+    #[test]
+    fn each_key_s_choices_draw_it_and_a_key_outside_has_none() {
+        for whole in [small(), Whole::new(98, 106, 100), Whole::new(110, 113, 100)] {
+            for index in 0..=whole.span {
+                let key = whole.at(index);
+                assert_eq!(whole.choices_of(key), Some(vec![index as u64]), "{key}");
+            }
+        }
+        assert_eq!(small().choices_of(94), None);
+        assert_eq!(small().choices_of(104), None);
+        assert_eq!(Whole::new(98, 106, 100).choices_of(97), None);
+        assert_eq!(Whole::new(98, 106, 100).choices_of(107), None);
+        assert_eq!(Whole::new(110, 113, 100).choices_of(109), None);
+        assert_eq!(Whole::new(80, 83, 100).choices_of(84), None);
+        assert_eq!(Whole::new(80, 83, 100).choices_of(u128::MAX), None);
+        assert_eq!(Whole::new(80, 83, 100).choices_of(80), Some(vec![3]));
+    }
+
+    #[test]
+    fn a_wide_key_s_choices_are_two_the_most_significant_first() {
+        let all = Whole::new(0, u128::MAX, 1 << 127);
+        let key = (1 << 127) + (1 << 64);
+        let choices = all.choices_of(key).unwrap();
+        assert_eq!(choices, [1, u64::MAX]);
+        let index = (u128::from(choices[0]) << 64) + u128::from(choices[1]);
+        assert_eq!(all.at(index), key);
+        assert_eq!(all.choices_of(0), Some(vec![u64::MAX, u64::MAX]));
     }
 
     #[test]

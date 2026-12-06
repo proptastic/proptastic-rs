@@ -44,3 +44,99 @@ ignores:
     code: 'if bits & mask <= bound {'
     reason: 'Differs only when the masked bits equal the bound exactly, one draw in 2^128 at most: it redraws one more pattern, and every other value stays as likely.'
     kind: equivalent
+  - id: m2959dbea
+    at: 'domains::whole::Whole::index_of, line 58'
+    change: '`>=` becomes `>`'
+    code: 'let (out, above) = if key >= self.origin {'
+    reason: 'Differs only when the key is the origin''s: then out is 0 and both branches give index 0.'
+    kind: equivalent
+  - id: m8ce27635
+    at: 'shrink::Shrinker<''_, ''_>::run, line 91'
+    change: '`self.spent()` is always false'
+    code: 'while progress && !self.spent() {'
+    reason: 'Every pass checks the budget before each run and makes no progress once it''s spent, so the loop ends in the same round without the check.'
+    kind: equivalent
+  - id: m3b1cc193
+    at: 'shrink::Shrinker<''_, ''_>::try_values, line 153'
+    change: 'returns `true` instead'
+    code: 'return false;'
+    reason: 'A place is past the input only after a candidate in the same pass shortened it, so the pass has made progress already; a spurious true here only narrows a binary search or a step that then runs nothing, as every later try at that place is refused the same way.'
+    kind: equivalent
+  - id: mb1174bb0
+    at: 'shrink::gather::Shrinker<''_, ''_>::gather_each, line 30'
+    change: '`saturating_sub` becomes `saturating_add`'
+    code: 'let mut from = self.len().saturating_sub(1);'
+    reason: 'Starting from the length plus one only adds two passes of the loop that the from < len check skips.'
+    kind: equivalent
+  - id: m7197065b
+    at: 'shrink::gather::Shrinker<''_, ''_>::spread, line 77'
+    change: '`>` becomes `>=`'
+    code: 'if left > 0 && !item.holds(at) && choice.bound == bound {'
+    reason: 'left is unsigned: left >= 0 always holds, and with left 0 the move is 0, so the choice is unchanged.'
+    kind: equivalent
+  - id: m64d3d429
+    at: 'shrink::gather::Shrinker<''_, ''_>::spread, line 77'
+    change: '`left > 0` is always true'
+    code: 'if left > 0 && !item.holds(at) && choice.bound == bound {'
+    reason: 'With left 0 the move is min(0, room) = 0, so the choice is unchanged; the check only saves work.'
+    kind: equivalent
+  - id: md0d0ce92
+    at: 'shrink::lower::Shrinker<''_, ''_>::lower_each, line 17'
+    change: '`value != 0` is always false'
+    code: 'progress |= value != 0;'
+    reason: 'zero_spans tried this same candidate earlier in the round; it can fail now only if the input changed since, which was itself progress in this round, so the round''s progress is the same.'
+    kind: equivalent
+  - id: m85af3c61
+    at: 'shrink::lower::Shrinker<''_, ''_>::shift_down, line 50'
+    change: '`self.spent()` is always false'
+    code: 'while at < self.len() && !self.spent() {'
+    reason: 'Every try in the loop checks the budget itself, so once it''s spent the find gives none and the loop breaks without a run.'
+    kind: equivalent
+  - id: m4c8c79c4
+    at: 'shrink::lower::Shrinker<''_, ''_>::step_down, line 89'
+    change: '`self.spent()` is always false'
+    code: 'while at < self.len() && !self.spent() {'
+    reason: 'Every try in the loop checks the budget itself, so once it''s spent the find gives none and the loop breaks without a run.'
+    kind: equivalent
+  - id: mac64eb6f
+    at: 'shrink::lower::Shrinker<''_, ''_>::step_each_down, line 76'
+    change: '`self.spent()` is always false'
+    code: 'while at < self.len() && !self.spent() {'
+    reason: 'step_down checks the budget before each run, so calling it for the rest of the places once it''s spent runs nothing.'
+    kind: equivalent
+  - id: m0c4d97ed
+    at: 'shrink::lower::Shrinker<''_, ''_>::step_each_down, line 76'
+    change: '`<` becomes `<=`'
+    code: 'while at < self.len() && !self.spent() {'
+    reason: 'At the length, step_down''s own at < len check returns at once, so the extra call runs nothing.'
+    kind: equivalent
+  - id: m7c4690ed
+    at: 'shrink::lower::Shrinker<''_, ''_>::lower_together, line 106'
+    change: '`self.spent()` is always false'
+    code: 'while first < self.len() && !self.spent() {'
+    reason: 'The inner loop checks the budget before each pair, so the outer check only saves empty iterations.'
+    kind: equivalent
+  - id: ma3781c11
+    at: 'shrink::lower::Shrinker<''_, ''_>::lower_together, line 106'
+    change: '`<` becomes `<=`'
+    code: 'while first < self.len() && !self.spent() {'
+    reason: 'At the length, the inner loop starts past it and runs nothing.'
+    kind: equivalent
+  - id: m0e6c176c
+    at: 'shrink::lower::Shrinker<''_, ''_>::swap_closer, line 134'
+    change: '`self.spent()` is always false'
+    code: 'while first < self.len() && !self.spent() {'
+    reason: 'The inner loop checks the budget before each pair, so the outer check only saves empty iterations.'
+    kind: equivalent
+  - id: m3738e4ab
+    at: 'shrink::lower::Shrinker<''_, ''_>::swap_closer, line 134'
+    change: '`<` becomes `<=`'
+    code: 'while first < self.len() && !self.spent() {'
+    reason: 'At the length, the inner loop starts past it and runs nothing.'
+    kind: equivalent
+  - id: m1b4e3902
+    at: 'shrink::wide::Shrinker<''_, ''_>::lower_wide_each, line 17'
+    change: '`self.bound(at) == u64::MAX` is always true'
+    code: 'if self.bound(at) == u64::MAX && self.bound(at + 1) == u64::MAX {'
+    reason: 'When this choice isn''t a full 64-bit one, the run counted from it is empty, and an empty run returns at once without a run; the next place starts the real run.'
+    kind: equivalent
