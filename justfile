@@ -82,10 +82,13 @@ audit:
     @cargo deny --version > /dev/null 2>&1 || { echo "audit: cargo-deny isn't installed: brew install cargo-deny, or cargo install --locked cargo-deny" >&2; exit 2; }
     cargo deny check
 
-# Writes the docs' outputs again: the command reference from the declarations, and run's captures
+# Writes the docs' outputs again: the command reference from the declarations, run's captures,
+# and the Rust snippets and captures proptastic's docs site pins (docs/rust.json), gathered last
 [group('contract')]
 docs-output:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run --test explain --test example --test corpus --test fuzz
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs -p sort
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
 # Checks the CLI and the library against proptastic's contract at its pin, and says what the
 # contract has yet to mark implemented for Rust
