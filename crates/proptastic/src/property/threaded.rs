@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 
 use super::Property;
+use crate::report::WIDTH_BY_DEFAULT;
 use crate::run::Example;
 use crate::settings::Settings;
 use crate::threads::{Part, Searched, SharedSteps, Threaded, Threads};
@@ -64,7 +65,10 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
 
     /// The steps on threads run under `settings`: what a pass claims, or what it failed with.
     pub(crate) fn played(self, settings: Result<Settings, String>) -> Result<String, String> {
-        let threads = self.domain.ready()?;
+        let width = settings
+            .as_ref()
+            .map_or(WIDTH_BY_DEFAULT, |settings| settings.width);
+        let threads = self.domain.ready()?.wide(width);
         let searched = RefCell::new(Searched::default());
         let random = self.ran(settings, |run| {
             threads.play(run, &mut searched.borrow_mut());

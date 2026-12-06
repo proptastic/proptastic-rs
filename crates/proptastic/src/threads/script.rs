@@ -3,10 +3,12 @@
 //! `Send`, and `Clone`, as a run is played on every schedule, each time from the same arguments.
 
 use std::any::{Any, type_name};
+use std::fmt::Debug;
 use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use super::recorded::{Answer, recording};
 use crate::attempt::{CheckResult, Failure, Outcome, caught};
 use crate::source_form::quoted;
 use crate::spans::Label;
@@ -60,6 +62,7 @@ pub fn shared_steps<S: Send + Sync + 'static>(start: impl Fn() -> S + 'static) -
         start: Rc::new(start),
         kinds: Vec::new(),
         invariants: Vec::new(),
+        compared: None,
     }
 }
 
@@ -69,6 +72,26 @@ pub struct SharedSteps<S> {
     pub(super) start: Rc<dyn Fn() -> S>,
     pub(super) kinds: Vec<Kind<S>>,
     pub(super) invariants: Vec<Invariant<S>>,
+    /// How final states are compared and shown, when the steps opt in with `.compared()`.
+    pub(super) compared: Option<Compared<S>>,
+}
+
+/// Whether two states are equal.
+type Equal<S> = dyn Fn(&S, &S) -> bool;
+
+/// How states are compared, by `PartialEq`, and shown, by `Debug` (the `stateEquality` binding).
+pub(super) struct Compared<S> {
+    pub equal: Rc<Equal<S>>,
+    pub text: Rc<dyn Fn(&S) -> String>,
+}
+
+impl<S> Clone for Compared<S> {
+    fn clone(&self) -> Self {
+        Self {
+            equal: Rc::clone(&self.equal),
+            text: Rc::clone(&self.text),
+        }
+    }
 }
 
 impl<S> Clone for SharedSteps<S> {
@@ -77,6 +100,7 @@ impl<S> Clone for SharedSteps<S> {
             start: Rc::clone(&self.start),
             kinds: self.kinds.clone(),
             invariants: self.invariants.clone(),
+            compared: self.compared.clone(),
         }
     }
 }
@@ -143,10 +167,12 @@ type Body<S> = Box<dyn FnOnce(&S) -> Option<String> + Send>;
 /// A step ready to take on a thread, its precondition with it: how it went.
 pub(crate) type Job<S> = Box<dyn FnOnce(&S) -> Took + Send>;
 
-/// How taking a step went.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How taking a step went: how the steps one at a time must end too.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Took {
     Done,
+    /// Done, having recorded what it saw with [`record`](crate::record).
+    Answer(Answer),
     /// Skipped: its precondition didn't hold, or it called `assume`.
     Skipped,
     /// It returned an `Err`, said by its `Debug`: on threads, an ending like any other, which the
@@ -157,11 +183,12 @@ pub(crate) enum Took {
 }
 
 impl Took {
-    /// How it ended, as an interleaving shows it under the step: `skipped`, `threw TooLittle`;
-    /// nothing when it was just done.
+    /// How it ended, as an interleaving shows it under the step: `true`, `skipped`, `threw
+    /// TooLittle`; nothing when it was just done.
     pub(crate) fn shown(&self) -> Option<String> {
         match self {
             Self::Done | Self::Failed(_) => None,
+            Self::Answer(answer) => Some(answer.shown().to_string()),
             Self::Skipped => Some("skipped".to_string()),
             Self::Threw(error) => Some(format!("threw {error}")),
         }
@@ -264,6 +291,20 @@ impl<S: Send + Sync + 'static> SharedSteps<S> {
     }
 }
 
+impl<S: PartialEq + Debug + Send + Sync + 'static> SharedSteps<S> {
+    /// The state the threads leave must equal, by its `PartialEq`, the state some order of the
+    /// steps, one at a time, leaves, so a lost update is found even in steps that record nothing;
+    /// a failure shows both by their `Debug`. Generic code can't ask whether a state is `PartialEq`,
+    /// so the steps opt in (the `stateEquality` binding).
+    pub fn compared(mut self) -> Self {
+        self.compared = Some(Compared {
+            equal: Rc::new(|one: &S, other: &S| one == other),
+            text: Rc::new(|state: &S| format!("{state:?}")),
+        });
+        self
+    }
+}
+
 impl<S: 'static> SharedSteps<S> {
     /// The step taken from `source`: its pick, then its arguments.
     pub(super) fn drawn(&self, source: &mut Source) -> Drawn<S> {
@@ -271,19 +312,21 @@ impl<S: 'static> SharedSteps<S> {
         (self.kinds[pick as usize].draw)(source)
     }
 
-    /// `drawn`, ready to take: its arguments cloned, and its precondition checked first. A panic is
-    /// the step's own failure, unless it's an `assume`, which skips it.
+    /// `drawn`, ready to take: its arguments cloned, its precondition checked first, and a slot open
+    /// for what it records. A panic is the step's own failure, unless it's an `assume`, which skips
+    /// it.
     pub(crate) fn job(&self, drawn: &Drawn<S>) -> Job<S> {
         let when = self.kinds[drawn.kind].when.clone();
         let body = (drawn.body)();
         Box::new(move |state: &S| {
             let taken = caught(|| {
                 let allowed = when.as_ref().is_none_or(|when| when(state));
-                allowed.then(|| body(state))
+                allowed.then(|| recording(|| body(state)))
             });
             match taken {
-                Ok(Some(None)) => Took::Done,
-                Ok(Some(Some(error))) => Took::Threw(error),
+                Ok(Some((Some(error), _))) => Took::Threw(error),
+                Ok(Some((None, Some(answer)))) => Took::Answer(answer),
+                Ok(Some((None, None))) => Took::Done,
                 Err(Outcome::Failed(failure)) => Took::Failed(failure),
                 Ok(None) | Err(_) => Took::Skipped,
             }

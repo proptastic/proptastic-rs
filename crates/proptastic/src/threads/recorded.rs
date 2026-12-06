@@ -1,0 +1,160 @@
+//! [`record`]: what a step on threads saw, which the steps one at a time must give too, in some
+//! order (decision 39). A step records into a slot open on its thread while it runs; outside a step
+//! on threads, or one at a time while a run is checked, nothing hears it.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::fmt::{self, Debug};
+
+use crate::SourceForm;
+
+thread_local! {
+    /// What the step running on this thread recorded, while one runs: none until it records.
+    static SLOT: RefCell<Option<Option<Answer>>> = const { RefCell::new(None) };
+}
+
+/// Says what the step running on this thread saw, `record(account.withdraw(60))`: on threads, some
+/// order of the steps, taken one at a time, must give every step what it recorded, or the run
+/// fails, `no order of the threads' steps, one at a time, gives what they saw`. The last a step
+/// records is what it saw. Anywhere else it does nothing.
+///
+/// ```
+/// use proptastic::record;
+///
+/// // Outside a step on threads, nothing hears it.
+/// record(true);
+/// ```
+pub fn record<T: SourceForm + PartialEq + Send + 'static>(value: T) {
+    SLOT.with(|slot| {
+        if let Some(given) = slot.borrow_mut().as_mut() {
+            *given = Some(Answer::of(value));
+        }
+    });
+}
+
+/// Runs `step` with a slot open for what it records: what it returned, and what it recorded.
+pub(crate) fn recording<T>(step: impl FnOnce() -> T) -> (T, Option<Answer>) {
+    let outer = SLOT.with(|slot| slot.replace(Some(None)));
+    let closed = Closed(Some(outer));
+    let returned = step();
+    (returned, closed.answer())
+}
+
+/// Puts back the slot that was open before a step's, however the step ended.
+struct Closed(Option<Option<Option<Answer>>>);
+
+impl Closed {
+    /// What the step recorded, its slot closed.
+    fn answer(mut self) -> Option<Answer> {
+        let outer = self.0.take().unwrap_or_default();
+        SLOT.with(|slot| slot.replace(outer)).flatten()
+    }
+}
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        if let Some(outer) = self.0.take() {
+            SLOT.with(|slot| slot.replace(outer));
+        }
+    }
+}
+
+/// A value a step recorded: compared with another by its type's `PartialEq`, and shown as its
+/// source form shows it, `true`, `"alice"`.
+pub(crate) struct Answer {
+    value: Box<dyn Same>,
+    shown: String,
+}
+
+impl Answer {
+    fn of<T: SourceForm + PartialEq + Send + 'static>(value: T) -> Self {
+        let shown = value.shown().flat();
+        Self {
+            value: Box::new(value),
+            shown,
+        }
+    }
+
+    /// `true`: the value as a failure shows it.
+    pub(crate) fn shown(&self) -> &str {
+        &self.shown
+    }
+}
+
+impl PartialEq for Answer {
+    fn eq(&self, other: &Self) -> bool {
+        self.value.same(other.value.any())
+    }
+}
+
+impl Eq for Answer {}
+
+impl Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.shown)
+    }
+}
+
+/// A value that can say whether another, of any type, equals it.
+trait Same: Send {
+    fn same(&self, other: &dyn Any) -> bool;
+    fn any(&self) -> &dyn Any;
+}
+
+impl<T: PartialEq + Send + 'static> Same for T {
+    fn same(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<T>() == Some(self)
+    }
+
+    fn any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_hears_the_last_it_recorded_and_nothing_else_does() {
+        record(1_i64);
+        let ((), answer) = recording(|| {
+            record(1_i64);
+            record(2_i64);
+        });
+        let answer = answer.unwrap();
+        assert_eq!(answer.shown(), "2");
+        assert_eq!(format!("{answer:?}"), "2");
+        let ((), none) = recording(|| ());
+        assert!(none.is_none());
+        assert!(SLOT.with(|slot| slot.borrow().is_none()));
+    }
+
+    #[test]
+    fn answers_are_equal_by_their_type_s_equality() {
+        let answer = |value: &dyn Fn()| recording(value).1.unwrap();
+        assert_eq!(answer(&|| record(true)), answer(&|| record(true)));
+        assert_ne!(answer(&|| record(true)), answer(&|| record(false)));
+        assert_ne!(answer(&|| record(1_i64)), answer(&|| record(1_i32)));
+        assert_eq!(answer(&|| record("al".to_string())).shown(), "\"al\"");
+    }
+
+    #[test]
+    fn a_step_that_panics_closes_its_slot() {
+        let unwound = std::panic::catch_unwind(|| {
+            recording(|| {
+                record(1_i64);
+                panic!("in the step");
+            })
+        });
+        assert!(unwound.is_err());
+        assert!(SLOT.with(|slot| slot.borrow().is_none()));
+        let (inner, outer) = recording(|| {
+            let ((), inner) = recording(|| record(1_i64));
+            record(2_i64);
+            inner
+        });
+        assert_eq!(inner.unwrap().shown(), "1");
+        assert_eq!(outer.unwrap().shown(), "2");
+    }
+}

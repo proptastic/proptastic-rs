@@ -18,21 +18,26 @@
 
 mod explorer;
 mod interleaving;
+mod linearizer;
+mod noorder;
 pub(crate) mod points;
 mod pool;
+mod recorded;
 mod schedule;
 mod script;
 mod searched;
 
+use std::collections::HashSet;
 use std::panic;
 
 pub(crate) use interleaving::Interleaving;
+pub use recorded::record;
 use schedule::{Ended, Scheduled, scheduled};
 pub use script::{SharedSteps, shared_steps};
 pub(crate) use searched::Searched;
 
 use crate::attempt::{Failure, Place, Traced};
-use crate::report::{Shown, Shows};
+use crate::report::{Shown, Shows, WIDTH_BY_DEFAULT};
 use crate::run::counted;
 use crate::shares;
 use crate::source_form::quoted;
@@ -40,6 +45,7 @@ use crate::spans::Label;
 use crate::steps::{Played, Step};
 use crate::{Domain, Source};
 use explorer::Explorer;
+use linearizer::Linearizer;
 use script::Drawn;
 use searched::Bound;
 
@@ -62,6 +68,8 @@ const MOST: usize = 8;
 pub struct Threads<S> {
     steps: SharedSteps<S>,
     count: usize,
+    /// How wide the lines saying why no order fits may be.
+    width: usize,
 }
 
 impl<S> Clone for Threads<S> {
@@ -69,6 +77,7 @@ impl<S> Clone for Threads<S> {
         Self {
             steps: self.steps.clone(),
             count: self.count,
+            width: self.width,
         }
     }
 }
@@ -128,7 +137,16 @@ impl<S: 'static> Threads<S> {
                 "proptastic: .threads(n) takes 1 to {MOST} threads: {count}"
             ));
         }
-        Ok(Self { steps, count })
+        Ok(Self {
+            steps,
+            count,
+            width: WIDTH_BY_DEFAULT,
+        })
+    }
+
+    /// These steps, saying why no order fits in lines no wider than `width`.
+    pub(crate) fn wide(self, width: usize) -> Self {
+        Self { width, ..self }
     }
 
     /// These steps, refused when there's no step to take.
@@ -176,12 +194,13 @@ impl<S: Send + Sync + 'static> Threads<S> {
     /// through a bound has searched in full only the bound before it.
     pub(crate) fn play(&self, run: Threaded<S>, searched: &mut Searched) {
         let mut schedules = 0;
+        let mut checked = HashSet::new();
         let mut full = Bound {
             bound: None,
             schedules: 0,
         };
         for bound in 0..=BOUND {
-            match self.within(&run, bound, &mut schedules) {
+            match self.within(&run, bound, &mut schedules, &mut checked) {
                 Ok(within) => {
                     full = Bound {
                         bound: Some(bound),
@@ -201,9 +220,16 @@ impl<S: Send + Sync + 'static> Threads<S> {
         searched.add(full);
     }
 
-    /// Plays `run` on every schedule with up to `bound` preemptions, each counted in `schedules`:
-    /// how many there were, or, once the count passes the cap, how many ran.
-    fn within(&self, run: &Threaded<S>, bound: usize, schedules: &mut usize) -> Result<u64, u64> {
+    /// Plays `run` on every schedule with up to `bound` preemptions, each counted in `schedules`,
+    /// each history `checked` once: how many there were, or, once the count passes the cap, how
+    /// many ran.
+    fn within(
+        &self,
+        run: &Threaded<S>,
+        bound: usize,
+        schedules: &mut usize,
+        checked: &mut HashSet<String>,
+    ) -> Result<u64, u64> {
         let mut explorer = Explorer::new(bound);
         let mut within = 0;
         loop {
@@ -212,7 +238,7 @@ impl<S: Send + Sync + 'static> Threads<S> {
                 return Err(within);
             }
             let (result, back) = scheduled(&self.steps, run, explorer);
-            self.judge(run, result);
+            self.judge(run, result, checked);
             within += 1;
             explorer = back;
             if !explorer.next() {
@@ -221,25 +247,11 @@ impl<S: Send + Sync + 'static> Threads<S> {
         }
     }
 
-    /// Fails, with the interleaving, when the schedule ended before every thread was done, or left
-    /// the state breaking an invariant.
-    fn judge(&self, run: &Threaded<S>, result: Scheduled<S>) {
-        let shown = |line, key| Interleaving {
-            events: result.events.clone(),
-            first: result
-                .first
-                .iter()
-                .map(|&index| run.first[index].said.clone())
-                .collect(),
-            threads: run
-                .threads
-                .iter()
-                .map(|steps| steps.iter().map(|drawn| drawn.said.clone()).collect())
-                .collect(),
-            locks: result.locks,
-            line,
-            key,
-        };
+    /// Fails, with the interleaving, when the schedule ended before every thread was done, left
+    /// the state breaking an invariant, or gave answers no order of its steps, one at a time, gives;
+    /// a history already `checked` isn't searched again.
+    fn judge(&self, run: &Threaded<S>, result: Scheduled<S>, checked: &mut HashSet<String>) {
+        let shown = |line, key| interleaving(run, &result, line, key);
         if let Some(ended) = result.ended.clone() {
             let (failure, line, key) = self.ended(run, &result.first, ended);
             unwind(failure, shown(line, key));
@@ -258,11 +270,31 @@ impl<S: Send + Sync + 'static> Threads<S> {
                 at: Some(place(invariant.at)),
                 steps: None,
             };
-            unwind(
-                failure,
-                shown(None, Some(format!("invariant {}", invariant.name))),
-            );
+            let key = format!("invariant {}", invariant.name);
+            unwind(failure, shown(None, Some(key)));
         }
+        let state = &*result.state;
+        let mut linearizer = Linearizer::new(&self.steps, run, &result.first, &result.calls, state);
+        if checked.insert(linearizer.history()) {
+            if let Some((message, key)) = self.no_order(&mut linearizer) {
+                unwind(Failure::said(message), shown(None, Some(key)));
+            }
+        }
+    }
+
+    /// When no order of the steps, one at a time, gives what the threads saw: why, and the bug's
+    /// key, the invariant's when a step that ended as on its thread broke it one at a time, so
+    /// shrinking may take away the steps after it that hid it from the end state.
+    fn no_order(&self, linearizer: &mut Linearizer<'_, S>) -> Option<(String, String)> {
+        let closest = linearizer
+            .check()
+            .unwrap_or_else(|error| panic!("{error}"))?;
+        let key = match closest.invariant {
+            Some(invariant) => format!("invariant {}", self.steps.invariants[invariant].name),
+            None => "no order".to_string(),
+        };
+        let said = noorder::said(linearizer, closest.call, self.width);
+        Some((said.unwrap_or_else(|error| panic!("{error}")), key))
     }
 
     /// What a schedule that ended early fails with: its failure, the line naming the step whose
@@ -321,6 +353,7 @@ impl<S: Send + Sync + 'static> Threads<S> {
                 .collect();
             checks.push(format!("held {}", names.join(", ")));
         }
+        checks.push("each fits an order of its steps, one at a time".to_string());
         let claim = format!(
             "passed on {}, {} ({}) · {}",
             counted(self.count as u64, "thread", "threads"),
@@ -332,6 +365,32 @@ impl<S: Send + Sync + 'static> Threads<S> {
             Some(line) => format!("{claim}\n{line}"),
             None => claim,
         }
+    }
+}
+
+/// What `result`, a schedule of `run`, did, as a failure shows it, leading with `line` under its
+/// message and keyed on `key`.
+fn interleaving<S>(
+    run: &Threaded<S>,
+    result: &Scheduled<S>,
+    line: Option<String>,
+    key: Option<String>,
+) -> Interleaving {
+    Interleaving {
+        events: result.events.clone(),
+        first: result
+            .first
+            .iter()
+            .map(|&index| run.first[index].said.clone())
+            .collect(),
+        threads: run
+            .threads
+            .iter()
+            .map(|steps| steps.iter().map(|drawn| drawn.said.clone()).collect())
+            .collect(),
+        locks: result.locks,
+        line,
+        key,
     }
 }
 

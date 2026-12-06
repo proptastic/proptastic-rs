@@ -7,8 +7,8 @@ use super::schedule::stuck_after;
 use super::*;
 use crate::attempt::{Outcome, caught};
 use crate::settings::Settings;
-use crate::sync::{Mutex, lock};
-use crate::{Property, assume, elements, for_all, integers, step};
+use crate::sync::{Mutex, lock, lock_of};
+use crate::{Property, assume, elements, for_all, integers, record, step};
 
 /// An account shared by the threads that pay out of it, every read and write of its balance under
 /// its lock.
@@ -141,7 +141,12 @@ fn an_account_that_holds_its_lock_passes_saying_what_it_searched() {
     let (line, sure) = claim.split_once('\n').unwrap();
     let searched = line
         .strip_prefix("passed on 2 threads, 30 runs (every schedule with up to 2 preemptions: ")
-        .and_then(|rest| rest.strip_suffix(") · no deadlock · held \"never overdrawn\""));
+        .and_then(|rest| {
+            rest.strip_suffix(
+                ") · no deadlock · held \"never overdrawn\" · each fits an order of its steps, one \
+                 at a time",
+            )
+        });
     assert!(searched.is_some(), "{claim}");
     assert_eq!(
         sure,
@@ -156,7 +161,7 @@ fn a_pinned_pass_claims_no_more_than_its_example() {
     assert_eq!(
         claim,
         "passed on 2 threads, 1 run (every schedule with up to 2 preemptions: 6) · no deadlock · \
-         held \"never overdrawn\""
+         held \"never overdrawn\" · each fits an order of its steps, one at a time"
     );
     let bare = shared_steps(|| Account::new(100)).step(
         "withdraw",
@@ -168,7 +173,10 @@ fn a_pinned_pass_claims_no_more_than_its_example() {
     let claim = played(bare, 1, |chain| chain.tries(1)).unwrap();
     assert!(claim.starts_with("passed on 1 thread, 1 run ("), "{claim}");
     assert!(
-        claim.contains(") · no deadlock\n  how sure: 0 of 1 run failed, so under 95% of"),
+        claim.contains(
+            ") · no deadlock · each fits an order of its steps, one at a time\n  how sure: 0 of 1 \
+             run failed, so under 95% of"
+        ),
         "{claim}"
     );
 }
@@ -595,6 +603,155 @@ fn the_points_do_nothing_off_a_schedule() {
     assert!(!points::point("reads x"));
     points::acquire(u64::MAX, "\"x\"");
     points::release(u64::MAX, "\"x\"");
+}
+
+/// Withdrawals from an account of 100 that checks, then takes, each recording whether it paid.
+fn recorded_check_then_act() -> SharedSteps<Account> {
+    shared_steps(|| Account::new(100)).step("withdraw", amounts(), |account: &Account, amount| {
+        record(account.withdraw_in_two(amount))
+    })
+}
+
+#[test]
+fn answers_no_order_gives_fail_saying_what_each_thread_saw_and_which_steps_overlapped() {
+    let pins = withdrawals(&[&[1], &[100]]);
+    let failure = played(recorded_check_then_act(), 2, pinned(pins)).unwrap_err();
+    assert!(
+        failure.starts_with(
+            "no order of the threads' steps, one at a time, gives what they saw\n  \
+             they saw:       thread 1: withdraw(1) → true\n                  \
+             thread 2: withdraw(100) → true\n  \
+             one at a time:  withdraw(100) → true, then withdraw(1) → false\n                  \
+             withdraw(1) → true,   then withdraw(100) → false\n  \
+             thread 1's withdraw(1) → true began before thread 2's withdraw(100) and ended after \
+             it\n\n"
+        ),
+        "{failure}"
+    );
+    assert!(failure.contains("\n       → true\n"), "{failure}");
+}
+
+#[test]
+fn a_race_found_at_random_shrinks_to_two_withdrawals_that_can_t_both_be_paid() {
+    let failure = played(recorded_check_then_act(), 2, |chain| chain.tries(30)).unwrap_err();
+    assert!(
+        failure.starts_with("no order of the threads' steps, one at a time, gives what they saw\n"),
+        "{failure}"
+    );
+    assert!(!failure.contains("2. withdraw"), "{failure}");
+    assert!(!failure.contains("first"), "{failure}");
+}
+
+/// A tally whose count is read and written under separate holds of its lock, each step recording
+/// the count it left.
+struct Tally {
+    lock: Mutex<i64>,
+}
+
+impl Tally {
+    fn add(&self) -> i64 {
+        let read = *self.lock.lock().unwrap();
+        *self.lock.lock().unwrap() = read + 1;
+        read + 1
+    }
+}
+
+#[test]
+fn many_orders_tried_show_the_furthest_and_count_the_rest() {
+    let tally = shared_steps(|| Tally {
+        lock: lock_of("tally", 0),
+    })
+    .step("add", (), |tally: &Tally, ()| record(tally.add()));
+    let add = || step("add", ());
+    let parts = vec![
+        thread([add()]),
+        thread([add()]),
+        thread([add(), add(), add(), add(), add()]),
+    ];
+    let failure = played(tally, 3, pinned(parts)).unwrap_err();
+    let said = [
+        "no order of the threads' steps, one at a time, gives what they saw",
+        "  they saw:       thread 1: add() → 1",
+        "                  thread 2: add() → 2",
+        "                  thread 3: add() → 2, add() → 3, add() → 4, add() → 5, add() → 6",
+        "  one at a time:  add() → 1, then add() → 2, then add() → 3, then add() → 4, then add() → 5,",
+        "                    then add() → 6, then add() → 7",
+        "                  add() → 1, then add() → 2, then add() → 3, then add() → 4, then add() → 5,",
+        "                    then add() → 6",
+        "                  add() → 1, then add() → 2, then add() → 3, then add() → 4, then add() → 5",
+        "                  add() → 1, then add() → 2, then add() → 3, then add() → 4",
+        "                  1 more order tried, none further",
+        "  thread 2's add() → 2 began before thread 3's add() (step 1) and ended after it",
+        "",
+    ];
+    assert!(failure.starts_with(&said.join("\n")), "{failure}");
+}
+
+/// A count whose increment reads and writes under separate holds of its lock.
+struct Count {
+    value: Mutex<i64>,
+}
+
+impl PartialEq for Count {
+    fn eq(&self, other: &Self) -> bool {
+        *self.value.lock().unwrap() == *other.value.lock().unwrap()
+    }
+}
+
+impl std::fmt::Debug for Count {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "count {}", *self.value.lock().unwrap())
+    }
+}
+
+fn counts() -> SharedSteps<Count> {
+    shared_steps(|| Count {
+        value: lock_of("count", 0),
+    })
+    .step("increment", (), |count: &Count, ()| {
+        let read = *count.value.lock().unwrap();
+        *count.value.lock().unwrap() = read + 1;
+    })
+}
+
+#[test]
+fn a_lost_update_shows_in_the_state_even_with_no_answers() {
+    let failure = played(counts().compared(), 2, |chain| chain.seed(1)).unwrap_err();
+    assert!(
+        failure.starts_with(
+            "no order of the threads' steps, one at a time, gives what they saw\n  \
+             they saw:          thread 1: increment()\n                     \
+             thread 2: increment()\n  \
+             one at a time:     increment(), then increment(), and the state ends as count 2\n  \
+             the threads left:  count 1\n  \
+             thread 1's increment() began before thread 2's increment() and ended after it\n\n"
+        ),
+        "{failure}"
+    );
+    let claim = played(counts(), 2, |chain| chain.seed(1).tries(5));
+    assert!(claim.is_ok(), "{claim:?}");
+}
+
+#[test]
+fn an_invariant_one_step_breaks_is_reported_as_its_own() {
+    for seed in 1..=10 {
+        let counted = counts()
+            .compared()
+            .invariant("counts every increment", |count| {
+                *count.value.lock().unwrap() != 1
+            });
+        let failure = played(counted, 2, |chain| chain.seed(seed)).unwrap_err();
+        assert!(
+            failure.starts_with(
+                "invariant \"counts every increment\" broke after step 1 of the first steps"
+            ),
+            "{failure}"
+        );
+        assert!(
+            failure.contains("    first\n    1. increment()\n  pin it:"),
+            "{failure}"
+        );
+    }
 }
 
 /// Steps on one lock: taking it once, and taking it twice, which no thread can.
