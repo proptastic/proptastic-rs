@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG` and how sure a pass is; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG` and how sure a pass is; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
 
@@ -185,8 +185,12 @@ rev here.
   a baton under one mutex and condition, so one runs at a time; a thread asking for a lock another
   holds waits, none able to go on is a deadlock, named lock by lock, and one that reaches no point
   for 10 seconds is stuck, left running holding its `Arc` of the state, as a thread can't be
-  stopped from outside. `points` is the one door into it, which `sync::Mutex` calls now and the
-  rest of `proptastic::sync` will. `interleaving` shows what a schedule that went wrong did, a
+  stopped from outside. `points` is the one door into it, `Points` (R13), a function for each
+  operation `proptastic::sync`'s types stand before, each nothing off a schedule; `locks` is what a
+  schedule knows of the locks it met: their names, numbered when two share one, and who holds
+  each, one writer or many readers. A wait on a `Condvar` lets its lock go until a notify, the
+  first to wait woken first, and a timed one's time runs out when no thread could go on.
+  `interleaving` shows what a schedule that went wrong did, a
   column per thread, locks taken and let go with nothing between on one line, and pins it, `[first(
   […]), thread([…]), …]`. A failure's `Played` is one thread's `Trace` or an `Interleaving`; a
   deadlock, a stuck thread or an invariant keys its bug. `recorded` is `record(value)`, a slot on
@@ -195,8 +199,12 @@ rev here.
   cache keyed by the state's `PartialEq` when the steps are `.compared()` (the `stateEquality`
   binding); `noorder` says why none fits (decision 111): what each thread saw, the orders tried,
   the furthest four lined up, and which steps overlapped.
-- `sync`: `lock(name)`, a `Mutex` that reads as std's, its `lock` a `LockResult`; on a schedule it
-  takes and lets go through `threads::points`, a point before each take, and isn't reentrant.
+- `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
+  by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
+  `threads::points` before what it does: a lock named by where it was made, from
+  `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
+  panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
+  test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.
