@@ -317,4 +317,11 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn a_directory_that_is_a_file_is_an_error_not_empty() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let error = files_in(&file, "json").unwrap_err();
+        assert_eq!(error.file, file);
+    }
 }

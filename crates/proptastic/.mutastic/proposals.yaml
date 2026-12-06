@@ -1,0 +1,15 @@
+# Ignores proposed and waiting for a person, written by `mutastic ignore --propose`: until
+# one is accepted (`mutastic ignore --accept ID`), its mutant still counts as missed.
+proposals:
+  - id: mc9fe6535
+    at: 'run::counted::Run::covered, line 120'
+    change: '`>` becomes `>=`'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
+  - id: mca372d91
+    at: 'run::counted::Run::covered, line 120'
+    change: '`self.tries > 0` is always true'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
