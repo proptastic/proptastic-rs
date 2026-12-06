@@ -8,6 +8,7 @@ use proptastic_files::corpus;
 use proptastic_files::events::{self, Event, Leans};
 
 use crate::identity::Identity;
+use crate::report::{ByValue, Through};
 use crate::run::{Count, Run, Seeding};
 use crate::settings::Settings;
 use crate::{
@@ -782,7 +783,9 @@ fn a_budget_that_ran_out_draws_no_more_tries_for_a_share_still_unsure() {
     }
     let mut tries = ran_out(10, 100, None);
     let mut checked = 0;
-    let incomplete = run.covered(&mut tries, &booleans(), &[], &mut |_| checked += 1);
+    let booleans = booleans();
+    let shown = Through::<_, ByValue>::new(&booleans);
+    let incomplete = run.covered(&mut tries, &shown, &[], &mut |_| checked += 1);
     assert_eq!(incomplete.unwrap().unwrap().len(), 1);
     assert_eq!((tries.count.limit, checked), (100, 0));
 }

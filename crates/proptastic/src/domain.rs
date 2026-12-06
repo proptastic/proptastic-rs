@@ -6,7 +6,8 @@ use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 use crate::Source;
 use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple, WrittenAs};
 use crate::explain::Apart;
-use crate::source_form::SourceForm;
+use crate::form::Form;
+use crate::source_form::tuple;
 use crate::spans::Label;
 
 /// Draws values of `T` from a [`Source`]'s choices, laid out so that smaller choices draw simpler
@@ -63,13 +64,20 @@ pub trait Domain<T> {
     }
 
     /// This domain, its values written in a pin line as `form` says, for a type proptastic can't
-    /// write itself, so a failure pins `.example(Cents::parse("7"))` rather than its seed. The text goes into the
-    /// pin line as it is, so make it compile where the test is; the counterexample line shows the
-    /// value as before (decision 95).
+    /// write itself, as another crate's, so a failure pins `.example(Cents::parse("7"))` rather
+    /// than its seed. It asks nothing of the type: the domain says how its values are written,
+    /// not the type, so a property over a type the orphan rule keeps from being a
+    /// [`SourceForm`](trait@crate::SourceForm) compiles (decision 127). The text goes into the pin line
+    /// as it is, so make it compile where the test is; the counterexample line shows the value by
+    /// its `Debug`, as before (decision 95).
+    ///
+    /// A list, set, map, option or tuple of these is written through it: `lists(prices())` is
+    /// written when `prices()` is. A function that returns the domain says so by returning
+    /// `impl Writes<Cents>`, as `impl Domain<Cents>` hides it.
     ///
     /// A value keeps its form wherever it ends up: in a list or a struct another domain builds, or
     /// returned unchanged by [`map`](Domain::map). Rust's values move, so a value is followed by its
-    /// type and how it's shown: a value `map` makes anew is shown otherwise, and has no form
+    /// type and its `Debug`: a value `map` makes anew is shown otherwise, and has no form
     /// unless its own domain says, `.map(f).written_as(…)`. Say it last, after
     /// [`edges`](Domain::edges), so the edges are written too.
     ///
@@ -78,23 +86,26 @@ pub trait Domain<T> {
     /// source form, and the pin line pins the seed.
     ///
     /// ```
-    /// use proptastic::{Domain, SourceForm, integers};
+    /// use proptastic::{Domain, Writes, for_all, integers, lists};
     ///
+    /// /// Another crate's type, with no source form of its own.
     /// #[derive(Debug)]
     /// struct Cents(u64);
     ///
-    /// impl SourceForm for Cents {}
+    /// fn prices() -> impl Writes<Cents> {
+    ///     integers::<u64>()
+    ///         .at_most(1_000)
+    ///         .map(Cents)
+    ///         .written_as(|cents| format!("Cents::parse(\"{}\")", cents.0))
+    /// }
     ///
-    /// let prices = integers::<u64>()
-    ///     .at_most(1_000)
-    ///     .map(Cents)
-    ///     .written_as(|cents| format!("Cents::parse(\"{}\")", cents.0));
-    /// # let _ = prices;
+    /// for_all(lists(prices()))
+    ///     .id("a_basket_costs_what_its_prices_add_up_to")
+    ///     .check(|basket| assert!(basket.iter().all(|cents| cents.0 <= 1_000)));
     /// ```
     fn written_as<F: Fn(&T) -> String>(self, form: F) -> WrittenAs<Self, F>
     where
         Self: Sized,
-        T: SourceForm,
     {
         WrittenAs::new(self, form)
     }
@@ -185,6 +196,94 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
     fn draw_apart(&self, apart: &mut Apart) -> T {
         (**self).draw_apart(apart)
     }
+}
+
+/// A domain that says how its values are written when a property fails: shown on the
+/// counterexample line, and as the Rust source a pin line writes (decision 127). A domain of a
+/// [`SourceForm`](trait@crate::SourceForm) type writes its values by their type; [`.written_as(…)`]
+/// writes them as its form says, whatever the type; and a list, set, map, option or tuple writes
+/// its values through its parts' domains.
+///
+/// `check` asks a property's input to be a `SourceForm`, or to be `Debug` and drawn from a domain
+/// that writes it, so a property over another crate's type compiles once its domain says how.
+/// `impl Domain<Version>` hides that, so a function that makes such a domain returns
+/// `impl Writes<Version>`, and so does one whose values go in a list or a tuple beside it,
+/// `impl Writes<String>`. A domain of your own writes by its type unless you say otherwise,
+/// `.written_as(…)`.
+///
+/// [`.written_as(…)`]: Domain::written_as
+#[diagnostic::on_unimplemented(
+    message = "the domain doesn't say how to write a `{T}` in a pin line",
+    label = "`{Self}` doesn't write its values",
+    note = "say how with `.written_as(|value| …)` on the domain, as the orphan rule keeps another \
+            crate's type from being a `SourceForm`; return `impl Writes<{T}>`, not \
+            `impl Domain<{T}>`, from a function that makes it"
+)]
+pub trait Writes<T>: Domain<T> {
+    /// The value as a failure shows it to people, on the counterexample line.
+    #[doc(hidden)]
+    fn shown(&self, value: &T) -> Form;
+
+    /// The Rust source that builds the value, for the pin line; none when it has none, and the
+    /// pin line pins the seed.
+    #[doc(hidden)]
+    fn source(&self, value: &T) -> Option<Form>;
+
+    /// Adds each type in the value whose source form doesn't name its fields (decision 35).
+    #[doc(hidden)]
+    fn unnamed(&self, value: &T, shapes: &mut Vec<String>) {
+        let _ = (value, shapes);
+    }
+
+    /// Each draw the value holds, shown: a tuple's parts, else the value.
+    #[doc(hidden)]
+    fn each_shown(&self, value: &T) -> Vec<Form> {
+        vec![self.shown(value)]
+    }
+
+    /// A `Vec` of these written as a literal of its own, where the type has one: bytes as a byte
+    /// string (decision 93).
+    #[doc(hidden)]
+    fn byte_string(&self, items: &[T]) -> Option<String> {
+        let _ = items;
+        None
+    }
+}
+
+/// The body of a [`Writes`] for a domain that writes as another does, `$inner`, which `$this`,
+/// the impl's `self`, reaches: `writes_through!(self => self.domain)`.
+macro_rules! writes_through {
+    ($this:tt => $inner:expr) => {
+        fn shown(&$this, value: &T) -> $crate::form::Form {
+            $inner.shown(value)
+        }
+
+        fn source(&$this, value: &T) -> Option<$crate::form::Form> {
+            $inner.source(value)
+        }
+
+        fn unnamed(&$this, value: &T, shapes: &mut Vec<String>) {
+            $inner.unnamed(value, shapes);
+        }
+
+        fn each_shown(&$this, value: &T) -> Vec<$crate::form::Form> {
+            $inner.each_shown(value)
+        }
+
+        fn byte_string(&$this, items: &[T]) -> Option<String> {
+            $inner.byte_string(items)
+        }
+    };
+}
+
+pub(crate) use writes_through;
+
+impl<T, D: Writes<T> + ?Sized> Writes<T> for &D {
+    writes_through!(self => (**self));
+}
+
+impl<T, D: Writes<T> + ?Sized> Writes<T> for Box<D> {
+    writes_through!(self => (**self));
 }
 
 /// What goes where a domain goes: any [`Domain`]; a range, `1..=100` or `0..n`, with its Rust
@@ -304,6 +403,25 @@ macro_rules! tuples {
             /// Each part from its own source, in order.
             fn draw_apart(&self, apart: &mut Apart) -> ($($value,)+) {
                 ($(self.0.$index.draw(apart.source($index)),)+)
+            }
+        }
+
+        /// Each part written by its own domain: `(a, b)`, shown one draw after another.
+        impl<$($value, $domain: Writes<$value>),+> Writes<($($value,)+)> for Tuple<($($domain,)+)> {
+            fn shown(&self, value: &($($value,)+)) -> Form {
+                tuple(vec![$(self.0.$index.shown(&value.$index)),+])
+            }
+
+            fn source(&self, value: &($($value,)+)) -> Option<Form> {
+                Some(tuple(vec![$(self.0.$index.source(&value.$index)?),+]))
+            }
+
+            fn unnamed(&self, value: &($($value,)+), shapes: &mut Vec<String>) {
+                $(self.0.$index.unnamed(&value.$index, shapes);)+
+            }
+
+            fn each_shown(&self, value: &($($value,)+)) -> Vec<Form> {
+                vec![$(self.0.$index.shown(&value.$index)),+]
             }
         }
     )*};

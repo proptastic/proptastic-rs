@@ -1,13 +1,17 @@
 //! Domains made from others: `.map`, `.filter`, `.flat_map`, `.edges` and `.written_as`, several
 //! draws as a tuple, and your own, named, `domain(|source| …)`, or combined, `domain_of((a, b), |(x, y)| …)`.
 
+use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use crate::attempt::reject;
+use crate::domain::writes_through;
 use crate::explain::Apart;
+use crate::form::Form;
+use crate::source_form::by_domain::writes_by_type;
 use crate::source_form::{SourceForm, written};
 use crate::spans::Label;
-use crate::{Domain, IntoDomain, Source};
+use crate::{Domain, IntoDomain, Source, Writes};
 
 /// How many values a filter draws before it discards the try.
 const FILTER_ATTEMPTS: usize = 100;
@@ -48,6 +52,12 @@ impl<T, U, D: Domain<T>, F: Fn(T) -> U> Domain<U> for Map<D, F, T> {
     }
 }
 
+/// A value `map` makes is written by its type, as `map` can't know how to write a value it makes
+/// anew: `.map(f).written_as(…)` says how when its type can't.
+impl<T, U: SourceForm, D: Domain<T>, F: Fn(T) -> U> Writes<U> for Map<D, F, T> {
+    writes_by_type!(self, U);
+}
+
 /// A domain's values that pass a test: made by [`Domain::filter`].
 #[derive(Clone)]
 pub struct Filter<D, P> {
@@ -74,6 +84,11 @@ impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
         }
         reject("a filter")
     }
+}
+
+/// A filter's values, written as its domain writes them.
+impl<T, D: Writes<T>, P: Fn(&T) -> bool> Writes<T> for Filter<D, P> {
+    writes_through!(self => self.domain);
 }
 
 /// Whether `keep` keeps `value`, counted for the health checks.
@@ -112,6 +127,13 @@ impl<T, U, E: IntoDomain<U>, D: Domain<T>, F: Fn(T) -> E> Domain<U> for FlatMap<
         let first = self.domain.draw(source);
         source.draw((self.f)(first))
     }
+}
+
+/// A value `flat_map` draws is written by its type: the domain that drew it is gone by then.
+impl<T, U: SourceForm, E: IntoDomain<U>, D: Domain<T>, F: Fn(T) -> E> Writes<U>
+    for FlatMap<D, F, T>
+{
+    writes_by_type!(self, U);
 }
 
 /// A domain with edge values of your own: made by [`Domain::edges`]. It draws as
@@ -156,6 +178,11 @@ impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
     }
 }
 
+/// An edge is a value of the domain's, written as the domain writes it.
+impl<T: Clone + PartialEq, D: Writes<T>> Writes<T> for Edges<D, T> {
+    writes_through!(self => self.domain);
+}
+
 /// A domain whose values a pin line writes as `form` says: made by [`Domain::written_as`]. It
 /// draws as its domain does, from the same choices, so it shrinks as its domain does and changes
 /// no seed, corpus entry or fingerprint (decision 95).
@@ -171,7 +198,7 @@ impl<D, F> WrittenAs<D, F> {
     }
 }
 
-impl<T: SourceForm, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> {
+impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> {
     /// The domain's value, noted with its form when a pin line is being written.
     fn draw(&self, source: &mut Source) -> T {
         let value = self.domain.draw(source);
@@ -198,6 +225,19 @@ impl<T: SourceForm, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D
     /// The domain's value, unnoted: drawn apart only to explain a failure, never for its pin.
     fn draw_apart(&self, apart: &mut Apart) -> T {
         self.domain.draw_apart(apart)
+    }
+}
+
+/// Its values shown by their `Debug` and written as `form` says, whatever their type: what lets
+/// a property over another crate's type compile (decision 127).
+impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Writes<T> for WrittenAs<D, F> {
+    fn shown(&self, value: &T) -> Form {
+        Form::text(format!("{value:?}"))
+    }
+
+    /// As `form` writes it; none when it panics.
+    fn source(&self, value: &T) -> Option<Form> {
+        written::formed(value, &self.form)
     }
 }
 

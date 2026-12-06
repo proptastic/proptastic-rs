@@ -33,7 +33,7 @@ use crate::how_sure::{self, Unit};
 use crate::identity::Identity;
 use crate::log;
 use crate::property::fresh_seed;
-use crate::report::{self, Fact, Report, Said, Shown, Shows};
+use crate::report::{self, Fact, Report, Said, Showing, Shown};
 use crate::rerun;
 use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
@@ -232,15 +232,15 @@ impl Run {
     }
 
     /// The pinned examples, in order, each shown before it runs, since the check takes it.
-    pub(crate) fn examples<T: Shows, R: CheckResult>(
+    pub(crate) fn examples<T, R: CheckResult>(
         &self,
         examples: Vec<Example<T>>,
-        several: bool,
+        domain: &impl Showing<T>,
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
         let count = examples.len() as u64;
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
-            let shown = value.showing(several);
+            let shown = domain.showing(&value);
             if let Outcome::Failed(failed) = attempt(|| check(value)) {
                 let shown = failed.steps.as_deref().map_or(shown, Played::shown);
                 let number = index as u64 + 1;
@@ -350,9 +350,9 @@ impl Run {
     }
 
     /// The counterexample the last run saved, first: it fails the property again, or it goes.
-    pub(crate) fn saved<T: Shows, R: CheckResult>(
+    pub(crate) fn saved<T, R: CheckResult>(
         &self,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
         let Some(saved) = self.files.saved() else {
@@ -432,9 +432,9 @@ impl Run {
     /// made; then the health checks, if the tries were too few to fill their window, and the shares
     /// `require` asked for, which may draw more tries; then what the pass says: how many random
     /// tries passed.
-    pub(crate) fn tries<T: Shows, R: CheckResult>(
+    pub(crate) fn tries<T, R: CheckResult>(
         &self,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<u32, String> {
@@ -488,10 +488,10 @@ impl Run {
     /// The tries up to the limit, until one fails or the budget runs out: the corpus entries left,
     /// then every value, or targeted and random ones. A draw a corpus entry already ran isn't run
     /// again or counted.
-    fn more<T: Shows, R: CheckResult>(
+    fn more<T, R: CheckResult>(
         &self,
         tries: &mut Tries,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
@@ -615,9 +615,9 @@ impl Run {
     /// A failure, replayed and shrunk, and its files: the shrunk input saved to replay first next
     /// time, added to the corpus as it's shown when failing inputs are recorded, and the event;
     /// then the failure's message.
-    fn found<T: Shows, R: CheckResult>(
+    fn found<T, R: CheckResult>(
         &self,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         check: &mut impl FnMut(T) -> R,
         found: Found,
     ) -> String {
@@ -626,9 +626,9 @@ impl Run {
 
     /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was
     /// saved under, and the failure's message.
-    fn saved_found<T: Shows, R: CheckResult>(
+    fn saved_found<T, R: CheckResult>(
         &self,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         check: &mut impl FnMut(T) -> R,
         found: Found,
     ) -> (String, String) {
@@ -862,10 +862,10 @@ struct Tried<'a> {
 /// The input `found` names, drawn again from its choices to show it, as the check took the value
 /// it was handed, writing it for the pin line; shown as its choices if the domain won't draw it
 /// again.
-fn redrawn<T: Shows>(domain: &impl Domain<T>, found: &Found) -> Shown {
+fn redrawn<T>(domain: &impl Showing<T>, found: &Found) -> Shown {
     writing(
         || match caught(|| Source::replay(&found.choices).draw(domain)) {
-            Ok(value) => value.showing(domain.several()),
+            Ok(value) => domain.showing(&value),
             Err(_) => Shown::undrawn(found.choices.text()),
         },
     )

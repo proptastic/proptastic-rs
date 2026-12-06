@@ -326,9 +326,12 @@ rev here.
 - `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
   source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
   and a note naming a tuple struct's fields (decision 35); `written`, the values a domain's
-  `.written_as(…)` noted while a failure's pin line is written, found again by their type and how
-  they're shown wherever they end up (decision 95); `Form`, a value written out, broken over lines
-  as rustfmt breaks a call when it's too wide.
+  `.written_as(…)` noted while a failure's pin line is written, found again by their type and
+  their `Debug` wherever they end up (decision 95); `by_domain`, how a domain writes its values,
+  `Writes` (decision 127): proptastic's own by their type, and a list, set, map or option through
+  its parts' domain, so a property over another crate's type, which the orphan rule keeps from
+  being a `SourceForm`, is written by its `.written_as(…)`; `Form`, a value written out, broken
+  over lines as rustfmt breaks a call when it's too wide.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a

@@ -283,3 +283,35 @@ fn an_input_that_won_t_draw_again_is_shown_as_its_choices() {
     assert_eq!(shown.pin(usize::MAX), None);
     assert_eq!(shown.note(), "");
 }
+
+#[test]
+fn a_property_s_domain_seen_through_its_showing_draws_as_it_does() {
+    let heavy = crate::weighted(3, crate::booleans());
+    assert_eq!(Through::<_, ByValue>::new(&heavy).weight(), 3);
+    let edged = crate::integers::<u8>().at_most(9).edges([7]);
+    let through = Through::<_, ByValue>::new(&edged);
+    assert_eq!(through.plain_choices(&7), edged.plain_choices(&7));
+    assert!(through.plain_choices(&7).is_some());
+    assert!(!through.several());
+    assert_eq!(through.draws(), 1);
+    let drawn = crate::domains::sampled(&through, 5, 10);
+    assert_eq!(drawn, crate::domains::sampled(&edged, 5, 10));
+    let pairs = crate::IntoDomain::into_domain((crate::booleans(), crate::booleans()));
+    let both = Through::<_, ByDomain>::new(&pairs);
+    assert!(both.several());
+    assert_eq!(both.draws(), 2);
+    assert_eq!(both.showing(&(true, false)).values().len(), 2);
+    let kept = crate::Domain::filter(pairs, |_| true);
+    assert_eq!(Shown::written(&kept, &(true, false)).values().len(), 1);
+}
+
+/// A tuple struct whose source doesn't name its fields.
+#[derive(Debug, crate::SourceForm)]
+struct Point(i64, i64);
+
+#[test]
+fn a_value_its_domain_writes_names_the_types_whose_source_doesn_t_name_their_fields() {
+    let points = crate::domain(|source| Point(source.draw(crate::integers()), 0));
+    let shown = Shown::written(&points, &Point(1, 0));
+    assert_eq!(shown.note(), "Point(i64, i64)");
+}
