@@ -377,3 +377,13 @@ fn next_is_defined_at_the_start_of_a_line_and_a_bullet_is_first_on_its_own() {
         "((A /\\ last' = <<\"A\">>) \\/ ((B /\\ last' = <<\"B\">>) \\/ (C /\\ last' = <<\"C\">>)))"
     ));
 }
+
+#[test]
+fn a_line_at_the_list_s_column_that_isn_t_a_bullet_ends_the_list() {
+    let spec = "---- MODULE S ----\nNext ==\n  \\/ A\n  B\n====\n";
+    assert!(
+        of(spec, CONFIG)
+            .unwrap_err()
+            .starts_with("Next has `B` at line 4")
+    );
+}

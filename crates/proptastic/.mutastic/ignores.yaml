@@ -332,3 +332,13 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'std::fs::write(&file, text).map_err(|error| written(&file, &error))?;'
     reason: 'Writing a file into the directory made just before fails only when the disk is full or the directory was removed in between, which no test can arrange on purpose.'
+  - id: m5224817d
+    at: 'models::built, line 100'
+    change: '`specs.is_empty()` is always false'
+    code: 'if !specs.is_empty() {'
+    reason: 'With no spec there''s nothing to dump, and a directory of its own made and removed again changes nothing a test or a person can see.'
+  - id: mc887ffe5
+    at: 'models::checked, line 126'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let work = Work::new()?;'
+    reason: 'Making a directory of its own under the system''s temporary one fails only when that directory can''t be written, which a test can''t arrange without breaking every other test that uses it.'

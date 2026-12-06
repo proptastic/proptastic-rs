@@ -216,3 +216,31 @@ fn an_explanation_names_each_value_once_and_shows_a_definition_up_to_sixty_chara
     assert_eq!(holds[0], ("My_Inv".to_string(), true));
     assert_eq!(holds.len(), 3);
 }
+
+#[test]
+fn tlc_starts_from_the_state_and_the_step_s_last_when_the_spec_keeps_it() {
+    let state = desk(80, 30, r#"(A :> "new")"#);
+    let invariants = reserve(None, false);
+    let written = invariants
+        .initial(&state, &variables(), "<<\"Reserve\", A>>")
+        .unwrap();
+    let names: Vec<&str> = written.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["position", "reserved", "status"]);
+    assert_eq!(written[2].1, "(A :> \"new\")");
+    let mut config = Config::beside("Reserve", &fixture());
+    config.sources.push_str("VARIABLES other, last\n");
+    let keeps_last = Invariants::of(config, None, false);
+    let written = keeps_last
+        .initial(&state, &variables(), "<<\"Reserve\", A>>")
+        .unwrap();
+    assert_eq!(
+        written[0],
+        ("last".to_string(), "<<\"Reserve\", A>>".to_string())
+    );
+    let mut given = state.clone();
+    given.insert("last".into(), read("<<\"Init\">>").unwrap());
+    let written = keeps_last
+        .initial(&given, &variables(), "<<\"Reserve\", A>>")
+        .unwrap();
+    assert_eq!(written[0], ("last".to_string(), "<<\"Init\">>".to_string()));
+}

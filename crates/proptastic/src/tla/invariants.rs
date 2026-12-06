@@ -51,6 +51,20 @@ impl Invariants {
         if self.names.is_empty() || self.mutant {
             return Vec::new();
         }
+        match self.initial(state, variables, last) {
+            Ok(initial) => self.evaluated(&initial, state),
+            Err(why) => self.unchecked(&why),
+        }
+    }
+
+    /// Each variable TLC's initial state sets, and its value in TLA+: the state's, and the step's
+    /// `last` when the spec declares it; or why TLC can't be given the state.
+    pub(crate) fn initial(
+        &self,
+        state: &State,
+        variables: &BTreeSet<String>,
+        last: &str,
+    ) -> Result<Vec<(String, String)>, String> {
         let declares_last = self.config.variables().iter().any(|name| name == "last");
         let models = self.config.model_values();
         let mut initial = Vec::new();
@@ -60,22 +74,19 @@ impl Invariants {
                 continue;
             }
             match state.get(variable) {
-                Some(value) => match value::tla(value, &models) {
-                    Ok(text) => initial.push((variable.clone(), text)),
-                    Err(why) => return self.unchecked(&why),
-                },
+                Some(value) => initial.push((variable.clone(), value::tla(value, &models)?)),
                 None if variable == "last" => initial.push((variable.clone(), last.to_string())),
                 None => missing.push(variable.as_str()),
             }
         }
-        if !missing.is_empty() {
-            let why = format!(
+        if missing.is_empty() {
+            Ok(initial)
+        } else {
+            Err(format!(
                 "the steps don't name {}, which TLC needs",
                 missing.join(", ")
-            );
-            return self.unchecked(&why);
+            ))
         }
-        self.evaluated(&initial, state)
     }
 
     /// What TLC says of each invariant in the state `initial` writes, or why it couldn't say.
