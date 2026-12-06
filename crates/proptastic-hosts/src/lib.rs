@@ -8,9 +8,10 @@
 //! - [`maven`]: Maven, `./mvnw test`, properties by `-Dtest='Class#method+method,Other#method'`;
 //!   `verify` and `-Dit.test` for Failsafe's.
 //! - [`cargo`]: cargo, `cargo test -p bank --test transfers -- --exact keeps_the_total`, after the
-//!   test binaries are built; and how the CLI routes a Rust project: the workspace's root, its
-//!   target directory, its members, and whether the library is in its dependency graph, from
-//!   `cargo metadata`.
+//!   test binaries are built, or `cargo nextest run -E 'binary_id(bank::transfers) &
+//!   test(=keeps_the_total)'` where nextest is installed; and how the CLI routes a Rust project:
+//!   the workspace's root, its target directory, its members, and whether the library is in its
+//!   dependency graph, from `cargo metadata`.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.

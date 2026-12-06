@@ -133,6 +133,7 @@ fn depends(package: &Value) -> impl Iterator<Item = &Value> {
 
 mod built;
 mod host;
+pub mod nextest;
 
 pub use built::{Binary, binaries, target};
 pub use host::{Cargo, MANIFEST_PATH};
