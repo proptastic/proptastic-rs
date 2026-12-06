@@ -1,0 +1,28 @@
+the playlist holds 6
+
+a_playlist_never_holds_more_than_five_songs failed after 3 tries (seed 0x5eed)
+  shrunk counterexample:
+    [
+        PlaylistChange::Add("Blackbird"),
+        PlaylistChange::Add("Blackbird"),
+        PlaylistChange::Add("Blackbird"),
+        PlaylistChange::Add("Blackbird"),
+        PlaylistChange::Add("Blackbird"),
+        PlaylistChange::Add("Blackbird"),
+    ]
+    // PlaylistChange::Add(String)
+  pin it:
+    .example(vec![
+        PlaylistChange::Add("Blackbird".to_string()),
+        PlaylistChange::Add("Blackbird".to_string()),
+        PlaylistChange::Add("Blackbird".to_string()),
+        PlaylistChange::Add("Blackbird".to_string()),
+        PlaylistChange::Add("Blackbird".to_string()),
+        PlaylistChange::Add("Blackbird".to_string()),
+    ])
+  failed at:
+    docs/tests/patterns.rs:51:13
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_playlist_never_holds_more_than_five_songs
+  saved:
+    target/proptastic/events/docs__patterns_a_playlist_never_holds_more_than_five_songs-f29adc44.json

@@ -56,7 +56,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by every command; Swift's waits for its edition (`edition-not-released`);
+  is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
+  every command by its own host's build files alone, Maven's beside Gradle's, and says whether
+  nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
+  (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -139,7 +142,8 @@ the workspace's, `target/proptastic`, shared by its members, so each property is
 binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home's `bin` or on the
 PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
-filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
+filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`; `--host=cargo` keeps
+cargo where nextest is installed, so doctests run. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
 it as it runs and may stop it, as `fuzz` does a test binary.

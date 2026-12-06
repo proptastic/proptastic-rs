@@ -1,0 +1,8 @@
+the basket costs 2330
+
+a_small_basket_costs_under_a_hundred failed after 1 try (seed 0x5eed)
+  counterexample: [186, 1000, 10, 1000, 134]
+          pin it: .example(vec![186_u32, 1000_u32, 10_u32, 1000_u32, 134_u32])
+       failed at: docs/tests/shrinking.rs:23:9
+           rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test shrinking -- --exact a_small_basket_costs_under_a_hundred
+           saved: target/proptastic/events/docs__shrinking_a_small_basket_costs_under_a_hundred-1cb6b5c0.json
