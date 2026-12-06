@@ -108,8 +108,8 @@ impl Trace {
         lines.join("\n")
     }
 
-    /// The steps as the source `.example([…])` takes, `[step("deposit", …), …]`; none when an
-    /// argument has no source form.
+    /// The steps as the source `.example([…])` takes, `[proptastic::step("deposit", …), …]`; none
+    /// when an argument has no source form.
     pub(crate) fn source(&self) -> Option<Form> {
         let steps = self
             .taken

@@ -12,21 +12,21 @@
 //!
 //! A failure leads with the broken invariant, `invariant "money is conserved" broke after step 3:
 //! withdraw("alice", 1)`, or with the step's own failure and the line naming it under it, `step 3
-//! failed: withdraw("alice", 1)`: `threw` when the step returned an `Err`, named by its `Debug`,
-//! as a panic can't be told from a failed assertion (the `threw` binding). Then the steps taken,
+//! failed: withdraw("alice", 1)`: `threw` when the step returned an `Err`, named by its `Debug`, as
+//! a panic can't be told from a failed assertion (the `threw` binding). Then the steps taken,
 //! numbered, the state after the last when the steps opt in with `.show()` (the `stateText`
-//! binding), and the pin that replays them, `.example([step("deposit", ("alice".to_string(),
-//! 1_i64)), …])`: each step's arguments typed exactly, since the tuple erases the types replay
-//! needs (the `literals` binding).
+//! binding), and the pin that replays them, `.example([proptastic::step("deposit",
+//! ("alice".to_string(), 1_i64)), …])`: each step's arguments typed exactly, since the tuple erases
+//! the types replay needs (the `literals` binding).
 //!
 //! A step's arguments can draw from what the run has done (decisions 105 and 106): the
 //! [`Handles`](crate::Handles) earlier steps kept, `let account1 = open()` then `deposit(account1,
-//! 1)`, pinned `handle("account", 1)`; or a domain the state gives, `from_state(…)`. Then the steps
-//! are drawn as the run takes them, each on the state and the handles the steps before it left,
-//! from the same flag, pick and arguments; a step whose precondition doesn't hold draws no
-//! arguments, and one whose handle isn't live is skipped, so shrinking that deletes the step that
-//! kept a handle makes the steps that drew it draw another, or skips them. Drawing takes each
-//! step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
+//! 1)`, pinned `proptastic::handle("account", 1)`; or a domain the state gives, `from_state(…)`.
+//! Then the steps are drawn as the run takes them, each on the state and the handles the steps
+//! before it left, from the same flag, pick and arguments; a step whose precondition doesn't hold
+//! draws no arguments, and one whose handle isn't live is skipped, so shrinking that deletes the
+//! step that kept a handle makes the steps that drew it draw another, or skips them. Drawing takes
+//! each step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
 //! try. Steps that draw neither are drawn ahead as before, so a seed draws them as it did.
 
 mod play;
@@ -602,14 +602,20 @@ impl<S> Shows for Run<S> {
     }
 }
 
-/// A named step as a failure shows it, `deposit("alice", 1)`, and pins it, `step("deposit",
-/// ("alice".to_string(), 1_i64))`: a handle as `handle("account", 1)`, or as the reference a step
-/// builder made for it, `account(1)`, which `pins` names, and which the pin then uses.
+/// A named step as a failure shows it, `deposit("alice", 1)`, and pins it,
+/// `proptastic::step("deposit", ("alice".to_string(), 1_i64))`: a handle as
+/// `proptastic::handle("account", 1)`, or as the reference a step builder made for it,
+/// `account(1)`, which `pins` names, and which the pin then uses.
 pub(crate) fn named_said<A: SourceForm>(name: &str, arguments: &A, pins: Pins) -> Said {
     let shown = arguments.draws().iter().map(|draw| draw.shown()).collect();
     let (source, referenced) = referencing(pins.handles, || arguments.pinned());
-    let source =
-        source.map(|arguments| Form::call("step(", vec![Form::text(quoted(name)), arguments], ")"));
+    let source = source.map(|arguments| {
+        Form::call(
+            "proptastic::step(",
+            vec![Form::text(quoted(name)), arguments],
+            ")",
+        )
+    });
     Said {
         shown: Form::call(format!("{name}("), shown, ")"),
         source,

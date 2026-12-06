@@ -17,7 +17,10 @@ check_then_put failed after 2 tries (seed 0x1)
          locks and unlocks the write lock of RwLock made at registry.rs:18
        → true
   pin it:
-    .example([thread([step("register", "ada")]), thread([step("register", "ada")])])
+    .example([
+        proptastic::thread([proptastic::step("register", "ada")]),
+        proptastic::thread([proptastic::step("register", "ada")]),
+    ])
     // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_registry__check_then_put-7dacdf1a.json

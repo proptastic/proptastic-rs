@@ -14,7 +14,10 @@ missing_lock failed after 3 tries (seed 0x1)
                                                   1. add_unlocked(1)
          unlocks
   pin it:
-    .example([thread([step("add", 1_i64)]), thread([step("add_unlocked", 1_i64)])])
+    .example([
+        proptastic::thread([proptastic::step("add", 1_i64)]),
+        proptastic::thread([proptastic::step("add_unlocked", 1_i64)]),
+    ])
     // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_tally__missing_lock-4f0d51a3.json

@@ -12,8 +12,8 @@ deadlock failed after 3 tries (seed 0x2)
          waits for "NewYork"
   pin it:
     .example([
-        thread([step("move", ("London".to_string(), "NewYork".to_string()))]),
-        thread([step("move", ("NewYork".to_string(), "London".to_string()))]),
+        proptastic::thread([proptastic::step("move", ("London".to_string(), "NewYork".to_string()))]),
+        proptastic::thread([proptastic::step("move", ("NewYork".to_string(), "London".to_string()))]),
     ])
     // typed pins come from #[step_builder]
   saved:

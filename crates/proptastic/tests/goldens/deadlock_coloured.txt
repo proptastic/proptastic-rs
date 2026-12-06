@@ -12,8 +12,8 @@
          [2mwaits for[0m [1m"NewYork"[0m
   [2mpin it:[0m
     [36m.example([[0m
-        [36mthread([step("move", ("London".to_string(), "NewYork".to_string()))]),[0m
-        [36mthread([step("move", ("NewYork".to_string(), "London".to_string()))]),[0m
+        [36mproptastic::thread([proptastic::step("move", ("London".to_string(), "NewYork".to_string()))]),[0m
+        [36mproptastic::thread([proptastic::step("move", ("NewYork".to_string(), "London".to_string()))]),[0m
     [36m])[0m
     [2m// typed pins come from #[step_builder][0m
   [2msaved:[0m
