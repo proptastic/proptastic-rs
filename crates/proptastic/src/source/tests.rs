@@ -405,3 +405,17 @@ fn a_form_is_said_only_when_its_choices_draw_the_same_value() {
     assert_eq!(said(Wrong(vec![6])), None);
     assert_eq!(said(Wrong(vec![5])), None);
 }
+
+#[test]
+fn an_edge_is_kept_with_itself_as_its_bound() {
+    let mut source = Source::replay(&parsed("1 0 7"));
+    assert!(source.edge(0.5));
+    assert!(!source.edge(0.5));
+    assert!(source.edge(0.5));
+    assert_eq!(source.choices().text(), "1/1 0/0 1/1");
+    let mut random = Source::random(1);
+    let edges = share(4000, || u64::from(random.edge(0.125)), |v| v == 1);
+    assert!((0.11..0.14).contains(&edges), "{edges}");
+    let mut never = Source::random(2);
+    assert_eq!(share(100, || u64::from(never.edge(0.0)), |v| v == 1), 0.0);
+}

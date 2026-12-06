@@ -10,11 +10,11 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle and Maven, and cargo's workspace for routing |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven and cargo; nextest later |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
 
@@ -54,16 +54,19 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   names for a mistyped command, option or value;
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
-  workspace, refused (`no-library`) when proptastic isn't in its graph, and waits for `run` on
-  cargo when it is; Swift's waits for its edition (`edition-not-released`);
+  workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
+  is, by `run` alone so far, the other commands saying so (`edition-not-released`); Swift's waits
+  for its edition;
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs
-  every test and registers the properties; after, `select.rs` chooses them from the manifests, by
-  `--only` and `--at`; the settings go as `PROPTASTIC_*` variables, `PROPTASTIC_COMMANDS=proptastic`
-  among them; and the answer is made from the events that started since the CLI started the build,
-  never from the build's output: `summary.rs`'s summary, or the events a line each under `agent` and
-  `jsonl`.
+- `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
+  runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
+  by `--only` and `--at`, and on a host that builds its tests apart, as cargo does, the build comes
+  first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
+  variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
+  that started since the CLI started the build, never from the build's output: `summary.rs`'s
+  summary, or the events a line each under `agent` and `jsonl`. A Rust property is named by its id,
+  its test's path, the name its failure prints or its function's.
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
@@ -106,11 +109,19 @@ whether a pom names Failsafe. It writes `test`, or `verify` with Failsafe, and f
 one `-Dtest` with each class's methods joined by `+` and the classes by commas (`+` doesn't join
 classes), `-Dit.test` for Failsafe's, and `-Dsurefire.failIfNoSpecifiedTests=false`. It also names
 the classes that call `forAll` that Surefire doesn't include, as a `*Properties` class isn't by
-default. `cargo`, so far, reads the workspace a Rust project is in with `cargo metadata`: its root,
-its target directory, and whether `proptastic` is in its dependency graph, by the members' own
-dependencies (`--no-deps`, which resolves nothing) and by the whole graph only when a member depends
-on another package that might bring it in. `process` runs the command with the variables, its output on stderr as it comes, or kept
-back with its last lines held for an error to quote, and says how it exited.
+default. `cargo` reads the workspace a Rust project is in with `cargo metadata`: its root, its
+target directory, its members, and whether `proptastic` is in its dependency graph, by the members'
+own dependencies (`--no-deps`, which resolves nothing) and by the whole graph only when a member
+depends on another package that might bring it in. Its host (`cargo/host.rs`) runs the members in
+scope, `--workspace` from the root or `-p` for a member's directory, with `--no-fail-fast`: every
+test on a first run; for chosen properties, first `cargo test --no-run
+--message-format=json-render-diagnostics`, whose JSON `cargo/built.rs` reads for the test binaries
+by their binary ids (decision 116), then one call with each property's package and target flag
+(`--lib`, `--test <stem>`, `--bin <name>`…) and `-- --exact` with each test's path. The manifest is
+the workspace's, `target/proptastic`, shared by its members, so each property is the scope's by its
+binary id's package. `process` runs the command with the variables, its output on stderr as it
+comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
+for proptastic, as cargo's JSON is, and says how it exited.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
@@ -297,10 +308,12 @@ rev here.
   one choice, its place in strings' order (`characters`: printable ASCII, the controls, then the
   rest), an alphabet's evenly, and `alphabets` names eight; `matching` reads a regex with
   `regex-syntax`, the `regex` crate's parser, into alternatives, repeats and classes, refusing what
-  draws no character, and checks each draw with `regex` (decision 42); `picks` has `booleans`,
-  `elements`, `one_of` and `weighted`; `combinators` the domains made from others, and `domain`
-  and `domain_of` (R4); `identifiers` draws Luhn numbers, IBANs, ISINs and ISBN-13s as a body
-  and then its check (`checks`), and `.mistyped()` one character off, which the check catches
+  draws no character, and checks each draw with `regex` (decision 42); `bytes` draws `Vec<u8>`,
+  after an edge's choice kept with itself as its bound (`Source::edge`), and `bytes::encoded` its
+  base64 and hex, encoded from the bytes, and the text a strict decoder refuses; `picks` has
+  `booleans`, `elements`, `one_of` and `weighted`; `combinators` the domains made from others, and
+  `domain` and `domain_of` (R4); `identifiers` draws Luhn numbers, IBANs, ISINs and ISBN-13s as a
+  body and then its check (`checks`), and `.mistyped()` one character off, which the check catches
   (decision 98).
 - `internet`: the `internet` module (decision 94), built on the public words alone as a user's
   domain would be: `ip_addresses`, `domains`, `emails` and `urls`, each a value drawn by

@@ -18,7 +18,9 @@ pub(crate) enum Label {
     Map,
     /// A string, as a list of characters.
     String,
-    /// One element of a list, a set or a string: its flag, if any, and its value.
+    /// A byte string, as a list of bytes, or one of its edges.
+    Bytes,
+    /// One element of a list, a set, a string or a byte string: its flag, if any, and its value.
     Element,
     /// One entry of a map: its flag, if any, its key and its value.
     Entry,
@@ -52,6 +54,7 @@ impl Label {
             Label::Set => "set",
             Label::Map => "map",
             Label::String => "string",
+            Label::Bytes => "bytes",
             Label::Element => "element",
             Label::Entry => "entry",
             Label::Record => "record",

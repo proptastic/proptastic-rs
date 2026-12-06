@@ -130,7 +130,7 @@ fn what_a_reader_can_t_see_is_escaped() {
 fn a_collection_is_built_as_rust_builds_it() {
     assert_eq!(source(vec![0_i32, i32::MIN]), "vec![0_i32, i32::MIN]");
     assert_eq!(shown(vec![0_i32, i32::MIN]), "[0, -2147483648]");
-    assert_eq!(source(Vec::<u8>::new()), "vec![]");
+    assert_eq!(source(Vec::<i64>::new()), "vec![]");
     assert_eq!(source(Some(3_u8)), "Some(3_u8)");
     assert_eq!(shown(Some(3_u8)), "Some(3)");
     assert_eq!(source(None::<u8>), "None");
@@ -205,6 +205,22 @@ fn people_order_numbers_by_their_value_and_the_rest_by_character() {
 }
 
 #[test]
+fn a_byte_string_is_a_literal_in_hex_on_both_lines() {
+    let bytes = vec![0xca_u8, 0xfe, 0xba, 0xbe, 0x00, 0x0a];
+    let literal = r#"b"\xca\xfe\xba\xbe\x00\x0a".to_vec()"#;
+    assert_eq!(source(bytes.clone()), literal);
+    assert_eq!(shown(bytes), literal);
+    assert_eq!(source(Vec::<u8>::new()), r#"b"".to_vec()"#);
+    assert_eq!(shown(Vec::<u8>::new()), r#"b"".to_vec()"#);
+    assert_eq!(
+        source((vec![255_u8], 255_u8)),
+        r#"(b"\xff".to_vec(), 255_u8)"#
+    );
+    assert_eq!(source(Some(vec![1_u8])), r#"Some(b"\x01".to_vec())"#);
+    assert_eq!(source(vec![vec![1_u8]]), r#"vec![b"\x01".to_vec()]"#);
+}
+
+#[test]
 fn a_tuple_is_written_as_rust_writes_it_and_splits_into_its_draws() {
     assert_eq!(source((0_i8, true)), "(0_i8, true)");
     assert_eq!(shown((0_i8, true)), "(0, true)");
@@ -217,7 +233,7 @@ fn a_tuple_is_written_as_rust_writes_it_and_splits_into_its_draws() {
         .map(|draw| draw.shown().flat())
         .collect();
     assert_eq!(draws, ["1", "\"x\""]);
-    let one: Vec<String> = vec![1_u8]
+    let one: Vec<String> = vec![1_i32]
         .draws()
         .iter()
         .map(|draw| draw.shown().flat())

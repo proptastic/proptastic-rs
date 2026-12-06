@@ -349,6 +349,18 @@ impl Source {
         self.record(value, 1) == 1
     }
 
+    /// Whether a domain draws one of its edges this time: at random, with chance `p`. Unlike a
+    /// [`flag`](Self::flag), it's kept with itself as its bound, `0/0` or `1/1`: a replay and the
+    /// shrinker read it as a flag, but `.exhaustively()`, which turns each choice up to its bound,
+    /// never turns a `0/0`, so it runs each value once, by the plain path (Java's `edge`).
+    pub(crate) fn edge(&mut self, p: f64) -> bool {
+        let value = match &mut self.origin {
+            Origin::Random(random) => u64::from(random.unit() < p),
+            Origin::Replay { choices, next } => replayed(choices, next, 1),
+        };
+        self.record(value, value) == 1
+    }
+
     /// The choices drawn so far, in order, each with the bound it was drawn under.
     pub fn choices(&self) -> Choices {
         Choices::from(self.drawn.clone())

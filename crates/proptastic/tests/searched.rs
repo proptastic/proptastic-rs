@@ -238,7 +238,11 @@ fn found(binary: &Path) -> Result<(), String> {
         (loaded > 0, "the binary has its edges loaded"),
         (!output.status.success(), "the test failed"),
         (said(&output).contains(header), "the header counts a search"),
-        (said(&output).contains("[202, 254, 186, 190, 0]"), "shrunk"),
+        // A `Vec<u8>` shows as a byte string in hex (decision 93).
+        (
+            said(&output).contains(r#"b"\xca\xfe\xba\xbe\x00".to_vec()"#),
+            "shrunk",
+        ),
         // Without the counters reset or the comparisons read, it takes a million and more.
         (tries < 50_000, "found in fewer than 50,000 tries"),
     ];

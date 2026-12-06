@@ -167,6 +167,18 @@ fn the_first_run_runs_every_test_forced() {
 }
 
 #[test]
+fn gradle_builds_its_tests_as_it_runs_them_and_owns_every_property() {
+    let dir = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    let property = property("com.example.SortTest", "sortKeepsSize");
+    assert!(gradle.owns(&property));
+    assert_eq!(gradle.build(&[]), None);
+    assert_eq!(gradle.built("{}"), Vec::<String>::new());
+    assert!(gradle.runs(&property, &[]));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
     let single = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
     let gradle = Gradle::at(&single, None, None).unwrap();

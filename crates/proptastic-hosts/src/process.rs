@@ -55,6 +55,51 @@ pub fn run(
     variables: &[Variable],
     output: Output,
 ) -> std::io::Result<Ran> {
+    let mut command = command(invocation, variables)?;
+    match output {
+        Output::Shown => {
+            let status = command
+                .stdout(Stdio::from(std::io::stderr()))
+                .stderr(Stdio::inherit())
+                .status()?;
+            Ok(Ran {
+                exit: status.code(),
+                tail: Vec::new(),
+            })
+        }
+        Output::Kept => kept(&mut command),
+    }
+}
+
+/// Runs `invocation` as [`run`] does, but with its stdout read whole and returned, as it's for
+/// proptastic to read, as cargo's JSON is: only its stderr is shown or kept as `output` says.
+pub fn read(
+    invocation: &Invocation,
+    variables: &[Variable],
+    output: Output,
+) -> std::io::Result<(Ran, String)> {
+    let errors = match output {
+        Output::Shown => Stdio::inherit(),
+        Output::Kept => Stdio::piped(),
+    };
+    let said = command(invocation, variables)?
+        .stdout(Stdio::piped())
+        .stderr(errors)
+        .output()?;
+    let errors = String::from_utf8_lossy(&said.stderr);
+    let lines: Vec<&str> = errors.lines().collect();
+    let ran = Ran {
+        exit: said.status.code(),
+        tail: lines[lines.len().saturating_sub(TAIL)..]
+            .iter()
+            .map(|line| (*line).to_string())
+            .collect(),
+    };
+    Ok((ran, String::from_utf8_lossy(&said.stdout).into_owned()))
+}
+
+/// `invocation` as a command, with `variables` on top of this process's own and no input.
+fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<Command> {
     let Some((program, rest)) = invocation.program.split_first() else {
         return Err(std::io::Error::other("no program to run"));
     };
@@ -70,19 +115,7 @@ pub fn run(
             Variable::Removed(name) => command.env_remove(name),
         };
     }
-    match output {
-        Output::Shown => {
-            let status = command
-                .stdout(Stdio::from(std::io::stderr()))
-                .stderr(Stdio::inherit())
-                .status()?;
-            Ok(Ran {
-                exit: status.code(),
-                tail: Vec::new(),
-            })
-        }
-        Output::Kept => kept(&mut command),
-    }
+    Ok(command)
 }
 
 /// Runs `command` with its output read from both streams at once, so neither fills and stops it,
@@ -114,14 +147,17 @@ fn kept(command: &mut Command) -> std::io::Result<Ran> {
     for reader in readers {
         let _ = reader.join();
     }
-    let tail = tail
-        .lock()
-        .map(|held| held.iter().cloned().collect())
-        .unwrap_or_default();
     Ok(Ran {
         exit: status.code(),
-        tail,
+        tail: held(&tail),
     })
+}
+
+/// The lines `tail` holds, in order.
+fn held(tail: &Mutex<VecDeque<String>>) -> Vec<String> {
+    tail.lock()
+        .map(|held| held.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Reads `stream` to its end, keeping its last [`TAIL`] lines in `tail`.
@@ -206,6 +242,54 @@ mod tests {
                 tail: vec![]
             }
         );
+    }
+
+    #[test]
+    fn a_read_output_is_returned_whole_beside_its_errors_tail() {
+        let (ran, said) = read(
+            &sh("echo '{\"a\":1}'; echo compiling >&2; echo '{\"b\":2}'; exit 4"),
+            &[Variable::Set("SAID".into(), "x".into())],
+            Output::Kept,
+        )
+        .unwrap();
+        assert_eq!(said, "{\"a\":1}\n{\"b\":2}\n");
+        assert_eq!(ran.exit, Some(4));
+        assert_eq!(ran.tail, vec!["compiling".to_string()]);
+        let (ran, said) = read(&sh("echo \"$SAID\" >&2; echo out"), &[], Output::Shown).unwrap();
+        assert_eq!(
+            (ran.exit, ran.tail, said.as_str()),
+            (Some(0), vec![], "out\n")
+        );
+        let none = Invocation {
+            program: vec![],
+            args: vec![],
+            dir: PathBuf::from("."),
+            elsewhere: "-p",
+        };
+        assert!(read(&none, &[], Output::Kept).is_err());
+        let missing = Invocation {
+            program: vec!["/no/such/cargo".into()],
+            ..none
+        };
+        assert!(read(&missing, &[], Output::Kept).is_err());
+    }
+
+    #[test]
+    fn a_read_errors_tail_is_its_last_lines_once_the_last_writer_is_done() {
+        // stdout closes at once, and the program exits, but a process it started writes to stderr
+        // a second later: the tail waits for it, and holds the last lines.
+        let (ran, said) = read(
+            &sh(
+                "exec 1>&-; (i=0; while [ $i -lt 25 ]; do echo e$i >&2; i=$((i+1)); done; \
+                 sleep 1; echo late >&2) & exit 0",
+            ),
+            &[],
+            Output::Kept,
+        )
+        .unwrap();
+        let mut last: Vec<String> = (6..25).map(|i| format!("e{i}")).collect();
+        last.push("late".to_string());
+        assert_eq!((said.as_str(), ran.tail), ("", last));
     }
 
     #[test]

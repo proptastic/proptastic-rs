@@ -23,9 +23,10 @@ pub struct Report {
     pub warnings: Vec<String>,
     /// The settings asked for that the build, or a chain, beat.
     pub overridden: Vec<Overridden>,
-    /// The project's directory, the host's name (`gradle`, `maven`) and the properties chosen,
-    /// for `run-started`.
+    /// The project's directory, its edition (`java`, `rust`), the host's name (`gradle`, `maven`,
+    /// `cargo`) and the properties chosen, for `run-started`.
     pub project: String,
+    pub edition: &'static str,
     pub host: String,
     pub chosen: Vec<String>,
     /// How long the run took.

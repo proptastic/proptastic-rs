@@ -133,7 +133,7 @@ pub fn json(report: &Report, sources: &Sources<'_>, exit: u8, previous: Option<&
     let properties = properties(report, sources);
     json!({
         "schema": "proptastic.report/v1",
-        "edition": "java",
+        "edition": report.edition,
         "tool": { "name": "proptastic", "version": env!("CARGO_PKG_VERSION") },
         "command": sources.line.command.name,
         "project": report.project,
@@ -277,8 +277,11 @@ fn shown(path: &Path, here: &Path) -> String {
 fn canonical(path: &Path) -> PathBuf {
     for base in path.ancestors() {
         if let Ok(resolved) = std::fs::canonicalize(base) {
-            let rest = path.strip_prefix(base).unwrap_or(Path::new(""));
-            return resolved.join(rest);
+            // Joining nothing would end the path in a separator.
+            return match path.strip_prefix(base) {
+                Ok(rest) if !rest.as_os_str().is_empty() => resolved.join(rest),
+                _ => resolved,
+            };
         }
     }
     path.to_path_buf()
