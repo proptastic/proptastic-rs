@@ -18,15 +18,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("dates", "the value types, PD7 (E24)"),
     ("decimals", "the value types, PD7 (E24)"),
     (
-        "domains",
-        "the `internet` module's host names, not yet in a slice",
-    ),
-    (
         "drop",
         "handles (decision 105), planned with the step builder (E12)",
     ),
     ("durations", "the value types, PD7 (E24)"),
-    ("emails", "the `internet` module, not yet in a slice"),
     ("every", "the value types, PD7 (E24)"),
     (
         "excluding",
@@ -48,7 +43,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
-    ("ip_addresses", "the `internet` module, not yet in a slice"),
     (
         "keep",
         "handles (decision 105), planned with the step builder (E12)",
@@ -64,7 +58,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
     ("unreachable", "models, RL17 (E15)"),
-    ("urls", "the `internet` module, not yet in a slice"),
     ("uuids", "the value types, PD7 (E24)"),
     (
         "written_as",
@@ -141,6 +134,16 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "choices",
         None,
         "`Source::choices`, the choices a source drew",
+    ),
+    (
+        "domains_under",
+        Some("R4"),
+        "the `internet` module's host names under the test's own top-level domains: Java overloads `domains`, Rust names it (R4)",
+    ),
+    (
+        "emails_at",
+        Some("R4"),
+        "the `internet` module's emails under the test's own hosts: Java overloads `emails`, Rust names it (R4)",
     ),
     (
         "even",
@@ -365,6 +368,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`RwLock::try_write`, std's, a point on a schedule",
     ),
     (
+        "urls_at",
+        Some("R4"),
+        "the `internet` module's URLs under the test's own hosts: Java overloads `urls`, Rust names it (R4)",
+    ),
+    (
         "wait",
         Some("R13"),
         "`Condvar::wait`, std's, letting its lock go on a schedule",
@@ -406,8 +414,23 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         None,
         "a try's choices, from `proptastic-files`, which a `Source` replays",
     ),
+    (
+        "Emails",
+        Some("R8"),
+        "what `emails()` and `emails_at(…)` return, in `proptastic::internet`",
+    ),
     ("Field", Some("E25"), "a field token, `Trade::QUANTITY`"),
     ("Form", Some("R3"), "the literal a `SourceForm` writes"),
+    (
+        "Hosts",
+        Some("R8"),
+        "what `domains()` and `domains_under(…)` return, in `proptastic::internet`",
+    ),
+    (
+        "IpAddresses",
+        Some("R8"),
+        "what `ip_addresses()` returns, in `proptastic::internet`",
+    ),
     ("Mutex", Some("E14"), "what `lock(name)` returns"),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),
     (
@@ -493,6 +516,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "std's, re-exported so `proptastic::sync` stands for `std::sync`",
     ),
     (
+        "Urls",
+        Some("R8"),
+        "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
+    ),
+    (
         "WaitTimeoutResult",
         Some("R13"),
         "what a timed wait gives, as std's can't be made outside std",
@@ -512,6 +540,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "atomic",
         Some("R13"),
         "`proptastic::sync::atomic`, std's atomics swapped in by `cfg(proptastic)`",
+    ),
+    (
+        "internet",
+        Some("E24"),
+        "`proptastic::internet`, the `internet` module (decision 94)",
     ),
     (
         "sync",

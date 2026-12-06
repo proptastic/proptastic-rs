@@ -23,6 +23,8 @@ pub struct Surface {
     pub constants: BTreeSet<String>,
     /// Public modules, as `proptastic::domains`.
     pub modules: BTreeSet<String>,
+    /// The lower-case names a `pub use` re-exports, a function's or a module's.
+    reexported: BTreeSet<String>,
 }
 
 /// Which of a surface's sets a name goes in.
@@ -73,9 +75,13 @@ impl Surface {
         let statements = domains.match_indices("\npub use ");
         let names = statements.flat_map(|(at, _)| reexports(&domains[at..]));
         surface.domain_types = names.filter(|name| starts_upper(name)).collect();
-        // A module a `pub use` re-exports, as `domains::alphabets`, is a module, not a function.
-        let modules = surface.modules.clone();
-        surface.functions.retain(|name| !modules.contains(name));
+        // A module a `pub use` re-exports, as `domains::alphabets`, is a module, not a function;
+        // a function declared with a module's name, as `internet::domains`, is still a function.
+        let modules = &surface.modules;
+        let reexported = &surface.reexported;
+        surface
+            .functions
+            .retain(|name| !(modules.contains(name) && reexported.contains(name)));
         surface
     }
 }
@@ -161,6 +167,7 @@ impl Reading<'_> {
         } else if starts_upper(&name) {
             |surface| &mut surface.types
         } else {
+            self.surface.reexported.insert(name.clone());
             |surface| &mut surface.functions
         };
         self.add(false, kind, name);

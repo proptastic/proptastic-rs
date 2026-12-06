@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::num::{NonZeroI32, NonZeroU8};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -86,6 +87,26 @@ fn a_non_zero_integer_is_written_as_its_constructor() {
         (
             Some("NonZeroI32::new(i32::MIN).unwrap()".into()),
             "-2147483648".into()
+        )
+    );
+}
+
+#[test]
+fn an_ip_address_is_written_as_its_text_parsed() {
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    assert_eq!(
+        written(&loopback),
+        (
+            Some("\"127.0.0.1\".parse::<IpAddr>().unwrap()".into()),
+            "127.0.0.1".into()
+        )
+    );
+    let mapped: IpAddr = "::ffff:127.0.0.1".parse().unwrap();
+    assert_eq!(
+        written(&mapped),
+        (
+            Some("\"::ffff:127.0.0.1\".parse::<IpAddr>().unwrap()".into()),
+            "::ffff:127.0.0.1".into()
         )
     );
 }
