@@ -109,6 +109,26 @@ fn f32_draws_by_the_same_laws_in_its_own_range() {
 }
 
 #[test]
+fn floats_draws_the_choices_and_values_doubles_of_f32_does() {
+    for seed in 0..64 {
+        let mut by_floats = crate::Source::random(seed);
+        let mut by_doubles = crate::Source::random(seed);
+        let floats: Vec<u32> = (0..32)
+            .map(|_| by_floats.draw(floats()).to_bits())
+            .collect();
+        let doubles: Vec<u32> = (0..32)
+            .map(|_| by_doubles.draw(doubles::<f32>()).to_bits())
+            .collect();
+        assert_eq!(floats, doubles, "seed {seed}");
+        assert_eq!(by_floats.choices(), by_doubles.choices(), "seed {seed}");
+    }
+    assert_eq!(
+        replayed(floats(), "1 1 3"),
+        replayed(doubles::<f32>(), "1 1 3")
+    );
+}
+
+#[test]
 fn exclusive_bounds_are_the_next_number_in() {
     let above = doubles::<f64>().greater_than(0.0);
     assert_eq!(replayed(above.clone(), "2 0").0, f64::from_bits(1));

@@ -4,4 +4,4 @@ no_source_form failed after 2 tries (seed 0x5eed)
   shrunk counterexample: Opaque(0)
                  pin it: .seed(0x5eed)  // no source form for this input
               failed at: crates/proptastic/tests/report/cases.rs:67:28
-                  saved: $DIR/events/cases__no_source_form-1f92cdd8.json
+                  saved: $DIR/events/proptastic__report_cases__no_source_form-40cd46d8.json

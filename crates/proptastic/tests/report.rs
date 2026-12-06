@@ -191,6 +191,11 @@ fn a_special_double_is_named_in_source() {
 }
 
 #[test]
+fn an_infinity_is_shown_as_every_edition_shows_it() {
+    golden("cases::infinite_double", &[]);
+}
+
+#[test]
 fn the_saved_counterexample_fails_first_next_time() {
     let dir = scratch("saved");
     let replay = [("PROPTASTIC_REPLAY", "true")];

@@ -8,4 +8,4 @@ narrow failed after 3 tries (seed 0x5eed)
   failed at:
     crates/proptastic/tests/report/cases.rs:83:25
   saved:
-    $DIR/events/cases__narrow-2756fab2.json
+    $DIR/events/proptastic__report_cases__narrow-44a151b1.json

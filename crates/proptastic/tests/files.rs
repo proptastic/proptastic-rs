@@ -109,6 +109,12 @@ fn valid(validator: &jsonschema::Validator, file: &Path) {
     assert!(wrong.is_empty(), "{file:?}: {wrong:#?}");
 }
 
+/// The id of this binary's test `name`: its binary id, as nextest names it, a space and its path.
+#[cfg(test)]
+fn id(name: &str) -> String {
+    format!("proptastic::files {name}")
+}
+
 #[test]
 fn a_pass_and_a_failure_leave_files_the_schemas_take() {
     let dir = scratch("schemas");
@@ -117,22 +123,24 @@ fn a_pass_and_a_failure_leave_files_the_schemas_take() {
     assert!(!ran("fails", &out));
     assert!(!ran("fails_on_an_example", &out));
     let events = validator("events");
-    for id in ["passes", "fails", "fails_on_an_example"] {
-        valid(&events, &events::file(&dir, id));
+    for name in ["passes", "fails", "fails_on_an_example"] {
+        valid(&events, &events::file(&dir, &id(name)));
     }
     valid(&validator("manifest"), &dir.join(manifest::FILE));
     let manifest = manifest::read(&dir).unwrap().unwrap();
     let ids: Vec<&str> = manifest.properties.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["fails", "passes"]);
-    let at = manifest.property("passes").unwrap().at.clone().unwrap();
+    assert_eq!(ids, [id("fails"), id("passes")]);
+    let passes = manifest.property(&id("passes")).unwrap();
+    assert_eq!(passes.class, "proptastic::files");
+    let at = passes.at.clone().unwrap();
     assert_eq!(at.path, file!());
-    let saved = counterexamples::read(&dir, "fails").unwrap().unwrap();
-    let Some(Event::Failed(failed)) = events::read(&dir, "fails").unwrap() else {
+    let saved = counterexamples::read(&dir, &id("fails")).unwrap().unwrap();
+    let Some(Event::Failed(failed)) = events::read(&dir, &id("fails")).unwrap() else {
         panic!("a failure");
     };
     assert_eq!(failed.id, saved.id);
     assert!(matches!(
-        events::read(&dir, "passes").unwrap(),
+        events::read(&dir, &id("passes")).unwrap(),
         Some(Event::Passed(_))
     ));
 }
@@ -141,9 +149,9 @@ fn a_pass_and_a_failure_leave_files_the_schemas_take() {
 fn the_files_go_to_the_target_directory_the_binary_is_in() {
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
     let dir = target.join("proptastic");
-    let _ = std::fs::remove_file(events::file(&dir, "passes"));
+    let _ = std::fs::remove_file(events::file(&dir, &id("passes")));
     assert!(ran("passes", &[]));
-    assert!(events::read(&dir, "passes").unwrap().is_some());
+    assert!(events::read(&dir, &id("passes")).unwrap().is_some());
 }
 
 #[test]

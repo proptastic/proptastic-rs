@@ -53,9 +53,11 @@ fn settings(dir: &Path, variables: &[(&str, &str)]) -> Result<Settings, String> 
     Settings::read(&|name| map.get(name).cloned())
 }
 
-/// The id the properties in these tests have: their test's thread's name.
+/// The id the properties in these tests have: the test binary's id and their test's thread's
+/// name.
 fn id() -> String {
-    std::thread::current().name().unwrap().to_string()
+    let binary = crate::binary::binary_id(&crate::binary::Seen::here(), file!()).unwrap();
+    format!("{binary} {}", std::thread::current().name().unwrap())
 }
 
 /// The digits a property seeded 1 checks, under `variables`, failing on those `fails` says, and
@@ -75,7 +77,7 @@ fn checked(
 }
 
 /// Where `checked`'s check fails: its `assert!`.
-const CHECKED_AT: u32 = 72;
+const CHECKED_AT: u32 = 74;
 
 fn event(dir: &Path) -> Event {
     events::read(&dir.join("out"), &id()).unwrap().unwrap()
@@ -147,7 +149,12 @@ fn a_property_s_line_in_the_manifest_says_who_and_where_it_is() {
     let manifest = manifest::read(&dir.join("out")).unwrap().unwrap();
     assert_eq!(manifest.edition, Edition::Rust);
     let line = manifest.property(&id()).unwrap();
-    assert_eq!(line.class, "run::tests");
+    assert_eq!(line.class, "proptastic run::tests");
+    assert!(
+        line.id.starts_with("proptastic run::tests::"),
+        "{}",
+        line.id
+    );
     assert_eq!(
         line.method,
         "a_property_s_line_in_the_manifest_says_who_and_where_it_is"

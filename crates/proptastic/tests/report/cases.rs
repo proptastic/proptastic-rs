@@ -133,6 +133,14 @@ fn thousands() {
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]
+fn infinite_double() {
+    for_all(doubles::<f64>())
+        .seed(0x5eed)
+        .check(|x| assert!(!x.is_infinite(), "the double is infinite"));
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
 fn special_double() {
     for_all(doubles::<f64>())
         .seed(0x5eed)

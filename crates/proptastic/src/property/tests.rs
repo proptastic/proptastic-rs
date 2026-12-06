@@ -315,7 +315,7 @@ fn giving_up_counts_the_tries_checked() {
 #[test]
 fn a_property_given_up_on_rounds_its_share() {
     let run = crate::run::Run::new(
-        Identity::of(Some("p"), None, Location::caller()).unwrap(),
+        Identity::of(Some("p"), None, None, Location::caller()).unwrap(),
         crate::run::Seeding::of(Some(0), None),
         3,
         &settings(&[]).unwrap(),

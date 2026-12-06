@@ -4,4 +4,4 @@ escaped failed after 1 try (seed 0x5eed)
   shrunk counterexample: "right-to-left \u{202e} mark"
                  pin it: .example("right-to-left \u{202e} mark".to_string())
               failed at: crates/proptastic/tests/report/cases.rs:110:23
-                  saved: $DIR/events/cases__escaped-45834c60.json
+                  saved: $DIR/events/proptastic__report_cases__escaped-b8c4b9b1.json

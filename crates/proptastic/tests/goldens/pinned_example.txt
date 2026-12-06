@@ -5,4 +5,4 @@ assertion `left != right` failed: four
 pinned_example failed on example 2 of 2 (via "issue 12")
   counterexample: 4
        failed at: crates/proptastic/tests/report/cases.rs:94:20
-           saved: $DIR/events/cases__pinned_example-2dd6006c.json
+           saved: $DIR/events/proptastic__report_cases__pinned_example-0a64215c.json
