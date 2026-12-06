@@ -221,6 +221,24 @@ fn a_share_surely_too_rare_fails_with_each_label_and_the_table() {
     golden("counted::too_rare", &[]);
 }
 
+/// Decision 23: a missed coverage target, a share `require` asked of a class, prints one `!`
+/// warning, its second line indented under it, never a second `!`.
+#[test]
+fn a_missed_coverage_target_prints_one_warning() {
+    let dir = scratch("one_warning");
+    let message = failed("counted::too_rare", &dir, &[]);
+    let warnings: Vec<&str> = message
+        .lines()
+        .filter(|line| line.trim_start().starts_with('!'))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own"],
+        "{message}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_incomplete_share_fails_when_asked() {
     golden("counted::incomplete", &[("PROPTASTIC_INCOMPLETE", "fail")]);
