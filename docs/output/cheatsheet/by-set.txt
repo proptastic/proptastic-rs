@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+by_set_keeps_size failed after 1 try (seed 0x5eed)
+  shrunk counterexample: [0, 0]
+                 pin it: .example(vec![0_i32, 0_i32])
+              failed at: docs/tests/cheatsheet.rs:145:21
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact by_set_keeps_size
+                  saved: target/proptastic/events/docs__cheatsheet_by_set_keeps_size-fd19c1a6.json
