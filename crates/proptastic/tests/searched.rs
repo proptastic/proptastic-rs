@@ -181,6 +181,11 @@ fn property(binary: &Path, test: &str, project: &Path, variables: &[(&str, &str)
             command.env_remove(name);
         }
     }
+    // Plain, as the checks read the failure's text, whatever colour the outer run forces.
+    for forced in ["CARGO_TERM_COLOR", "CLICOLOR_FORCE", "FORCE_COLOR"] {
+        command.env_remove(forced);
+    }
+    command.env("PROPTASTIC_COLOR", "never");
     command.envs(variables.iter().copied());
     command
 }
