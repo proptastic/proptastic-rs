@@ -1,0 +1,3 @@
+followed model Desk.can_execute on 100 tries (command) · outcomes fits 100 · breach unreachable (these orders are all far below the limit)
+  how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

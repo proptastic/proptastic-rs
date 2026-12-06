@@ -6,6 +6,7 @@ pub mod bank;
 pub mod bill;
 pub mod calendar;
 pub mod counter;
+pub mod desk;
 pub mod patterns;
 pub mod shared_account;
 pub mod stateful;
