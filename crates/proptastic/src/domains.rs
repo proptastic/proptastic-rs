@@ -12,7 +12,7 @@ mod whole;
 
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, domain, domain_of};
-pub use doubles::{Doubles, Float, doubles};
+pub use doubles::{Doubles, Float, doubles, floats};
 pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};

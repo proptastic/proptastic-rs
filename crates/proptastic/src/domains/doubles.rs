@@ -98,7 +98,12 @@ pub fn doubles<T: Float>() -> Doubles<T> {
     Doubles::all()
 }
 
-/// Floating-point numbers of type `T` in a range: made by [`doubles`].
+/// Every `f32`, NaN and the infinities among them: `doubles::<f32>()`, by the shared word (E28).
+pub fn floats() -> Doubles<f32> {
+    doubles()
+}
+
+/// Floating-point numbers of type `T` in a range: made by [`doubles`] or [`floats`].
 #[derive(Debug, Clone)]
 pub struct Doubles<T> {
     min: T,

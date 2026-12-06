@@ -3,5 +3,5 @@ NaN isn't finite
 special_double failed after 56 tries (seed 0x5eed)
   shrunk counterexample: NaN
                  pin it: .example(f64::NAN)
-              failed at: crates/proptastic/tests/report/cases.rs:139:20
-                  saved: $DIR/events/cases__special_double-762a6ee0.json
+              failed at: crates/proptastic/tests/report/cases.rs:147:20
+                  saved: $DIR/events/proptastic__report_cases__special_double-db495ac4.json

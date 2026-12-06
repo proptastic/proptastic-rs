@@ -10,7 +10,7 @@ fn files(variables: &[(&str, &str)]) -> Files {
     let map: HashMap<&str, &str> = variables.iter().copied().collect();
     let settings = Settings::read(&|name| map.get(name).map(|value| (*value).to_string())).unwrap();
     let at = std::panic::Location::caller();
-    let identity = Identity::of(Some("cart::total"), None, at).unwrap();
+    let identity = Identity::of(Some("cart::total"), None, Some("shop"), at).unwrap();
     Files::of(&settings, &identity, "u64")
 }
 
@@ -50,7 +50,7 @@ fn with_no_corpus_there_are_no_entries_and_nothing_is_kept() {
 fn only_a_rekeying_run_finds_the_stale_entries() {
     let dir = scratch("stale");
     let root = dir.display().to_string();
-    let kept = corpus::dir(&dir, "cart::total");
+    let kept = corpus::dir(&dir, "shop cart::total");
     corpus::add(&kept, &Choices::parse("1/1").unwrap(), "", "older").unwrap();
     corpus::add(
         &kept,

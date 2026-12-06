@@ -1,0 +1,7 @@
+the double is infinite
+
+infinite_double failed after 24 tries (seed 0x5eed)
+  shrunk counterexample: Infinity
+                 pin it: .example(f64::INFINITY)
+              failed at: crates/proptastic/tests/report/cases.rs:139:20
+                  saved: $DIR/events/proptastic__report_cases__infinite_double-1021fa85.json

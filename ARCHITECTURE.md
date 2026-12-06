@@ -159,8 +159,10 @@ rev here.
 - `place`: proptastic's directory, `PROPTASTIC_DIR`, else `target/proptastic` in the workspace's
   target directory, found from `CARGO_TARGET_DIR` or the test binary's path (E4).
 - `identity`: which test the property runs in, from the name libtest gives the test's thread
-  (`path::name`), or the property's own `.id(…)` where there's none; `at` from `for_all`'s
-  `#[track_caller]` (E2).
+  (`path::name`), after its test binary's id and a space (decision 116), or the property's own
+  `.id(…)` where there's none; `at` from `for_all`'s `#[track_caller]` (E2).
+- `binary`: the test binary's id as nextest names it, `bank::transfers`: `NEXTEST_BINARY_ID`, else
+  worked out from `CARGO_PKG_NAME` and the file `for_all` was called from, by cargo's layout.
 - `settings`: every `PROPTASTIC_*` variable the contract lists, read and checked as each property
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.

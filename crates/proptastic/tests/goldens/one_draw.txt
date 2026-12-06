@@ -4,4 +4,4 @@ one_draw failed after 3 tries (seed 0x5eed)
   shrunk counterexample: 1000
                  pin it: .example(1000_i32)
               failed at: crates/proptastic/tests/report/cases.rs:39:20
-                  saved: $DIR/events/cases__one_draw-adb71aa5.json
+                  saved: $DIR/events/proptastic__report_cases__one_draw-a733951f.json

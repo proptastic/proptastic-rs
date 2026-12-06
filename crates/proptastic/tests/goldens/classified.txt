@@ -4,7 +4,7 @@ classified failed after 1 try (seed 0x5eed)
   shrunk counterexample: [0, 0, 0, 0, 0]
                  pin it: .example(vec![0_u8, 0_u8, 0_u8, 0_u8, 0_u8])
               failed at: crates/proptastic/tests/report/counted.rs:20:13
-                  saved: $DIR/events/counted__classified-04ff7d2f.json
+                  saved: $DIR/events/proptastic__report_counted__classified-2cc6c44d.json
 
   classify    tries
   empty           0    0.0%
