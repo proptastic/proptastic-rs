@@ -1,0 +1,108 @@
+//! The source forms of the standard types `any::<T>()` draws that have no word of their own: `Rc`
+//! and `Arc`, a `Result`, an array, and the `NonZero` integers.
+
+use std::num::{
+    NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
+    NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
+};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use super::SourceForm;
+use crate::form::Form;
+
+/// Each pointer as `Rc::new(…)`, shown as the value it points to.
+macro_rules! pointers {
+    ($($pointer:ident),*) => {$(
+        impl<T: SourceForm> SourceForm for $pointer<T> {
+            fn source_form(&self) -> Option<Form> {
+                let inner = (**self).source_form()?;
+                Some(Form::call(concat!(stringify!($pointer), "::new("), vec![inner], ")"))
+            }
+
+            fn shown(&self) -> Form {
+                (**self).shown()
+            }
+
+            fn unnamed(&self, shapes: &mut Vec<String>) {
+                (**self).unnamed(shapes);
+            }
+        }
+    )*};
+}
+
+pointers!(Rc, Arc);
+
+/// `Ok(…)` or `Err(…)`, the same both ways.
+impl<T: SourceForm, E: SourceForm> SourceForm for Result<T, E> {
+    fn source_form(&self) -> Option<Form> {
+        Some(match self {
+            Ok(value) => Form::call("Ok(", vec![value.source_form()?], ")"),
+            Err(error) => Form::call("Err(", vec![error.source_form()?], ")"),
+        })
+    }
+
+    fn shown(&self) -> Form {
+        match self {
+            Ok(value) => Form::call("Ok(", vec![value.shown()], ")"),
+            Err(error) => Form::call("Err(", vec![error.shown()], ")"),
+        }
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        match self {
+            Ok(value) => value.unnamed(shapes),
+            Err(error) => error.unnamed(shapes),
+        }
+    }
+}
+
+/// `[1_u8, 2_u8]`, shown `[1, 2]`.
+impl<T: SourceForm, const N: usize> SourceForm for [T; N] {
+    fn source_form(&self) -> Option<Form> {
+        let items = self.iter().map(T::source_form).collect::<Option<_>>()?;
+        Some(Form::call("[", items, "]"))
+    }
+
+    fn shown(&self) -> Form {
+        Form::call("[", self.iter().map(T::shown).collect(), "]")
+    }
+
+    fn unnamed(&self, shapes: &mut Vec<String>) {
+        self.iter().for_each(|item| item.unnamed(shapes));
+    }
+}
+
+/// Each `NonZero` integer as `NonZeroU32::new(5_u32).unwrap()`, shown as its number.
+macro_rules! non_zero {
+    ($($non_zero:ident),*) => {$(
+        impl SourceForm for $non_zero {
+            fn source_form(&self) -> Option<Form> {
+                let number = self.get().source_form()?;
+                Some(Form::call(concat!(stringify!($non_zero), "::new("), vec![number], ").unwrap()"))
+            }
+
+            fn shown(&self) -> Form {
+                self.get().shown()
+            }
+        }
+    )*};
+}
+
+non_zero!(
+    NonZeroI8,
+    NonZeroI16,
+    NonZeroI32,
+    NonZeroI64,
+    NonZeroI128,
+    NonZeroIsize,
+    NonZeroU8,
+    NonZeroU16,
+    NonZeroU32,
+    NonZeroU64,
+    NonZeroU128,
+    NonZeroUsize
+);
+
+#[cfg(test)]
+mod tests;

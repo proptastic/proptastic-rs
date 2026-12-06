@@ -1,0 +1,7 @@
+6 bytes
+
+bytes_long failed after 1 try (seed 0x5eed)
+  shrunk counterexample: "aaaaaa"
+                 pin it: .example("aaaaaa".to_string())
+              failed at: crates/proptastic/tests/report/cases.rs:156:23
+                  saved: $DIR/events/proptastic__report_cases__bytes_long-202892ad.json
