@@ -1,0 +1,8 @@
+too_rare covered too little in 400 tries (seed 0x5eed)
+  too rare: "five hundred" in 0 of 400 tries (0%), needs 10%
+     rerun: PROPTASTIC_SEED=0x5eed cargo test -p proptastic --test report -- --exact rerun::too_rare
+  ! draw it more often: weighted(…), .edges(…), average_size(…) or a domain of its own
+    or check one input you know every run: .example(…), in place of require
+
+  classify        tries
+  five hundred        0    0.0%

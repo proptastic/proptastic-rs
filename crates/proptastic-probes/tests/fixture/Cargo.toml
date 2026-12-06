@@ -1,0 +1,19 @@
+# A crate under test for proptastic-probes' end-to-end test, `tests/instrumented.rs`, which builds
+# it with sanitizer coverage. A workspace of its own, so it's built only there.
+[package]
+name = "probes-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Only `tests/probes.rs` is built, as fuzz builds only the target that holds the property: the
+# library's own test binary would link no callbacks, as it uses nothing of the probes'.
+[lib]
+test = false
+doctest = false
+
+# As a property's test binary has the probes, through the library.
+[dev-dependencies]
+proptastic-probes = { path = "../.." }
+
+[workspace]

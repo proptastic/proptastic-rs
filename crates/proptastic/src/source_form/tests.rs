@@ -80,9 +80,27 @@ fn what_a_reader_can_t_see_is_escaped() {
     assert_eq!(quoted("'"), r#""'""#);
     assert_eq!(quoted("\u{0}\u{7f}\u{85}"), r#""\u{0}\u{7f}\u{85}""#);
     assert_eq!(quoted("a\u{202e}b"), r#""a\u{202e}b""#);
+    // Format, separator, private-use and unassigned characters, as Unicode 16.0.0 assigns them.
     let hidden = [
-        '\u{ad}', '\u{61c}', '\u{180e}', '\u{200b}', '\u{200f}', '\u{2028}', '\u{2060}',
-        '\u{2064}', '\u{2066}', '\u{206f}', '\u{feff}', '\u{fff9}', '\u{fffb}',
+        '\u{ad}',
+        '\u{61c}',
+        '\u{180e}',
+        '\u{200b}',
+        '\u{200f}',
+        '\u{2028}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{2065}',
+        '\u{2066}',
+        '\u{206f}',
+        '\u{feff}',
+        '\u{fff9}',
+        '\u{fffb}',
+        '\u{378}',
+        '\u{e000}',
+        '\u{fffe}',
+        '\u{e0001}',
+        '\u{10ffff}',
     ];
     for c in hidden {
         assert_eq!(
@@ -90,8 +108,18 @@ fn what_a_reader_can_t_see_is_escaped() {
             format!("\"\\u{{{:x}}}\"", u32::from(c))
         );
     }
+    // Assigned in Unicode 16.0, whatever the toolchain's own data says: Cyrillic Tje, a Kawi sign.
     let seen = [
-        '\u{ac}', '\u{2027}', '\u{2065}', '\u{2070}', '\u{fffc}', 'é', '中',
+        '\u{ac}',
+        '\u{a0}',
+        '\u{2027}',
+        '\u{2070}',
+        '\u{fffc}',
+        'é',
+        '中',
+        '😀',
+        '\u{1c89}',
+        '\u{11f00}',
     ];
     for c in seen {
         assert_eq!(quoted(&c.to_string()), format!("\"{c}\""));

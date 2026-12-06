@@ -1,0 +1,257 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde_json::Value;
+
+use super::*;
+use crate::domains::{alphabets, replayed, sampled};
+use crate::{at_least, at_most};
+
+/// The contract's `section`.
+fn contract(section: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+    let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    contract[section].clone()
+}
+
+/// What `build` panics with.
+fn refusal<T>(build: impl FnOnce() -> T) -> String {
+    let panic = catch_unwind(AssertUnwindSafe(build)).err().unwrap();
+    match panic.downcast_ref::<&str>() {
+        Some(message) => message.to_string(),
+        None => panic.downcast_ref::<String>().unwrap().clone(),
+    }
+}
+
+/// The code points the contract lists under `strings.<key>`, as characters.
+fn listed(key: &str) -> Vec<char> {
+    contract("strings")[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| u32::from_str_radix(point.as_str().unwrap(), 16).unwrap())
+        .map(|point| char::from_u32(point).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_golden_choices_draw_the_golden_string() {
+    let text = "1/1 233/1112063 1/1 105/1112063 1/1 64/1112063 1/1 126464/1112063 0/1";
+    assert_eq!(replayed(strings(), text), ("é\n\"😀".into(), text.into()));
+    assert_eq!(replayed(strings(), ""), (String::new(), "0/1".into()));
+}
+
+#[test]
+fn a_string_s_characters_are_its_elements() {
+    let choices =
+        proptastic_files::choices::Choices::parse("1/1 0/1112063 1/1 1/1112063 0/1").unwrap();
+    let mut source = Source::spanned(choices.choices());
+    let text = source.draw_in(Label::Draw, &strings());
+    assert_eq!(text, "ab");
+    let spans = source.drawn().spans.text();
+    assert_eq!(spans, "draw[0,5){string[0,5){element[0,2) element[2,4)}}");
+}
+
+#[test]
+fn a_length_counts_characters_and_its_least_takes_no_flags() {
+    let exact = strings().of_length(2);
+    assert_eq!(
+        replayed(exact, "126464 1 1"),
+        ("😀b".into(), "126464/1112063 1/1112063".into())
+    );
+    let between = strings().of_length((at_least(1), at_most(2)));
+    assert_eq!(
+        replayed(between.clone(), "3"),
+        ("d".into(), "3/1112063 0/1".into())
+    );
+    assert_eq!(
+        replayed(between, "3 1 4 1"),
+        ("de".into(), "3/1112063 1/1 4/1112063".into())
+    );
+    let ranged = strings().of_length(..=1);
+    assert_eq!(
+        replayed(ranged, "1 0 1"),
+        ("a".into(), "1/1 0/1112063".into())
+    );
+    let (long, _) = replayed(strings(), &vec!["1 0"; 300].join(" "));
+    assert_eq!(long.chars().count(), 100);
+}
+
+#[test]
+#[expect(
+    clippy::reversed_empty_ranges,
+    reason = "an empty range is what's refused"
+)]
+fn a_length_with_nothing_between_its_bounds_is_refused_as_written() {
+    assert_eq!(
+        refusal(|| strings().of_length((at_least(9), at_most(3)))),
+        "proptastic: of_length((at_least(9), at_most(3))) has no lengths, because 9 is above \
+         3.\nSwap the bounds, or drop one:\n  of_length((at_least(3), at_most(9)))"
+    );
+    assert!(refusal(|| strings().of_length(3..1)).starts_with("proptastic: of_length(3..1) "));
+}
+
+#[test]
+fn non_empty_is_one_character_or_more() {
+    let one = strings().non_empty();
+    assert_eq!(replayed(one, ""), ("a".into(), "0/1112063 0/1".into()));
+    let still = strings().of_length(0).non_empty();
+    assert_eq!(replayed(still, "5"), ("f".into(), "5/1112063".into()));
+}
+
+#[test]
+fn a_string_is_its_least_and_about_7_more_unless_its_average_is_said() {
+    assert_eq!(strings().more(), MORE);
+    assert_eq!(strings().average_length(3.0).more(), 0.75);
+    let longer = strings().of_length(at_least(2)).average_length(5.0);
+    assert_eq!(longer.more(), 0.75);
+    let shorter = strings().of_length(at_least(4)).average_length(2.0);
+    assert_eq!(shorter.more(), 0.0);
+    assert_eq!(strings().non_blank().average_length(1.0).more(), 0.0);
+    let averaged = strings().average_length(20.0).of_length(..=1000);
+    let lengths = sampled(averaged, 7, 2000);
+    let characters: usize = lengths.iter().map(|text| text.chars().count()).sum();
+    let average = characters as f64 / 2000.0;
+    assert!((18.0..22.0).contains(&average), "{average}");
+}
+
+#[test]
+fn an_average_length_must_be_a_length() {
+    for n in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            refusal(|| strings().average_length(n)),
+            format!("proptastic: average_length() needs a length of 0 or more, not {n}.")
+        );
+    }
+    assert_eq!(strings().average_length(0.0).more(), 0.0);
+}
+
+#[test]
+fn an_alphabet_s_characters_are_drawn_evenly_the_first_the_simplest() {
+    let dna = strings().from("ACGT").of_length(4);
+    assert_eq!(
+        replayed(dna, "0 3 2 9"),
+        ("ATGT".into(), "0/3 3/3 2/3 3/3".into())
+    );
+    let several = strings().from([alphabets::DIGITS, "x"]).of_length(1);
+    assert_eq!(replayed(several, "10"), ("x".into(), "10/10".into()));
+    let owned = strings().from(String::from("ab")).of_length(1);
+    assert_eq!(replayed(owned, "1"), ("b".into(), "1/1".into()));
+    let slice: &[&str] = &["a", "bc"];
+    let sliced = strings().from(slice).of_length(1);
+    assert_eq!(replayed(sliced, "2"), ("c".into(), "2/2".into()));
+    assert_eq!(
+        refusal(|| strings().from("")),
+        "proptastic: from() needs at least one character."
+    );
+    assert_eq!(
+        refusal(|| strings().from([] as [&str; 0])),
+        "proptastic: from() needs at least one character."
+    );
+}
+
+#[test]
+fn the_named_alphabets_are_the_contract_s() {
+    let named = contract("strings")["alphabets"].clone();
+    let ours = [
+        ("DIGITS", alphabets::DIGITS),
+        ("HEX_DIGITS", alphabets::HEX_DIGITS),
+        ("LOWERCASE", alphabets::LOWERCASE),
+        ("UPPERCASE", alphabets::UPPERCASE),
+        ("LETTERS", alphabets::LETTERS),
+        ("ALPHANUMERIC", alphabets::ALPHANUMERIC),
+        ("PRINTABLE_ASCII", alphabets::PRINTABLE_ASCII),
+        ("WHITESPACE", alphabets::WHITESPACE),
+    ];
+    assert_eq!(named.as_object().unwrap().len(), ours.len());
+    for (name, alphabet) in ours {
+        assert_eq!(named[name], alphabet, "{name}");
+    }
+}
+
+#[test]
+fn whitespace_and_line_breaks_are_the_contract_s() {
+    assert_eq!(listed("whitespace"), WHITESPACE);
+    assert_eq!(listed("lineBreaks"), LINE_BREAKS);
+    // So a string with a character outside them isn't blank to `trim()` either.
+    let trimmed = (0..=u32::from(char::MAX)).filter_map(char::from_u32);
+    for c in trimmed.filter(|c| c.is_whitespace()) {
+        assert!(WHITESPACE.contains(&c), "{c:?}");
+    }
+}
+
+#[test]
+fn a_blank_string_has_one_place_drawn_again_from_the_rest() {
+    let spaced = strings().from(" a\t").non_blank();
+    assert_eq!(
+        replayed(spaced.clone(), "0 1 1 0"),
+        (" a".into(), "0/2 1/1 1/2 0/1".into())
+    );
+    // " \t", all whitespace: its second place drawn again from "a".
+    assert_eq!(
+        replayed(spaced, "0 1 2 0 1"),
+        (" a".into(), "0/2 1/1 2/2 0/1 1/1 0/0".into())
+    );
+    let unicode = strings().non_blank().of_length(1);
+    assert_eq!(
+        replayed(unicode, "105 0 0"),
+        ("a".into(), "105/1112063 0/0 0/1112034".into())
+    );
+    for text in sampled(strings().non_blank(), 9, 500) {
+        assert!(!text.trim().is_empty(), "{text:?}");
+    }
+}
+
+#[test]
+fn a_string_that_can_t_help_being_blank_is_refused() {
+    assert_eq!(
+        refusal(|| strings().of_length(0).non_blank()),
+        "proptastic: non_blank() needs room for a character: a longest length of 1 or more."
+    );
+    assert_eq!(
+        refusal(|| strings().from(alphabets::WHITESPACE).non_blank()),
+        "proptastic: non_blank() needs a character that isn't whitespace in the alphabet."
+    );
+    assert_eq!(strings().of_length(1).non_blank().least, 1);
+    assert_eq!(strings().of_length(at_most(4)).non_blank().least, 1);
+    assert_eq!(strings().of_length(3).non_blank().least, 3);
+    assert_eq!(strings().of_length(at_most(4)).least, 0);
+}
+
+#[test]
+fn a_single_line_leaves_line_breaks_out_by_their_place() {
+    let one = strings().single_line().of_length(1);
+    assert_eq!(replayed(one, "105"), ("\u{e}".into(), "105/1112056".into()));
+    let alphabet = strings().from("\na\r").single_line().of_length(2);
+    assert_eq!(replayed(alphabet, "0 9"), ("aa".into(), "0/0 0/0".into()));
+    for text in sampled(strings().single_line(), 4, 300) {
+        assert!(!text.contains(LINE_BREAKS), "{text:?}");
+    }
+    assert_eq!(
+        refusal(|| strings().from("\n\r").single_line()),
+        "proptastic: single_line() leaves no characters: the alphabet is only line breaks."
+    );
+}
+
+#[test]
+fn a_blank_single_line_mends_from_neither() {
+    let domain = strings()
+        .from("\n a")
+        .single_line()
+        .non_blank()
+        .of_length(1);
+    assert_eq!(
+        replayed(domain, "0 0 0"),
+        ("a".into(), "0/1 0/0 0/0".into())
+    );
+}
+
+#[test]
+fn at_random_strings_are_mostly_short_and_lean_to_awkward_characters() {
+    let drawn = sampled(strings(), 1, 1000);
+    let empty = drawn.iter().filter(|text| text.is_empty()).count();
+    assert!((80..180).contains(&empty), "{empty}");
+    let characters: usize = drawn.iter().map(|text| text.chars().count()).sum();
+    assert!((6000..8000).contains(&characters), "{characters}");
+    let past_ascii = drawn.iter().filter(|text| !text.is_ascii()).count();
+    assert!(past_ascii > 500, "{past_ascii}");
+}

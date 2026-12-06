@@ -7,7 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Debug;
 
+use proptastic_files::escaping;
+
 use crate::form::Form;
+
+mod standard;
 
 /// A value a failure can write: for people, and as the Rust source that builds it. Every value a
 /// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
@@ -441,7 +445,9 @@ fn tuple(parts: Vec<Form>) -> Form {
 }
 
 /// `text` as a Rust string literal: quotes, backslashes and the characters a reader can't see
-/// escaped, so a drawn string can't reorder or hide what a person or an agent reads (decision 17).
+/// escaped, so a drawn string can't reorder or hide what a person or an agent reads (decision 17):
+/// those the contract's Unicode version says (decision 101), as `\u{202e}` (E7), never as `char`'s
+/// methods or `str`'s `Debug` would.
 pub(crate) fn quoted(text: &str) -> String {
     let mut out = String::from('"');
     text.chars().for_each(|c| escaped(&mut out, c, '"'));
@@ -460,28 +466,9 @@ fn escaped(out: &mut String, c: char, quote: char) {
             out.push('\\');
             out.push(c);
         }
-        _ if invisible(c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+        _ if escaping::escaped(c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
         _ => out.push(c),
     }
-}
-
-/// A control character, or a format, bidi or separator character that hides or reorders text.
-// The contract's pinned Unicode table (decision 101) replaces this list with the strings slice
-// (RL3), which escapes every format, separator, private-use and unassigned character.
-fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{ad}'
-                | '\u{61c}'
-                | '\u{180e}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206f}'
-                | '\u{feff}'
-                | '\u{fff9}'..='\u{fffb}'
-        )
 }
 
 #[cfg(test)]

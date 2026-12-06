@@ -200,3 +200,9 @@ ignores:
     code: 'std::sync::atomic::fence(order);'
     reason: 'Differs only in the memory ordering a fence gives other threads, which no test can observe: a schedule runs one thread at a time, and off one, std''s fence on x86 and in tests orders nothing a test can see.'
     kind: equivalent
+  - id: m4c599ec6
+    at: 'source::Source::choice_or, line 244'
+    change: '`<` becomes `<=`'
+    code: 'let edge = (!likely.is_empty() && random.unit() < p)'
+    reason: 'Differs only when the unit drawn equals p exactly: for p = 0.25, one draw in 2^53, and no test can draw it on purpose, as flag''s and even_or''s.'
+    kind: equivalent

@@ -298,7 +298,8 @@ impl Event {
 impl Event {
     /// The event as one JSON line, `schema` and `reason` first, as the library writes it. A failure
     /// on an input it found writes `pin`, `rerun` and `location` as `null` when it has none, as the
-    /// schema asks of that kind of failure.
+    /// schema asks of that kind of failure. What a reader can't see is escaped, as in a value
+    /// (decision 101).
     pub fn line(&self) -> String {
         let written = match self {
             Event::Passed(passed) => serde_json::to_string(&Line::of("property-passed", passed)),
@@ -311,7 +312,7 @@ impl Event {
         };
         // serde_json fails only on a map whose keys aren't text, and every map here is keyed by
         // text.
-        written.unwrap_or_default()
+        crate::escaping::json_escaped(&written.unwrap_or_default())
     }
 }
 
@@ -505,6 +506,18 @@ mod tests {
             .line(),
             r#"{"schema":"proptastic.events/v1","reason":"later"}"#
         );
+    }
+
+    #[test]
+    fn what_a_reader_can_t_see_is_escaped_in_an_event() {
+        let failed = r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"a::b","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":1,"shrunk":false,"flaky":false,"counterexample":{"text":"","values":[]},"assertion":null,"rendered":"b\u202e\u0085 é failed"}"#;
+        let event = parse(failed).unwrap();
+        let written = event.line();
+        assert!(
+            written.ends_with(r#""rendered":"b\u202e\u0085 é failed"}"#),
+            "{written}"
+        );
+        assert_eq!(parse(&written).unwrap(), event);
     }
 
     #[test]

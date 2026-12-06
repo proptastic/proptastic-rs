@@ -51,8 +51,9 @@ jobs:
       # The format, every lint, then the tests measured, failing below the coverage floor.
       - run: just ci
 
-  # The library's crates, and `proptastic-files` they write through, on the systems their users
-  # build on.
+  # The library's crates, `proptastic-files` they write through, and `proptastic-probes`, on the
+  # systems their users build on. The probes' end-to-end test builds a crate with sanitizer
+  # coverage on stable and checks its counters move, so each system's linker is checked here.
   library:
     name: Library on ${{ matrix.system }}
     strategy:
@@ -77,7 +78,7 @@ jobs:
       - uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
         with:
           tool: just@1.59.0
-      - run: just test -p proptastic -p proptastic-macros -p proptastic-files
+      - run: just test -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
         shell: bash
 
   # The library's crates on the oldest toolchain they claim (D1), so a newer feature can't slip in.

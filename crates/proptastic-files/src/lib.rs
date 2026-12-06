@@ -32,6 +32,7 @@ use sha2::{Digest, Sha256};
 pub mod choices;
 pub mod corpus;
 pub mod counterexamples;
+pub mod escaping;
 pub mod events;
 pub mod folder;
 pub mod id;

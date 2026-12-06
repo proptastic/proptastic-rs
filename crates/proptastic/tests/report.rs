@@ -22,32 +22,69 @@ mod counted;
 #[path = "report/explored.rs"]
 mod explored;
 
+#[path = "report/rerun.rs"]
+mod rerun;
+
 #[path = "report/stateful.rs"]
 mod stateful;
 
 #[path = "report/threads.rs"]
 mod threads;
 
-/// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
-/// and no other `PROPTASTIC_*` setting or `COLUMNS`, and gives its panic's message.
-// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+/// The variables that would change what a case prints, beyond its own: the settings, the width,
+/// backtraces, colour, and nextest's, which change the rerun line's host.
+const UNSET: [&str; 7] = [
+    "COLUMNS",
+    "RUST_BACKTRACE",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "CLICOLOR_FORCE",
+    "CARGO_TERM_COLOR",
+    "TERM",
+];
+
+/// The test binary itself, to run the ignored test `case` alone in a child process, its files in
+/// `dir`, under `variables` and none of the others that change what it prints. It's run as cargo
+/// runs it, so the rerun line is cargo's however the tests are run.
 #[cfg(test)]
-fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
-    let mut command = Command::new(std::env::current_exe().unwrap());
+fn case_alone(case: &str, dir: &Path, variables: &[(&str, &str)]) -> Command {
+    let mut command = this_binary(dir, variables);
     command.args([case, "--exact", "--ignored", "--test-threads=1"]);
+    command
+}
+
+/// The test binary itself, its files in `dir`, under `variables` and none of the others that
+/// change what a case prints.
+#[cfg(test)]
+fn this_binary(dir: &Path, variables: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
-        if key.starts_with("PROPTASTIC_") || key == "COLUMNS" || key == "RUST_BACKTRACE" {
+        if key.starts_with("PROPTASTIC_") || key.starts_with("NEXTEST") || UNSET.contains(&&*key) {
             command.env_remove(key);
         }
     }
     command
+        .env("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"))
         .env("PROPTASTIC_DIR", dir)
         .env("PROPTASTIC_CORPUS", "off")
         .env("PROPTASTIC_REPLAY", "false")
         .envs(variables.iter().copied());
-    let output = command.output().unwrap();
-    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    command
+}
+
+/// Runs the ignored test `case` alone in a child process, its files in `dir`, under `variables`
+/// and none of the others that change what it prints, and gives its panic's message.
+// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+#[cfg(test)]
+fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
+    let output = case_alone(case, dir, variables).output().unwrap();
+    message_of(&String::from_utf8_lossy(&output.stdout), dir)
+}
+
+/// The panic's message in what a test binary `printed`, its files in `dir`.
+#[cfg(test)]
+fn message_of(printed: &str, dir: &Path) -> String {
     let after = printed.split_once("panicked at ").unwrap().1;
     let message = after.split_once(":\n").unwrap().1;
     let message = message
@@ -62,6 +99,7 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
+        .replace(rerun::FILE, &rerun::FILE.replace('\\', "/"))
         .replace(stateful::FILE, &stateful::FILE.replace('\\', "/"))
         .replace(threads::FILE, &threads::FILE.replace('\\', "/"))
 }
@@ -71,26 +109,10 @@ fn failed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> String {
 /// stderr.
 #[cfg(test)]
 fn printed(case: &str, dir: &Path, variables: &[(&str, &str)]) -> (String, String) {
-    let mut command = Command::new(std::env::current_exe().unwrap());
-    command.args([
-        case,
-        "--exact",
-        "--ignored",
-        "--test-threads=1",
-        "--nocapture",
-    ]);
-    for (key, _) in std::env::vars_os() {
-        let key = key.to_string_lossy().into_owned();
-        if key.starts_with("PROPTASTIC_") || key == "COLUMNS" {
-            command.env_remove(key);
-        }
-    }
-    command
-        .env("PROPTASTIC_DIR", dir)
-        .env("PROPTASTIC_CORPUS", "off")
-        .env("PROPTASTIC_REPLAY", "false")
-        .envs(variables.iter().copied());
-    let output = command.output().unwrap();
+    let output = case_alone(case, dir, variables)
+        .arg("--nocapture")
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     // libtest says the test's name before its output, and `ok` after.
@@ -186,6 +208,11 @@ fn with_events_off_nothing_is_said_to_be_saved() {
 #[test]
 fn what_a_reader_can_t_see_is_escaped() {
     golden("cases::escaped", &[]);
+}
+
+#[test]
+fn a_string_long_in_bytes_shrinks_to_everyday_characters() {
+    golden("cases::bytes_long", &[]);
 }
 
 #[test]
@@ -397,4 +424,153 @@ fn a_pass_on_threads_says_what_it_searched_and_how_sure() {
 #[test]
 fn answers_no_order_gives_say_what_the_threads_saw_and_the_orders_tried() {
     golden("threads::race", &[]);
+}
+
+#[test]
+fn a_failure_ends_with_the_line_that_runs_its_test_again() {
+    let dir = scratch("rerun");
+    held(
+        "rerun",
+        &failed("rerun::failing", &dir, &[("PROPTASTIC_SEED", "0x5eed")]),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Decision 16: the printed command runs exactly the one test, and it fails again from the same
+/// seed. The part after `--` runs on this binary, which is the one `-p` and `--test` name.
+#[test]
+fn the_rerun_line_runs_that_one_test_again_from_its_seed() {
+    let dir = scratch("rerun_once");
+    let first = failed("rerun::failing", &dir, &[("PROPTASTIC_SEED", "0x5eed")]);
+    let line = first
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("rerun: "))
+        .unwrap();
+    let (variable, command) = line.split_once(' ').unwrap();
+    let (cargo, harness) = command.split_once(" -- ").unwrap();
+    assert_eq!(cargo, "cargo test -p proptastic --test report");
+    let binary = std::env::current_exe().unwrap();
+    let stem = binary.file_stem().unwrap().to_string_lossy().into_owned();
+    assert!(stem.starts_with("report-"), "{stem}");
+    let (name, value) = variable.split_once('=').unwrap();
+    let output = this_binary(&dir, &[(name, value)])
+        .args(harness.split(' '))
+        .args(["--ignored", "--test-threads=1"])
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("\nrunning 1 test\n"), "{printed}");
+    assert_eq!(message_of(&printed, &dir), first);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn under_the_cli_the_rerun_line_is_the_cli_s() {
+    let dir = scratch("rerun_cli");
+    let variables = [
+        ("PROPTASTIC_SEED", "0x5eed"),
+        ("PROPTASTIC_COMMANDS", "proptastic"),
+    ];
+    let message = failed("rerun::failing", &dir, &variables);
+    held("rerun_cli", &message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_seed_in_the_chain_has_no_rerun_line() {
+    let dir = scratch("rerun_chain");
+    let message = failed("cases::one_draw", &dir, &[("PROPTASTIC_SEED", "0x1")]);
+    assert!(!message.contains("rerun:"), "{message}");
+    assert!(message.contains("(seed 0x5eed)"), "{message}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failure_with_no_counterexample_ends_with_its_rerun_line_too() {
+    let seed = [("PROPTASTIC_SEED", "0x5eed")];
+    let dir = scratch("rerun_unhealthy");
+    held("rerun_unhealthy", &failed("rerun::unhealthy", &dir, &seed));
+    let dir = scratch("rerun_too_rare");
+    held("rerun_too_rare", &failed("rerun::too_rare", &dir, &seed));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pass_with_incomplete_coverage_says_its_rerun_line_in_colour() {
+    let variables = [
+        ("PROPTASTIC_SEED", "0x5eed"),
+        ("PROPTASTIC_COLOR", "always"),
+    ];
+    printed_golden("rerun::incomplete", "rerun_incomplete_coloured", &variables);
+}
+
+#[test]
+fn in_colour_a_failure_paints_only_what_it_adds() {
+    let dir = scratch("rerun_coloured");
+    let variables = [
+        ("PROPTASTIC_SEED", "0x5eed"),
+        ("PROPTASTIC_COLOR", "always"),
+    ];
+    let coloured = failed("rerun::failing", &dir, &variables);
+    held("rerun_coloured", &coloured);
+    let plain = failed("rerun::failing", &dir, &[("PROPTASTIC_SEED", "0x5eed")]);
+    assert_eq!(strip(&coloured), plain);
+    // Colour comes on by itself only where it's asked for, as no terminal is here.
+    let forced = failed(
+        "rerun::failing",
+        &dir,
+        &[("PROPTASTIC_SEED", "0x5eed"), ("CLICOLOR_FORCE", "1")],
+    );
+    assert_eq!(forced, coloured);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn in_colour_steps_on_threads_are_painted() {
+    let dir = scratch("deadlock_coloured");
+    let coloured = failed("threads::deadlock", &dir, &[("PROPTASTIC_COLOR", "always")]);
+    held("deadlock_coloured", &coloured);
+    assert_eq!(strip(&coloured), failed("threads::deadlock", &dir, &[]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn for_an_agent_the_verdict_and_rules_lead_and_the_failure_is_fenced() {
+    let dir = scratch("agent");
+    let variables = [
+        ("PROPTASTIC_SEED", "0x5eed"),
+        ("PROPTASTIC_AGENT", "1"),
+        ("PROPTASTIC_COLOR", "auto"),
+        ("CLICOLOR_FORCE", "1"),
+    ];
+    let message = failed("rerun::failing", &dir, &variables);
+    let token = message
+        .split_once("<<proptastic-data ")
+        .unwrap()
+        .1
+        .split_once(">>")
+        .unwrap()
+        .0;
+    assert_eq!(token.len(), 8, "{message}");
+    let masked = message.replace(token, "<token>");
+    held("agent", &masked);
+    let dir = scratch("agent_example");
+    let example = failed("cases::pinned_example", &dir, &[("PROPTASTIC_AGENT", "1")]);
+    assert!(
+        example.starts_with("proptastic: FAIL · a pinned example failed\nrules: "),
+        "{example}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `text` without its colour.
+#[cfg(test)]
+fn strip(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\u{1b}') {
+        out.push_str(before);
+        rest = after.split_once('m').unwrap().1;
+    }
+    out + rest
 }

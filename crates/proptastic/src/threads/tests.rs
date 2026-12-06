@@ -907,3 +907,19 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_part_pick_and_argument() {
         "steps[0,5){step[0,4){argument[3,4)}} field[5,6)"
     );
 }
+
+#[test]
+fn in_colour_a_pass_on_threads_is_painted() {
+    let dir = scratch();
+    let always = [("PROPTASTIC_COLOR", "always")];
+    let property = for_all(held()).threads(2).seed(1).tries(3);
+    let claim = property.played(settings(&dir, &always)).unwrap();
+    assert!(
+        claim.starts_with("\u{1b}[32mpassed\u{1b}[0m on "),
+        "{claim}"
+    );
+    let plain = for_all(held()).threads(2).seed(1).tries(3);
+    let plain = plain.played(settings(&dir, &[])).unwrap();
+    assert_eq!(crate::colour::stripped(&claim), plain);
+    let _ = std::fs::remove_dir_all(&dir);
+}
