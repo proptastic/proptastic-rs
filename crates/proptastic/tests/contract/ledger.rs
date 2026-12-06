@@ -46,7 +46,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "handles",
         "handles (decision 105), planned with the step builder (E12)",
     ),
-    ("ibans", "the `identifiers` module, not yet in a slice"),
     (
         "in_base64",
         "byte strings (decision 88), not yet in a slice",
@@ -56,18 +55,11 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("ip_addresses", "the `internet` module, not yet in a slice"),
-    ("isbns", "the `identifiers` module, not yet in a slice"),
-    ("isins", "the `identifiers` module, not yet in a slice"),
     (
         "keep",
         "handles (decision 105), planned with the step builder (E12)",
     ),
     ("lean", "models, RL17 (E15)"),
-    (
-        "luhn_numbers",
-        "the `identifiers` module, not yet in a slice",
-    ),
-    ("mistyped", "the `identifiers` module, not yet in a slice"),
     (
         "non_canonical",
         "byte strings (decision 88), not yet in a slice",
