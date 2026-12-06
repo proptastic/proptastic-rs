@@ -4,7 +4,7 @@
 
 use std::any::Any;
 
-use super::Property;
+use super::{Chain, Property};
 use crate::run::Example;
 use crate::settings::Settings;
 use crate::steps::{Run, Steps};
@@ -39,18 +39,15 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     }
 
     /// The stateful test run under `settings`: what it failed with, if it did.
-    pub(crate) fn played(self, settings: Result<Settings, String>) -> Result<(), String> {
+    pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
-        let property = Self {
-            stateful: true,
-            ..self
-        };
-        property.run(settings, |run| steps.play(run))
+        self.stateful = true;
+        self.run(settings, |run| steps.play(run))
     }
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.
     fn taken(&mut self) -> Self {
-        Self {
+        Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
             tries: self.tries,
@@ -62,6 +59,6 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
             at: self.at,
-        }
+        })
     }
 }

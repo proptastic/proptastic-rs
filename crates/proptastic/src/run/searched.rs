@@ -9,10 +9,9 @@ use proptastic_files::corpus::Entry;
 use proptastic_files::fuzz::{self, Searched};
 
 use super::{Run, checked};
-use crate::Domain;
 use crate::attempt::CheckResult;
 use crate::found::Found;
-use crate::report::Shows;
+use crate::report::Showing;
 use crate::search::armed::Armed;
 use crate::search::{Ended, Search};
 
@@ -20,10 +19,10 @@ impl Run {
     /// Searches for `armed`'s plan, the property's corpus `entries` first after what the last
     /// search kept: what it failed with, if it did, else 0 random tries passed, as a search claims
     /// none.
-    pub(crate) fn search<T: Shows, R: CheckResult>(
+    pub(crate) fn search<T, R: CheckResult>(
         &self,
         armed: &Armed,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<u32, String> {
