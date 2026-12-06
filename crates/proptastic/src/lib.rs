@@ -60,7 +60,8 @@
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
 //! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `rust_decimal` for
-//! `decimals()` and `any::<Decimal>()`. None is on by default.
+//! `decimals()` and `any::<Decimal>()`, and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
+//! by default.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -126,6 +127,8 @@ pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain, Writes};
 #[cfg(feature = "rust_decimal")]
 pub use domains::decimals;
+#[cfg(feature = "uuid")]
+pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, elements, floats,
     greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps, one_of,

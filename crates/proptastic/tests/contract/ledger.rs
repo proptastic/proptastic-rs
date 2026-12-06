@@ -27,7 +27,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
     ("times", "the value types, PD7 (E24)"),
-    ("uuids", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
