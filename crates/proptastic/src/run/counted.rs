@@ -10,7 +10,7 @@ use crate::attempt::{CheckResult, Outcome, attempt, caught};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
 use crate::exhaustive;
 use crate::health::{self, Drawing, Health, measured};
-use crate::report::Shows;
+use crate::report::Showing;
 use crate::report::block;
 use crate::statistics;
 use crate::targeting::{Scores, scoring};
@@ -120,10 +120,10 @@ impl Run {
     /// Whether each label `require` asked for came up often enough: more tries while that's
     /// unsure, doubling up to 64 times those asked; a failure once a label is surely too rare; and
     /// the labels still unsure at the cap, incomplete, as the pass's event records them.
-    pub(super) fn covered<T: Shows, R: CheckResult>(
+    pub(super) fn covered<T, R: CheckResult>(
         &self,
         tries: &mut Tries,
-        domain: &impl Domain<T>,
+        domain: &impl Showing<T>,
         entries: &[proptastic_files::corpus::Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<Option<Vec<Incomplete>>, String> {

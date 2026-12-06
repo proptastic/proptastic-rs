@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use super::Property;
+use super::{Chain, Property};
 use crate::how_sure::{self, Pointed, Unit};
 use crate::report::WIDTH_BY_DEFAULT;
 use crate::run::Example;
@@ -18,21 +18,22 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// and proptastic switches only before each step and each [`lock`](crate::lock).
     #[track_caller]
     pub fn threads(self, count: usize) -> Property<Threaded<S>, Threads<S>> {
+        let chain = self.0;
         let threads =
-            Threads::new(self.domain, count).unwrap_or_else(|refused| panic!("{refused}"));
-        Property {
+            Threads::new(chain.domain, count).unwrap_or_else(|refused| panic!("{refused}"));
+        Property(Chain {
             domain: threads,
-            examples: self.examples,
-            tries: self.tries,
-            seed: self.seed,
-            id: self.id,
-            allowed: self.allowed,
-            exhaustively: self.exhaustively,
+            examples: chain.examples,
+            tries: chain.tries,
+            seed: chain.seed,
+            id: chain.id,
+            allowed: chain.allowed,
+            exhaustively: chain.exhaustively,
             stateful: true,
             threaded: true,
-            unreachable: self.unreachable,
-            at: self.at,
-        }
+            unreachable: chain.unreachable,
+            at: chain.at,
+        })
     }
 }
 
@@ -90,7 +91,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.
     fn taken(&mut self) -> Self {
-        Self {
+        Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
             tries: self.tries,
@@ -102,6 +103,6 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
             at: self.at,
-        }
+        })
     }
 }

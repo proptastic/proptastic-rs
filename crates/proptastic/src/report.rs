@@ -22,16 +22,20 @@
 //! values have no draw names (E8): several draws are shown one after another, as Java shows them
 //! when javac kept no names.
 
+use std::fmt::Debug;
+use std::marker::PhantomData;
 use std::path::Path;
 
 use proptastic_files::events::Drawn;
 
 use crate::attempt::Place;
+use crate::explain::Apart;
 use crate::form::Form;
 use crate::found::Found;
 use crate::run::counted;
-use crate::source_form::SourceForm;
+use crate::source_form::{SourceForm, written};
 use crate::steps::Trace;
+use crate::{Domain, Source, Writes};
 
 /// The width a line may reach unless `COLUMNS` says otherwise.
 pub(crate) const WIDTH_BY_DEFAULT: usize = 100;
@@ -82,6 +86,85 @@ impl<T: SourceForm> Shows for T {
     }
 }
 
+/// A property's domain as its run sees it: what it draws, and how a failure shows what it drew,
+/// by the values' own [`Shows`] or as the domain writes them ([`Through`]).
+pub(crate) trait Showing<T>: Domain<T> {
+    /// `value`, drawn from this domain, as a failure shows it.
+    fn showing(&self, value: &T) -> Shown;
+}
+
+/// The run shows a value by its own [`Shows`]: a [`SourceForm`], or a run of steps.
+pub(crate) struct ByValue;
+
+/// The run shows a value as its domain writes it ([`Writes`], decision 127).
+pub(crate) struct ByDomain;
+
+/// A property's `domain`, drawing as it does, its values shown as `How` says: [`ByValue`] or
+/// [`ByDomain`].
+pub(crate) struct Through<'d, D, How> {
+    domain: &'d D,
+    how: PhantomData<How>,
+}
+
+impl<'d, D, How> Through<'d, D, How> {
+    pub(crate) fn new(domain: &'d D) -> Self {
+        Self {
+            domain,
+            how: PhantomData,
+        }
+    }
+}
+
+impl<T, D: Domain<T>, How> Domain<T> for Through<'_, D, How> {
+    fn draw(&self, source: &mut Source) -> T {
+        self.domain.draw(source)
+    }
+
+    fn weight(&self) -> u64 {
+        self.domain.weight()
+    }
+
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        self.domain.plain_choices(value)
+    }
+
+    fn several(&self) -> bool {
+        self.domain.several()
+    }
+
+    fn draws(&self) -> usize {
+        self.domain.draws()
+    }
+
+    fn draw_apart(&self, apart: &mut Apart) -> T {
+        self.domain.draw_apart(apart)
+    }
+}
+
+/// How the run shows a value `D` drew: [`ByValue`] or [`ByDomain`].
+pub(crate) trait How<T, D> {
+    /// `value`, drawn from `domain`, as a failure shows it.
+    fn shown(domain: &D, value: &T) -> Shown;
+}
+
+impl<T: Shows, D: Domain<T>> How<T, D> for ByValue {
+    fn shown(domain: &D, value: &T) -> Shown {
+        value.showing(domain.several())
+    }
+}
+
+impl<T: Debug, D: Writes<T>> How<T, D> for ByDomain {
+    fn shown(domain: &D, value: &T) -> Shown {
+        Shown::written(domain, value)
+    }
+}
+
+impl<T, D: Domain<T>, H: How<T, D>> Showing<T> for Through<'_, D, H> {
+    fn showing(&self, value: &T) -> Shown {
+        H::shown(self.domain, value)
+    }
+}
+
 /// The input as a failure shows it: each draw for people, the whole as source, the types in it
 /// whose source doesn't name their fields, and the draws that fail whatever their value; or a
 /// stateful test's steps, with what their pin notes.
@@ -109,6 +192,28 @@ impl Shown {
         Self {
             draws: draws.iter().map(|draw| draw.shown()).collect(),
             source: value.pinned(),
+            unnamed,
+            fails_for_any: Vec::new(),
+            steps: false,
+            pin_note: None,
+        }
+    }
+
+    /// `value` as `domain` writes it, its draws one after another when the domain is a tuple of
+    /// them; its source is asked only while a pin line is written.
+    pub(crate) fn written<T>(domain: &impl Writes<T>, value: &T) -> Self {
+        let draws = if domain.several() {
+            domain.each_shown(value)
+        } else {
+            vec![domain.shown(value)]
+        };
+        let mut unnamed = Vec::new();
+        domain.unnamed(value, &mut unnamed);
+        Self {
+            draws,
+            source: written::is_writing()
+                .then(|| domain.source(value))
+                .flatten(),
             unnamed,
             fails_for_any: Vec::new(),
             steps: false,

@@ -44,7 +44,9 @@
 //! `PROPTASTIC_AGENT=1` fences it as data under a verdict and rules for a coding agent.
 //!
 //! So every value a property checks is a [`SourceForm`](trait@SourceForm): proptastic's own are,
-//! and `#[derive(SourceForm)]` makes a struct or an enum of yours one.
+//! and `#[derive(SourceForm)]` makes a struct or an enum of yours one. Another crate's type, which
+//! the orphan rule keeps from being one, is written as its domain says, `.written_as(…)`: then
+//! the property asks only that it's `Debug` ([`Writes`]).
 //!
 //! The environment steers a run, never the code's settings alone: `PROPTASTIC_SEED=0x…` replays
 //! one (a `.seed(…)` in the code wins over it), `PROPTASTIC_TRIES` sets every property's tries,
@@ -115,7 +117,7 @@ pub use arbitrary::{Arbitrary, ByType, Field, Parts, any};
 pub use argument::Drawing;
 pub use argument::{Argument, FromState, from_state};
 pub use attempt::{CheckResult, assume};
-pub use domain::{Domain, IntoDomain};
+pub use domain::{Domain, IntoDomain, Writes};
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, elements, floats,
     greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps, one_of,

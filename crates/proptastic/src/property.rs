@@ -4,7 +4,9 @@
 //! tries, each drawn from a stream keyed on the run's seed and the test's name, or every value.
 
 use std::collections::hash_map::RandomState;
+use std::fmt::Debug;
 use std::hash::{BuildHasher, Hasher};
+use std::ops::{Deref, DerefMut};
 use std::panic::Location;
 use std::rc::Rc;
 
@@ -12,7 +14,7 @@ use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
 use crate::following::Following;
 use crate::identity::{Identity, checked_id};
-use crate::report::Shows;
+use crate::report::{ByValue, How, Shows, Through};
 use crate::rerun;
 use crate::run::{Example, Run, Seeding};
 use crate::search::armed::Armed;
@@ -22,6 +24,7 @@ use crate::{Domain, IntoDomain, SourceForm};
 mod follows;
 mod stateful;
 mod threaded;
+mod written;
 
 /// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
@@ -29,7 +32,7 @@ mod threaded;
 /// It keeps where it was called, the property's `at` in the files proptastic writes.
 #[track_caller]
 pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
-    Property {
+    Property(Chain {
         domain: domain.into_domain(),
         examples: Vec::new(),
         tries: TRIES_BY_DEFAULT,
@@ -41,12 +44,19 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         threaded: false,
         unreachable: Vec::new(),
         at: Location::caller(),
-    }
+    })
 }
 
 /// A property, made by [`for_all`]: nothing runs until `.check(…)`.
 #[must_use = "a property runs only when you call .check(…)"]
-pub struct Property<T, D> {
+pub struct Property<T, D>(Chain<T, D>);
+
+/// What a [`Property`] is made of, which it reaches by `Deref`: so method lookup finds the
+/// property's own `.check(…)`, for values that are [`SourceForm`]s, before this one's, for values
+/// only their domain writes (decision 127), as Rust has no overloads and two `check`s can't share a
+/// type that both apply to.
+#[doc(hidden)]
+pub struct Chain<T, D> {
     domain: D,
     examples: Vec<Example<T>>,
     tries: u32,
@@ -64,11 +74,25 @@ pub struct Property<T, D> {
     at: &'static Location<'static>,
 }
 
-// A value a property's check takes is a `SourceForm`; a stateful test's run of steps isn't one, so
+impl<T, D> Deref for Property<T, D> {
+    type Target = Chain<T, D>;
+
+    fn deref(&self) -> &Chain<T, D> {
+        &self.0
+    }
+}
+
+impl<T, D> DerefMut for Property<T, D> {
+    fn deref_mut(&mut self) -> &mut Chain<T, D> {
+        &mut self.0
+    }
+}
+
+// A value a property's check takes is `Debug`; a stateful test's run of steps isn't, so
 // `for_all(steps)` has its own `.example([…])` and `.check()` ([`stateful`]), which take `&mut self`:
 // method lookup tries these by value first, so where a domain's type isn't known yet, as for a bare
 // range, `for_all(1..=6)`, these are the only ones it finds.
-impl<T: SourceForm, D: Domain<T>> Property<T, D> {
+impl<T: Debug, D: Domain<T>> Property<T, D> {
     /// Pins an input, run before the random tries: examples run in order, don't count toward the
     /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
     pub fn example(mut self, value: T) -> Self {
@@ -82,12 +106,18 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
         self.examples.extend(pinned);
         self
     }
+}
 
+// A property over `SourceForm` values writes them by their type, as it always has; one over
+// values only their domain can write has its own `.check(…)` ([`written`]), which takes `&mut
+// self`, so that lookup finds this one first wherever it applies.
+impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// Runs the property now: the examples, then the random tries, each handing `check` a value
     /// drawn from the domain. A try fails when `check` panics, as an assertion does, or returns an
     /// `Err`; then the property panics with the assertion's message, a blank line, and the line
     /// that says which property failed, after how many tries and from which seed, with the input
-    /// under it and the line that pins it, `.example(…)` ([`SourceForm`]).
+    /// under it and the line that pins it, `.example(…)` ([`SourceForm`], or the domain's
+    /// [`Writes`](crate::Writes)).
     #[track_caller]
     pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
@@ -203,29 +233,44 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// The property run as [`Property::ran_armed`] runs it, following the model `following`, if
     /// any, whose floor is checked after the tries ([`crate::following`]).
     pub(crate) fn ran_with<R: CheckResult>(
-        self,
+        mut self,
         settings: Result<Settings, String>,
         armed: fn(&Settings, &Identity) -> Option<Armed>,
-        mut check: impl FnMut(T) -> R,
+        check: impl FnMut(T) -> R,
         following: Option<Rc<Following>>,
     ) -> Result<u32, String>
     where
         T: Shows,
     {
+        self.ran_through::<ByValue, R>(settings, armed, check, following)
+    }
+}
+
+impl<T, D: Domain<T>> Chain<T, D> {
+    /// The property run as [`Property::ran_with`] runs it, a failure showing its input as `H`
+    /// says: by the value's own [`Shows`], or as the domain writes it. It takes the examples, so
+    /// it runs once.
+    pub(crate) fn ran_through<H: How<T, D>, R: CheckResult>(
+        &mut self,
+        settings: Result<Settings, String>,
+        armed: fn(&Settings, &Identity) -> Option<Armed>,
+        mut check: impl FnMut(T) -> R,
+        following: Option<Rc<Following>>,
+    ) -> Result<u32, String> {
         unwinds(cfg!(panic = "abort"))?;
         let settings = settings?;
         let run = self.started(&settings)?.following(following);
         let armed = armed(&settings, &run.identity).and_then(Armed::ready);
-        run.rekey(&self.domain);
-        let before = run
-            .examples(self.examples, self.domain.several(), &mut check)
-            .and_then(|()| {
-                // Once its examples pass, as one that fails on an example isn't recorded, but
-                // before its saved counterexample, so one failing again still says this run's
-                // tries and seed (decision 29).
-                run.manifest();
-                run.saved(&self.domain, &mut check)
-            });
+        let domain = Through::<D, H>::new(&self.domain);
+        run.rekey(&domain);
+        let examples = std::mem::take(&mut self.examples);
+        let before = run.examples(examples, &domain, &mut check).and_then(|()| {
+            // Once its examples pass, as one that fails on an example isn't recorded, but
+            // before its saved counterexample, so one failing again still says this run's
+            // tries and seed (decision 29).
+            run.manifest();
+            run.saved(&domain, &mut check)
+        });
         if let Err(failed) = before {
             if let Some(armed) = &armed {
                 armed.failed_before(&run.identity.name, &failed);
@@ -233,10 +278,10 @@ impl<T, D: Domain<T>> Property<T, D> {
             return Err(failed);
         }
         let entries = run.files.entries();
-        run.matrix(&self.domain, &entries, &mut check);
+        run.matrix(&domain, &entries, &mut check);
         match armed {
-            Some(armed) => run.search(&armed, &self.domain, &entries, &mut check),
-            None => run.tries(&self.domain, &entries, &mut check),
+            Some(armed) => run.search(&armed, &domain, &entries, &mut check),
+            None => run.tries(&domain, &entries, &mut check),
         }
     }
 
@@ -268,7 +313,7 @@ impl<T, D: Domain<T>> Property<T, D> {
     }
 }
 
-impl<T, D> Property<T, D> {
+impl<T, D> Chain<T, D> {
     /// Which test the property runs in, as this thread and `seen` show it.
     fn identity(&self, seen: &Seen) -> Result<Identity, String> {
         let thread = std::thread::current();

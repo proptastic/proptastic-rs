@@ -5,9 +5,14 @@ use std::hash::Hash;
 
 use super::sizes::{Size, Sizing, sized};
 use crate::attempt::reject;
+use crate::form::Form;
+use crate::source_form::by_domain::{
+    entries_in_order, in_order, list_shown, list_source, map_shown, map_written, set_shown,
+    set_written,
+};
 use crate::spans::Label;
 use crate::statistics::sizes::Kind;
-use crate::{Domain, IntoDomain, Source};
+use crate::{Domain, IntoDomain, Source, Writes};
 
 /// Lists of values drawn from `elements`, `Vec`s, shortest first: `lists(integers::<i32>())`,
 /// `lists(1..=6).of_size(at_most(5))`. Each element past the least is a choice of 1 then the
@@ -49,6 +54,23 @@ impl<T, D: Domain<T>> Domain<Vec<T>> for Lists<D> {
     }
 }
 
+/// A list written through its elements' domain: `vec![…]`, or a byte string of bytes.
+impl<T, D: Writes<T>> Writes<Vec<T>> for Lists<D> {
+    fn shown(&self, value: &Vec<T>) -> Form {
+        list_shown(&self.elements, value)
+    }
+
+    fn source(&self, value: &Vec<T>) -> Option<Form> {
+        list_source(&self.elements, value)
+    }
+
+    fn unnamed(&self, value: &Vec<T>, shapes: &mut Vec<String>) {
+        value
+            .iter()
+            .for_each(|item| self.elements.unnamed(item, shapes));
+    }
+}
+
 /// Sets of distinct values drawn from `elements`, `HashSet`s, smallest first. A value drawn again
 /// is dropped; a set that can't reach its least size from the elements discards the try.
 pub fn sets<T: Eq + Hash, D: IntoDomain<T>>(elements: D) -> Sets<D::Domain> {
@@ -87,6 +109,23 @@ impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
         source.close(set);
         source.sized(depth, Kind::Set, out.len());
         out
+    }
+}
+
+/// A set written through its elements' domain, `HashSet::from([…])`, in a stable order (B16).
+impl<T: Eq + Hash, D: Writes<T>> Writes<HashSet<T>> for Sets<D> {
+    fn shown(&self, value: &HashSet<T>) -> Form {
+        set_shown(&self.elements, value)
+    }
+
+    fn source(&self, value: &HashSet<T>) -> Option<Form> {
+        set_written(&self.elements, value)
+    }
+
+    fn unnamed(&self, value: &HashSet<T>, shapes: &mut Vec<String>) {
+        in_order(&self.elements, value)
+            .into_iter()
+            .for_each(|item| self.elements.unnamed(item, shapes));
     }
 }
 
@@ -136,6 +175,25 @@ impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Ma
     }
 }
 
+/// A map written through its keys' and values' domains, `HashMap::from([(k, v), …])`, in a stable
+/// order (B16).
+impl<K: Eq + Hash, V, DK: Writes<K>, DV: Writes<V>> Writes<HashMap<K, V>> for Maps<DK, DV> {
+    fn shown(&self, value: &HashMap<K, V>) -> Form {
+        map_shown(&self.keys, &self.values, value)
+    }
+
+    fn source(&self, value: &HashMap<K, V>) -> Option<Form> {
+        map_written(&self.keys, &self.values, value)
+    }
+
+    fn unnamed(&self, value: &HashMap<K, V>, shapes: &mut Vec<String>) {
+        for (key, item) in entries_in_order(&self.keys, value) {
+            self.keys.unnamed(key, shapes);
+            self.values.unnamed(item, shapes);
+        }
+    }
+}
+
 impl<DK, DV> Maps<DK, DV> {
     /// One entry, its span from `from`: its flag, if it has one, then its key and its value, kept
     /// unless the key is there already.
@@ -178,6 +236,29 @@ impl<T, D: Domain<T>> Domain<Option<T>> for Optionals<D> {
         let value = source.flag(0.75).then(|| self.0.draw(source));
         source.close(optional);
         value
+    }
+}
+
+/// An optional written through its value's domain: `Some(…)` or `None`.
+impl<T, D: Writes<T>> Writes<Option<T>> for Optionals<D> {
+    fn shown(&self, value: &Option<T>) -> Form {
+        match value {
+            Some(inner) => Form::call("Some(", vec![self.0.shown(inner)], ")"),
+            None => Form::text("None"),
+        }
+    }
+
+    fn source(&self, value: &Option<T>) -> Option<Form> {
+        match value {
+            Some(inner) => Some(Form::call("Some(", vec![self.0.source(inner)?], ")")),
+            None => Some(Form::text("None")),
+        }
+    }
+
+    fn unnamed(&self, value: &Option<T>, shapes: &mut Vec<String>) {
+        if let Some(inner) = value {
+            self.0.unnamed(inner, shapes);
+        }
     }
 }
 

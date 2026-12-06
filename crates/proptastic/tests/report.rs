@@ -27,6 +27,9 @@ mod explored;
 #[path = "report/follows.rs"]
 mod follows;
 
+#[path = "report/foreign.rs"]
+mod foreign;
+
 #[path = "report/rerun.rs"]
 mod rerun;
 
@@ -104,6 +107,7 @@ fn message_of(printed: &str, dir: &Path) -> String {
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
+        .replace(foreign::FILE, &foreign::FILE.replace('\\', "/"))
         .replace(rerun::FILE, &rerun::FILE.replace('\\', "/"))
         .replace(stateful::FILE, &stateful::FILE.replace('\\', "/"))
         .replace(threads::FILE, &threads::FILE.replace('\\', "/"))
@@ -183,6 +187,33 @@ fn an_input_with_no_source_form_pins_the_seed() {
 #[test]
 fn an_input_written_as_its_domain_says_pins_as_that() {
     golden("cases::written_as", &[]);
+}
+
+#[test]
+fn another_crate_s_type_written_as_its_domain_says_pins_as_that() {
+    golden("foreign::foreign_written_as", &[]);
+}
+
+#[test]
+fn a_list_and_a_tuple_of_another_crate_s_type_are_written_through_its_domain() {
+    golden("foreign::foreign_in_a_list_and_a_tuple", &[]);
+}
+
+/// The pin line `foreign_written_as` prints compiles: `foreign_pinned` pastes it, and fails on it.
+#[test]
+fn another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did() {
+    let written = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/foreign_written_as.txt"),
+    )
+    .unwrap();
+    let (_, after) = written.split_once("pin it: ").unwrap();
+    let pin = after.lines().next().unwrap();
+    let pasted = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/report/foreign.rs"),
+    )
+    .unwrap();
+    assert!(pasted.contains(&format!("\n        {pin}\n")), "{pin}");
+    golden("foreign::foreign_pinned", &[]);
 }
 
 #[test]

@@ -1,7 +1,10 @@
 //! `booleans`, `elements`, `one_of` and `weighted`: a value picked from those given.
 
+use crate::domain::writes_through;
+use crate::source_form::SourceForm;
+use crate::source_form::by_domain::writes_by_type;
 use crate::spans::Label;
-use crate::{Domain, IntoDomain, Source};
+use crate::{Domain, IntoDomain, Source, Writes};
 
 /// `false`, then `true`, each as likely.
 pub fn booleans() -> Booleans {
@@ -80,6 +83,11 @@ impl<T, D: Domain<T>> Domain<T> for Weighted<D> {
     }
 }
 
+/// Written as its domain writes its values.
+impl<T, D: Writes<T>> Writes<T> for Weighted<D> {
+    writes_through!(self => self.domain);
+}
+
 /// A value from the part a pick in `[0, total weight)` falls in, by each part's weight.
 /// Drawn in a variant's span: the pick and its value.
 pub(crate) fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
@@ -135,6 +143,11 @@ macro_rules! one_of {
             fn draw(&self, source: &mut Source) -> T {
                 drawn(&[$(&self.0.$index as &dyn Domain<T>),+], source)
             }
+        }
+
+        /// Written by its type: a value doesn't say which part drew it.
+        impl<T: SourceForm, $($domain: Domain<T>),+> Writes<T> for OneOf<($($domain,)+)> {
+            writes_by_type!(self, T);
         }
     )*};
 }
