@@ -1,0 +1,8 @@
+attempt to divide by zero
+
+any_header_reads_or_none failed after 4 tries (seed 0x1)
+  shrunk counterexample: b"\xca\xfe\xba\xbe\x00\x00".to_vec()
+                 pin it: .example(b"\xca\xfe\xba\xbe\x00\x00".to_vec())
+              failed at: docs/src/header.rs:29:21
+                  rerun: PROPTASTIC_SEED=0x1 cargo test -p docs --test fuzzing -- --exact any_header_reads_or_none
+                  saved: target/proptastic/events/docs__fuzzing_any_header_reads_or_none-9daf6d2a.json

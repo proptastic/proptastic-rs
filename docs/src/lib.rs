@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod counter;
 pub mod deadlock;
 pub mod desk;
+pub mod header;
 pub mod patterns;
 pub mod races;
 pub mod settlement;
