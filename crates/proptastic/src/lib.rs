@@ -60,6 +60,7 @@
 extern crate self as proptastic;
 
 mod agent;
+mod arbitrary;
 mod attempt;
 mod binary;
 mod bug;
@@ -96,6 +97,9 @@ mod targeting;
 mod threads;
 mod typed;
 
+#[doc(hidden)]
+pub use arbitrary::Variant;
+pub use arbitrary::{Arbitrary, ByType, Field, Parts, any};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};
 pub use domains::{
@@ -107,6 +111,9 @@ pub use explain::Apart;
 pub use form::Form;
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
+/// Derives [`Arbitrary`](trait@Arbitrary) for a struct or an enum, and a field token for each of a
+/// struct's fields, `Trade::QUANTITY`, for [`Any::with`](domains::Any::with).
+pub use proptastic_macros::Arbitrary;
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
 pub use proptastic_macros::SourceForm;
 pub use source::Source;

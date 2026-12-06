@@ -82,7 +82,7 @@ impl<T, D: Domain<T>> Domain<T> for Weighted<D> {
 
 /// A value from the part a pick in `[0, total weight)` falls in, by each part's weight.
 /// Drawn in a variant's span: the pick and its value.
-fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
+pub(crate) fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
     let variant = source.open(Label::Variant);
     let total: u64 = parts.iter().map(|part| part.weight()).sum();
     let mut pick = source.even(total - 1);
