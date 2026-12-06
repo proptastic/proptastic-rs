@@ -1,0 +1,3 @@
+followed spec Counter sha256:989bea44 on 100 runs (TLC: 10 states, 17 of 19 edges reached) · actions Increment 292 · Reset 324 · left the model 0%
+  how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

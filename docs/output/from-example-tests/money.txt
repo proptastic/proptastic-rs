@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 10
+ right: 1
+
+a_price_reads_back_as_its_cents failed after 1 try (seed 0x5eed)
+  shrunk counterexample: 1
+                 pin it: .example(1_u64)
+              failed at: docs/tests/from_example_tests.rs:26:24
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test from_example_tests -- --exact a_price_reads_back_as_its_cents
+                  saved: target/proptastic/events/docs__from_example_tests_a_price_reads_back_as_its_cents-f9ca55ee.json

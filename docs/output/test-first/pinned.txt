@@ -1,0 +1,6 @@
+assertion failed: places >= i64::from(items)
+
+every_item_has_a_place failed on example 1 of 1
+  counterexample: 1, 1
+       failed at: docs/tests/test_first.rs:59:17
+           saved: target/proptastic/events/docs__test_first_pinned__every_item_has_a_place-ad866392.json

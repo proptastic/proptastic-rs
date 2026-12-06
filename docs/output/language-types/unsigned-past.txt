@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: true
+ right: false
+
+a_larger_counter_is_past failed after 1 try (seed 0x5eed)
+  shrunk counterexample: 0, 9223372036854775808
+                 pin it: .example((0_u64, 9223372036854775808_u64))
+              failed at: docs/tests/language_types.rs:34:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test language_types -- --exact a_larger_counter_is_past
+                  saved: target/proptastic/events/docs__language_types_a_larger_counter_is_past-126daef8.json

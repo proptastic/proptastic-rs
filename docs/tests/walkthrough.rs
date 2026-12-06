@@ -5,9 +5,6 @@
 //! builds a copy of `models/lean`. CI installs Lean and sets `PROPTASTIC_TEST_LEAN=required`, so
 //! there they never skip.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
 use docs::reservation::{ReservationDesk, off_by_one_desk};
 use proptastic::{Domain, Model, SourceForm, domain, for_all, integers, lean};
 use serde::Serialize;
@@ -91,56 +88,12 @@ fn an_off_by_one_desk_doesnt() {
 
 mod support;
 
-/// Whether `lake` is on the PATH; when it isn't, that `PROPTASTIC_TEST_LEAN=required` doesn't ask
-/// for it.
-fn lake_installed() -> bool {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let installed = std::env::split_paths(&path).any(|dir| dir.join("lake").is_file());
-    let required =
-        std::env::var_os("PROPTASTIC_TEST_LEAN").is_some_and(|value| value == "required");
-    assert!(
-        installed || !required,
-        "PROPTASTIC_TEST_LEAN=required, and there's no lake on the PATH"
-    );
-    installed
-}
-
-#[cfg(test)]
-/// `models/lean`, copied where Lake may write and built there: the models' directory the runs
-/// are given, as `PROPTASTIC_MODELS`.
-fn built() -> PathBuf {
-    let models = Path::new(env!("CARGO_TARGET_TMPDIR")).join("docs-models");
-    let project = models.join("lean");
-    let _ = std::fs::remove_dir_all(&models);
-    std::fs::create_dir_all(&project).unwrap();
-    let sources = support::docs().join("models/lean");
-    for entry in std::fs::read_dir(&sources).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() {
-            std::fs::copy(&path, project.join(path.file_name().unwrap())).unwrap();
-        }
-    }
-    let output = Command::new("lake")
-        .arg("build")
-        .current_dir(&project)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "lake build failed:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    models
-}
-
 #[test]
 fn the_pages_follow_the_model() {
-    if !lake_installed() {
+    let Some(models) = support::lean_models("walkthrough") else {
         eprintln!("skipped: no lake on the PATH");
         return;
-    }
-    let models: &'static str = Box::leak(built().to_string_lossy().into_owned().into_boxed_str());
+    };
     let under: &'static [(&str, &str)] = Box::leak(Box::new([("PROPTASTIC_MODELS", models)]));
     support::failures(
         "walkthrough",

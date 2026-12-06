@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 1
+ right: 0
+
+agrees_with_the_code_it_replaces failed after 6 tries (seed 0x5eed)
+  shrunk counterexample: 0, 2
+                 pin it: .example((0_i32, 2_i32))
+              failed at: docs/tests/test_first.rs:191:13
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test test_first -- --exact refactor::agrees_with_the_code_it_replaces
+                  saved: target/proptastic/events/docs__test_first_refactor__agrees_with_the_code_it_replaces-ce37ec38.json
