@@ -9,6 +9,8 @@
 //! on another. The table is written from Unicode's own data, `unicode/` beside this crate, by
 //! `BLESS=1 cargo test -p proptastic-files escaping`, and the tests check it against that data.
 
+use std::cmp::Ordering;
+
 mod table;
 
 pub use table::UNICODE;
@@ -17,10 +19,17 @@ pub use table::UNICODE;
 /// character, as Unicode [`UNICODE`] says.
 pub fn escaped(c: char) -> bool {
     let point = u32::from(c);
-    // The ranges are ascending and apart: the one that could hold `point` is the last to start at
-    // or before it.
-    let after = table::RANGES.partition_point(|&(first, _)| first <= point);
-    after > 0 && point <= table::RANGES[after - 1].1
+    // The ranges are ascending and apart, so at most one holds `point`.
+    let held = table::RANGES.binary_search_by(|&(first, last)| {
+        if last < point {
+            Ordering::Less
+        } else if first > point {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    });
+    held.is_ok()
 }
 
 /// `text` with each escaped character written as JSON's escape, `\u202e`, a character past the

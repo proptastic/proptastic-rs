@@ -312,6 +312,19 @@ fn each_span_ends_where_its_draw_does_inside_a_domain_of_your_own() {
 }
 
 #[test]
+fn a_string_s_span_ends_where_it_does_inside_a_domain_of_your_own() {
+    use crate::{domain, integers, strings};
+    let each = domain(|source: &mut Source| {
+        let text = source.draw(strings());
+        (text, source.draw(integers::<u8>()))
+    });
+    assert_eq!(
+        spanned(each, "1 0 0 5"),
+        ("draw[0,4){string[0,3){element[0,2)}}".into(), 4)
+    );
+}
+
+#[test]
 fn a_random_try_and_a_plain_replay_keep_no_spans() {
     let list = crate::lists(crate::booleans());
     let mut random = Source::random(3);

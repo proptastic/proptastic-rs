@@ -964,3 +964,28 @@ fn a_character_a_failure_needs_stays_as_plain_as_it_can() {
     let control = |text: &String| text.chars().any(char::is_control);
     assert_eq!(shrunk_value(&strings(), "1 300 1 96 0", &control), "\u{0}");
 }
+
+#[test]
+fn a_character_is_swapped_for_exactly_as_many_as_as_its_bytes() {
+    let six = |text: &String| text.len() == 6;
+    assert_eq!(
+        shrunk_value(&strings(), "1 0 1 0 1 126464 0", &six),
+        "aaaaaa"
+    );
+    let two_bytes = "1 0 1 0 1 0 1 0 1 233 0";
+    assert_eq!(shrunk_value(&strings(), two_bytes, &six), "aaaaaa");
+}
+
+#[test]
+fn swapping_characters_stops_when_the_budget_is_spent() {
+    let long = |text: &String| text.len() > 5;
+    let start = "1 126464 1 126464 1 126464 1 126464 0";
+    let whole = traced(&strings(), start, &long, BUDGET).candidates;
+    for budget in 0..=whole.len() + 1 {
+        let ran = budget.min(whole.len());
+        let part = traced(&strings(), start, &long, budget as u32).candidates;
+        // A pass that tries a choice two ways in a row can spend one run past the budget.
+        assert!(part.len() <= ran + 1, "budget {budget}: {}", part.len());
+        assert_eq!(part[..ran], whole[..ran], "budget {budget}");
+    }
+}

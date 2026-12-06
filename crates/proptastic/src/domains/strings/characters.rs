@@ -118,8 +118,10 @@ pub(crate) fn index_of(c: char) -> u64 {
         return place as u64;
     }
     let point = u32::from(c);
-    if point < 32 || point == 0x7F {
-        return EVERYDAY + u64::from(point.min(32));
+    // U+0000 to U+001F follow printable ASCII; U+007F, the last control, follows them, where the
+    // rest's own reckoning below puts it too.
+    if point <= 0x1F {
+        return EVERYDAY + u64::from(point);
     }
     let above = if point >= SURROGATE + SURROGATES {
         point - SURROGATES
@@ -150,8 +152,11 @@ impl CodePoints {
         let edges = EDGES
             .iter()
             .map(|&edge| index_of(edge))
-            .filter(|place| skipped.binary_search(place).is_err())
-            .map(|place| place - skipped.iter().filter(|&&left| left < place).count() as u64)
+            // A place left out is found; one left in is where it would go, after those before it.
+            .filter_map(|place| match skipped.binary_search(&place) {
+                Ok(_) => None,
+                Err(before) => Some(place - before as u64),
+            })
             .collect();
         Self { skipped, edges }
     }
