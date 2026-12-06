@@ -2,3 +2,5 @@
 //! `tests/`, and what they print under `output/` (`tests/export.rs` says how the site gets them).
 
 pub mod bank;
+pub mod patterns;
+pub mod trading;
