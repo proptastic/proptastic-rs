@@ -180,3 +180,23 @@ fn an_empty_range_is_refused_in_the_person_s_words() {
     let one = big_integers().at_least(7).at_most(7);
     assert_eq!(replayed(one, ""), (BigInt::from(7), "0/0".into()));
 }
+
+#[test]
+fn a_bound_at_i128_s_end_keeps_the_range_at_that_end() {
+    let least = BigInt::from(i128::MIN);
+    let at_least_end = big_integers().at_most(least.clone());
+    assert_eq!(replayed(at_least_end, "5 5"), (least, "0/0".into()));
+    let most = BigInt::from(i128::MAX);
+    let at_most_end = big_integers().at_least(most.clone());
+    assert_eq!(replayed(at_most_end, "5 5"), (most, "0/0".into()));
+}
+
+#[test]
+fn at_random_a_range_as_wide_each_side_of_zero_reaches_both_ends() {
+    let domain = big_integers().at_least(-100).at_most(100);
+    let draws = sampled(domain, 9, 3200);
+    let lows = draws.iter().filter(|&n| *n == BigInt::from(-100)).count();
+    let highs = draws.iter().filter(|&n| *n == BigInt::from(100)).count();
+    assert!((120..300).contains(&lows), "{lows}");
+    assert!((120..300).contains(&highs), "{highs}");
+}
