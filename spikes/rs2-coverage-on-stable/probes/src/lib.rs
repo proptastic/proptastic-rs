@@ -1,11 +1,13 @@
 //! The would-be `proptastic-probes` (decision D13): the callbacks the compiler's sanitizer
 //! coverage calls, and a small safe API over what they record.
 //!
-//! The unsafe code is all here, in four places, each for one reason:
+//! The unsafe code is all here, in five places, each for one reason:
 //! - `#[unsafe(no_mangle)]` on each callback, as the instrumented code calls them by their C names;
 //! - the two init callbacks turn the section bounds the compiler hands them into `'static`
 //!   slices, which only the compiler can promise are valid for the program's life;
-//! - `__sanitizer_cov_trace_switch` reads the case table the compiler hands it.
+//! - `__sanitizer_cov_trace_switch` reads the case table the compiler hands it;
+//! - on Windows, the markers that bound the counters' and the PC table's sections, which
+//!   link.exe doesn't make (`coff_bounds`).
 //!
 //! Everything a caller sees is safe: [`counters`], [`snapshot`], [`reached`], [`pc_table`],
 //! [`reset`], [`arm_compares`] and [`take_compares`]. This crate must never be instrumented itself, or each comparison callback
@@ -21,6 +23,7 @@ struct Regions {
     starts: [AtomicUsize; MAX_MODULES],
     lens: [AtomicUsize; MAX_MODULES],
     count: AtomicUsize,
+    calls: AtomicUsize,
 }
 
 impl Regions {
@@ -29,11 +32,18 @@ impl Regions {
             starts: [const { AtomicUsize::new(0) }; MAX_MODULES],
             lens: [const { AtomicUsize::new(0) }; MAX_MODULES],
             count: AtomicUsize::new(0),
+            calls: AtomicUsize::new(0),
         }
     }
 
-    /// Called from the module constructors, before `main`: atomics only, no allocation.
+    /// Called from the module constructors, before `main`: atomics only, no allocation. Each
+    /// module's constructor may hand over the same bounds, those of the whole merged section (on
+    /// Mach-O and COFF every codegen unit's does), so a region already known is skipped.
     fn push(&self, start: usize, len: usize) {
+        self.calls.fetch_add(1, Ordering::AcqRel);
+        if self.get().any(|(known, _)| known == start) {
+            return;
+        }
         let index = self.count.fetch_add(1, Ordering::AcqRel);
         if index < MAX_MODULES {
             self.starts[index].store(start, Ordering::Release);
@@ -69,6 +79,11 @@ pub fn counters() -> Vec<&'static [AtomicU8]> {
             unsafe { std::slice::from_raw_parts(start as *const AtomicU8, len) }
         })
         .collect()
+}
+
+/// How many times the counters' init callback was called, against the regions it named.
+pub fn init_calls() -> usize {
+    COUNTERS.calls.load(Ordering::Acquire)
 }
 
 /// One entry of the PC table: the address of the block a counter counts, and whether that block
@@ -211,6 +226,28 @@ macro_rules! compares {
             keep($width, true, left as u64, right as u64);
         }
     )*};
+}
+
+/// link.exe has no `__start_`/`__stop_` symbols for a section, which the instrumented code's
+/// constructors refer to. It does sort the parts of a section named `name$suffix` by suffix, so,
+/// as compiler-rt's runtime does, a marker goes before (`$A`) and after (`$Z`) the compiler's
+/// `$M` parts. LLVM adds 8 to the start, so each start is a `u64`. The counters' markers are
+/// `static mut` so that their section is writable, as the counters' is.
+#[cfg(all(windows, target_env = "msvc"))]
+#[allow(non_upper_case_globals)]
+mod coff_bounds {
+    #[unsafe(no_mangle)]
+    #[unsafe(link_section = ".SCOV$CA")]
+    static mut __start___sancov_cntrs: u64 = 0;
+    #[unsafe(no_mangle)]
+    #[unsafe(link_section = ".SCOV$CZ")]
+    static mut __stop___sancov_cntrs: u64 = 0;
+    #[unsafe(no_mangle)]
+    #[unsafe(link_section = ".SCOVP$A")]
+    static __start___sancov_pcs: u64 = 0;
+    #[unsafe(no_mangle)]
+    #[unsafe(link_section = ".SCOVP$Z")]
+    static __stop___sancov_pcs: u64 = 0;
 }
 
 compares! {

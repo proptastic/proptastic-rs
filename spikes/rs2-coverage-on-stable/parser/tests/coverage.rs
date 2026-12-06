@@ -75,6 +75,7 @@ fn the_callbacks_fire() {
     let _turn = COUNTERS.lock().unwrap();
     let counters = probes::counters();
     let tables = probes::pc_table();
+    record("counters_init_calls", probes::init_calls());
     record("modules_counters", counters.len());
     record("modules_pcs", tables.len());
     record("edges", edges());
