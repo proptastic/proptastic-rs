@@ -131,7 +131,9 @@ mod processes {
             .tries(200)
             .followed(settings(&dir, &[]), &leap_year(), leap)
             .unwrap();
-        let (first, how_sure) = claim.split_once('\n').unwrap();
+        // Then `why:`, if no pass in this process has pointed to the guide yet.
+        let mut lines = claim.lines();
+        let (first, how_sure) = (lines.next().unwrap(), lines.next().unwrap());
         assert!(
             first.starts_with(
                 "followed model LeapYear 1.2.0 on 200 tries (command) · outcomes leap "

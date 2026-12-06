@@ -12,6 +12,7 @@ use proptastic_files::escaping;
 use crate::form::Form;
 
 mod standard;
+pub(crate) mod written;
 
 /// A value a failure can write: for people, and as the Rust source that builds it. Every value a
 /// property draws is one: proptastic's own types are, and `#[derive(SourceForm)]` makes a struct
@@ -40,6 +41,16 @@ pub trait SourceForm: Debug {
         None
     }
 
+    /// The Rust source a pin line writes this value as: as its domain's `.written_as(…)` said, when
+    /// one did, else its [`source_form`](SourceForm::source_form) (decision 95).
+    #[doc(hidden)]
+    fn pinned(&self) -> Option<Form> {
+        match written::noted(std::any::type_name::<Self>(), || self.shown()) {
+            Some(source) => source,
+            None => self.source_form(),
+        }
+    }
+
     /// The value as a failure shows it to people: numbers as written, `50`, strings quoted and
     /// escaped. Its `Debug` unless said.
     fn shown(&self) -> Form {
@@ -60,6 +71,17 @@ pub trait SourceForm: Debug {
         Self: Sized,
     {
         vec![self]
+    }
+
+    /// A `Vec` of these written as a literal of its own, where the type has one: bytes as a byte
+    /// string (decision 93). Any other `Vec` is `vec![…]`.
+    #[doc(hidden)]
+    fn byte_string(items: &[Self]) -> Option<String>
+    where
+        Self: Sized,
+    {
+        let _ = items;
+        None
     }
 }
 
@@ -104,7 +126,24 @@ macro_rules! unsigned {
 }
 
 signed!(i8, i16, i32, i64, i128, isize);
-unsigned!(u8, u16, u32, u64, u128, usize);
+unsigned!(u16, u32, u64, u128, usize);
+
+/// A byte alone is a number, `255_u8`; a `Vec` of them is a byte string, every byte escaped in
+/// hex, `b"\xca\xfe".to_vec()`, on the counterexample line and the pin line alike (decision 93).
+impl SourceForm for u8 {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("{self}_u8")))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+
+    fn byte_string(bytes: &[u8]) -> Option<String> {
+        let escaped: String = bytes.iter().map(|byte| format!("\\x{byte:02x}")).collect();
+        Some(format!("b\"{escaped}\""))
+    }
+}
 
 macro_rules! floats {
     ($($float:ident),*) => {$(
@@ -197,11 +236,14 @@ impl SourceForm for String {
 
 impl<T: SourceForm> SourceForm for Vec<T> {
     fn source_form(&self) -> Option<Form> {
+        if let Some(bytes) = byte_vec(self) {
+            return Some(bytes);
+        }
         Some(Form::call("vec![", sources(self.iter())?, "]"))
     }
 
     fn shown(&self) -> Form {
-        Form::call("[", self.iter().map(T::shown).collect(), "]")
+        byte_vec(self).unwrap_or_else(|| Form::call("[", self.iter().map(T::shown).collect(), "]"))
     }
 
     fn unnamed(&self, shapes: &mut Vec<String>) {
@@ -212,7 +254,7 @@ impl<T: SourceForm> SourceForm for Vec<T> {
 impl<T: SourceForm> SourceForm for Option<T> {
     fn source_form(&self) -> Option<Form> {
         match self {
-            Some(inner) => Some(Form::call("Some(", vec![inner.source_form()?], ")")),
+            Some(inner) => Some(Form::call("Some(", vec![inner.pinned()?], ")")),
             None => Some(Form::text("None")),
         }
     }
@@ -233,7 +275,7 @@ impl<T: SourceForm> SourceForm for Option<T> {
 
 impl<T: SourceForm> SourceForm for Box<T> {
     fn source_form(&self) -> Option<Form> {
-        Some(Form::call("Box::new(", vec![(**self).source_form()?], ")"))
+        Some(Form::call("Box::new(", vec![(**self).pinned()?], ")"))
     }
 
     fn shown(&self) -> Form {
@@ -320,9 +362,14 @@ impl<K: SourceForm, V: SourceForm, S> SourceForm for HashMap<K, V, S> {
     }
 }
 
+/// `items` as a byte string made a `Vec`, `b"\x00".to_vec()`, where they're bytes.
+fn byte_vec<T: SourceForm>(items: &[T]) -> Option<Form> {
+    T::byte_string(items).map(|literal| Form::text(format!("{literal}.to_vec()")))
+}
+
 /// Each item's source, or `None` if any has none.
 fn sources<'a, T: SourceForm + 'a>(items: impl Iterator<Item = &'a T>) -> Option<Vec<Form>> {
-    items.map(T::source_form).collect()
+    items.map(T::pinned).collect()
 }
 
 /// Each entry's source as a pair, `(1_i64, true)`, or `None` if any part has none.
@@ -331,7 +378,7 @@ fn entry_sources<'a, K: SourceForm + 'a, V: SourceForm + 'a>(
 ) -> Option<Vec<Form>> {
     entries
         .map(|(key, value)| {
-            let pair = vec![key.source_form()?, value.source_form()?];
+            let pair = vec![key.pinned()?, value.pinned()?];
             Some(Form::call("(", pair, ")"))
         })
         .collect()
@@ -410,7 +457,7 @@ macro_rules! tuples {
     ($(($($part:ident $index:tt),+)),*) => {$(
         impl<$($part: SourceForm),+> SourceForm for ($($part,)+) {
             fn source_form(&self) -> Option<Form> {
-                let parts = vec![$(self.$index.source_form()?),+];
+                let parts = vec![$(self.$index.pinned()?),+];
                 Some(tuple(parts))
             }
 

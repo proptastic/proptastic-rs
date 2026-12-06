@@ -1,5 +1,7 @@
 use super::*;
 use crate::Host;
+#[cfg(unix)]
+use crate::script::script;
 use proptastic_files::manifest::{Profile, Seeded};
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -45,12 +47,6 @@ fn property(class: &str, method: &str) -> Property {
 
 const MANIFEST: &str = "build/proptastic/properties.json";
 
-#[cfg(unix)]
-fn make_executable(file: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 #[test]
 #[cfg(unix)]
 fn a_build_runs_with_its_wrapper_or_sh_when_the_bit_is_lost() {
@@ -59,7 +55,7 @@ fn a_build_runs_with_its_wrapper_or_sh_when_the_bit_is_lost() {
     let wrapper = dir.join("gradlew").display().to_string();
     assert_eq!(gradle.program, vec!["sh".to_string(), wrapper.clone()]);
     assert!(!gradle.modules);
-    make_executable(&dir.join("gradlew"));
+    script(&dir.join("gradlew"), "");
     let gradle = Gradle::at(&dir, None, None).unwrap();
     assert_eq!(gradle.program, vec![wrapper]);
     std::fs::remove_dir_all(dir).ok();
@@ -69,7 +65,7 @@ fn a_build_runs_with_its_wrapper_or_sh_when_the_bit_is_lost() {
 #[cfg(unix)]
 fn without_a_wrapper_its_gradle_on_the_path_or_none() {
     let dir = tree(&[("build.gradle.kts", ""), ("bin/gradle", "")]);
-    make_executable(&dir.join("bin/gradle"));
+    script(&dir.join("bin/gradle"), "");
     let path = std::env::join_paths([dir.join("nowhere"), dir.join("bin")]).unwrap();
     let gradle = Gradle::at(&dir, path.to_str(), None).unwrap();
     assert_eq!(
@@ -171,6 +167,18 @@ fn the_first_run_runs_every_test_forced() {
 }
 
 #[test]
+fn gradle_builds_its_tests_as_it_runs_them_and_owns_every_property() {
+    let dir = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    let property = property("com.example.SortTest", "sortKeepsSize");
+    assert!(gradle.owns(&property));
+    assert_eq!(gradle.build(&[]), None);
+    assert_eq!(gradle.built("{}"), Vec::<String>::new());
+    assert!(gradle.runs(&property, &[]));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
     let single = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
     let gradle = Gradle::at(&single, None, None).unwrap();
@@ -233,15 +241,14 @@ fn the_projects_are_read_from_what_the_init_script_prints() {
 /// whose `:app` is in `applications/app` and whose `:core` has `docsTest`.
 #[cfg(unix)]
 fn answering(dir: &Path) {
-    let script = format!(
+    let text = format!(
         "#!/bin/sh\ncase \"$*\" in *-I*) \
          printf 'proptastic-project\\t:\\t{0}\\t\\n'; \
          printf 'proptastic-project\\t:app\\t{0}/applications/app\\ttest\\n'; \
          printf 'proptastic-project\\t:core\\t{0}/core\\tdocsTest,test\\n';; esac\n",
         dir.display()
     );
-    std::fs::write(dir.join("gradlew"), script).unwrap();
-    make_executable(&dir.join("gradlew"));
+    script(&dir.join("gradlew"), &text);
 }
 
 #[test]
@@ -282,8 +289,7 @@ fn a_build_that_cant_say_its_projects_keeps_its_directories_paths() {
         ("settings.gradle.kts", "include(\"core\")"),
         ("gradlew", ""),
     ]);
-    std::fs::write(dir.join("gradlew"), "#!/bin/sh\nexit 1\n").unwrap();
-    make_executable(&dir.join("gradlew"));
+    script(&dir.join("gradlew"), "#!/bin/sh\nexit 1\n");
     let mut gradle = Gradle::at(&dir, None, None).unwrap();
     gradle.ask();
     assert_eq!(gradle.projects, None);
@@ -349,12 +355,10 @@ fn a_version_is_read_as_gradle_writes_it() {
 #[cfg(unix)]
 fn gradle_on_the_path_says_its_version() {
     let dir = tree(&[("build.gradle", ""), ("bin/gradle", "")]);
-    std::fs::write(
-        dir.join("bin/gradle"),
+    script(
+        &dir.join("bin/gradle"),
         "#!/bin/sh\necho\necho ------------\necho Gradle 7.5.1\n",
-    )
-    .unwrap();
-    make_executable(&dir.join("bin/gradle"));
+    );
     let path = dir.join("bin").display().to_string();
     let gradle = Gradle::at(&dir, Some(&path), None).unwrap();
     assert_eq!(gradle.version, Some((7, 5)));

@@ -68,7 +68,7 @@ fn fuzz_before_any_run_says_to_run_first_with_its_edition() {
 }
 
 #[test]
-fn this_repository_is_a_rust_project_which_waits_for_its_edition() {
+fn this_repository_has_proptastic_whose_fuzz_runs_on_cargo_later() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let said = proptastic(
         &["fuzz", &here.display().to_string(), "--format=agent"],
@@ -77,9 +77,15 @@ fn this_repository_is_a_rust_project_which_waits_for_its_edition() {
     assert_eq!(said.status.code(), Some(2));
     let event: serde_json::Value = serde_json::from_str(text(&said.stdout).trim()).unwrap();
     assert_eq!(event["code"], "edition-not-released");
-    assert!(
-        text(&said.stderr).contains("is a Rust project, by its Cargo.toml"),
-        "{}",
-        text(&said.stderr)
+    assert_eq!(event["edition"], "rust");
+    assert_eq!(
+        event["message"],
+        format!(
+            "{} is a Rust project that depends on proptastic, and proptastic fuzz doesn't run on \
+             cargo yet: of proptastic's commands, run does. To run its properties:",
+            here.display()
+        )
     );
+    let command = event["help"][0]["command"].as_str().unwrap_or_default();
+    assert_eq!(command, format!("proptastic run {}", here.display()));
 }

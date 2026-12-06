@@ -1,0 +1,5 @@
+passed on 2 threads, 20 runs (every schedule with up to 2 preemptions: 579) · no deadlock · held "never overdrawn" · each fits an order of its steps, one at a time
+  how sure: 0 of 20 runs failed, so under 14% of runs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/
+passed on 2 threads, 20 runs (every schedule with up to 2 preemptions: 515) · no deadlock · held "never overdrawn" · each fits an order of its steps, one at a time
+  how sure: 0 of 20 runs failed, so under 14% of runs drawn this way fail it (95% confidence)

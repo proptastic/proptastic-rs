@@ -12,11 +12,11 @@ use proptastic_files::events;
 use serde::Serialize;
 
 use crate::SourceForm;
+use crate::how_sure::{self, Pointed, Unit};
 use crate::json::{self, Json};
 use crate::model::Running;
 use crate::report::Shown;
 use crate::run::{Run, counted, grouped};
-use crate::shares;
 use crate::source_form::quoted;
 
 /// A model being followed: the running model, the outcomes `.unreachable` says the draws can't
@@ -217,8 +217,9 @@ impl Following {
     /// `followed model Trading.reserve 0.1.0 on 1,000 tries (Lean; proved reserve_keeps_within) ·
     /// outcomes approved 640 · rejected 360`: what a pass checked, and which version of the model
     /// (decision 37). Then, when any of the tries was drawn at random, how sure it is of inputs
-    /// drawn as these were, from the `random` tries it passed.
-    pub(crate) fn claim(&self, random: u32) -> String {
+    /// drawn as these were, from the `random` tries it passed, its long form when `explain`, and
+    /// the guide the first time `pointed` is asked (decision 41).
+    pub(crate) fn claim(&self, random: u32, explain: bool, pointed: &Pointed) -> String {
         let running = self.running.borrow();
         let reached = self.reached.borrow();
         let tries: u64 = reached.counts.values().sum();
@@ -246,10 +247,7 @@ impl Following {
             running.kind,
             outcomes.join(" · ")
         );
-        match how_sure(random) {
-            Some(line) => format!("{claim}\n{line}"),
-            None => claim,
-        }
+        claim + &how_sure::told(random, Unit::Tries, explain, pointed)
     }
 }
 
@@ -282,20 +280,6 @@ impl Run {
 fn smaller(one: &str, kept: &str) -> bool {
     let (ones, keeps) = (one.chars().count(), kept.chars().count());
     ones < keeps || (ones == keeps && one < kept)
-}
-
-/// `how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95%
-/// confidence)`, or nothing when no random try ran (decision 37): `1 - 0.05^(1/n)`, rounded up.
-pub(crate) fn how_sure(random: u32) -> Option<String> {
-    if random == 0 {
-        return None;
-    }
-    let bound = 1.0 - 0.05_f64.powf(1.0 / f64::from(random));
-    Some(format!(
-        "  how sure: 0 of {} failed, so under {}% of inputs drawn this way fail it (95% confidence)",
-        counted(u64::from(random), "try", "tries"),
-        shares::under(bound)
-    ))
 }
 
 #[cfg(test)]

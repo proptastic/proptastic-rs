@@ -1,9 +1,11 @@
-//! Domains made from others: `.map`, `.filter`, `.flat_map` and `.edges`, several draws as a
-//! tuple, and your own, named, `domain(|source| …)`, or combined, `domain_of((a, b), |(x, y)| …)`.
+//! Domains made from others: `.map`, `.filter`, `.flat_map`, `.edges` and `.written_as`, several
+//! draws as a tuple, and your own, named, `domain(|source| …)`, or combined, `domain_of((a, b), |(x, y)| …)`.
 
 use std::marker::PhantomData;
 
 use crate::attempt::reject;
+use crate::explain::Apart;
+use crate::source_form::{SourceForm, written};
 use crate::spans::Label;
 use crate::{Domain, IntoDomain, Source};
 
@@ -135,6 +137,50 @@ impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
         let plain = self.domain.plain_choices(value)?;
         Some([0].into_iter().chain(plain).collect())
+    }
+}
+
+/// A domain whose values a pin line writes as `form` says: made by [`Domain::written_as`]. It
+/// draws as its domain does, from the same choices, so it shrinks as its domain does and changes
+/// no seed, corpus entry or fingerprint (decision 95).
+pub struct WrittenAs<D, F> {
+    domain: D,
+    form: F,
+}
+
+impl<D, F> WrittenAs<D, F> {
+    pub(crate) fn new(domain: D, form: F) -> Self {
+        Self { domain, form }
+    }
+}
+
+impl<T: SourceForm, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> {
+    /// The domain's value, noted with its form when a pin line is being written.
+    fn draw(&self, source: &mut Source) -> T {
+        let value = self.domain.draw(source);
+        written::note(&value, &self.form);
+        value
+    }
+
+    fn weight(&self) -> u64 {
+        self.domain.weight()
+    }
+
+    fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
+        self.domain.plain_choices(value)
+    }
+
+    fn several(&self) -> bool {
+        self.domain.several()
+    }
+
+    fn draws(&self) -> usize {
+        self.domain.draws()
+    }
+
+    /// The domain's value, unnoted: drawn apart only to explain a failure, never for its pin.
+    fn draw_apart(&self, apart: &mut Apart) -> T {
+        self.domain.draw_apart(apart)
     }
 }
 

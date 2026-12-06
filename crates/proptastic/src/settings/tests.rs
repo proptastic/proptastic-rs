@@ -50,6 +50,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         mutant: None,
         corpus_matrix: None,
         width: 100,
+        fuzz: None,
     };
     assert_eq!(settings, defaults);
 }
@@ -153,6 +154,7 @@ fn every_setting_is_read_from_its_variable() {
         mutant: Some("m855c8e3c".into()),
         corpus_matrix: Some("matrix.tsv".into()),
         width: 120,
+        fuzz: None,
     };
     assert_eq!(settings, expected);
 }

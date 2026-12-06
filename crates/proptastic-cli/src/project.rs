@@ -1,7 +1,8 @@
 //! Where a command runs: the words it takes put in their places (an id, a property and its
 //! outcome, a directory), the directory checked, and the edition that reads it, by its build files
-//! (decision 48). Java's build is Gradle's or Maven's; a Rust or Swift build is refused until its
-//! edition's CLI support is released, `edition-not-released`.
+//! (decisions 48 and 121). Java's build is Gradle's or Maven's. Rust's is cargo's, whose workspace
+//! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. A Swift
+//! build is refused until its edition's CLI support is released, `edition-not-released`.
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,8 @@ pub use proptastic_files::id::is_counterexample_id;
 use tastic_cli::failure::corrected_line;
 use tastic_cli::routing::{self, Builds};
 use tastic_output::similar;
+
+use proptastic_hosts::cargo::{self, Unread, Workspace};
 
 use crate::declared::Proptastic;
 use crate::failure::{self, Code, Failure};
@@ -62,11 +65,13 @@ pub struct Words {
     pub dir: String,
 }
 
-/// The build tool that runs a Java project's tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The build tool that runs a project's tests: Gradle or Maven for Java's, cargo for Rust's, on
+/// the workspace `cargo metadata` read.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
     Gradle,
     Maven,
+    Cargo(Workspace),
 }
 
 /// The project a command runs on: its directory, and the host that runs its tests.
@@ -74,6 +79,16 @@ pub enum Host {
 pub struct Project {
     pub dir: PathBuf,
     pub host: Host,
+}
+
+impl Project {
+    /// The edition whose project it is, as the events name it.
+    pub fn edition(&self) -> &'static str {
+        match self.host {
+            Host::Gradle | Host::Maven => "java",
+            Host::Cargo(_) => "rust",
+        }
+    }
 }
 
 /// A word that reads as an id mistyped: `c` and only hex digits, but not eight of them.
@@ -146,41 +161,109 @@ fn example_needs(line: &Line, id: Option<&str>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The project `dir`, typed in `args`, is in, and the host that runs it: `--edition`, if given,
-/// else its own build's edition or the nearest one above it.
-pub fn find(dir: &str, edition: Option<&str>, args: &[String]) -> Result<Project, Failure> {
-    let path = Path::new(dir);
-    if !path.is_dir() {
+/// The project `dir`, typed in `args`, is in, and its edition: `--edition`, if given, else its
+/// own build's edition or the nearest one above it. A Rust project is read by the `cargo` on
+/// `path`, the PATH's value.
+pub fn find(
+    dir: &str,
+    edition: Option<&str>,
+    args: &[String],
+    path: Option<&str>,
+) -> Result<Project, Failure> {
+    let given = Path::new(dir);
+    if !given.is_dir() {
         return Err(no_directory(dir, args));
     }
-    let here = std::fs::canonicalize(path)
+    let here = std::fs::canonicalize(given)
         .map_err(|error| Code::Disk.with(format!("couldn't read {dir}: {error}")))?;
-    if let Some(unreleased @ ("rust" | "swift")) = edition {
-        return Err(chosen_not_released(unreleased));
-    }
-    // `--edition=java` reads Java's builds alone, where another edition's are beside them.
-    let editions = if edition.is_some() {
-        &EDITIONS[..1]
-    } else {
-        EDITIONS
-    };
+    let editions = among(edition)?;
     let route =
         routing::route(&here, editions).map_err(|raised| failure::from_family(raised, args))?;
     let Some(route) = route else {
-        return Err(no_project(dir, &here, args));
+        return Err(match edition {
+            Some("rust") => no_rust_project(dir, args),
+            _ => no_project(dir, &here, args),
+        });
     };
-    match route.edition {
-        "java" => Ok(Project {
-            host: if GRADLE.contains(&route.build) {
-                Host::Gradle
-            } else {
-                debug_assert!(MAVEN.contains(&route.build));
-                Host::Maven
-            },
-            dir: route.project,
-        }),
-        other => Err(not_released(other, route.build, &route.project)),
+    let host = match route.edition {
+        "java" if GRADLE.contains(&route.build) => Host::Gradle,
+        "java" => {
+            debug_assert!(MAVEN.contains(&route.build));
+            Host::Maven
+        }
+        "rust" => Host::Cargo(rust(&route.project, path)?),
+        other => return Err(not_released(other, route.build, &route.project)),
+    };
+    Ok(Project {
+        dir: route.project,
+        host,
+    })
+}
+
+/// The editions whose builds `--edition` lets route the directory: the one it names, or every
+/// one without it. Naming one whose CLI support isn't released is refused.
+fn among(edition: Option<&str>) -> Result<&'static [Builds], Failure> {
+    match edition {
+        None => Ok(EDITIONS),
+        Some("java") => Ok(&EDITIONS[..1]),
+        Some("rust") => Ok(&EDITIONS[1..2]),
+        Some(unreleased) => Err(chosen_not_released(unreleased)),
     }
+}
+
+/// The Cargo workspace `package`, the directory whose `Cargo.toml` routed, is in, read by the
+/// `cargo` on `path`: refused, `no-library`, when proptastic isn't in its graph.
+fn rust(package: &Path, path: Option<&str>) -> Result<Workspace, Failure> {
+    let workspace = cargo::workspace(package, path).map_err(|unread| unread_by(unread, package))?;
+    if !workspace.proptastic {
+        let here = std::env::current_dir().unwrap_or_default();
+        return Err(no_library(package, &here));
+    }
+    Ok(workspace)
+}
+
+/// A Cargo package that doesn't depend on proptastic, with how to add it, run from `here`.
+fn no_library(package: &Path, here: &Path) -> Failure {
+    let manifest = if std::fs::canonicalize(here).is_ok_and(|here| here == package) {
+        String::new()
+    } else {
+        let manifest = package.join("Cargo.toml").display().to_string();
+        format!(" --manifest-path {}", proptastic_hosts::quoted(&manifest))
+    };
+    Code::NoLibrary.with(format!(
+        "{} is a Rust project, by its Cargo.toml, but nothing in it depends on {}, so it has no \
+         properties to run. To add it to the package's tests:\n  cargo add --dev {}{manifest}",
+        package.display(),
+        cargo::LIBRARY,
+        cargo::LIBRARY
+    ))
+}
+
+/// cargo couldn't read the Rust project in `package`.
+fn unread_by(unread: Unread, package: &Path) -> Failure {
+    match unread {
+        Unread::NoCargo => Code::Other.with(format!(
+            "{} is a Rust project, by its Cargo.toml, and there's no cargo on the PATH to read it \
+             with. Put cargo on the PATH, as rustup installs it, and run again.",
+            package.display()
+        )),
+        Unread::Failed(said) => Code::Other.with(format!(
+            "cargo couldn't read {}, a Rust project by its Cargo.toml. It said:\n{said}",
+            package.display()
+        )),
+    }
+}
+
+/// A Rust project with proptastic in its graph, in `dir`, which `command` doesn't run on cargo
+/// yet: until it does, `run` runs its properties.
+pub fn not_run_yet(dir: &Path, command: &str) -> Failure {
+    let shown = dir.display().to_string();
+    Code::EditionNotReleased.with(format!(
+        "{shown} is a Rust project that depends on proptastic, and proptastic {command} doesn't \
+         run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+         proptastic run {}",
+        proptastic_hosts::quoted(&shown)
+    ))
 }
 
 /// A build of an edition whose CLI support isn't released yet.
@@ -188,7 +271,7 @@ fn not_released(edition: &str, build: &str, project: &Path) -> Failure {
     let name = title(edition);
     Code::EditionNotReleased.with(format!(
         "{} is a {name} project, by its {build}, and proptastic's {name} edition isn't released \
-         yet. {JAVA_FOR_NOW}",
+         yet. {RELEASED}",
         project.display()
     ))
 }
@@ -196,37 +279,52 @@ fn not_released(edition: &str, build: &str, project: &Path) -> Failure {
 /// `--edition` named an edition whose CLI support isn't released yet.
 fn chosen_not_released(edition: &str) -> Failure {
     Code::EditionNotReleased.with(format!(
-        "--edition={edition} names proptastic's {} edition, which isn't released yet. \
-         {JAVA_FOR_NOW}",
+        "--edition={edition} names proptastic's {} edition, which isn't released yet. {RELEASED}",
         title(edition)
     ))
 }
 
-/// What proptastic runs while Java's is the one edition it runs.
-const JAVA_FOR_NOW: &str =
-    "For now proptastic runs the Java edition's properties, with Gradle or Maven.";
+/// The editions proptastic runs.
+const RELEASED: &str = "For now proptastic runs the Java edition's properties, with Gradle or \
+                        Maven, and the Rust edition's, with cargo.";
 
-/// `Rust`, as a sentence names the edition `rust`.
-fn title(edition: &str) -> &'static str {
-    match edition {
-        "rust" => "Rust",
-        "swift" => "Swift",
-        _ => "Java",
+/// `Swift`, as a sentence names the edition `swift`.
+fn title(edition: &str) -> String {
+    let mut letters = edition.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// `--edition=rust`, and no Cargo.toml in `dir` or above it.
+fn no_rust_project(dir: &str, args: &[String]) -> Failure {
+    let command = args.first().map_or("run", String::as_str);
+    Code::NoProject.with(format!(
+        "there's no Rust project {} for proptastic to run: --edition=rust looks for a Cargo.toml \
+         there or above it.\nGo to your project, or name its directory:\n  {} {command} <project \
+         directory> --edition=rust",
+        place(dir),
+        Proptastic::TOOL
+    ))
+}
+
+/// `here`, or `in <dir>`, as a sentence says where `dir` is.
+fn place(dir: &str) -> String {
+    if dir == "." {
+        "here".to_string()
+    } else {
+        format!("in {dir}")
     }
 }
 
 /// No build proptastic runs in `here`, or above it.
 fn no_project(dir: &str, here: &Path, args: &[String]) -> Failure {
-    let place = if dir == "." {
-        "here".to_string()
-    } else {
-        format!("in {dir}")
-    };
     let command = args.first().map_or("run", String::as_str);
     Code::NoProject.with(format!(
-        "there's no project {place} for proptastic to run.\nIt looked in {} and every directory \
-         above it, for build.gradle(.kts), settings.gradle(.kts) or pom.xml.\nGo to your \
-         project, or name its directory:\n  {} {command} <project directory>",
+        "there's no project {} for proptastic to run.\nIt looked in {} and every directory \
+         above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml or Cargo.toml.\nGo to \
+         your project, or name its directory:\n  {} {command} <project directory>",
+        place(dir),
         here.display(),
         Proptastic::TOOL
     ))
@@ -372,12 +470,38 @@ mod tests {
         assert!(words_of("example --prune").is_ok());
     }
 
+    /// `find` with no `--edition` and no line typed, by the cargo running these tests.
+    fn found(dir: &Path) -> Result<Project, Failure> {
+        find(&dir.display().to_string(), None, &[], Some(&cargo_path()))
+    }
+
+    /// The PATH's value, with the cargo running these tests first on it when cargo runs them: a
+    /// test binary run alone, as mutastic runs it, has no `CARGO`, and finds the PATH's.
+    fn cargo_path() -> String {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let running = std::env::var_os("CARGO")
+            .map(|cargo| Path::new(&cargo).parent().unwrap().to_path_buf());
+        let dirs = running.into_iter().chain(std::env::split_paths(&path));
+        std::env::join_paths(dirs).unwrap().into_string().unwrap()
+    }
+
+    /// `dir` with a package's `Cargo.toml`, named `app`, and its `src/lib.rs`, its dependencies
+    /// `dependencies`.
+    fn package(dir: &Path, dependencies: &str) {
+        let manifest = format!(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\n{dependencies}"
+        );
+        std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    }
+
     #[test]
     fn a_java_build_is_run_by_its_host() {
         let gradle = tree(&["settings.gradle.kts", "app/src/"]);
-        let found = find(&gradle.join("app/src").display().to_string(), None, &[]).unwrap();
         assert_eq!(
-            found,
+            found(&gradle.join("app/src")).unwrap(),
             Project {
                 dir: gradle.clone(),
                 host: Host::Gradle
@@ -385,53 +509,138 @@ mod tests {
         );
         let maven = tree(&["pom.xml"]);
         assert_eq!(
-            find(&maven.display().to_string(), None, &[]).unwrap().host,
-            Host::Maven
+            found(&maven).unwrap(),
+            Project {
+                dir: maven.clone(),
+                host: Host::Maven
+            }
         );
         std::fs::remove_dir_all(gradle).ok();
         std::fs::remove_dir_all(maven).ok();
     }
 
     #[test]
-    fn a_rust_or_swift_build_waits_for_its_edition() {
+    fn a_rust_build_with_proptastic_in_its_graph_is_its_workspace() {
+        let dir = tree(&["library/src/", "app/tests/"]);
+        std::fs::write(
+            dir.join("library/Cargo.toml"),
+            "[package]\nname = \"proptastic\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("library/src/lib.rs"), "").unwrap();
+        package(&dir.join("app"), "proptastic = { path = \"../library\" }");
+        let project = found(&dir.join("app/tests")).unwrap();
+        let Host::Cargo(workspace) = &project.host else {
+            panic!("a Rust project routed elsewhere");
+        };
+        assert_eq!(project.dir, dir.join("app"));
+        assert_eq!(project.edition(), "rust");
+        assert_eq!(workspace.root, dir.join("app"));
+        assert!(workspace.proptastic);
+        let refused = not_run_yet(&project.dir, "fuzz");
+        assert_eq!(refused.code, Code::EditionNotReleased);
+        assert_eq!(
+            refused.message,
+            format!(
+                "{0} is a Rust project that depends on proptastic, and proptastic fuzz doesn't \
+                 run on cargo yet: of proptastic's commands, run does. To run its properties:\n  \
+                 proptastic run {0}",
+                project.dir.display()
+            )
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_rust_build_without_proptastic_says_how_to_add_it() {
+        let rust = tree(&[]);
+        package(&rust, "");
+        let error = found(&rust).unwrap_err();
+        assert_eq!(error.code, Code::NoLibrary);
+        assert_eq!(
+            error.message,
+            format!(
+                "{0} is a Rust project, by its Cargo.toml, but nothing in it depends on \
+                 proptastic, so it has no properties to run. To add it to the package's tests:\n  \
+                 cargo add --dev proptastic --manifest-path {0}/Cargo.toml",
+                rust.display()
+            )
+        );
+        assert!(
+            no_library(&rust, &rust)
+                .message
+                .ends_with("\n  cargo add --dev proptastic")
+        );
+        std::fs::remove_dir_all(rust).ok();
+    }
+
+    #[test]
+    fn a_rust_build_cargo_cant_read_is_said() {
         let rust = tree(&["Cargo.toml"]);
-        let error = find(&rust.display().to_string(), None, &[]).unwrap_err();
+        let dir = rust.display().to_string();
+        let broken = found(&rust).unwrap_err();
+        assert_eq!(broken.code, Code::Other);
+        assert!(
+            broken.message.starts_with(&format!(
+                "cargo couldn't read {dir}, a Rust project by its Cargo.toml. It said:\nerror:"
+            )),
+            "{}",
+            broken.message
+        );
+        let no_cargo = find(&dir, None, &[], None).unwrap_err();
+        assert_eq!(no_cargo.code, Code::Other);
+        assert_eq!(
+            no_cargo.message,
+            format!(
+                "{dir} is a Rust project, by its Cargo.toml, and there's no cargo on the PATH to \
+                 read it with. Put cargo on the PATH, as rustup installs it, and run again."
+            )
+        );
+        std::fs::remove_dir_all(rust).ok();
+    }
+
+    #[test]
+    fn a_swift_build_waits_for_its_edition() {
+        let swift = tree(&["Shop.xcodeproj/"]);
+        let error = found(&swift).unwrap_err();
         assert_eq!(error.code, Code::EditionNotReleased);
         assert_eq!(
             error.message,
             format!(
-                "{} is a Rust project, by its Cargo.toml, and proptastic's Rust edition isn't \
+                "{} is a Swift project, by its .xcodeproj, and proptastic's Swift edition isn't \
                  released yet. For now proptastic runs the Java edition's properties, with Gradle \
-                 or Maven.",
-                rust.display()
+                 or Maven, and the Rust edition's, with cargo.",
+                swift.display()
             )
         );
-        let swift = tree(&["Shop.xcodeproj/"]);
-        let error = find(&swift.display().to_string(), None, &[]).unwrap_err();
-        assert!(
-            error
-                .message
-                .contains("is a Swift project, by its .xcodeproj")
-        );
-        std::fs::remove_dir_all(rust).ok();
         std::fs::remove_dir_all(swift).ok();
     }
 
     #[test]
     fn two_editions_are_the_persons_to_choose() {
-        let both = tree(&["Cargo.toml", "pom.xml"]);
+        let both = tree(&["pom.xml"]);
+        package(&both, "");
         let dir = both.display().to_string();
-        let error = find(&dir, None, &[]).unwrap_err();
+        let path = Some(cargo_path());
+        let error = find(&dir, None, &[], path.as_deref()).unwrap_err();
         assert_eq!(error.code, Code::WhichEdition);
         assert!(
             error
                 .message
                 .ends_with("say which with --edition=java or --edition=rust")
         );
-        assert_eq!(find(&dir, Some("java"), &[]).unwrap().host, Host::Maven);
         assert_eq!(
-            find(&dir, Some("rust"), &[]).unwrap_err().code,
-            Code::EditionNotReleased
+            find(&dir, Some("java"), &[], path.as_deref()).unwrap(),
+            Project {
+                dir: both.clone(),
+                host: Host::Maven
+            }
+        );
+        assert_eq!(
+            find(&dir, Some("rust"), &[], path.as_deref())
+                .unwrap_err()
+                .code,
+            Code::NoLibrary
         );
         std::fs::remove_dir_all(both).ok();
     }
@@ -440,31 +649,23 @@ mod tests {
     fn no_build_or_no_directory_is_said_with_what_to_type() {
         let empty = tree(&["shop/"]);
         let dir = empty.display().to_string();
-        let error = find(&dir, None, &args(&format!("run {dir}"))).unwrap_err();
+        let error = find(&dir, None, &args(&format!("run {dir}")), None).unwrap_err();
         assert_eq!(error.code, Code::NoProject);
-        assert!(
-            error
-                .message
-                .starts_with(&format!("there's no project in {dir} for proptastic"))
-        );
-        assert!(
-            error
-                .message
-                .ends_with("\n  proptastic run <project directory>")
-        );
-        let rust = find(&dir, Some("rust"), &[]).unwrap_err();
-        assert_eq!(rust.code, Code::EditionNotReleased);
         assert_eq!(
-            rust.message,
-            "--edition=rust names proptastic's Rust edition, which isn't released yet. For now \
-             proptastic runs the Java edition's properties, with Gradle or Maven."
+            error.message,
+            format!(
+                "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
+                 directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml or \
+                 Cargo.toml.\nGo to your project, or name its directory:\n  proptastic run \
+                 <project directory>"
+            )
         );
         assert_eq!(
-            find(&dir, Some("java"), &[]).unwrap_err().code,
+            find(&dir, Some("java"), &[], None).unwrap_err().code,
             Code::NoProject
         );
         let typo = format!("{dir}/sohp");
-        let missing = find(&typo, None, &args(&format!("run {typo}"))).unwrap_err();
+        let missing = find(&typo, None, &args(&format!("run {typo}")), None).unwrap_err();
         assert_eq!(missing.code, Code::NoDirectory);
         assert_eq!(
             missing.message,
@@ -473,6 +674,44 @@ mod tests {
             )
         );
         std::fs::remove_dir_all(empty).ok();
+    }
+
+    #[test]
+    fn an_edition_named_reads_its_own_builds_alone() {
+        let gradle = tree(&["settings.gradle.kts"]);
+        let dir = gradle.display().to_string();
+        let rust = find(&dir, Some("rust"), &args(&format!("fuzz {dir}")), None).unwrap_err();
+        assert_eq!(rust.code, Code::NoProject);
+        assert_eq!(
+            rust.message,
+            format!(
+                "there's no Rust project in {dir} for proptastic to run: --edition=rust looks for \
+                 a Cargo.toml there or above it.\nGo to your project, or name its directory:\n  \
+                 proptastic fuzz <project directory> --edition=rust"
+            )
+        );
+        let swift_only = tree(&["Package.swift"]);
+        let swift_only_dir = swift_only.display().to_string();
+        assert_eq!(
+            find(&swift_only_dir, Some("rust"), &[], None)
+                .unwrap_err()
+                .code,
+            Code::NoProject
+        );
+        std::fs::remove_dir_all(swift_only).ok();
+        let here = no_rust_project(".", &[]);
+        assert!(here.message.starts_with("there's no Rust project here "));
+        assert!(here.message.contains("\n  proptastic run <project"));
+        let swift = find(&dir, Some("swift"), &[], None).unwrap_err();
+        assert_eq!(swift.code, Code::EditionNotReleased);
+        assert_eq!(
+            swift.message,
+            "--edition=swift names proptastic's Swift edition, which isn't released yet. For now \
+             proptastic runs the Java edition's properties, with Gradle or Maven, and the Rust \
+             edition's, with cargo."
+        );
+        assert_eq!(title(""), "");
+        std::fs::remove_dir_all(gradle).ok();
     }
 
     #[test]

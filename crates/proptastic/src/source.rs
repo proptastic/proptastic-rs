@@ -8,6 +8,7 @@
 use proptastic_files::choices::{Choice, Choices};
 
 use crate::attempt::caught;
+use crate::domains::Whole;
 use crate::spans::{Label, Recorder};
 use crate::typed::{Forms, Typed};
 use crate::{Domain, IntoDomain};
@@ -33,6 +34,9 @@ pub struct Source {
     as_edges: Forms,
     /// Whether this draws only to check what other choices draw, so says no forms of its own.
     checking: bool,
+    /// Each integer drawn in one choice: where the choice is, and how its range turns a number
+    /// into it, for a search's dictionary (decision 71).
+    encodings: Vec<(usize, Whole)>,
 }
 
 impl Source {
@@ -72,7 +76,19 @@ impl Source {
             plainly: Forms::default(),
             as_edges: Forms::default(),
             checking: false,
+            encodings: Vec::new(),
         }
+    }
+
+    /// Notes that the choice at `at` is an integer's index in `whole`.
+    pub(crate) fn encoded(&mut self, at: usize, whole: Whole) {
+        self.encodings.push((at, whole));
+    }
+
+    /// The integers drawn in one choice, each where its choice is and how its range turns a
+    /// number into it.
+    pub(crate) fn encodings(&self) -> &[(usize, Whole)] {
+        &self.encodings
     }
 
     /// Where the next choice goes: the place a draw starts.
@@ -290,6 +306,18 @@ impl Source {
             Origin::Replay { choices, next } => replayed(choices, next, 1),
         };
         self.record(value, 1) == 1
+    }
+
+    /// Whether a domain draws one of its edges this time: at random, with chance `p`. Unlike a
+    /// [`flag`](Self::flag), it's kept with itself as its bound, `0/0` or `1/1`: a replay and the
+    /// shrinker read it as a flag, but `.exhaustively()`, which turns each choice up to its bound,
+    /// never turns a `0/0`, so it runs each value once, by the plain path (Java's `edge`).
+    pub(crate) fn edge(&mut self, p: f64) -> bool {
+        let value = match &mut self.origin {
+            Origin::Random(random) => u64::from(random.unit() < p),
+            Origin::Replay { choices, next } => replayed(choices, next, 1),
+        };
+        self.record(value, value) == 1
     }
 
     /// The choices drawn so far, in order, each with the bound it was drawn under.

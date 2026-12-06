@@ -226,11 +226,22 @@ fn a_pass_says_what_it_followed_and_how_sure_it_is() {
     for year in [4_u32, 1, 2] {
         following.one_try(year, &mut leap).unwrap();
     }
+    let pointed = Pointed::new();
+    let claim = "followed model LeapYear 1.2.0 on 3 tries (Lean; proved leap_iff, century) · \
+                 outcomes leap 1 · common 2\n  how sure: 0 of 2 tries failed, so under 78% of \
+                 inputs drawn this way fail it (95% confidence)";
     assert_eq!(
-        following.claim(2),
-        "followed model LeapYear 1.2.0 on 3 tries (Lean; proved leap_iff, century) · outcomes \
-         leap 1 · common 2\n  how sure: 0 of 2 tries failed, so under 78% of inputs drawn this \
-         way fail it (95% confidence)"
+        following.claim(2, false, &pointed),
+        format!("{claim}\n       why: {}", how_sure::GUIDE)
+    );
+    assert_eq!(following.claim(2, false, &pointed), claim);
+    let explained = following.claim(2, true, &pointed);
+    assert_eq!(
+        explained,
+        format!(
+            "{claim}\n{}",
+            how_sure::explained(2, Unit::Tries).join("\n")
+        )
     );
 }
 
@@ -241,24 +252,9 @@ fn a_pass_of_examples_alone_says_nothing_of_how_sure() {
     let following = following(hello, &fits, &[("breach", "all far below the limit")]);
     following.one_try(1_u8, &mut |_| true).unwrap();
     assert_eq!(
-        following.claim(0),
+        following.claim(0, false, &Pointed::new()),
         "followed model Desk on 1 try (Lean) · outcomes fits 1 · breach unreachable (all far \
          below the limit)"
-    );
-}
-
-#[test]
-fn how_sure_is_the_rule_of_three_rounded_up() {
-    assert_eq!(how_sure(0), None);
-    assert_eq!(
-        how_sure(1).unwrap(),
-        "  how sure: 0 of 1 try failed, so under 95% of inputs drawn this way fail it (95% \
-         confidence)"
-    );
-    assert_eq!(
-        how_sure(1_000).unwrap(),
-        "  how sure: 0 of 1,000 tries failed, so under 0.3% of inputs drawn this way fail it \
-         (95% confidence)"
     );
 }
 

@@ -7,7 +7,9 @@ use serde::Serialize;
 
 use super::Property;
 use crate::following::Following;
+use crate::how_sure;
 use crate::model::Model;
+use crate::search::armed::Armed;
 use crate::settings::Settings;
 use crate::{Domain, SourceForm};
 
@@ -50,13 +52,17 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         mut answer: impl FnMut(T) -> A,
     ) -> Result<String, String> {
         let settings = settings?;
-        let colours = settings.colours;
+        let (colours, explain) = (settings.colours, settings.explain);
         let running = model.start(&settings.models)?;
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(Following::new(running, unreachable, self.domain.several())?);
         let check = |value| following.one_try(value, &mut answer);
-        let random = self.ran_following(Ok(settings), check, Some(Rc::clone(&following)))?;
-        Ok(crate::colour::painted_if(colours, following.claim(random)))
+        let following_too = Some(Rc::clone(&following));
+        let random = self.ran_with(Ok(settings), Armed::taken, check, following_too)?;
+        Ok(crate::colour::painted_if(
+            colours,
+            following.claim(random, explain, &how_sure::POINTED),
+        ))
     }
 }
 

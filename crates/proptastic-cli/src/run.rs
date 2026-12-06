@@ -11,8 +11,10 @@
 //!    summary is made from them, never from the build's output.
 //!
 //! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
-//! build failed and no property did: the build itself, or a test that isn't a property. Gradle and
-//! Maven run the same way; only the commands differ, which `proptastic-hosts` writes.
+//! build failed and no property did: the build itself, or a test that isn't a property. Gradle,
+//! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
+//! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
+//! binary it built run, by their exact paths.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -20,6 +22,7 @@ use std::time::SystemTime;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
+use proptastic_hosts::cargo::Cargo;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
@@ -47,7 +50,7 @@ impl Said<'_> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle or Maven build, typed as `args`.
+/// Runs `line`'s properties in `project`, a Gradle, Maven or cargo build, typed as `args`.
 pub fn run(
     line: &Line,
     project: &Project,
@@ -64,7 +67,7 @@ pub fn run(
         said,
         project,
     };
-    match project.host {
+    match &project.host {
         project::Host::Gradle => {
             let mut gradle = Gradle::at(&project.dir, path, files)
                 .ok_or_else(|| no_host(&project.dir, "Gradle", "gradlew", "gradle"))?;
@@ -91,7 +94,21 @@ pub fn run(
             };
             hosted(&maven, &asked, &unincluded)
         }
+        project::Host::Cargo(workspace) => {
+            let cargo = cargo(workspace, project, environment);
+            hosted(&cargo, &asked, &|_| Vec::new())
+        }
     }
+}
+
+/// `workspace`'s tests, run from `project`'s directory.
+fn cargo(
+    workspace: &proptastic_hosts::cargo::Workspace,
+    project: &Project,
+    environment: &Environment,
+) -> Cargo {
+    let files = environment.get("PROPTASTIC_DIR");
+    Cargo::at(workspace.clone(), &project.dir, files)
 }
 
 /// What a run was asked: the line, as read and as typed, where, and how to answer.
@@ -111,43 +128,33 @@ fn hosted(
     asked: &Asked<'_>,
     warned: &dyn Fn(&[Known]) -> Vec<String>,
 ) -> Result<Answer, Failure> {
-    let Asked {
-        line,
-        environment,
-        args,
-        said,
-        ..
-    } = *asked;
+    let Asked { line, args, .. } = *asked;
     let variables = variables(line)?;
     let asked_reports = reports::asked(line)?;
-    let known = known(&host.registered())?;
+    let known = owned(host, known(&host.registered())?);
     let only = line.values("only");
     let at = line.values("at");
     let chosen = select::chosen(&known, &only, &at, args)?;
     let first = known.is_empty();
-    let bare = only.is_empty() && at.is_empty();
-    let invocation = invocation(host, &known, &chosen, bare, &line.build);
-    let shown = invocation.shown(&environment.cwd);
-    let output = if said.streams() {
-        Output::Kept
-    } else {
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), "proptastic: running {shown}");
-        Output::Shown
-    };
     let began = std::time::Instant::now();
     let start = Instant::from_system(SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
-    let ran = match caught(&invocation, &variables, output) {
-        Ok(_) if tastic_terminal::stopping() => return Ok(stopped(args)),
-        ran => ran.map_err(|error| Code::Other.with(format!("couldn't run {shown}: {error}")))?,
+    let planned = Planned {
+        known: &known,
+        chosen: &chosen,
+        bare: only.is_empty() && at.is_empty(),
+        variables: &variables,
     };
-    let after = self::known(&host.registered())?;
+    let Some((shown, ran)) = ran(host, &planned, asked)? else {
+        return Ok(stopped(args));
+    };
+    let after = owned(host, self::known(&host.registered())?);
     let report = Report {
         registered: first.then_some(after.len()),
         ran: shown,
         warnings: warned(&after),
         project: asked.project.dir.display().to_string(),
+        edition: asked.project.edition(),
         host: host.name().to_lowercase(),
         chosen: chosen.iter().map(|(_, p)| p.id.clone()).collect(),
         duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -171,6 +178,74 @@ fn hosted(
     };
     let found = found(&ran_now, start)?;
     answered(&found, &after, &ran, report, *asked)
+}
+
+/// What a run is to run: the properties the manifests have, those chosen, whether neither `--only`
+/// nor `--at` chose them, and the variables the build runs with.
+struct Planned<'a> {
+    known: &'a [Known],
+    chosen: &'a [&'a Known],
+    bare: bool,
+    variables: &'a [Variable],
+}
+
+/// The properties of `known` that `host` runs from where it runs.
+fn owned(host: &dyn Host, known: Vec<Known>) -> Vec<Known> {
+    known
+        .into_iter()
+        .filter(|(_, property)| host.owns(property))
+        .collect()
+}
+
+/// The build run as `planned`, and its command as shown, or `None` when Ctrl-C stopped it. On a
+/// host that builds its tests apart, they're built first, and only the properties chosen whose
+/// tests were built run: when the build fails, or builds none of them, it's the build that's said.
+fn ran(
+    host: &dyn Host,
+    planned: &Planned<'_>,
+    asked: &Asked<'_>,
+) -> Result<Option<(String, Ran)>, Failure> {
+    let build = &asked.line.build;
+    let mut runnable = planned.chosen.to_vec();
+    if let Some(building) = host.build(build).filter(|_| !planned.known.is_empty()) {
+        let shown = building.shown(&asked.environment.cwd);
+        let output = said(asked.said, "building", &shown);
+        let read = caught(|| process::read(&building, planned.variables, output));
+        let (built, said) = match read {
+            Ok(_) if tastic_terminal::stopping() => return Ok(None),
+            read => read.map_err(|error| couldnt_run(&shown, &error))?,
+        };
+        let ids = host.built(&said);
+        runnable.retain(|(_, property)| host.runs(property, &ids));
+        if !built.passed() || runnable.is_empty() {
+            return Ok(Some((shown, built)));
+        }
+    }
+    let invocation = invocation(host, planned.known, &runnable, planned.bare, build);
+    let shown = invocation.shown(&asked.environment.cwd);
+    let output = said(asked.said, "running", &shown);
+    match caught(|| process::run(&invocation, planned.variables, output)) {
+        Ok(_) if tastic_terminal::stopping() => Ok(None),
+        ran => ran
+            .map(|ran| Some((shown.clone(), ran)))
+            .map_err(|error| couldnt_run(&shown, &error)),
+    }
+}
+
+/// Where the build's output goes as `said` asks: kept back for a tool or an agent; else shown,
+/// after a line saying what proptastic is `doing`, running `shown`.
+fn said(said: Said<'_>, doing: &str, shown: &str) -> Output {
+    if said.streams() {
+        return Output::Kept;
+    }
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "proptastic: {doing} {shown}");
+    Output::Shown
+}
+
+/// The command `shown` couldn't be started.
+fn couldnt_run(shown: &str, error: &std::io::Error) -> Failure {
+    Code::Other.with(format!("couldn't run {shown}: {error}"))
 }
 
 /// The command that runs `chosen` among `known` on `host`: every test on a first run, before any
@@ -335,6 +410,11 @@ fn answered(
     let said = asked.said;
     sorted(found, &mut report);
     report.overridden = overridden::overridden(asked.line, &ran_with(after, &report));
+    // Rust's settings are its environment's alone (E1): only a chain's own `.seed(…)` beats an
+    // option, and a property whose saved counterexample failed again kept its last line.
+    if asked.project.edition() == "rust" {
+        report.overridden.retain(|overridden| overridden.chain);
+    }
     let failed_host = report.failed.is_empty() && !ran.passed();
     if !failed_host && report.passed.is_empty() && report.failed.is_empty() {
         return Err(nothing_ran(&report));
@@ -388,7 +468,7 @@ fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
         "{headline}\n{exited}{tail}\nTo see why, run it as proptastic did:\n  {}",
         report.ran
     ));
-    let event = failure.event(Some("java"));
+    let event = failure.event(Some(report.edition));
     let stdout = match said.format {
         "jsonl" => {
             let mut lines = format!("{}\n", formats::started(report));
@@ -413,15 +493,11 @@ fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
     }
 }
 
-/// `invocation` run, the first Ctrl-C stopping the build, which the CLI waits for; a second ends
-/// the CLI at once.
-fn caught(
-    invocation: &proptastic_hosts::Invocation,
-    variables: &[Variable],
-    output: Output,
-) -> std::io::Result<Ran> {
+/// `run`, the first Ctrl-C stopping the build it runs, which the CLI waits for; a second ends the
+/// CLI at once.
+fn caught<T>(run: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<T> {
     tastic_terminal::catch_interrupts(true);
-    let ran = process::run(invocation, variables, output);
+    let ran = run();
     tastic_terminal::catch_interrupts(false);
     ran
 }
@@ -453,8 +529,13 @@ fn nothing_ran(report: &Report) -> Failure {
         ));
     }
     if report.registered.is_some() {
+        let for_all = if report.edition == "rust" {
+            "for_all"
+        } else {
+            "forAll"
+        };
         return Code::Other.with(format!(
-            "{} ran every test, and none was a property: no test called forAll, so there's \
+            "{} ran every test, and none was a property: no test called {for_all}, so there's \
              nothing for proptastic to run.",
             report.ran
         ));
@@ -513,7 +594,7 @@ pub(crate) fn host(
 ) -> Result<Box<dyn Host>, Failure> {
     let path = environment.get("PATH");
     let files = environment.get("PROPTASTIC_DIR");
-    match project.host {
+    match &project.host {
         project::Host::Gradle => {
             let mut gradle = Gradle::at(&project.dir, path, files)
                 .ok_or_else(|| no_host(&project.dir, "Gradle", "gradlew", "gradle"))?;
@@ -526,6 +607,7 @@ pub(crate) fn host(
             Maven::at(&project.dir, path, files)
                 .ok_or_else(|| no_host(&project.dir, "Maven", "mvnw", "mvn"))?,
         )),
+        project::Host::Cargo(workspace) => Ok(Box::new(cargo(workspace, project, environment))),
     }
 }
 
@@ -563,4 +645,30 @@ fn not_included(classes: &[String]) -> Vec<String> {
          <include>{include}</include> to Surefire's <includes> in pom.xml.",
         select::listed(names.iter().map(String::as_str))
     )]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
+        let workspace = proptastic_hosts::cargo::Workspace {
+            root: PathBuf::from("/w"),
+            target: PathBuf::from("/w/target"),
+            proptastic: true,
+            packages: Vec::new(),
+        };
+        let project = Project {
+            dir: PathBuf::from("/w/bank"),
+            host: project::Host::Cargo(workspace),
+        };
+        let environment = Environment::with(&[("PROPTASTIC_DIR", "/files")]);
+        let Ok(cargo) = host(&project, &environment, true) else {
+            panic!("no host for a Rust project");
+        };
+        assert_eq!(cargo.name(), "cargo");
+        assert_eq!(cargo.files(), PathBuf::from("/files"));
+    }
 }

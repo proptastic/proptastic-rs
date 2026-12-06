@@ -6,6 +6,9 @@ use crate::Source;
 /// How often a range's near end is drawn at random: as often as any choice is its largest.
 const NEAR_END: f64 = 1.0 / 16.0;
 
+/// A signed type's 0, as its key: the top bit, so the least is key 0.
+const SIGN: u128 = 1 << 127;
+
 /// Whole numbers in `[min, max]` from one index, each number by its key, an unsigned image of it
 /// that keeps its order: index 0 is the number nearest 0, then they go outwards, the positive one
 /// before the negative, 0, 1, -1, 2, -2…, until the nearer end, then on to the farther. So lowering
@@ -20,6 +23,9 @@ pub(crate) struct Whole {
     near: u128,
     span: u128,
     upper: bool,
+    /// Whether the keys are a signed type's, 0 keyed as the top bit, where an unsigned type's 0
+    /// is key 0: how a number a comparison saw becomes a key (decision 71).
+    signed: bool,
 }
 
 impl Whole {
@@ -33,12 +39,44 @@ impl Whole {
             near: up.min(down),
             span: up + down,
             upper: up > down,
+            signed: zero == SIGN,
         }
     }
 
-    /// One number's key.
+    /// One number's key. Drawn in one choice, the source keeps how this range turns a number into
+    /// it, for a search's dictionary.
     pub(crate) fn draw(&self, source: &mut Source) -> u128 {
-        self.at(source.wide(self.span, self.near_end(), NEAR_END))
+        let at = source.mark();
+        let index = source.wide(self.span, self.near_end(), NEAR_END);
+        if self.span >> 64 == 0 {
+            source.encoded(at, *self);
+        }
+        self.at(index)
+    }
+
+    /// The one choice that draws the number whose bits a comparison `width` bytes wide saw, read
+    /// as a signed number, else as an unsigned one: so 1,000 is choice 1,999 of an `i32`'s range
+    /// and -54 a byte's 0xCA. None where neither reading is in the range, or it takes two choices.
+    pub(crate) fn choice_of_compared(&self, bits: u64, width: u8) -> Option<u64> {
+        let unused = 64 - 8 * u32::from(width.clamp(1, 8));
+        let signed = i128::from(((bits << unused) as i64) >> unused);
+        let unsigned = i128::from((bits << unused) >> unused);
+        [signed, unsigned]
+            .into_iter()
+            .filter_map(|number| self.key_of(number))
+            .find_map(|key| match self.choices_of(key)?.as_slice() {
+                [choice] => Some(*choice),
+                _ => None,
+            })
+    }
+
+    /// The key of `number` in this range's type, none for a negative number in an unsigned type.
+    fn key_of(&self, number: i128) -> Option<u128> {
+        if self.signed {
+            Some((number as u128) ^ SIGN)
+        } else {
+            u128::try_from(number).ok()
+        }
     }
 
     /// The choices that draw the number keyed `key`, as [`draw`](Self::draw) records them: its

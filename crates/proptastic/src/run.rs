@@ -29,6 +29,7 @@ use crate::files::{Files, run_stamp, written};
 use crate::following::{Followed, Following};
 use crate::found::Found;
 use crate::health::Health;
+use crate::how_sure::{self, Unit};
 use crate::identity::Identity;
 use crate::log;
 use crate::property::fresh_seed;
@@ -37,6 +38,7 @@ use crate::rerun;
 use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
+use crate::source_form::written::writing;
 use crate::spans::Label;
 use crate::statistics::Labels;
 use crate::steps::Played;
@@ -44,6 +46,7 @@ use crate::targeting::Targeting;
 use crate::{Domain, Source};
 
 mod counted;
+mod searched;
 
 /// At most this many discarded tries per try asked for before the property gives up.
 const DISCARDS_PER_TRY: u32 = 10;
@@ -367,6 +370,7 @@ impl Run {
                     shrink_steps: 0,
                     shrunk: false,
                     flaky: false,
+                    searched: false,
                 },
             ));
         }
@@ -581,6 +585,7 @@ impl Run {
                     shrink_steps: 0,
                     shrunk: false,
                     flaky: false,
+                    searched: false,
                 }));
             }
         }
@@ -596,6 +601,17 @@ impl Run {
         check: &mut impl FnMut(T) -> R,
         found: Found,
     ) -> String {
+        self.saved_found(domain, check, found).1
+    }
+
+    /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was
+    /// saved under, and the failure's message.
+    fn saved_found<T: Shows, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+        found: Found,
+    ) -> (String, String) {
         let found = shrunk(found, self.shrink, domain, check);
         let id = self.files.save(found.seed, &found.choices);
         // A stateful test's steps as the failing run took them, which name their own failure.
@@ -621,7 +637,8 @@ impl Run {
             statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
-        self.reported(&report, &verdict(&found), event)
+        let message = self.reported(&report, &verdict(&found), event);
+        (id, message)
     }
 
     /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
@@ -678,11 +695,11 @@ impl Run {
     }
 
     /// What a pass counts: tries, a stateful test's runs, or runs on threads.
-    fn unit(&self) -> &'static str {
+    fn unit(&self) -> Unit {
         match (self.stateful, self.threaded) {
-            (_, true) => "threadedRuns",
-            (true, false) => "runs",
-            (false, false) => "tries",
+            (_, true) => Unit::ThreadedRuns,
+            (true, false) => Unit::Runs,
+            (false, false) => Unit::Tries,
         }
     }
 
@@ -822,12 +839,15 @@ struct Tried<'a> {
 }
 
 /// The input `found` names, drawn again from its choices to show it, as the check took the value
-/// it was handed; shown as its choices if the domain won't draw it again.
+/// it was handed, writing it for the pin line; shown as its choices if the domain won't draw it
+/// again.
 fn redrawn<T: Shows>(domain: &impl Domain<T>, found: &Found) -> Shown {
-    match caught(|| Source::replay(&found.choices).draw(domain)) {
-        Ok(value) => value.showing(domain.several()),
-        Err(_) => Shown::undrawn(found.choices.text()),
-    }
+    writing(
+        || match caught(|| Source::replay(&found.choices).draw(domain)) {
+            Ok(value) => value.showing(domain.several()),
+            Err(_) => Shown::undrawn(found.choices.text()),
+        },
+    )
 }
 
 /// One try of `check` on what `source` draws from `domain`, its draw in the property's span.
@@ -836,8 +856,21 @@ pub(crate) fn tried<T, R: CheckResult>(
     domain: &impl Domain<T>,
     check: &mut impl FnMut(T) -> R,
 ) -> Outcome {
+    checked(source, domain, check, &|| ())
+}
+
+/// One try, as [`tried`] makes it, calling `before` once the value is drawn, just before `check`.
+pub(crate) fn checked<T, R: CheckResult>(
+    source: &mut Source,
+    domain: &impl Domain<T>,
+    check: &mut impl FnMut(T) -> R,
+    before: &dyn Fn(),
+) -> Outcome {
     match caught(|| source.draw_in(Label::Draw, domain)) {
-        Ok(value) => attempt(|| check(value)),
+        Ok(value) => {
+            before();
+            attempt(|| check(value))
+        }
         Err(outcome) => outcome,
     }
 }
@@ -874,11 +907,11 @@ fn random(tries: &Tries) -> u32 {
 
 /// The numbers the `how sure:` line is worked from, for `passed` random tries none failed, counted
 /// in `unit`: the share of tries drawn this way that may fail, at 95% confidence (decision 41).
-fn how_sure(passed: u32, unit: &str) -> HowSure {
+fn how_sure(passed: u32, unit: Unit) -> HowSure {
     HowSure {
         passed: u64::from(passed),
-        unit: unit.to_string(),
-        bound: 1.0 - 0.05_f64.powf(1.0 / f64::from(passed)),
+        unit: unit.json().to_string(),
+        bound: how_sure::bound(passed),
     }
 }
 

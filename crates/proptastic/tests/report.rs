@@ -181,6 +181,11 @@ fn an_input_with_no_source_form_pins_the_seed() {
 }
 
 #[test]
+fn an_input_written_as_its_domain_says_pins_as_that() {
+    golden("cases::written_as", &[]);
+}
+
+#[test]
 fn too_wide_every_fact_stacks_and_breaks_as_rustfmt_breaks_a_call() {
     // Not shrunk, so the input stays too wide to fit.
     golden("cases::too_wide", &[("PROPTASTIC_SHRINK", "false")]);
@@ -239,6 +244,11 @@ fn a_special_double_is_named_in_source() {
 #[test]
 fn an_infinity_is_shown_as_every_edition_shows_it() {
     golden("cases::infinite_double", &[]);
+}
+
+#[test]
+fn a_byte_string_shrinks_to_the_fewest_zero_bytes_shown_in_hex() {
+    golden("cases::byte_string", &[]);
 }
 
 #[test]
@@ -424,6 +434,52 @@ fn a_pinned_example_on_threads_tries_every_schedule() {
 #[test]
 fn a_pass_on_threads_says_what_it_searched_and_how_sure() {
     printed_golden("threads::threads_pass", "threads_pass", &[]);
+}
+
+#[test]
+fn explained_how_sure_has_its_long_form_before_the_guide() {
+    let explain = [("PROPTASTIC_EXPLAIN", "1")];
+    printed_golden("threads::threads_pass", "threads_pass_explained", &explain);
+}
+
+#[test]
+fn in_colour_how_sure_and_its_guide_are_painted() {
+    let dir = scratch("threads_pass_coloured");
+    let variables = [("PROPTASTIC_EXPLAIN", "1"), ("PROPTASTIC_COLOR", "always")];
+    let (coloured, _) = printed("threads::threads_pass", &dir, &variables);
+    held("threads_pass_coloured", coloured.trim_end_matches('\n'));
+    let (plain, _) = printed("threads::threads_pass", &dir, &variables[..1]);
+    assert_eq!(strip(&coloured), plain);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Decision 41: the guide is pointed to under the first `how sure:` line a process prints, and
+/// under no later one.
+#[test]
+fn the_guide_is_pointed_to_once_a_process() {
+    printed_golden("threads::threads_pass_twice", "threads_pass_twice", &[]);
+}
+
+/// Two tests in one process, on two threads at once: one `why:` line between them, whichever
+/// passes first.
+#[test]
+fn tests_side_by_side_point_to_the_guide_once_between_them() {
+    let dir = scratch("alongside");
+    let output = this_binary(&dir, &[])
+        .args([
+            "threads::alongside_",
+            "--ignored",
+            "--test-threads=2",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let count = |line: &str| stdout.lines().filter(|said| said.starts_with(line)).count();
+    assert_eq!(count("  how sure: 0 of 5 runs failed"), 2, "{stdout}");
+    assert_eq!(count("       why: https://"), 1, "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -29,4 +29,6 @@ pub(crate) struct Found {
     pub shrunk: bool,
     /// Whether the input passed when it ran again, so it wasn't shrunk.
     pub flaky: bool,
+    /// Whether a coverage-guided search found it, so its tries are a search's (decision 69).
+    pub searched: bool,
 }

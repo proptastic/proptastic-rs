@@ -8,7 +8,9 @@
 //! step from its thread to before the threads by lowering one choice to 0.
 //!
 //! Only one thread runs at a time, and proptastic switches only at points it sees: before each
-//! step but a thread's first, and before each [`lock`](crate::lock) is taken. A schedule fails, in
+//! step but a thread's first, before each [`lock`](crate::lock) is taken, and at each operation on
+//! [`proptastic::sync`](crate::sync)'s types, which the code under test takes in place of std's by
+//! `cfg(proptastic)`. A schedule fails, in
 //! this order: on a deadlock, named lock by lock; on a thread that doesn't come back to a point in
 //! 10 seconds; on a step's own failure on its thread; and on an invariant broken on the state the
 //! threads left. A failure shows the interleaving, a column per thread ([`Interleaving`]), and pins
@@ -19,11 +21,12 @@
 mod explorer;
 mod interleaving;
 mod linearizer;
+pub(crate) mod locks;
 mod noorder;
 pub(crate) mod points;
 mod pool;
 mod recorded;
-mod schedule;
+pub(crate) mod schedule;
 mod script;
 mod searched;
 
@@ -39,7 +42,6 @@ pub(crate) use searched::Searched;
 use crate::attempt::{Failure, Place, Traced};
 use crate::report::{Shown, Shows, WIDTH_BY_DEFAULT};
 use crate::run::counted;
-use crate::shares;
 use crate::source_form::quoted;
 use crate::spans::Label;
 use crate::steps::{Played, Step};
@@ -340,9 +342,9 @@ impl<S: Send + Sync + 'static> Threads<S> {
     }
 
     /// `passed on 2 threads, 100 runs (every schedule with up to 2 preemptions: 4,812) · no
-    /// deadlock · held "…"`: what a pass searched and checked (decision 40), then, when any random
-    /// run ran, how sure it is of runs drawn as these were (decision 37).
-    pub(crate) fn claim(&self, searched: &Searched, random: u32) -> String {
+    /// deadlock · held "…"`: what a pass searched and checked (decision 40), which
+    /// [`crate::how_sure`] follows with how sure it is of runs drawn as these were (decision 37).
+    pub(crate) fn claim(&self, searched: &Searched) -> String {
         let mut checks = vec!["no deadlock".to_string()];
         if !self.steps.invariants.is_empty() {
             let names: Vec<String> = self
@@ -354,17 +356,13 @@ impl<S: Send + Sync + 'static> Threads<S> {
             checks.push(format!("held {}", names.join(", ")));
         }
         checks.push("each fits an order of its steps, one at a time".to_string());
-        let claim = format!(
+        format!(
             "passed on {}, {} ({}) · {}",
             counted(self.count as u64, "thread", "threads"),
             counted(searched.runs(), "run", "runs"),
             searched.said(),
             checks.join(" · ")
-        );
-        match how_sure(random) {
-            Some(line) => format!("{claim}\n{line}"),
-            None => claim,
-        }
+        )
     }
 }
 
@@ -392,20 +390,6 @@ fn interleaving<S>(
         line,
         key,
     }
-}
-
-/// `how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95%
-/// confidence)`, or nothing when no random run ran (decision 37): `1 - 0.05^(1/n)`, rounded up.
-fn how_sure(random: u32) -> Option<String> {
-    if random == 0 {
-        return None;
-    }
-    let bound = 1.0 - 0.05_f64.powf(1.0 / f64::from(random));
-    Some(format!(
-        "  how sure: 0 of {} failed, so under {}% of runs drawn this way fail it (95% confidence)",
-        counted(u64::from(random), "run", "runs"),
-        shares::under(bound)
-    ))
 }
 
 /// Ends the try with `failure` and the interleaving that did it.

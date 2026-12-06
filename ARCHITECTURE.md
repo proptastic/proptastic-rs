@@ -10,19 +10,19 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle and Maven | Now: Gradle and Maven |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven and cargo; nextest later |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads, following a model, `any::<T>()`, rerun lines, colour, the agent format and `PROPTASTIC_LOG`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, following a model, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
-| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded; the search that reads them (RL20) and the CLI's instrumented build (RH6) later |
+| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
-`proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
-CLI reads what the library writes, never its code. `proptastic-probes` sits below the library and
-uses nothing: the library's search will read coverage through it, and the CLI's `fuzz` will build
-by its wrapper rules.
+`proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
+library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
+the library and uses nothing: the library's search reads coverage through it, and so every test
+binary links its callbacks, and the CLI's `fuzz` will build by its wrapper rules.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
@@ -53,16 +53,20 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `line.rs` reads the words after `proptastic` as the declarations say, with the family's close
   names for a mistyped command, option or value;
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
-  it to its edition: Java's builds run on Gradle or Maven, Rust's and Swift's wait for their
-  editions (`edition-not-released`);
+  it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
+  workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
+  is, by `run` alone so far, the other commands saying so (`edition-not-released`); Swift's waits
+  for its edition;
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle or Maven build's properties, the same way on either: the first run runs
-  every test and registers the properties; after, `select.rs` chooses them from the manifests, by
-  `--only` and `--at`; the settings go as `PROPTASTIC_*` variables, `PROPTASTIC_COMMANDS=proptastic`
-  among them; and the answer is made from the events that started since the CLI started the build,
-  never from the build's output: `summary.rs`'s summary, or the events a line each under `agent` and
-  `jsonl`.
+- `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
+  runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
+  by `--only` and `--at`, and on a host that builds its tests apart, as cargo does, the build comes
+  first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
+  variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
+  that started since the CLI started the build, never from the build's output: `summary.rs`'s
+  summary, or the events a line each under `agent` and `jsonl`. A Rust property is named by its id,
+  its test's path, the name its failure prints or its function's.
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
@@ -105,8 +109,19 @@ whether a pom names Failsafe. It writes `test`, or `verify` with Failsafe, and f
 one `-Dtest` with each class's methods joined by `+` and the classes by commas (`+` doesn't join
 classes), `-Dit.test` for Failsafe's, and `-Dsurefire.failIfNoSpecifiedTests=false`. It also names
 the classes that call `forAll` that Surefire doesn't include, as a `*Properties` class isn't by
-default. `process` runs the command with the variables, its output on stderr as it comes, or kept
-back with its last lines held for an error to quote, and says how it exited.
+default. `cargo` reads the workspace a Rust project is in with `cargo metadata`: its root, its
+target directory, its members, and whether `proptastic` is in its dependency graph, by the members'
+own dependencies (`--no-deps`, which resolves nothing) and by the whole graph only when a member
+depends on another package that might bring it in. Its host (`cargo/host.rs`) runs the members in
+scope, `--workspace` from the root or `-p` for a member's directory, with `--no-fail-fast`: every
+test on a first run; for chosen properties, first `cargo test --no-run
+--message-format=json-render-diagnostics`, whose JSON `cargo/built.rs` reads for the test binaries
+by their binary ids (decision 116), then one call with each property's package and target flag
+(`--lib`, `--test <stem>`, `--bin <name>`…) and `-- --exact` with each test's path. The manifest is
+the workspace's, `target/proptastic`, shared by its members, so each property is the scope's by its
+binary id's package. `process` runs the command with the variables, its output on stderr as it
+comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
+for proptastic, as cargo's JSON is, and says how it exited.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.
@@ -140,6 +155,10 @@ rev here.
 - `health`: the health checks (decision 46), `filter` and `large` failing the run and `slow`
   warning, over the first 100 random draws, or all of them from 20; `.allow(…)`'s names.
 - `shares`: shares and chances written digit for digit as Java writes them.
+- `how_sure`: how sure a pass is (decisions 37, 40 and 41): the `how sure:` line under a pass's
+  claim, worked from the random tries or runs it passed, its long form under `PROPTASTIC_EXPLAIN`,
+  word for word as the CLI's `explain` gives it, and the `why:` line pointing to the docs' guide,
+  under the first `how sure:` line a process prints and no later one.
 - `found`: a failing input as the run hands it to the report, where the search and shrinking meet
   what a failure says.
 - `exhaustive`: every value of a small domain for `.exhaustively()` (decision 47), found by
@@ -153,6 +172,27 @@ rev here.
   each try takes a label's best try in turn and changes one to three of its choices
   (`mutations`, Java's `Mutations.changed`), from `splittable`, Java's `SplittableRandom` value for
   value, keyed on the run's seed; only the random tries count toward how sure a pass is.
+- `search`: the coverage-guided search inside `check` (decision 69, D6), in place of the random
+  tries when `fuzz` arms it through the process's environment (`armed`, R15: `PROPTASTIC_FUZZ`
+  names the property's id, `PROPTASTIC_FUZZ_SEED` the seed; `PROPTASTIC_BUDGET` and
+  `PROPTASTIC_TRIES` end it, as does a `STOP` line on stdin). It answers in protocol 1's words on
+  stdout (decision 70): `STARTED`, or `NOT-READY` where the binary has no counters, and the
+  property runs its tries as a round; `PROGRESS` each second; `FOUND`, `SEARCHED`, or `ERROR` for
+  an example or saved counterexample that failed first. It runs what the last search kept
+  (`.proptastic/fuzz/<name>/`) and the corpus first, then kept inputs changed (`changes`, Java's
+  `Mutations`) or one in sixteen fresh, an input kept for each new feature (`proptastic-probes`'
+  `Features`). The loop is this crate's code, but the draw's generic code is compiled into the
+  user's crate and instrumented with it, so the counters are reset before the draw and the
+  comparisons armed only around the check (`run::checked`). `dictionary` counts the values the
+  check compared with across inputs, the constant of a comparison with one, and one input in
+  three takes one of the 16 most counted, as written or byte-swapped, into an integer's choice as
+  the choice that draws it, from the range `Source` noted for it (`domains::Whole`'s encodings),
+  else as it fits the choice's bound (decision 71; R23: no string comparisons). `probes` is the
+  one door to the counters, which the tests stand a hand-made coverage in for (`fake`);
+  `run::searched` saves a failure as any other, its header `failed after <n> tries of a search`,
+  writes no pass's event, and keeps what it kept in the fuzz-only area. `tests/searched.rs` builds
+  `tests/fixture` with sanitizer coverage and finds its bug behind four compared bytes in a few
+  thousand tries, where 20,000 random tries miss it.
 - `explain`: which draws of a shrunk failure mattered (decision 60). Each draw's own choices are
   found by drawing the tuple apart (`Domain::draw_apart`, hidden, from `Apart`'s sources); each in
   turn is drawn afresh `PROPTASTIC_REDRAWS` times from a stream of its own, the others held, and a
@@ -181,8 +221,12 @@ rev here.
   a baton under one mutex and condition, so one runs at a time; a thread asking for a lock another
   holds waits, none able to go on is a deadlock, named lock by lock, and one that reaches no point
   for 10 seconds is stuck, left running holding its `Arc` of the state, as a thread can't be
-  stopped from outside. `points` is the one door into it, which `sync::Mutex` calls now and the
-  rest of `proptastic::sync` will. `interleaving` shows what a schedule that went wrong did, a
+  stopped from outside. `points` is the one door into it, `Points` (R13), a function for each
+  operation `proptastic::sync`'s types stand before, each nothing off a schedule; `locks` is what a
+  schedule knows of the locks it met: their names, numbered when two share one, and who holds
+  each, one writer or many readers. A wait on a `Condvar` lets its lock go until a notify, the
+  first to wait woken first, and a timed one's time runs out when no thread could go on.
+  `interleaving` shows what a schedule that went wrong did, a
   column per thread, locks taken and let go with nothing between on one line, and pins it, `[first(
   […]), thread([…]), …]`. A failure's `Played` is one thread's `Trace` or an `Interleaving`; a
   deadlock, a stuck thread or an invariant keys its bug. `recorded` is `record(value)`, a slot on
@@ -191,8 +235,12 @@ rev here.
   cache keyed by the state's `PartialEq` when the steps are `.compared()` (the `stateEquality`
   binding); `noorder` says why none fits (decision 111): what each thread saw, the orders tried,
   the furthest four lined up, and which steps overlapped.
-- `sync`: `lock(name)`, a `Mutex` that reads as std's, its `lock` a `LockResult`; on a schedule it
-  takes and lets go through `threads::points`, a point before each take, and isn't reentrant.
+- `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
+  by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
+  `threads::points` before what it does: a lock named by where it was made, from
+  `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
+  panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
+  test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
@@ -231,8 +279,10 @@ rev here.
 - `log`: `PROPTASTIC_LOG`'s tab-separated line, appended for each property run.
 - `source_form` and `form`: `SourceForm`, how a value is written for people and as the Rust
   source of its pin line (E6, decision 30), with `#[derive(SourceForm)]` from `proptastic-macros`
-  and a note naming a tuple struct's fields (decision 35); `Form`, a value written out, broken
-  over lines as rustfmt breaks a call when it's too wide.
+  and a note naming a tuple struct's fields (decision 35); `written`, the values a domain's
+  `.written_as(…)` noted while a failure's pin line is written, found again by their type and how
+  they're shown wherever they end up (decision 95); `Form`, a value written out, broken over lines
+  as rustfmt breaks a call when it's too wide.
 - `files`: where one property's files go and which it writes, through `proptastic-files` (D12):
   `PROPTASTIC_EVENTS=false` writes no event or manifest line, `PROPTASTIC_REPLAY=false` neither
   replays nor saves, and a write that fails never fails a test. The run's stamp, drawn once a
@@ -264,9 +314,17 @@ rev here.
   one choice, its place in strings' order (`characters`: printable ASCII, the controls, then the
   rest), an alphabet's evenly, and `alphabets` names eight; `matching` reads a regex with
   `regex-syntax`, the `regex` crate's parser, into alternatives, repeats and classes, refusing what
-  draws no character, and checks each draw with `regex` (decision 42); `picks` has `booleans`,
-  `elements`, `one_of` and `weighted`; `combinators` the domains made from others, and `domain`
-  and `domain_of` (R4).
+  draws no character, and checks each draw with `regex` (decision 42); `bytes` draws `Vec<u8>`,
+  after an edge's choice kept with itself as its bound (`Source::edge`), and `bytes::encoded` its
+  base64 and hex, encoded from the bytes, and the text a strict decoder refuses; `picks` has
+  `booleans`, `elements`, `one_of` and `weighted`; `combinators` the domains made from others, and
+  `domain` and `domain_of` (R4); `identifiers` draws Luhn numbers, IBANs, ISINs and ISBN-13s as a
+  body and then its check (`checks`), and `.mistyped()` one character off, which the check catches
+  (decision 98).
+- `internet`: the `internet` module (decision 94), built on the public words alone as a user's
+  domain would be: `ip_addresses`, `domains`, `emails` and `urls`, each a value drawn by
+  construction in its profile, so whatever a failure shrinks to is in it too, and the forms that
+  take the test's own top-level domains or hosts, `domains_under`, `emails_at` and `urls_at` (R4).
 - `arbitrary`: `Arbitrary` and `any::<T>()` (R5), each standard type drawn as its word draws it
   (`standard`, `collections`, the BTree kinds by type alone, D3), and a struct or an enum of
   yours by `#[derive(Arbitrary)]`, whose field tokens, `Trade::QUANTITY`, name a field for
@@ -335,6 +393,9 @@ file beside the old one and moves it into place, so a reader never sees half of 
 - `corpus`: each property's directory, its entries in the library's order, their hashes, and the
   domains' fingerprint that marks one stale; `describe`, `add` and `rekey` keep it, and
   `measured` writes mutastic's record of which entry caught which mutant.
+- `fuzz`: the inputs a coverage-guided search kept, `.proptastic/fuzz/<name>/`, each a
+  `choices=` line in a file named by its choices' hash, as the Java worker writes them; at most
+  `PROPTASTIC_FUZZ_KEEP`, the least useful dropped first (decision 99).
 - `folder`: the project's `.proptastic/`, given its `.gitignore` the first time the CLI or the
   library makes it (decision 97).
 - `proposals`: `.proptastic/proposals.yaml`, in mutastic's proposals' shape, read leniently and

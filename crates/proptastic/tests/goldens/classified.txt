@@ -1,8 +1,8 @@
 5 bytes
 
 classified failed after 1 try (seed 0x5eed)
-  shrunk counterexample: [0, 0, 0, 0, 0]
-                 pin it: .example(vec![0_u8, 0_u8, 0_u8, 0_u8, 0_u8])
+  shrunk counterexample: b"\x00\x00\x00\x00\x00".to_vec()
+                 pin it: .example(b"\x00\x00\x00\x00\x00".to_vec())
               failed at: crates/proptastic/tests/report/counted.rs:20:13
                   saved: $DIR/events/proptastic__report_counted__classified-2cc6c44d.json
 

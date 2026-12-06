@@ -1,7 +1,7 @@
 long and set
 
 several_draws failed after 1 try (seed 0x5eed)
-  shrunk counterexample: [0, 0], true
-                 pin it: .example((vec![0_u8, 0_u8], true))
+  shrunk counterexample: b"\x00\x00".to_vec(), true
+                 pin it: .example((b"\x00\x00".to_vec(), true))
               failed at: crates/proptastic/tests/report/cases.rs:47:31
                   saved: $DIR/events/proptastic__report_cases__several_draws-f0ebf43d.json
