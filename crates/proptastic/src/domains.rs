@@ -1,6 +1,6 @@
 //! The domains proptastic draws from, and the types their functions return: numbers, strings,
-//! byte strings, sizes, collections, picks, identifiers with a check, and domains made from
-//! others. The functions themselves are at the crate's root, `proptastic::integers`, as the
+//! byte strings, sizes, collections, picks, identifiers with a check, UUIDs behind the `uuid`
+//! feature, and domains made from others. The functions themselves are at the crate's root, `proptastic::integers`, as the
 //! contract's words.
 
 pub mod alphabets;
@@ -13,6 +13,8 @@ mod integers;
 mod picks;
 mod sizes;
 mod strings;
+#[cfg(feature = "uuid")]
+mod uuids;
 mod whole;
 
 pub use crate::arbitrary::Any;
@@ -26,6 +28,8 @@ pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of,
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
 pub use strings::{Alphabets, Matching, Strings, strings};
 pub(crate) use strings::{BOUND as CHARACTER_BOUND, Characters, EVERYDAY, char_at};
+#[cfg(feature = "uuid")]
+pub use uuids::{Uuids, uuids};
 
 // What `any::<T>()` draws its collections and enums by, as these domains draw theirs.
 pub(crate) use picks::drawn as picked;

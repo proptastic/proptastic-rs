@@ -48,10 +48,10 @@ fmt:
 lint: && clippy
     cargo fmt --all --check
 
-# Lints every target, warnings as errors
+# Lints every target, with every feature, warnings as errors
 [group('check')]
 clippy:
-    cargo clippy --all-targets --locked -- -D warnings
+    cargo clippy --all-targets --all-features --locked -- -D warnings
 
 # Runs the tests, or those the arguments pick: just test --test contract
 [group('check')]
@@ -62,10 +62,10 @@ test *args:
 [group('check')]
 check: lint test
 
-# Builds the library's crates on the oldest toolchain their rust-version names
+# Builds the library's crates, with every feature, on the oldest toolchain their rust-version names
 [group('check')]
 msrv:
-    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
+    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib --all-features -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
 
 # Checks the library's crates as crates.io takes them: each packaged and built alone, the API
 # against the last release, and the docs as docs.rs builds them
@@ -75,10 +75,11 @@ crates:
     sh .github/crates-semver.sh
     sh .github/crates-docs.sh
 
-# Runs the tests measured, and fails below the coverage floor: set where the code was, then held
+# Runs the tests measured, with every feature, and fails below the coverage floor: set where the
+# code was, then held
 [group('check')]
 coverage:
-    cargo llvm-cov --locked --fail-under-lines 95
+    cargo llvm-cov --locked --all-features --fail-under-lines 95
 
 # What CI runs on a pull request: the format, the lints, and the tests above the coverage floor
 [group('check')]
