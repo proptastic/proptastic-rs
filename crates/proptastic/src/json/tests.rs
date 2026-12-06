@@ -240,6 +240,13 @@ impl Serialize for Broken {
     }
 }
 
+/// A variant that holds a value, one way or another.
+#[derive(Serialize)]
+enum Holding<T> {
+    Some(T),
+    Field { inside: T },
+}
+
 #[test]
 fn what_a_value_s_serialize_says_is_why_it_isn_t_written() {
     assert_eq!(written(&Broken).unwrap_err(), "no JSON for this");
@@ -247,6 +254,14 @@ fn what_a_value_s_serialize_says_is_why_it_isn_t_written() {
     assert_eq!(written(&Some(Broken)).unwrap_err(), "no JSON for this");
     assert_eq!(written(&Set(Broken)).unwrap_err(), "no JSON for this");
     assert_eq!(written(&One(Broken)).unwrap_err(), "no JSON for this");
+    let valued = BTreeMap::from([("key", Broken)]);
+    assert_eq!(written(&valued).unwrap_err(), "no JSON for this");
+    assert_eq!(
+        written(&Holding::Some(Broken)).unwrap_err(),
+        "no JSON for this"
+    );
+    let fielded = Holding::Field { inside: Broken };
+    assert_eq!(written(&fielded).unwrap_err(), "no JSON for this");
     let refused: write::Refused = serde::ser::Error::custom("why");
     assert_eq!(refused.to_string(), "why");
 }
@@ -434,6 +449,8 @@ fn an_answer_is_the_same_when_its_json_is() {
 #[test]
 fn floating_point_answers_are_the_same_as_java_s_doubles_are() {
     assert!(same(&Json::Float(f64::NAN), &Json::Float(f64::NAN)));
+    let other_nan = f64::from_bits(f64::NAN.to_bits() | 1);
+    assert!(same(&Json::Float(other_nan), &Json::Float(f64::NAN)));
     assert!(!same(&Json::Float(f64::NAN), &Json::Float(1.0)));
     assert!(!same(&Json::Float(1.0), &Json::Float(f64::NAN)));
     assert!(!same(&Json::Float(0.0), &Json::Float(-0.0)));
@@ -457,6 +474,7 @@ fn a_set_is_the_same_members_in_any_order_each_once() {
 fn an_object_is_the_same_members_in_any_order() {
     let code = Json::Object(vec![("a".into(), whole("1")), ("b".into(), whole("2"))]);
     assert!(same_line(r#"{"b":2,"a":1}"#, &code));
+    assert!(same_line(r#"{"a":1,"b":2,"a":1}"#, &code));
     assert!(!same_line(r#"{"a":1}"#, &code));
     assert!(!same_line(r#"{"a":1,"b":3}"#, &code));
     assert!(!same_line(r#"{"a":1,"b":2,"c":3}"#, &code));

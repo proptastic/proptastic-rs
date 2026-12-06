@@ -224,12 +224,12 @@ fn both_nan(one: f64, other: f64) -> bool {
 }
 
 /// A floating point number as Java writes a `double`: always with a point or an exponent, so it's
-/// read back as one; `NaN` and `Infinity` as Java spells them.
+/// read back as one; `NaN`, as Rust's `Debug` writes it too, and `Infinity` as Java spells it.
 fn float(value: f64) -> String {
-    if value.is_nan() {
-        "NaN".to_string()
-    } else if value.is_infinite() {
-        if value > 0.0 { "Infinity" } else { "-Infinity" }.to_string()
+    if value == f64::INFINITY {
+        "Infinity".to_string()
+    } else if value == f64::NEG_INFINITY {
+        "-Infinity".to_string()
     } else {
         format!("{value:?}")
     }
