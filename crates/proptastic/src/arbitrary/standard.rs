@@ -1,7 +1,7 @@
 //! The standard types by type, each drawn as its word draws it: numbers as `integers` and
-//! `doubles`, `bool` as `booleans`, `Option` as `optionals`, tuples as a tuple of domains, a
-//! `Result` as `one_of` its two, `Ok` first; and those with no word of their own, arrays, the
-//! pointers and the `NonZero` integers.
+//! `doubles`, `bool` as `booleans`, `String` as `strings`, `Option` as `optionals`, tuples as a
+//! tuple of domains, a `Result` as `one_of` its two, `Ok` first; and those with no word of their
+//! own, arrays, the pointers and the `NonZero` integers.
 
 use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
@@ -13,7 +13,7 @@ use std::sync::Arc;
 use super::{Arbitrary, ByType, Parts};
 use crate::attempt::reject;
 use crate::spans::Label;
-use crate::{Domain, Source, booleans, doubles, integers};
+use crate::{Domain, Source, booleans, doubles, integers, strings};
 
 /// Each number type, as `integers::<T>()` or `doubles::<T>()` draws it.
 macro_rules! numbers {
@@ -32,6 +32,13 @@ numbers!(doubles: f32, f64);
 impl Arbitrary for bool {
     fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
         booleans().draw(source)
+    }
+}
+
+/// As `strings()` draws: everyday characters first, the shortest first.
+impl Arbitrary for String {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        strings().draw(source)
     }
 }
 

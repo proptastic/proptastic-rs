@@ -11,6 +11,7 @@ use super::*;
 use crate::domains::{replayed, sampled};
 use crate::{
     Arbitrary, IntoDomain, SourceForm, booleans, doubles, integers, lists, maps, optionals, sets,
+    strings,
 };
 
 #[derive(Debug, PartialEq, Arbitrary, SourceForm)]
@@ -109,6 +110,8 @@ fn each_number_and_bool_draws_as_its_word() {
     draws_as::<f32>(doubles::<f32>());
     draws_as::<f64>(doubles::<f64>());
     draws_as::<bool>(booleans());
+    draws_as::<String>(strings());
+    draws_as::<Vec<String>>(lists(strings()));
 }
 
 #[test]
