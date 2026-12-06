@@ -1,0 +1,2 @@
+followed model LeapYear 1.2.0 on 1,000 tries (command; proved leap_iff) · outcomes leap 278 · common 722
+  how sure: 0 of 1,000 tries failed, so under 0.3% of inputs drawn this way fail it (95% confidence)

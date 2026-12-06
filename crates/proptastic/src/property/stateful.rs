@@ -59,6 +59,7 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
             exhaustively: self.exhaustively,
             stateful: self.stateful,
             threaded: self.threaded,
+            unreachable: std::mem::take(&mut self.unreachable),
             at: self.at,
         }
     }

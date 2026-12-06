@@ -1,0 +1,1 @@
+model LeapYear's outcome leap (divisible by 4, not by 100 unless by 400) never came up in 100 tries (seed 0x5eed), so following it said nothing of that case: widen the domains, or say why it can't with .unreachable("leap", "…")

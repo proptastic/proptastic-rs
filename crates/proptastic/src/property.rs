@@ -6,15 +6,18 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::Location;
+use std::rc::Rc;
 
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
+use crate::following::Following;
 use crate::identity::{Identity, checked_id};
 use crate::report::Shows;
 use crate::run::{Example, Run, Seeding};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
 use crate::{Domain, IntoDomain, SourceForm};
 
+mod follows;
 mod stateful;
 mod threaded;
 
@@ -34,6 +37,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         exhaustively: false,
         stateful: false,
         threaded: false,
+        unreachable: Vec::new(),
         at: Location::caller(),
     }
 }
@@ -52,6 +56,9 @@ pub struct Property<T, D> {
     stateful: bool,
     /// Whether its steps run on threads, `.threads(n)`.
     threaded: bool,
+    /// The outcomes of the model it follows that `.unreachable` says its draws can't reach, and
+    /// why.
+    unreachable: Vec<(String, String)>,
     at: &'static Location<'static>,
 }
 
@@ -168,7 +175,21 @@ impl<T, D: Domain<T>> Property<T, D> {
     pub(crate) fn ran<R: CheckResult>(
         self,
         settings: Result<Settings, String>,
+        check: impl FnMut(T) -> R,
+    ) -> Result<u32, String>
+    where
+        T: Shows,
+    {
+        self.ran_following(settings, check, None)
+    }
+
+    /// The property run under `settings`, as [`Property::ran`] runs it, following the model
+    /// `following`, if any, whose floor is checked after the tries ([`crate::following`]).
+    pub(crate) fn ran_following<R: CheckResult>(
+        self,
+        settings: Result<Settings, String>,
         mut check: impl FnMut(T) -> R,
+        following: Option<Rc<Following>>,
     ) -> Result<u32, String>
     where
         T: Shows,
@@ -193,7 +214,8 @@ impl<T, D: Domain<T>> Property<T, D> {
         .allowing(self.allowed)
         .exhaustively(self.exhaustively)
         .stateful(self.stateful)
-        .threaded(self.threaded);
+        .threaded(self.threaded)
+        .following(following);
         run.rekey(&self.domain);
         run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;

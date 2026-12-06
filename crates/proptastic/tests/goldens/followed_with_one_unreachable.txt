@@ -1,0 +1,3 @@
+followed_with_one_unreachable passed 100 tries · this draws 3 values: .exhaustively() checks them all
+followed model LeapYear 1.2.0 on 100 tries (command; proved leap_iff) · outcomes leap unreachable (no year drawn is divisible by 4) · common 100
+  how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% confidence)

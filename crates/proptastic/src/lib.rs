@@ -63,10 +63,13 @@ pub mod domains;
 mod exhaustive;
 mod explain;
 mod files;
+mod following;
 mod form;
 mod found;
 mod health;
 mod identity;
+pub mod json;
+mod model;
 mod mutations;
 mod place;
 mod property;
@@ -96,6 +99,8 @@ pub use domains::{
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;
+pub use json::Set;
+pub use model::{LeanModel, Model, command, lean};
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.

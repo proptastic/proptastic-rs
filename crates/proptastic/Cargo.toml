@@ -18,8 +18,18 @@ publish = false
 proptastic-files = { path = "../proptastic-files" }
 # `#[derive(SourceForm)]`, re-exported: users depend on this crate alone.
 proptastic-macros = { path = "../proptastic-macros" }
+# A model's JSON is serde's data model, written by proptastic's own JSON, never serde_json's, so
+# its whole numbers are exact at any size without `arbitrary_precision` (the `modelJson` binding,
+# E15). No `derive`: the person's own types derive it. Already in the tree through
+# proptastic-files.
+serde = "1"
+# A Lean model's version, when it gives none: a hash of its sources (decision 37). Already in the
+# tree through proptastic-files.
+sha2 = "0.10"
 
 [dev-dependencies]
+# Types that derive `Serialize`, as a model's answers do in the person's own tests.
+serde = { version = "1", features = ["derive"] }
 # What the library writes is held to the contract's schemas, as the readers are.
 jsonschema = { version = "0.30", default-features = false }
 serde_json = "1"

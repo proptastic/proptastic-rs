@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps and steps on threads; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and following a model; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
 The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
@@ -187,6 +187,16 @@ rev here.
   the furthest four lined up, and which steps overlapped.
 - `sync`: `lock(name)`, a `Mutex` that reads as std's, its `lock` a `LockResult`; on a schedule it
   takes and lets go through `threads::points`, a point before each take, and isn't reentrant.
+- `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
+  `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
+  a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
+  model, a process once a property, Lake's program found in `models/lean` (`PROPTASTIC_MODELS`),
+  and speaks its JSON lines; `model::version` is a Lean model's version when it gives none, its
+  Lake package's or a hash of its sources. `json` is a model's JSON over serde's data model
+  (E15), never `serde_json`'s: whole numbers as their digits, at any size, and a set marked by
+  `json::set` or `Set` compared as one. `following` counts each outcome, and after the tries
+  fails an outcome that never came up, with the seed (decision 77), before a pass says what it
+  followed and its event names the model.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.
