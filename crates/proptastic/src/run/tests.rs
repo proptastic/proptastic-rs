@@ -799,6 +799,7 @@ fn each_run_appends_its_line_to_the_log() {
     let logging = [("PROPTASTIC_LOG", log.as_str())];
     checked(&dir, &logging, |_| false).1.unwrap();
     keep(&dir, "other domains", &["7/9", "2/9"]);
+    keep(&dir, &digits_shape(), &["8/9"]);
     let found = checked(&dir, &logging, |digit| digit == 7).1.unwrap_err();
     assert!(found.contains("shrunk counterexample: 7"), "{found}");
     let recorded = [
@@ -820,7 +821,7 @@ fn each_run_appends_its_line_to_the_log() {
         [
             log_line(["-", "passed", "5", "0", "-", "0", "0"]),
             // The entries run fewer choices first, then smaller: 2, then 7.
-            log_line(["-", "failed", "2", "2", &by, "2", "2"]),
+            log_line(["-", "failed", "2", "2", &by, "3", "2"]),
             log_line([
                 "recording",
                 "failed",

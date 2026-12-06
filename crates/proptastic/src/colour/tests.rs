@@ -396,6 +396,8 @@ fn a_broken_invariant_names_it_bold_and_broke_red() {
         "invariant \"x\" broke later",
         "invariant x broke at the start",
         "invariant \"x\" broke after step ",
+        "invariant \"x\" broke later, after the threads' steps",
+        "invariant \"x\" broke here, at the start",
     ] {
         assert_eq!(paint(line), line, "{line}");
     }
@@ -418,6 +420,8 @@ fn a_step_s_own_failure_is_red_on_the_word() {
         "step 1  failed: w",
         "step 1 broke: w",
         "step 1 of thread 2failed: w",
+        "step  failed: w",
+        "step 1 of thread  failed: w",
     ] {
         assert_eq!(paint(line), line, "{line}");
     }
@@ -449,6 +453,8 @@ fn a_pass_over_few_values_names_the_word_that_checks_them_all() {
     );
     for line in [
         "p passed many tries · this draws 4 values: .exhaustively() checks them all",
+        "p passed 1x tries · this draws 4 values: .exhaustively() checks them all",
+        "p passed ,5 tries · this draws 4 values: .exhaustively() checks them all",
         "p passed 4 runs · this draws 4 values: .exhaustively() checks them all",
         "p passed 4 tries · this draws x values: .exhaustively() checks them all",
         "p passed 4 tries · this draws 4 cards: .exhaustively() checks them all",
@@ -497,6 +503,7 @@ fn a_pass_on_threads_says_passed_green_and_what_it_searched_bold() {
         "passed on 2 threads, 1 run (one) x",
         "  how sure: 0 of 100 runs failed, so under 3.5 of runs",
         "  how sure: 0 of 100 runs failed, so under x% of runs",
+        "  how sure: 0 of 100 runs failed, so under 3x% of runs",
         "  how sure: 0 of 100 runs failed, so under % of runs",
         "  how sure: 0 of 100 runs failed, so under 3%",
         "  how sure: 1 of 100 runs failed, so under 3% of runs",

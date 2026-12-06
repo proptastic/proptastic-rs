@@ -131,11 +131,8 @@ impl Painter {
 }
 
 /// A fact's value, as its key says: what to copy cyan, steps as steps, anything else bold; a
-/// comment after it dim.
+/// comment after it dim. A blank one stays blank, as there's nothing to paint.
 fn value_of(key: &str, value: &str) -> String {
-    if value.trim().is_empty() {
-        return value.to_string();
-    }
     match key {
         "pin it" | "rerun" | "saved" => outside_comment(value, CYAN),
         "shrunk steps" | "steps" => shapes::step(value),

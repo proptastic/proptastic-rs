@@ -256,11 +256,12 @@ fn numbered(line: &str) -> Option<Vec<Part>> {
         .find(|&at| step[..at].ends_with(' '))
         .map(|arrow| step[..arrow].trim_end_matches(' ').len());
     let step_end = step_at + state.unwrap_or(step.len());
-    let mut parts = vec![(number_at, step_at - 1, DIM), (step_at, step_end, BOLD)];
-    if state.is_some() {
-        parts.push((step_end, line.len(), DIM));
-    }
-    Some(parts)
+    // With no state, its part is empty, and nothing is painted.
+    Some(vec![
+        (number_at, step_at - 1, DIM),
+        (step_at, step_end, BOLD),
+        (step_end, line.len(), DIM),
+    ])
 }
 
 /// `    thread 1        thread 2`: the interleaving's columns' headings, bold.
