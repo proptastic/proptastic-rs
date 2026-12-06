@@ -145,3 +145,8 @@ pub(crate) fn uncovered(settings: &Settings, identity: &Identity) -> Option<Arme
         .as_ref()
         .map(|_| armed(&identity.id, 1, settings, 0, root))
 }
+
+/// Whether comparisons are armed now.
+pub(crate) fn comparing() -> bool {
+    ARMED.get()
+}

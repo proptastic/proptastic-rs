@@ -200,3 +200,21 @@ ignores:
     code: 'let edge = (!likely.is_empty() && random.unit() < p)'
     reason: 'Differs only when the unit drawn equals p exactly: for p = 0.25, one draw in 2^53, and no test can draw it on purpose, as flag''s and even_or''s.'
     kind: equivalent
+  - id: m93fe020c
+    at: 'search::Search<''a>::run, line 128'
+    change: '`>=` becomes `>`'
+    code: 'if said.elapsed() >= PROGRESS {'
+    reason: 'Differs only when the time since the last PROGRESS is exactly one second to the nanosecond: it says it one try later, and no test can time a try to the nanosecond.'
+    kind: equivalent
+  - id: mc0d42826
+    at: 'search::Search<''a>::over, line 142'
+    change: '`>=` becomes `>`'
+    code: '.is_some_and(|budget| started.elapsed() >= budget)'
+    reason: 'Differs only when the search has run exactly its budget to the nanosecond: it runs one try more, and no test can time a try to the nanosecond.'
+    kind: equivalent
+  - id: medb54d66
+    at: 'search::changes::copied, line 80'
+    change: '`>=` becomes `>`'
+    code: 'if at >= from.len() {'
+    reason: 'Differs only when the span copied starts at this input''s end: then nothing of the other''s is in range, and the input is joined back from its own two halves, the same choices.'
+    kind: equivalent

@@ -6,6 +6,8 @@ use std::time::Duration;
 use proptastic_files::choices::Choices;
 use proptastic_files::{counterexamples, events, fuzz};
 
+use super::armed::Answers;
+use super::probes::Probes;
 use super::*;
 use crate::run::checked;
 use crate::settings::Settings;
@@ -426,4 +428,132 @@ fn progress_counts_are_said_in_the_protocol_s_order() {
             "FOUND\tc0ffee\t6"
         ]
     );
+}
+
+#[test]
+fn a_binary_built_without_coverage_has_no_counters_and_no_comparisons() {
+    let probes = probes::Sancov;
+    assert_eq!((probes.counters(), probes.loaded()), (0, 0));
+    probes.reset();
+    let mut counts = vec![7];
+    probes.snapshot_into(&mut counts);
+    assert_eq!(counts, Vec::<u8>::new());
+    probes.arm_compares(true);
+    assert_eq!(probes.take_compares(), Vec::new());
+    probes.arm_compares(false);
+}
+
+#[test]
+fn an_integer_drawn_in_two_choices_has_no_encoding() {
+    let mut source = Source::random(3);
+    integers::<u128>().draw(&mut source);
+    assert!(source.encodings().is_empty());
+    integers::<u64>().draw(&mut source);
+    assert_eq!(source.encodings().len(), 1);
+    assert_eq!(source.encodings()[0].0, 2);
+}
+
+#[test]
+fn once_an_input_is_kept_the_search_changes_it_but_one_in_sixteen_is_fresh() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 64, fake::COUNTERS);
+    let mut seen = Vec::new();
+    searched(&armed, &["1/1 7/255 1/1 7/255 0/1"], |bytes| {
+        if seen.is_empty() {
+            fake::hit(0);
+        }
+        seen.push(bytes);
+    });
+    let sevens = |bytes: &Vec<u8>| bytes.contains(&7);
+    // The input before is try 0; the search's own start at try 1, fresh at 16, 32 and 48.
+    for fresh in [16, 32, 48] {
+        assert!(!sevens(&seen[fresh]), "{fresh}: {:?}", seen[fresh]);
+    }
+    let changed = seen[1..].iter().filter(|bytes| sevens(bytes)).count();
+    assert!(changed > 40, "{changed} of 63: {seen:?}");
+}
+
+#[test]
+fn the_comparisons_are_armed_only_while_the_check_runs() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 20, fake::COUNTERS);
+    let mut armed_in_checks = Vec::new();
+    searched(&armed, &[], |_| armed_in_checks.push(fake::comparing()));
+    assert_eq!(armed_in_checks, [true; 20]);
+    assert!(!fake::comparing());
+}
+
+#[test]
+fn the_search_s_stream_is_pinned_by_its_seed() {
+    let dir = scratch();
+    let armed = armed(&dir, 0x5eed, 400, fake::COUNTERS);
+    let mut seen = Vec::new();
+    searched(&armed, &[], |bytes| {
+        read_header(&bytes);
+        fake::hit(20 + bytes.len().min(30));
+        seen.push(bytes);
+    });
+    let lengths: usize = seen.iter().map(Vec::len).sum();
+    let sum: u64 = seen.iter().flatten().map(|&byte| u64::from(byte)).sum();
+    let headers = seen
+        .iter()
+        .filter(|bytes| bytes.first() == Some(&0xCA))
+        .count();
+    assert_eq!((lengths, sum, headers), PINNED);
+}
+
+/// What the 400 inputs of `the_search_s_stream_is_pinned_by_its_seed` were: their bytes, their sum,
+/// and how many started with the first magic byte.
+const PINNED: (usize, u64, usize) = (4_748, 356_115, 20);
+
+#[test]
+fn the_corpus_runs_in_a_search_after_what_the_last_search_kept() {
+    let dir = scratch();
+    let corpus = dir.join("corpus");
+    let variables = [
+        ("PROPTASTIC_FUZZ", id()),
+        ("PROPTASTIC_TRIES", "1".to_string()),
+        ("PROPTASTIC_CORPUS", corpus.display().to_string()),
+    ];
+    let property = for_all(lists(integers::<u8>()));
+    let mut seen = Vec::new();
+    // A first run finds the corpus's key in its directory's description.
+    let ended = property.ran_armed(
+        Ok(settings(&dir, &borrowed(&variables))),
+        fake::arming,
+        |bytes| seen.push(bytes),
+    );
+    assert_eq!(ended, Ok(0));
+    let kept = std::fs::read_dir(&corpus)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let entry = Choices::parse("1/1 9/255 0/1").unwrap();
+    proptastic_files::corpus::add(&kept, &entry, "[9]", "any").unwrap();
+    let mut second = Vec::new();
+    for_all(lists(integers::<u8>()))
+        .ran_armed(
+            Ok(settings(&dir, &borrowed(&variables))),
+            fake::arming,
+            |bytes| second.push(bytes),
+        )
+        .unwrap();
+    assert_eq!(second[0], [9]);
+}
+
+#[test]
+fn stdio_stops_on_a_stop_line_its_thread_reads_and_starts_its_first_answer_on_a_line() {
+    let stdio = armed::Stdio::listening_to(std::io::Cursor::new(b"STOP\n".to_vec()));
+    let clock = std::time::Instant::now();
+    while !stdio.stopping() && clock.elapsed() < Duration::from_secs(10) {
+        std::thread::yield_now();
+    }
+    assert!(stdio.stopping());
+    let unstopped = armed::Stdio::listening_to(std::io::Cursor::new(Vec::new()));
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(!unstopped.stopping());
+    assert_eq!(armed::answer(true, &["A", "b"]), "\nA\tb\n");
+    assert_eq!(armed::answer(false, &["A", "b"]), "A\tb\n");
 }

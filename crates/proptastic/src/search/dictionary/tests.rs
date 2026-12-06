@@ -224,3 +224,9 @@ fn a_wide_value_is_tried_as_written_and_byte_swapped() {
     }
     assert_eq!(values.into_iter().collect::<Vec<_>>(), [0x0102, 0x0201]);
 }
+
+#[test]
+fn a_positive_number_past_a_bound_never_goes_in() {
+    assert_eq!(raw(compared(300, 2), 255), None);
+    assert_eq!(raw(compared(0x7FFF_FFFF, 4), 0xFFFF), None);
+}

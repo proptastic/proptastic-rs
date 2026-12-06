@@ -102,7 +102,8 @@ impl Dictionary {
             return from;
         }
         let mut value = top[below(random, top.len())];
-        if value.width > 1 && random.below(2) == 0 {
+        // A byte swapped is itself, so it's as likely either way.
+        if random.below(2) == 0 {
             value = value.swapped();
         }
         let fits: Vec<(usize, u64)> = (0..from.len())
@@ -152,7 +153,7 @@ pub(crate) fn raw(value: Compared, bound: u64) -> Option<u64> {
         return Some(value.bits);
     }
     let signed = value.signed();
-    if signed >= 0 {
+    if !signed.is_negative() {
         return None;
     }
     WIDTHS

@@ -42,11 +42,16 @@ pub(crate) struct Stdio {
 impl Stdio {
     /// Answers on stdout, with a thread that reads stdin for `STOP`.
     pub(crate) fn listening() -> Self {
+        Self::listening_to(std::io::BufReader::new(std::io::stdin()))
+    }
+
+    /// Answers on stdout, with a thread that reads `input` for `STOP`.
+    pub(crate) fn listening_to(input: impl BufRead + Send + 'static) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let told = Arc::clone(&stop);
         let _ = std::thread::Builder::new()
             .name("proptastic-fuzz-stop".into())
-            .spawn(move || stopped(std::io::stdin().lock(), &told));
+            .spawn(move || stopped(input, &told));
         Self {
             stop,
             said: AtomicBool::new(false),
