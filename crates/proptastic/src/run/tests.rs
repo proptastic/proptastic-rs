@@ -206,6 +206,18 @@ fn with_events_off_no_event_or_manifest_line_is_written() {
 }
 
 #[test]
+fn a_failure_whose_event_can_t_be_written_doesn_t_say_it_was_saved() {
+    let dir = scratch();
+    let events = dir.join("out").join(events::DIR);
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    std::fs::write(&events, "a file where the events' directory goes").unwrap();
+    let failure = checked(&dir, &[], |digit| digit >= 3).1.unwrap_err();
+    assert!(failure.contains("failed at: "), "{failure}");
+    assert!(!failure.contains("saved: "), "{failure}");
+    assert!(saved(&dir).is_some());
+}
+
+#[test]
 fn a_failure_saves_its_input_with_an_id_and_writes_its_event() {
     let dir = scratch();
     let (seen, ended) = checked(&dir, &[], |digit| digit >= 3);

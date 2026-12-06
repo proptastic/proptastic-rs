@@ -145,6 +145,15 @@ fn a_hash_set_or_map_is_written_in_a_stable_order() {
         r#"HashMap::from([(9_u8, "nine"), (10_u8, "ten"), (100_u8, "hundred")])"#
     );
     assert_eq!(shown(map), r#"{9: "nine", 10: "ten", 100: "hundred"}"#);
+    // A map's own order is random: forty entries leave one chance in 40! that it's already sorted.
+    let many: HashMap<u32, u32> = (0..40).rev().map(|n| (n, n * 2)).collect();
+    let entries: Vec<String> = (0..40)
+        .map(|n| format!("({n}_u32, {}_u32)", n * 2))
+        .collect();
+    assert_eq!(
+        source(many),
+        format!("HashMap::from([{}])", entries.join(", "))
+    );
     assert_eq!(source(HashMap::<u8, u8>::new()), "HashMap::new()");
 }
 
