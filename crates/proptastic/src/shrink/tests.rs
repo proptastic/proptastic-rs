@@ -5,7 +5,8 @@ use proptastic_files::choices::Choices;
 use super::*;
 use crate::spans::{Label, Recorder};
 use crate::{
-    Domain, IntoDomain, Source, at_most, booleans, domain, integers, lists, maps, one_of, optionals,
+    Domain, IntoDomain, Source, at_least, at_most, booleans, domain, integers, lists, maps, one_of,
+    optionals, strings,
 };
 
 /// Choices from `values`, each under `bound`.
@@ -929,3 +930,62 @@ const HAND_WRITTEN: &[(usize, u32, &str, u64)] = &[
     (30, 2, "1/9 1/9", 1308979332273788660),
     (76, 3, "2/9 0/9 2/9 1/9", 17446098403546220289),
 ];
+
+/// What `domain` draws from the choices a shrink from `start` ends at, failing where `fails` says.
+fn shrunk_value<T>(domain: &impl Domain<T>, start: &str, fails: &dyn Fn(&T) -> bool) -> T {
+    let trace = traced(domain, start, fails, BUDGET);
+    Source::replay(&trace.shrunk.choices.kept()).draw(domain)
+}
+
+#[test]
+fn a_length_in_bytes_shrinks_to_everyday_characters() {
+    // "aa😀": six bytes in three characters, which no deletion or lowering keeps above five.
+    let start = "1 0 1 0 1 126464 0";
+    let long = |text: &String| text.len() > 5;
+    assert_eq!(shrunk_value(&strings(), start, &long), "aaaaaa");
+    // A string's least characters draw no flag, so each `a` after the first is a character alone.
+    let two = strings().of_length(at_least(2));
+    assert_eq!(shrunk_value(&two, "126464 126464 0", &long), "aaaaaa");
+    // Two characters can't be six bytes without two past ASCII: the plainest two that are.
+    let exact = strings().of_length(2);
+    assert_eq!(
+        shrunk_value(&exact, "126464 126464", &long),
+        "\u{80}\u{10000}"
+    );
+}
+
+#[test]
+fn a_character_a_failure_needs_stays_as_plain_as_it_can() {
+    let unicode = |text: &String| !text.is_ascii();
+    assert_eq!(
+        shrunk_value(&strings(), "1 126464 1 5 0", &unicode),
+        "\u{80}"
+    );
+    let control = |text: &String| text.chars().any(char::is_control);
+    assert_eq!(shrunk_value(&strings(), "1 300 1 96 0", &control), "\u{0}");
+}
+
+#[test]
+fn a_character_is_swapped_for_exactly_as_many_as_as_its_bytes() {
+    let six = |text: &String| text.len() == 6;
+    assert_eq!(
+        shrunk_value(&strings(), "1 0 1 0 1 126464 0", &six),
+        "aaaaaa"
+    );
+    let two_bytes = "1 0 1 0 1 0 1 0 1 233 0";
+    assert_eq!(shrunk_value(&strings(), two_bytes, &six), "aaaaaa");
+}
+
+#[test]
+fn swapping_characters_stops_when_the_budget_is_spent() {
+    let long = |text: &String| text.len() > 5;
+    let start = "1 126464 1 126464 1 126464 1 126464 0";
+    let whole = traced(&strings(), start, &long, BUDGET).candidates;
+    for budget in 0..=whole.len() + 1 {
+        let ran = budget.min(whole.len());
+        let part = traced(&strings(), start, &long, budget as u32).candidates;
+        // A pass that tries a choice two ways in a row can spend one run past the budget.
+        assert!(part.len() <= ran + 1, "budget {budget}: {}", part.len());
+        assert_eq!(part[..ran], whole[..ran], "budget {budget}");
+    }
+}

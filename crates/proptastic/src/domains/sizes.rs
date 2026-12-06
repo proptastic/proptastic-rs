@@ -88,6 +88,12 @@ impl Size {
 
     /// The least and the most, or the error for a size with nothing between its bounds.
     pub(crate) fn range(&self) -> Result<(usize, usize), String> {
+        self.range_of("of_size", "sizes")
+    }
+
+    /// The least and the most, or the error for nothing between its bounds, naming the `word`
+    /// that took it and what it has none of, `lengths` for `of_length`.
+    pub(crate) fn range_of(&self, word: &str, what: &str) -> Result<(usize, usize), String> {
         let least = self.lower.unwrap_or(0);
         let most = self
             .upper
@@ -95,8 +101,8 @@ impl Size {
             .min(usize::MAX as i128);
         if least > most {
             return Err(format!(
-                "proptastic: of_size({}) has no sizes, because {least} is above {most}.\nSwap the \
-                 bounds, or drop one:\n  of_size((at_least({most}), at_most({least})))",
+                "proptastic: {word}({}) has no {what}, because {least} is above {most}.\nSwap the \
+                 bounds, or drop one:\n  {word}((at_least({most}), at_most({least})))",
                 self.written
             ));
         }
@@ -177,6 +183,15 @@ impl Sizing {
     #[track_caller]
     pub(crate) fn of(size: impl Into<Size>) -> Self {
         match size.into().range() {
+            Ok((least, most)) => Self { least, most },
+            Err(message) => panic!("{message}"),
+        }
+    }
+
+    /// Long as `length` says, panicking where nothing is between its bounds.
+    #[track_caller]
+    pub(crate) fn of_length(length: impl Into<Size>) -> Self {
+        match length.into().range_of("of_length", "lengths") {
             Ok((least, most)) => Self { least, most },
             Err(message) => panic!("{message}"),
         }

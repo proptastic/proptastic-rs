@@ -16,7 +16,9 @@ pub(crate) enum Label {
     Set,
     /// A map, as a list of entries.
     Map,
-    /// One element of a list or a set: its flag, if any, and its value.
+    /// A string, as a list of characters.
+    String,
+    /// One element of a list, a set or a string: its flag, if any, and its value.
     Element,
     /// One entry of a map: its flag, if any, its key and its value.
     Entry,
@@ -49,6 +51,7 @@ impl Label {
             Label::List => "list",
             Label::Set => "set",
             Label::Map => "map",
+            Label::String => "string",
             Label::Element => "element",
             Label::Entry => "entry",
             Label::Record => "record",
@@ -251,6 +254,7 @@ mod tests {
             Label::List,
             Label::Set,
             Label::Map,
+            Label::String,
             Label::Element,
             Label::Entry,
             Label::Record,
@@ -268,7 +272,7 @@ mod tests {
         .collect();
         assert_eq!(
             words.join(" "),
-            "draw list set map element entry record field variant optional steps step argument filter \
+            "draw list set map string element entry record field variant optional steps step argument filter \
              attempt"
         );
     }

@@ -4,8 +4,8 @@
 //! the same input.
 //!
 //! A candidate is kept when the property still fails on it and the choices it drew are simpler
-//! ([`simpler`]): fewer choices, then lower ones, each draw ordered by its plain choices, so an edge
-//! is no simpler than its value. The passes repeat until none makes progress or the budget is
+//! ([`simpler`]): fewer characters past printable ASCII, then fewer choices, then lower ones, each
+//! draw ordered by its plain choices, so an edge is no simpler than its value. The passes repeat until none makes progress or the budget is
 //! spent:
 //!
 //! 1. delete a run of choices, of each length from 8 to 1 (a list's element goes as its flag and its
@@ -18,13 +18,14 @@
 //! 6. spread a choice's value over the room the others of its bound have, deleting the element or
 //!    entry that holds it: a sum of items up to a bound shrinks to the fewest full ones;
 //! 7. once those are stuck, step each choice down a few at a time, past values a filter rejects,
-//!    and lower a wide value as one number, where lowering one choice can't borrow from the one
-//!    before;
+//!    swap each character past printable ASCII for as many `a`s as its bytes, and lower a wide value as one number,
+//!    where lowering one choice can't borrow from the one before;
 //! 8. once even those are stuck, draw each edge by its domain's plain path, the same values;
 //! 9. and last, draw each plain value that is an edge as that edge, and shrink again from there,
 //!    keeping what that finds if it's simpler.
 
 mod delete;
+mod everyday;
 mod gather;
 mod lower;
 mod wide;
@@ -101,6 +102,7 @@ impl Shrinker<'_, '_> {
             // The dearest passes, and rarely needed: only once the others are stuck.
             if !progress {
                 progress = self.step_each_down();
+                progress |= self.everyday_each();
                 progress |= self.lower_wide_each();
             }
             if !progress {
