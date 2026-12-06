@@ -14,6 +14,14 @@ proptastic = { path = "../crates/proptastic" }
 # A model's values come to it as JSON (`.follows`), and its binary reads them.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# "A type from another library": a date of another crate's, drawn as proptastic's integers.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# "A type from another library": money with a currency, drawn as minor units.
+rusty-money = "0.5"
+# The decimal rusty-money counts in, for a fee's rate.
+rust_decimal = "1"

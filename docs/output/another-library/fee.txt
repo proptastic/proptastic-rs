@@ -1,0 +1,13 @@
+assertion failed: !fee.round(places, Round::HalfEven).is_zero()
+
+a_fee_is_never_zero failed after 2 tries (seed 0x5eed)
+  shrunk counterexample:
+    Money { amount: 0.01, currency: Currency { iso_alpha_code: "USD", exponent: 2, iso_numeric_code: "840", locale: EnUs, minor_units: 1, name: "United States Dollar", symbol: "$", symbol_first: true } }
+  pin it:
+    .example(Money::from_minor(1, USD))
+  failed at:
+    docs/tests/another_library.rs:118:9
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test another_library -- --exact a_fee_is_never_zero
+  saved:
+    target/proptastic/events/docs__another_library_a_fee_is_never_zero-cdf36adb.json
