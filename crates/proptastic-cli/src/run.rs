@@ -15,7 +15,7 @@
 //! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
-//! nextest is installed.
+//! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
-use proptastic_hosts::cargo::{Cargo, nextest};
+use proptastic_hosts::cargo::Cargo;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
@@ -102,19 +102,14 @@ pub fn run(
     }
 }
 
-/// `workspace`'s tests, run from `project`'s directory, by nextest where `cargo nextest` runs.
+/// `workspace`'s tests, run from `project`'s directory, by nextest where the project says.
 pub(crate) fn cargo(
     workspace: &proptastic_hosts::cargo::Workspace,
     project: &Project,
     environment: &Environment,
 ) -> Cargo {
     let files = environment.get("PROPTASTIC_DIR");
-    let nextest = nextest::installed(
-        environment.get("PATH"),
-        environment.get("CARGO_HOME"),
-        environment.get("HOME"),
-    );
-    Cargo::at(workspace.clone(), &project.dir, files).on_nextest(nextest)
+    Cargo::at(workspace.clone(), &project.dir, files).on_nextest(project.nextest)
 }
 
 /// What a run was asked: the line, as read and as typed, where, and how to answer.
@@ -693,20 +688,25 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[test]
-    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
+    /// A Rust project in `/w/bank`, its tests run by nextest when `nextest` says.
+    fn rust(nextest: bool) -> Project {
         let workspace = proptastic_hosts::cargo::Workspace {
             root: PathBuf::from("/w"),
             target: PathBuf::from("/w/target"),
             proptastic: true,
             packages: Vec::new(),
         };
-        let project = Project {
+        Project {
             dir: PathBuf::from("/w/bank"),
             host: project::Host::Cargo(workspace),
-        };
+            nextest,
+        }
+    }
+
+    #[test]
+    fn a_rust_project_is_run_by_cargo_with_its_files_where_proptastic_dir_says() {
         let environment = Environment::with(&[("PROPTASTIC_DIR", "/files")]);
-        let Ok(cargo) = host(&project, &environment, true) else {
+        let Ok(cargo) = host(&rust(false), &environment, true) else {
             panic!("no host for a Rust project");
         };
         assert_eq!(cargo.name(), "cargo");
@@ -758,35 +758,10 @@ mod tests {
     }
 
     #[test]
-    fn a_rust_project_is_run_by_nextest_where_cargo_nextest_runs() {
-        let workspace = proptastic_hosts::cargo::Workspace {
-            root: PathBuf::from("/w"),
-            target: PathBuf::from("/w/target"),
-            proptastic: true,
-            packages: Vec::new(),
-        };
-        let project = Project {
-            dir: PathBuf::from("/w"),
-            host: project::Host::Cargo(workspace),
-        };
-        let home = std::env::temp_dir().join(format!("proptastic-run-{}", std::process::id()));
-        let bin = home.join(".cargo/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let program = bin.join(nextest::PROGRAM);
-        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
-        let named = |variables: &[(&str, &str)]| {
-            let environment = Environment::with(variables);
-            host(&project, &environment, true).map(|host| host.name())
-        };
-        let home_text = home.display().to_string();
-        let bin_text = bin.display().to_string();
-        let empty = home.join("empty").display().to_string();
-        assert_eq!(named(&[("HOME", &home_text)]).ok(), Some("nextest"));
-        assert_eq!(named(&[("CARGO_HOME", &empty)]).ok(), Some("cargo"));
-        assert_eq!(
-            named(&[("CARGO_HOME", &empty), ("PATH", &bin_text)]).ok(),
-            Some("nextest")
-        );
-        std::fs::remove_dir_all(home).ok();
+    fn a_rust_project_is_run_by_nextest_where_the_project_says() {
+        let environment = Environment::with(&[]);
+        let named = |nextest| host(&rust(nextest), &environment, true).map(|host| host.name());
+        assert_eq!(named(true).ok(), Some("nextest"));
+        assert_eq!(named(false).ok(), Some("cargo"));
     }
 }

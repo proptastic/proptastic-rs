@@ -25,6 +25,7 @@
         "--only",
         "--at",
         "--edition",
+        "--host",
         "--profile",
         "--seed",
         "--tries",
@@ -56,6 +57,7 @@
         "--only",
         "--at",
         "--edition",
+        "--host",
         "--tries",
         "--for",
         "--cover",
@@ -88,6 +90,7 @@
       "options": [
         "--at",
         "--edition",
+        "--host",
         "--format",
         "--color"
       ]
@@ -113,6 +116,7 @@
       ],
       "options": [
         "--edition",
+        "--host",
         "--propose",
         "--reason",
         "--accept",
@@ -141,6 +145,7 @@
       "options": [
         "--only",
         "--edition",
+        "--host",
         "--prune",
         "--merge",
         "--format",
@@ -236,6 +241,45 @@
         },
         "run": {
           "commandLine": "proptastic run --edition=java"
+        }
+      }
+    },
+    {
+      "name": "--host",
+      "synopsis": "--host=HOST",
+      "kind": "value",
+      "group": "Which properties",
+      "value": "HOST",
+      "choices": [
+        "gradle",
+        "maven",
+        "cargo",
+        "nextest"
+      ],
+      "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build",
+      "commands": [
+        "corpus",
+        "example",
+        "explain",
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --host=cargo"
+        },
+        "example": {
+          "commandLine": "proptastic example c4f1a2b9e --host=cargo"
+        },
+        "explain": {
+          "commandLine": "proptastic explain --host=cargo"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --host=cargo"
+        },
+        "run": {
+          "commandLine": "proptastic run --host=cargo"
         }
       }
     },

@@ -34,6 +34,7 @@ fn rust_project(root: &Path, scope: &Path) -> Project {
     Project {
         dir: scope.to_path_buf(),
         host: Host::Cargo(workspace),
+        nextest: false,
     }
 }
 
@@ -58,6 +59,7 @@ fn a_rust_propertys_source_is_from_its_workspaces_root() {
     let java = Project {
         dir: root.clone(),
         host: Host::Maven,
+        nextest: false,
     };
     assert_eq!(call(&java), "forAll");
     assert_eq!(source(&java, &module, "bank/src/lib.rs"), None);

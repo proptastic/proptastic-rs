@@ -1,0 +1,8 @@
+6 characters
+
+a_name_fits_the_field failed after 5 tries (seed 0x5eed)
+  shrunk counterexample: "aaaaaa"
+                 pin it: .example("aaaaaa".to_string())
+              failed at: docs/tests/shrinking.rs:34:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test shrinking -- --exact a_name_fits_the_field
+                  saved: target/proptastic/events/docs__shrinking_a_name_fits_the_field-92e73ce0.json

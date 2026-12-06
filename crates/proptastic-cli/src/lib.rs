@@ -192,8 +192,9 @@ fn command(
     answered.map_err(|failure| (failure, edition))
 }
 
-/// The project `words` name, routed by its build files: a Rust project is run on cargo by every
-/// command.
+/// The project `words` name, routed by its build files, or by `--host`'s: a Rust project is run
+/// on cargo by every command, and its tests by nextest where it's installed, unless `--host`
+/// says otherwise.
 fn routed(
     line: &Line,
     words: &project::Words,
@@ -201,8 +202,22 @@ fn routed(
     environment: &Environment,
 ) -> Result<project::Project, (Failure, Option<&'static str>)> {
     let edition = line.value("edition");
+    let host = line.value("host");
     let path = environment.get("PATH");
-    project::find(&words.dir, edition, args, path).map_err(|failure| (failure, None))
+    let mut project =
+        project::find(&words.dir, edition, host, args, path).map_err(|failure| (failure, None))?;
+    project.nextest = project::on_nextest(&project, host, nextest_installed(environment), args)
+        .map_err(|failure| (failure, Some(project.edition())))?;
+    Ok(project)
+}
+
+/// Whether `cargo nextest` runs, by `environment`'s PATH, CARGO_HOME and HOME.
+fn nextest_installed(environment: &Environment) -> bool {
+    proptastic_hosts::cargo::nextest::installed(
+        environment.get("PATH"),
+        environment.get("CARGO_HOME"),
+        environment.get("HOME"),
+    )
 }
 
 /// Whether proptastic's own answer is in colour (decision 22): as `--color` or `PROPTASTIC_COLOR`
@@ -326,6 +341,24 @@ mod tests {
 
     fn quiet() -> Environment {
         Environment::default()
+    }
+
+    #[test]
+    fn nextest_is_installed_where_cargo_nextest_runs() {
+        let home = std::env::temp_dir().join(format!("proptastic-lib-{}", std::process::id()));
+        let bin = home.join(".cargo/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join(proptastic_hosts::cargo::nextest::PROGRAM);
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let installed =
+            |variables: &[(&str, &str)]| nextest_installed(&Environment::with(variables));
+        let home_text = home.display().to_string();
+        let bin_text = bin.display().to_string();
+        let empty = home.join("empty").display().to_string();
+        assert!(installed(&[("HOME", &home_text)]));
+        assert!(!installed(&[("CARGO_HOME", &empty)]));
+        assert!(installed(&[("CARGO_HOME", &empty), ("PATH", &bin_text)]));
+        std::fs::remove_dir_all(home).ok();
     }
 
     #[test]
