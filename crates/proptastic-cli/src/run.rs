@@ -196,7 +196,7 @@ struct Planned<'a> {
 }
 
 /// The properties of `known` that `host` runs from where it runs.
-fn owned(host: &dyn Host, known: Vec<Known>) -> Vec<Known> {
+pub(crate) fn owned(host: &dyn Host, known: Vec<Known>) -> Vec<Known> {
     known
         .into_iter()
         .filter(|(_, property)| host.owns(property))

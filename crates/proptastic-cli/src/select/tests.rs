@@ -1,6 +1,6 @@
 use super::*;
 use proptastic_files::manifest::{At, Profile, Seeded};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
     Property {
@@ -260,4 +260,90 @@ fn a_list_past_ten_says_how_many_more() {
         "p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, and 2 more"
     );
     assert_eq!(listed(["a"].into_iter()), "a");
+}
+
+#[test]
+fn a_command_names_a_property_by_its_header_when_that_is_its_alone() {
+    let java = known();
+    assert_eq!(name_in(&java, &java[1].1), "SortTest#sortIsOrdered");
+    assert_eq!(name_in(&java, &java[0].1), "SortTest#sortKeepsSize");
+    let rust = vec![
+        rust("bank", "tests::keeps"),
+        rust("teller", "tests::keeps"),
+        rust("bank::transfers", "sums"),
+        rust("teller::sums", "sums_up"),
+    ];
+    assert_eq!(name_in(&rust, &rust[0].1), "bank tests::keeps");
+    assert_eq!(name_in(&rust, &rust[1].1), "teller tests::keeps");
+    assert_eq!(name_in(&rust, &rust[2].1), "sums");
+    let mut header_is_anothers = rust[3].clone();
+    header_is_anothers.1.method = "sums".into();
+    let shadowed = vec![rust[2].clone(), header_is_anothers];
+    assert_eq!(name_in(&shadowed, &shadowed[1].1), "teller::sums sums_up");
+}
+
+/// A Rust workspace on disk, `bank` and `teller` each with a `src/lib.rs`, and a property in each
+/// on line 3.
+fn workspace_on_disk() -> (PathBuf, Vec<Known>) {
+    let root = std::env::temp_dir().join(format!("proptastic-select-{}", std::process::id()));
+    let mut known = Vec::new();
+    for package in ["bank", "teller"] {
+        std::fs::create_dir_all(root.join(package).join("src")).unwrap();
+        std::fs::write(root.join(package).join("src/lib.rs"), "").unwrap();
+        let mut property = rust(package, "tests::keeps");
+        property.1.at = Some(At {
+            path: format!("{package}/src/lib.rs"),
+            line: 3,
+        });
+        known.push(property);
+    }
+    (std::fs::canonicalize(root).unwrap(), known)
+}
+
+#[test]
+fn a_rust_line_is_read_from_where_it_was_typed() {
+    let (root, known) = workspace_on_disk();
+    let bank = root.join("bank");
+    let at = |cwd: &Path, typed: &str| {
+        let rooted = Rooted { root: &root, cwd };
+        chosen_in(&known, &[], &[typed], &args("explain"), Some(rooted)).map(|c| ids(&c))
+    };
+    assert_eq!(at(&bank, "src/lib.rs:3").unwrap(), ["bank tests::keeps"]);
+    assert_eq!(
+        at(&root, "teller/src/lib.rs:3").unwrap(),
+        ["teller tests::keeps"]
+    );
+    let whole = root.join("teller/src/lib.rs").display().to_string();
+    assert_eq!(
+        at(&bank, &format!("{whole}:3")).unwrap(),
+        ["teller tests::keeps"]
+    );
+    assert_eq!(at(&root, "src/lib.rs:3").unwrap().len(), 2);
+    assert_eq!(at(&root.join("nowhere"), "src/lib.rs:3").unwrap().len(), 2);
+    assert_eq!(at(&root, "bank/src").unwrap_err().code, Code::NoPropertyAt);
+    let typed = "src/lib.rs:4";
+    let line = args(&format!("explain --at={typed}"));
+    let rooted = Rooted {
+        root: &root,
+        cwd: &bank,
+    };
+    let error = chosen_in(&known, &[], &[typed], &line, Some(rooted)).unwrap_err();
+    assert_eq!(
+        error.message,
+        "no property's for_all is on line 4 of src/lib.rs. There's one on line 3:\n  proptastic \
+         explain --at=src/lib.rs:3"
+    );
+    let outside = Rooted {
+        root: &bank,
+        cwd: &root,
+    };
+    let error = chosen_in(&known, &[], &["Cart.rs:1"], &[], Some(outside)).unwrap_err();
+    assert_eq!(
+        error.message,
+        "no property's for_all is in Cart.rs. The files with one: bank/src/lib.rs and \
+         teller/src/lib.rs."
+    );
+    let error = chosen_in(&known, &[], &["teller/src/lib.rs:3"], &[], Some(outside));
+    assert!(error.is_ok());
+    std::fs::remove_dir_all(root).ok();
 }

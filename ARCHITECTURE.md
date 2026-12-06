@@ -55,8 +55,8 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by `run` alone so far, the other commands saying so (`edition-not-released`); Swift's waits
-  for its edition;
+  is, by `run`, `explain` and `corpus` so far, `example` and `fuzz` saying so
+  (`edition-not-released`); Swift's waits for its edition;
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
@@ -66,12 +66,15 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
   that started since the CLI started the build, never from the build's output: `summary.rs`'s
   summary, or the events a line each under `agent` and `jsonl`. A Rust property is named by its id,
-  its test's path, the name its failure prints or its function's.
+  its test's path, the name its failure prints or its function's; `--at` reads a Rust path from
+  where it's typed, as the manifest's are from the workspace's root, and a command the CLI offers
+  names a property by its id when its header is another's too (`select::name_in`).
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
   followed model from the event's `outcomes`. It runs the property alone only when there's no last
-  run of it, and exits 0 whatever it finds.
+  run of it and the host can run it alone, and exits 0 whatever it finds. A Rust card shows the
+  `for_all` line from its path in the workspace, and the test binary that runs it.
 - `example.rs` keeps a counterexample as an `.example(…)` when a person says so: bare, what's
   waiting; with an id, the pin line from the failure's event, put in by `proptastic-pin`, then the
   property alone with `--replay`, the line taken out again when the build fails before it runs
@@ -82,7 +85,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   cause; `--merge` copies another corpus's entries in by name; `--prune` drops the orphans, runs
   the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
   those that still decode and drops the rest, keeps a minimal cover from mutastic's record
-  (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries.
+  (`PROPTASTIC_CORPUS_MATRIX`), and holds each property to 16 entries. A property's corpus is
+  where its tests run, the host's `home` for it: its module's directory, or on cargo its package's,
+  and the roots read are the host's `homes`, so a package with no property left still shows its
+  orphans.
 - `fuzz.rs` searches for as long as it's given. `fuzz/guided.rs` asks the host for the test
   task's JVM and class path (`proptastic-hosts`' `runtime`: a Gradle init script, or Maven's
   dependency plugin), finds `proptastic-fuzz` and `proptastic-agent` at the project's proptastic

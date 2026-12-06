@@ -321,3 +321,24 @@ fn cargo_runs_a_path_in_two_binaries_once() {
         "test --no-fail-fast -p bank -p teller --lib --bin teller -- --exact tests::total"
     );
 }
+
+#[test]
+fn a_propertys_tests_run_in_its_packages_directory() {
+    let root = PathBuf::from("/w");
+    let shared = module(&root, root.join("target/proptastic"));
+    let whole = cargo("", None);
+    let home = |class: &str| whole.home(&shared, &property("x", class));
+    assert_eq!(home("bank::transfers"), root.join("bank"));
+    assert_eq!(home("teller::bin/teller tests"), root.join("teller"));
+    assert_eq!(home("bank tests"), root.join("bank"));
+    assert_eq!(home("vault::sums"), root);
+    assert_eq!(whole.homes(), [root.join("bank"), root.join("teller")]);
+    assert_eq!(cargo("bank", None).homes(), [root.join("bank")]);
+}
+
+#[test]
+fn a_property_runs_alone_by_its_tests_path() {
+    let whole = cargo("", None);
+    assert!(whole.alone(&property("bank::transfers keeps", "bank::transfers")));
+    assert!(!whole.alone(&property("keeps", "bank::transfers")));
+}
