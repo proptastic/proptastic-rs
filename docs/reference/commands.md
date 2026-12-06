@@ -52,7 +52,7 @@ proptastic explain sortKeepsSize
 proptastic explain --at=src/test/java/shop/SortTest.java:31
 ```
 
-**Options:** [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 whatever it finds: it explains, it doesn't judge; 2 when there's no such property or outcome, or no project; 4 when proptastic itself went wrong.
 
@@ -68,7 +68,7 @@ proptastic example c4f1a2b9e
 proptastic example c4f1a2b9e --propose --reason="empty carts"
 ```
 
-**Options:** [`--edition=EDITION`](#--edition), [`--propose`](#--propose), [`--reason=WHY`](#--reason), [`--accept`](#--accept), [`--remove`](#--remove), [`--prune`](#--prune), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--propose`](#--propose), [`--reason=WHY`](#--reason), [`--accept`](#--accept), [`--remove`](#--remove), [`--prune`](#--prune), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when pinned, proposed, accepted, removed or pruned, or the list shown; 1 for a refusal that did nothing, or a pinned line that didn't compile, which was taken out again; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
 
@@ -83,7 +83,7 @@ proptastic corpus
 proptastic corpus --merge=ci-corpus
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--edition=EDITION`](#--edition), [`--prune`](#--prune), [`--merge=DIR`](#--merge), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--prune`](#--prune), [`--merge=DIR`](#--merge), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
 
@@ -123,9 +123,12 @@ proptastic run --edition=java
 
 ### `--host`
 
-`--host=HOST`, for [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build. One of `gradle`, `maven`, `cargo`, `nextest`.
+`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build. One of `gradle`, `maven`, `cargo`, `nextest`.
 
 ```sh
+proptastic corpus --host=cargo
+proptastic example c4f1a2b9e --host=cargo
+proptastic explain --host=cargo
 proptastic fuzz --host=cargo
 proptastic run --host=cargo
 ```

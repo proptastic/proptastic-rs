@@ -135,7 +135,7 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
-/// Every command takes these: how it answers, and which edition reads the directory.
+/// Every command takes these: how it answers, and which edition and host read the directory.
 const EVERY: &[&str] = &["run", "fuzz", "explain", "example", "corpus"];
 
 /// The options, grouped as `--help` lists them.
@@ -181,9 +181,9 @@ const OPTIONS: &[CliOption] = &[
         group: "Which properties",
         choices: &["gradle", "maven", "cargo", "nextest"],
         help: "Which host runs the tests, one of the edition's, where proptastic would choose \
-               another: cargo where nextest is installed, so a Rust project's doctests run, or \
-               maven beside a Gradle build",
-        commands: &["run", "fuzz"],
+               another, and whose files are read: cargo where nextest is installed, so a Rust \
+               project's doctests run, or maven beside a Gradle build",
+        commands: EVERY,
         environment: "",
         example: "--host=cargo",
     },

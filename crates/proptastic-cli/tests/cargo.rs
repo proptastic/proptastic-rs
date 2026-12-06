@@ -587,6 +587,14 @@ fn host_nextest_where_it_isnt_installed_is_said_with_the_line_on_cargo() {
     );
     let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
     assert!(!ran.contains("test"), "{ran}");
+    for command in ["explain", "corpus", "example"] {
+        let refused = proptastic(&dir, &[command, "--host=nextest"], &[("PATH", &path)]);
+        let said = text(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{command}: {said}");
+        holds(&said, &format!("\n  proptastic {command} --host=cargo\n"));
+        let on_cargo = proptastic(&dir, &[command, "--host=cargo"], &[("PATH", &path)]);
+        answered(&on_cargo, 0);
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 

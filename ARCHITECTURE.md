@@ -57,8 +57,9 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
   is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
-  by its own host's build files alone, Maven's beside Gradle's, and says whether nextest runs a
-  Rust project's tests: where it's installed, unless `--host=cargo` says otherwise (decision 125);
+  every command by its own host's build files alone, Maven's beside Gradle's, and says whether
+  nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
+  (decision 125);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
