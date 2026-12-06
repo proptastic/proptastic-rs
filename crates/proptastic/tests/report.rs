@@ -251,12 +251,12 @@ fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");
     let (stdout, stderr) = printed("counted::slow", &dir, &[]);
     assert_eq!(stdout, "");
-    assert!(
-        stderr.starts_with(
-            "proptastic: slow drew slowly: drawing its first 20 tries' values took 1."
-        ),
-        "{stderr}"
-    );
+    // At least the 1.2 s the draws sleep, and more on a busy machine.
+    let took = stderr
+        .strip_prefix("proptastic: slow drew slowly: drawing its first 20 tries' values took ")
+        .and_then(|rest| rest.split_once(" s,"))
+        .and_then(|(seconds, _)| seconds.parse::<f64>().ok());
+    assert!(took.is_some_and(|seconds| seconds >= 1.2), "{stderr}");
     assert!(
         stderr.ends_with(
             " s, not counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")\n"
