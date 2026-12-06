@@ -1,0 +1,10 @@
+# A user crate still on edition 2021, whose doctests are each their own binary.
+[package]
+name = "harness-facts-2021"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+harness-facts = { path = "../facts" }
