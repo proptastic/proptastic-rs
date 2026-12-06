@@ -20,10 +20,12 @@ fn drawn(domain: Identifiers) -> Vec<String> {
     sampled(domain, 0x5eed, 1_000)
 }
 
-/// What a property over `domain` that fails on every value shrinks to: its failure's message.
-fn smallest(domain: Identifiers, id: &str) -> String {
+/// What a property over `domain` that fails on every value shrinks to from `seed`: its failure's
+/// message. Shrinking lowers and deletes choices and never raises one, so where it ends depends on
+/// where it starts: Java's test starts from `0x5eed`, and so does each claim made here.
+fn smallest(domain: Identifiers, id: &str, seed: u64) -> String {
     let dir = std::env::temp_dir().join(format!(
-        "proptastic-identifiers-{}-{id}",
+        "proptastic-identifiers-{}-{id}-{seed:x}",
         std::process::id()
     ));
     let variables = HashMap::from([
@@ -32,12 +34,10 @@ fn smallest(domain: Identifiers, id: &str) -> String {
         ("PROPTASTIC_REPLAY", "false".to_string()),
     ]);
     let settings = Settings::read(&|name| variables.get(name).cloned());
-    let ended = for_all(domain)
-        .id(id)
-        .seed(0x5eed)
-        .run(settings, |value: String| {
-            assert!(value.is_empty(), "fails for {value}")
-        });
+    let property = for_all(domain).id(id).seed(seed);
+    let ended = property.run(settings, |value: String| {
+        assert!(value.is_empty(), "fails for {value}")
+    });
     let _ = std::fs::remove_dir_all(dir);
     ended.unwrap_err()
 }
@@ -148,7 +148,9 @@ fn luhn_numbers_pass_their_check_and_are_a_payment_card_s_length() {
     assert!(drawn.iter().all(|number| luhn_passes(number)));
     let lengths: BTreeSet<usize> = drawn.iter().map(String::len).collect();
     assert_eq!(lengths, (12..=19).collect());
-    assert!(smallest(luhn_numbers(), "luhn").contains("counterexample: \"000000000000\"\n"));
+    assert!(
+        smallest(luhn_numbers(), "luhn", 0x5eed).contains("counterexample: \"000000000000\"\n")
+    );
 }
 
 #[test]
@@ -169,7 +171,16 @@ fn ibans_pass_their_check_each_country_at_its_own_length() {
     ];
     assert_eq!(lengths, expected.into_iter().collect());
     // the country with the fewest characters to draw, Dutch, and its bank code of As
-    assert!(smallest(ibans(), "iban").contains("counterexample: \"NL54AAAA0000000000\"\n"));
+    let dutch = smallest(ibans(), "iban", 0x5eed);
+    assert!(dutch.contains("counterexample: \"NL54AAAA0000000000\"\n"));
+    // From seed 0x17, as from about one seed in twelve, it lowers to German first, country 0 and
+    // every digit 0, as low as its choices go: the Dutch one has fewer, but only a raised country
+    // reaches it, and no pass raises a choice.
+    let german = smallest(ibans(), "iban", 0x17);
+    assert!(
+        german.contains("counterexample: \"DE36000000000000000000\"\n"),
+        "{german}"
+    );
 }
 
 #[test]
@@ -204,7 +215,7 @@ fn isins_and_isbns_pass_their_checks() {
     );
     let prefixes: BTreeSet<&str> = drawn_isbns.iter().map(|isbn| &isbn[..3]).collect();
     assert_eq!(prefixes, BTreeSet::from(["978", "979"]));
-    assert!(smallest(isbns(), "isbn").contains("counterexample: \"9780000000002\"\n"));
+    assert!(smallest(isbns(), "isbn", 0x5eed).contains("counterexample: \"9780000000002\"\n"));
 }
 
 #[test]
