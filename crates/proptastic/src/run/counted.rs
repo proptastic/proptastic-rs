@@ -59,6 +59,7 @@ impl Run {
         check: &mut impl FnMut(T) -> R,
     ) -> One {
         let mut labels = self.labels.borrow_mut();
+        source.several(domain.several());
         let (((outcome, drawing), scores), held) = labels.counting(|| {
             scoring(|| {
                 let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
@@ -73,6 +74,7 @@ impl Run {
         let counted = outcome.as_ref().is_some_and(counts);
         if counted {
             labels.add(held);
+            self.sizes.borrow_mut().add(source.sizes(), domain.draws());
         }
         One {
             outcome,
@@ -172,7 +174,8 @@ impl Run {
             self.seeding.seed
         );
         let report = block(&header, &facts, &[HINT], self.width);
-        self.painted(format!("{report}\n\n{}", counted.table(ran)))
+        let sizes = self.sizes_table();
+        self.painted(format!("{report}\n\n{}{sizes}", counted.table(ran)))
     }
 
     /// Labels still unsure at the cap, and the rerun line: what a pass prints, or, with
@@ -196,7 +199,8 @@ impl Run {
         let report = block(&header, &facts, warnings, self.width);
         if fails {
             let table = self.labels.borrow().table(ran);
-            return Err(self.painted(format!("{report}\n\n{table}")));
+            let sizes = self.sizes_table();
+            return Err(self.painted(format!("{report}\n\n{table}{sizes}")));
         }
         Ok(report)
     }
@@ -224,8 +228,8 @@ impl Run {
         Some(exhaustive::hint(name, ran, every.len() as u64))
     }
 
-    /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels to show: the header, then
-    /// the `classify` table, on stdout.
+    /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels or sizes to show: the
+    /// header, then the `classify` table and the `sizes` table, each if it has rows, on stdout.
     pub(super) fn print_statistics(&self, count: &Count) {
         if let Some(printed) = self.pass_statistics(count) {
             println!("{printed}");
@@ -235,22 +239,40 @@ impl Run {
     /// What [`Run::print_statistics`] prints, if anything.
     fn pass_statistics(&self, count: &Count) -> Option<String> {
         let labels = self.labels.borrow();
-        if labels.is_empty() || !self.statistics {
+        let sizes = self.sizes.borrow();
+        if (labels.is_empty() && sizes.is_empty()) || !self.statistics {
             return None;
         }
         let ran = u64::from(count.tried);
         let header = statistics::passed(&self.identity.name, ran, u64::from(count.discarded));
-        Some(format!("{header}\n{}", labels.table(ran)))
+        let mut printed = vec![header];
+        if !labels.is_empty() {
+            printed.push(labels.table(ran));
+        }
+        if !sizes.is_empty() {
+            printed.push(sizes.table());
+        }
+        Some(printed.join("\n"))
     }
 
-    /// What a failure after `tries` says of its labels: a blank line and the `classify` table, or
-    /// nothing when no try was labelled.
+    /// What a failure after `tries` says of its labels: a blank line and the `classify` table,
+    /// then the `sizes` table, or nothing when no try was labelled, so failure output stays short.
     pub(super) fn failure_statistics(&self, tries: u64) -> String {
         let labels = self.labels.borrow();
         if labels.is_empty() {
             return String::new();
         }
-        format!("\n\n{}", labels.table(tries))
+        format!("\n\n{}{}", labels.table(tries), self.sizes_table())
+    }
+
+    /// A blank line and the `sizes` table, to go under the `classify` table; nothing when no sized
+    /// value was drawn.
+    fn sizes_table(&self) -> String {
+        let sizes = self.sizes.borrow();
+        if sizes.is_empty() {
+            return String::new();
+        }
+        format!("\n\n{}", sizes.table())
     }
 }
 

@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use super::sizes::{MORE, Size, Sizing, sized};
+use super::sizes::{Size, Sizing, sized};
 use crate::attempt::reject;
 use crate::spans::Label;
+use crate::statistics::sizes::Kind;
 use crate::{Domain, IntoDomain, Source};
 
 /// Lists of values drawn from `elements`, `Vec`s, shortest first: `lists(integers::<i32>())`,
@@ -29,6 +30,7 @@ pub struct Lists<D> {
 impl<T, D: Domain<T>> Domain<Vec<T>> for Lists<D> {
     /// In a list's span, each element in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> Vec<T> {
+        let depth = source.sizing();
         let list = source.open(Label::List);
         let mut out = Vec::new();
         while out.len() < self.sizing.least {
@@ -36,12 +38,13 @@ impl<T, D: Domain<T>> Domain<Vec<T>> for Lists<D> {
         }
         while out.len() < self.sizing.most {
             let flag = source.mark();
-            if !source.flag(MORE) {
+            if !source.flag(self.sizing.more()) {
                 break;
             }
             out.push(source.draw_in_at(Label::Element, flag, &self.elements));
         }
         source.close(list);
+        source.sized(depth, Kind::List, out.len());
         out
     }
 }
@@ -65,6 +68,7 @@ pub struct Sets<D> {
 impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
     /// In a set's span, each element in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> HashSet<T> {
+        let depth = source.sizing();
         let set = source.open(Label::Set);
         let mut out = HashSet::new();
         let mut drawn = 0;
@@ -75,12 +79,13 @@ impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
         }
         while out.len() < self.sizing.most {
             let flag = source.mark();
-            if !source.flag(MORE) {
+            if !source.flag(self.sizing.more()) {
                 break;
             }
             out.insert(source.draw_in_at(Label::Element, flag, &self.elements));
         }
         source.close(set);
+        source.sized(depth, Kind::Set, out.len());
         out
     }
 }
@@ -109,6 +114,7 @@ pub struct Maps<DK, DV> {
 impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Maps<DK, DV> {
     /// In a map's span, each entry in its own, from its flag where it has one.
     fn draw(&self, source: &mut Source) -> HashMap<K, V> {
+        let depth = source.sizing();
         let map = source.open(Label::Map);
         let mut out = HashMap::new();
         let mut drawn = 0;
@@ -119,12 +125,13 @@ impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Ma
         }
         while out.len() < self.sizing.most {
             let flag = source.mark();
-            if !source.flag(MORE) {
+            if !source.flag(self.sizing.more()) {
                 break;
             }
             self.entry(source, flag, &mut out);
         }
         source.close(map);
+        source.sized(depth, Kind::Map, out.len());
         out
     }
 }

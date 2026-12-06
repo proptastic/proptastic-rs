@@ -1,5 +1,5 @@
 use super::*;
-use crate::domains::{replayed, sampled};
+use crate::domains::{MORE, replayed, sampled};
 use crate::{at_least, at_most, booleans, integers};
 
 #[test]
@@ -125,4 +125,54 @@ fn collections_take_ranges_for_their_elements() {
         HashMap::from([(1, 6)])
     );
     assert_eq!(replayed(optionals(1..=3_u8), "1 1").0, Some(2));
+}
+
+#[test]
+fn an_average_size_sets_each_collection_s_chance_of_one_more() {
+    assert_eq!(lists(booleans()).sizing.more(), MORE);
+    assert_eq!(lists(booleans()).average_size(3.0).sizing.more(), 0.75);
+    let past_the_least = sets(integers::<u8>())
+        .of_size(at_least(2))
+        .average_size(5.0);
+    assert_eq!(past_the_least.sizing.more(), 0.75);
+    let below_the_least = maps(booleans(), booleans())
+        .of_size(at_least(4))
+        .average_size(2.0);
+    assert_eq!(below_the_least.sizing.more(), 0.0);
+    assert_eq!(
+        lists(booleans())
+            .non_empty()
+            .average_size(1.0)
+            .sizing
+            .more(),
+        0.0
+    );
+    let kept = lists(booleans())
+        .average_size(9.0)
+        .of_size(at_most(50))
+        .non_empty();
+    assert_eq!(kept.sizing.average, Some(9.0));
+}
+
+#[test]
+fn an_average_size_is_the_mean_within_the_bounds() {
+    let averaged = lists(booleans()).average_size(20.0).of_size(..=1000);
+    let drawn = sampled(averaged, 7, 2000);
+    let mean = drawn.iter().map(Vec::len).sum::<usize>() as f64 / 2000.0;
+    assert!((18.0..22.0).contains(&mean), "{mean}");
+    let empty = sampled(lists(booleans()).average_size(0.0), 3, 50);
+    assert!(empty.iter().all(Vec::is_empty), "{empty:?}");
+}
+
+#[test]
+fn an_average_size_must_be_a_size() {
+    for n in [-1.0, f64::NAN, f64::INFINITY] {
+        let refused = std::panic::catch_unwind(|| lists(booleans()).average_size(n));
+        let panic = refused.err().unwrap();
+        assert_eq!(
+            panic.downcast_ref::<String>().unwrap(),
+            &format!("proptastic: average_size() needs a size of 0 or more, not {n}.")
+        );
+    }
+    assert_eq!(lists(booleans()).average_size(0.0).sizing.more(), 0.0);
 }
