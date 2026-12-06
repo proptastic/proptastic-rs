@@ -1,6 +1,8 @@
 //! Rust's chains, as the Rust edition's `pin` binding (E20) has them: the pin goes in as in a
 //! Java chain, on a line of its own after the chain's last `.example(…)` or `.examples(…)`, else
-//! after the `for_all(…)` line. Two more chains are refused, as a pin there wouldn't be the
+//! after the `for_all(…)` line; and in a chain of steps on threads, after its `.threads(…)` line
+//! too, as `.example([thread(…), …])` is a method of the property `.threads(n)` makes, not of the
+//! steps before it. Two more chains are refused, as a pin there wouldn't be the
 //! property's alone: one inside a macro, a `macro_rules!` or a macro's call, whose tokens aren't
 //! code until they're expanded, and one built outside the test function, in a helper every
 //! property that calls it shares.
@@ -9,10 +11,13 @@
 //! open there, which of them a macro opened and which a function's body, with comments, strings,
 //! raw strings, characters and lifetimes skipped. Never a parse.
 
-use crate::{Pinned, Refused, character, inserted};
+use crate::{Chain, Pinned, Refused, character, inserted};
 
 /// The call a Rust chain starts with.
 pub const CALL: &str = "for_all";
+
+/// The call that makes a property of steps one on threads, whose examples come after it.
+const THREADS: &str = ".threads(";
 
 /// `source` with `pin` inserted for the counterexample `id`, in the chain whose `for_all(` is on
 /// line `at` (from 1), which the test function `function` builds, outside any macro.
@@ -35,7 +40,11 @@ pub fn insert(
             });
         }
     }
-    inserted(source, at, pin, id, CALL)
+    let chain = Chain {
+        call: CALL,
+        after: &[THREADS],
+    };
+    inserted(source, at, pin, id, &chain)
 }
 
 /// Where in `source` the `for_all(` on line `at` (from 1) starts, if that line has one.
