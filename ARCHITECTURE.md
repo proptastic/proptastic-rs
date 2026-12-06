@@ -16,14 +16,14 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` with its `#[handle("…")]` |
-| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
+| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
 The order holds: the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
 library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
 the library and uses nothing: the library's search reads coverage through it, and so every test
-binary links its callbacks, and the CLI's `fuzz` will build by its wrapper rules.
+binary links its callbacks, and the CLI's `fuzz` builds by its wrapper rules.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
@@ -107,9 +107,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   in a process of its own, `<binary> <path> --exact` in its package's directory, with its share of
   the round as `PROPTASTIC_BUDGET` and the variables cargo and nextest give a test, so its id is
   the manifest's; one still running well past its share, or when Ctrl-C stops the search, is
-  stopped (`process::start`). cargo builds them without coverage counters, so its first line says
-  the search isn't coverage-guided; the instrumented build comes with RH6. `fuzz/live.rs` draws
-  the live line or the heartbeat.
+  stopped (`process::start`). Those are the fallback: first, `fuzz/armed.rs` has cargo build the
+  properties' targets with coverage counters, `cargo test --no-run` with proptastic itself as
+  `RUSTC_WORKSPACE_WRAPPER` (`main.rs` runs `armed::wrap` when `PROPTASTIC_FUZZ_WRAPPING` is set)
+  in `target/proptastic/fuzz`, again with the probes' rlib for the linker when a binary beside the
+  tests failed to link, and arms each property in a process of its own, `--workers` at once, a
+  scoped thread each, reading protocol 1's answers through `guided.rs`'s. Where the build fails, a
+  `RUSTC_WORKSPACE_WRAPPER` of the person's own is set, or the first binary says `NOT-READY`, it
+  says why, and the rounds run. `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 

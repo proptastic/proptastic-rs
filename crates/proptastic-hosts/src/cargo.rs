@@ -165,8 +165,8 @@ mod built;
 mod host;
 pub mod nextest;
 
-pub use built::{Binary, binaries, binary_id, target};
-pub use host::{Cargo, MANIFEST_PATH};
+pub use built::{Binary, binaries, binary_id, rlib, target};
+pub use host::{Cargo, MANIFEST_PATH, PROBES};
 
 #[cfg(test)]
 mod tests;

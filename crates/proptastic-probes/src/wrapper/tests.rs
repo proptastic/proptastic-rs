@@ -1,6 +1,8 @@
 use std::ffi::OsString;
 
-use super::{FLAGS, instruments, rustc};
+use std::path::Path;
+
+use super::{FLAGS, instruments, link_arg, rustc};
 
 fn args(words: &str) -> Vec<OsString> {
     words.split_whitespace().map(OsString::from).collect()
@@ -72,4 +74,23 @@ fn rustc_runs_as_it_was_for_a_crate_left_out() {
 #[test]
 fn without_rustc_there_is_nothing_to_run() {
     assert!(rustc(args("")).is_none());
+}
+
+#[test]
+fn an_instrumented_binary_is_handed_the_probes_rlib_to_link() {
+    let rlib = Path::new("/t/debug/deps/libproptastic_probes-2.rlib");
+    assert_eq!(
+        link_arg(&args("--crate-name parser_cli --crate-type bin"), rlib),
+        Some(OsString::from(
+            "-Clink-arg=/t/debug/deps/libproptastic_probes-2.rlib"
+        ))
+    );
+    for left in [
+        "--crate-name parser --crate-type lib",
+        "--crate-name coverage tests/coverage.rs --test",
+        "--crate-name build_script_build build.rs --crate-type bin",
+        "- --crate-name ___ --print=file-names --crate-type bin",
+    ] {
+        assert_eq!(link_arg(&args(left), rlib), None, "{left}");
+    }
 }

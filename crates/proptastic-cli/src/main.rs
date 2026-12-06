@@ -3,9 +3,17 @@
 use std::io::Write;
 use std::process::ExitCode;
 
+use proptastic_cli::fuzz::armed;
 use proptastic_cli::{Environment, failure};
 
 fn main() -> ExitCode {
+    // `fuzz` builds a Rust project's test binaries with proptastic as cargo's wrapper of rustc.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    armed::wrapping(std::env::var_os(armed::WRAPPING), &args).map_or_else(answered, ExitCode::from)
+}
+
+/// The command's answer, written.
+fn answered() -> ExitCode {
     // A panic is proptastic's bug, not the person's: said as one, with where to report it, exit 4.
     std::panic::set_hook(Box::new(|panic| {
         let bug = failure::internal(panic);

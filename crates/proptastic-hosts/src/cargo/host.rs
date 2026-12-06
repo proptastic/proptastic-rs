@@ -29,6 +29,10 @@ pub const FILES: &str = "proptastic";
 /// cargo, as the PATH finds it.
 const PROGRAM: &str = "cargo";
 
+/// The library's coverage probes, as cargo names the package: the crate whose callbacks a binary
+/// with coverage counters links.
+pub const PROBES: &str = "proptastic-probes";
+
 /// The option that runs cargo on a workspace from elsewhere, after its subcommand.
 pub const MANIFEST_PATH: &str = "--manifest-path";
 
@@ -89,6 +93,40 @@ impl Cargo {
         ]);
         args.extend(self.selection());
         args.extend(cargos.cloned());
+        self.invocation(args)
+    }
+
+    /// The test binaries of the properties `chosen` alone, `-p` and the target of each, built and
+    /// said as JSON into `target`, a target directory of their own, as `fuzz` builds them with
+    /// coverage counters (E21): cargo fingerprints a wrapper's path but not what it adds, so
+    /// instrumented and plain artifacts never share a directory. `--no-fail-fast` builds on past
+    /// a binary that fails to link, so the probes' rlib is there for the build that hands it to
+    /// one. A property no test's path names can't be armed alone, so it adds nothing; with none,
+    /// the members in scope are built. Only the build's own words of `build` go to it.
+    pub fn covered_binaries(
+        &self,
+        chosen: &[(&Module, &Property)],
+        target: &Path,
+        build: &[String],
+    ) -> Invocation {
+        let tests: Vec<(&str, &str)> = chosen
+            .iter()
+            .filter_map(|(_, property)| tested(property))
+            .collect();
+        let selection = if tests.is_empty() {
+            self.selection()
+        } else {
+            selected(&tests)
+        };
+        let mut args = words(&[
+            "test",
+            "--no-run",
+            "--no-fail-fast",
+            "--message-format=json-render-diagnostics",
+        ]);
+        args.extend(selection);
+        args.extend(build.iter().take_while(|word| *word != "--").cloned());
+        args.extend(["--target-dir".to_string(), target.display().to_string()]);
         self.invocation(args)
     }
 

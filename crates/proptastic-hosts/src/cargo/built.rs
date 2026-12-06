@@ -75,6 +75,27 @@ pub fn target(binary: &str) -> (&str, Vec<&str>) {
     (package, flag)
 }
 
+/// The rlib that `output`, cargo's JSON messages a line each, says it made of the library of
+/// `package`, as Cargo.toml spells its name; none when it made none.
+pub fn rlib(output: &str, package: &str) -> Option<PathBuf> {
+    let crate_name = package.replace('-', "_");
+    output
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|message| {
+            message["reason"] == "compiler-artifact" && message["target"]["name"] == *crate_name
+        })
+        .flat_map(|mut message| match message["filenames"].take() {
+            Value::Array(files) => files,
+            _ => Vec::new(),
+        })
+        .filter_map(|file| file.as_str().map(PathBuf::from))
+        .find(|file| {
+            file.extension()
+                .is_some_and(|extension| extension == "rlib")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +220,51 @@ mod tests {
             target("bank::bench/interest"),
             ("bank", vec!["--bench", "interest"])
         );
+    }
+
+    #[test]
+    fn the_rlib_is_the_one_cargo_made_of_the_packages_library() {
+        let made = |name: &str, files: &[&str]| {
+            serde_json::json!({
+                "reason": "compiler-artifact",
+                "target": { "kind": ["lib"], "name": name },
+                "filenames": files,
+            })
+            .to_string()
+        };
+        let output = [
+            "Compiling proptastic-probes".to_string(),
+            made(
+                "proptastic_files",
+                &["/t/debug/deps/libproptastic_files-1.rlib"],
+            ),
+            made(
+                "proptastic_probes",
+                &[
+                    "/t/debug/deps/libproptastic_probes-2.rmeta",
+                    "/t/debug/deps/libproptastic_probes-2.rlib",
+                ],
+            ),
+            "{\"reason\":\"build-finished\",\"success\":true}".to_string(),
+        ]
+        .join("\n");
+        assert_eq!(
+            rlib(&output, "proptastic-probes"),
+            Some(PathBuf::from("/t/debug/deps/libproptastic_probes-2.rlib"))
+        );
+        assert_eq!(rlib(&output, "proptastic-macros"), None);
+        let said = made(
+            "proptastic_probes",
+            &["/t/debug/deps/libproptastic_probes-3.rlib"],
+        )
+        .replace("compiler-artifact", "compiler-message");
+        assert_eq!(rlib(&said, "proptastic-probes"), None);
+        let unmade = made(
+            "proptastic_probes",
+            &["/t/debug/deps/libproptastic_probes-2.rmeta"],
+        );
+        assert_eq!(rlib(&unmade, "proptastic-probes"), None);
+        let unlisted = made("proptastic_probes", &[]).replace("[]", "null");
+        assert_eq!(rlib(&unlisted, "proptastic-probes"), None);
     }
 }
