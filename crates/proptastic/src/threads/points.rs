@@ -19,11 +19,11 @@ pub(crate) fn point(at: &str) -> bool {
 
 /// Takes the lock `key`, shown as `shown`, on a schedule: a point first, then a wait while any
 /// thread holds it, this one too, as a lock isn't reentrant, so locking it again is a deadlock.
-/// Whether the calling thread is on a schedule; off one, the caller takes the lock itself.
-pub(crate) fn acquire(key: u64, shown: &str) -> bool {
-    schedule::current()
-        .map(|worker| worker.acquire(key, shown))
-        .is_some()
+/// Off one, nothing: the caller takes the lock itself, as it does on one once this returns.
+pub(crate) fn acquire(key: u64, shown: &str) {
+    if let Some(worker) = schedule::current() {
+        worker.acquire(key, shown);
+    }
 }
 
 /// Lets the lock `key`, shown as `shown`, go on a schedule, so a thread waiting for it can go on;

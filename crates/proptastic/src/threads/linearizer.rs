@@ -101,18 +101,25 @@ impl<'a, S: 'static> Linearizer<'a, S> {
             return self.ends_the_same(order);
         }
         for next in 0..self.calls.len() {
-            if done & (1 << next) == 0
-                && self.may_go_next(next, done)
-                && self.fits(next, done, order)?
-            {
-                order.push(next);
-                if self.search(done | (1 << next), order)? {
-                    return Ok(true);
-                }
-                order.pop();
+            if self.placed(next, done, order)? {
+                return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Whether some order with step `next` after `order`, and the rest after it, fits.
+    fn placed(&mut self, next: usize, done: u64, order: &mut Vec<usize>) -> Result<bool, String> {
+        if done & (1 << next) != 0
+            || !self.may_go_next(next, done)
+            || !self.fits(next, done, order)?
+        {
+            return Ok(false);
+        }
+        order.push(next);
+        let found = self.search(done | (1 << next), order)?;
+        order.pop();
+        Ok(found)
     }
 
     /// Whether no step still to place returned before step `next` started.

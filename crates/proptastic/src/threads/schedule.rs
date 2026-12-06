@@ -134,7 +134,7 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     steps: &SharedSteps<S>,
     run: &Threaded<S>,
     explorer: Explorer,
-) -> Result<(Scheduled<S>, Explorer), String> {
+) -> (Scheduled<S>, Explorer) {
     let state = Arc::new((steps.start)());
     let (first, ended) = taken_first(steps, run, &state);
     if ended.is_some() {
@@ -146,10 +146,10 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
             first,
             locks: 0,
         };
-        return Ok((scheduled, explorer));
+        return (scheduled, explorer);
     }
     let shared = Arc::new(Shared::new(run.threads.len(), explorer));
-    let hands = pool::hands(run.threads.len())?;
+    let hands = pool::hands(run.threads.len());
     let wait = STUCK_AFTER.with(Cell::get);
     let mut control = shared.lock();
     for (thread, (hand, drawn)) in hands.iter().zip(&run.threads).enumerate() {
@@ -163,9 +163,11 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     control = shared.decide(control, None, None);
     control = shared.awaited(control, wait);
     let stuck = matches!(control.ended, Some(Ended::Stuck(_))).then_some(control.running);
+    // Taken while the schedule is held, so a stuck thread that comes back later changes nothing.
+    let result = control.result(state, first);
     drop(control);
     pool::kept(hands, stuck.flatten(), wait);
-    Ok(shared.result(state, first))
+    result
 }
 
 /// The first steps, one at a time on this thread with no point between, each invariant checked
@@ -229,17 +231,14 @@ impl Shared {
     }
 
     /// Picks the thread to go on, `from` the running one when it could go on too, then, on a
-    /// thread taking steps (`me`) that isn't done, waits for its turn. No thread able to go on,
-    /// some not done, is a deadlock.
+    /// thread taking steps (`me`), waits for its turn, which a thread that's done waits for until
+    /// the schedule is over. No thread able to go on, some not done, is a deadlock.
     fn decide<'a>(
         &self,
         mut control: MutexGuard<'a, Control>,
         me: Option<usize>,
         from: Option<usize>,
     ) -> MutexGuard<'a, Control> {
-        if control.over {
-            abandon(control);
-        }
         control.moves += 1;
         let options = control.options(from);
         if options.is_empty() {
@@ -253,8 +252,8 @@ impl Shared {
         }
         self.turn.notify_all();
         match me {
-            Some(me) if !control.waits[me].done => self.turned(control, me),
-            _ => control,
+            Some(me) => self.turned(control, me),
+            None => control,
         }
     }
 
@@ -293,7 +292,7 @@ impl Shared {
                 .0;
             idle = if control.moves == seen { idle + 1 } else { 0 };
             seen = control.moves;
-            if !control.over && idle >= 10 {
+            if idle >= 10 {
                 let stuck = stuck(control.running.unwrap_or_default(), wait);
                 control.end(Some(Ended::Stuck(stuck)));
                 self.turn.notify_all();
@@ -301,23 +300,22 @@ impl Shared {
         }
         control
     }
-
-    /// What the schedule did, and its explorer, taken out of it.
-    fn result<S>(&self, state: Arc<S>, first: Vec<usize>) -> (Scheduled<S>, Explorer) {
-        let mut control = self.lock();
-        let scheduled = Scheduled {
-            calls: std::mem::take(&mut control.calls),
-            events: std::mem::take(&mut control.events),
-            state,
-            ended: control.ended.take(),
-            first,
-            locks: control.met.len(),
-        };
-        (scheduled, std::mem::take(&mut control.explorer))
-    }
 }
 
 impl Control {
+    /// What the schedule did, and its explorer, taken out of it.
+    fn result<S>(&mut self, state: Arc<S>, first: Vec<usize>) -> (Scheduled<S>, Explorer) {
+        let scheduled = Scheduled {
+            calls: std::mem::take(&mut self.calls),
+            events: std::mem::take(&mut self.events),
+            state,
+            ended: self.ended.take(),
+            first,
+            locks: self.met.len(),
+        };
+        (scheduled, std::mem::take(&mut self.explorer))
+    }
+
     /// The threads that could go on: `from` first, when it's running and could.
     fn options(&self, from: Option<usize>) -> Vec<usize> {
         let others = (0..self.waits.len()).filter(|&thread| {
@@ -411,14 +409,15 @@ impl Worker {
     /// thread (RS1: a thread doesn't inherit the flag).
     fn job<S: Send + Sync + 'static>(self, jobs: Vec<Job<S>>, state: Arc<S>) -> pool::Job {
         Box::new(move || {
+            // Kept until the thread's next job: off a schedule, it runs nothing else.
             CURRENT.with(|current| current.replace(Some(self.clone())));
             // Abandoned, or a failure the schedule has heard of already.
             let _ = caught(|| self.take_all(jobs, &state));
-            CURRENT.with(|current| current.replace(None));
         })
     }
 
-    /// Its steps, in order, a point before each but the first; then it's done.
+    /// Its steps, in order, a point before each but the first; then it's done, and waits for the
+    /// schedule to be over.
     fn take_all<S>(&self, jobs: Vec<Job<S>>, state: &S) {
         let control = self.shared.lock();
         drop(self.shared.turned(control, self.thread));
@@ -445,9 +444,6 @@ impl Worker {
         };
         let took = job(state);
         let mut control = self.shared.lock();
-        if control.over {
-            abandon(control);
-        }
         if let Took::Failed(failure) = took {
             control.end(Some(Ended::Failed {
                 thread: self.thread,
@@ -527,9 +523,8 @@ impl Worker {
     }
 }
 
-/// Ends this thread's part in a schedule that's over.
-fn abandon(control: MutexGuard<'_, Control>) -> ! {
-    drop(control);
+/// Ends this thread's part in a schedule that's over, letting the schedule go as it unwinds.
+fn abandon(_control: MutexGuard<'_, Control>) -> ! {
     panic::panic_any(Abandoned)
 }
 

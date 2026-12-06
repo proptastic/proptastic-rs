@@ -380,6 +380,40 @@ mod tests {
     }
 
     #[test]
+    fn with_two_locks_every_line_names_its_lock() {
+        let interleaving = Interleaving {
+            events: vec![
+                started(0, 1),
+                held(0, "locks", "\"a\""),
+                held(0, "locks", "\"b\""),
+                held(0, "unlocks", "\"b\""),
+                held(0, "unlocks", "\"a\""),
+            ],
+            threads: vec![vec![said("both()", None)]],
+            locks: 2,
+            ..deadlock()
+        };
+        assert_eq!(
+            interleaving.text(),
+            "thread 1\n1. both()\n     locks \"a\"\n     locks and unlocks \"b\"\n     unlocks \"a\""
+        );
+        let one = Interleaving {
+            events: vec![
+                started(0, 1),
+                held(0, "locks", "\"a\""),
+                detail(0, "paused"),
+                held(0, "unlocks", "\"a\""),
+            ],
+            locks: 1,
+            ..interleaving
+        };
+        assert_eq!(
+            one.text(),
+            "thread 1\n1. both()\n     locks \"a\"\n     paused\n     unlocks"
+        );
+    }
+
+    #[test]
     fn a_lock_let_go_is_one_line_only_on_its_own_thread_and_lock() {
         assert!(lets_go(&held(0, "locks", "a"), &held(0, "unlocks", "a")));
         assert!(!lets_go(&held(0, "locks", "a"), &held(1, "unlocks", "a")));

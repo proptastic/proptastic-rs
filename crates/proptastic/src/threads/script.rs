@@ -76,9 +76,12 @@ pub struct SharedSteps<S> {
     pub(super) compared: Option<Compared<S>>,
 }
 
+/// Whether two states are equal.
+type Equal<S> = dyn Fn(&S, &S) -> bool;
+
 /// How states are compared, by `PartialEq`, and shown, by `Debug` (the `stateEquality` binding).
 pub(super) struct Compared<S> {
-    pub equal: Rc<dyn Fn(&S, &S) -> bool>,
+    pub equal: Rc<Equal<S>>,
     pub text: Rc<dyn Fn(&S) -> String>,
 }
 

@@ -20,6 +20,6 @@ overdrawn_after_first failed after 24 tries (seed 0x5eed)
     ])
     // typed pins come from #[step_builder]
   failed at:
-    crates/proptastic/tests/report/threads.rs:109:10
+    crates/proptastic/tests/report/threads.rs:112:10
   saved:
     $DIR/events/proptastic__report_threads__overdrawn_after_first-24162c0c.json

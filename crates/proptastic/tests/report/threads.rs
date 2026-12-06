@@ -33,6 +33,8 @@ fn books() -> impl Domain<String> {
     elements(["London", "NewYork"]).map(str::to_string)
 }
 
+// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+#[cfg(test)]
 fn moves() -> SharedSteps<Books> {
     shared_steps(|| Books {
         london: lock("London"),
@@ -51,6 +53,7 @@ struct Account {
     balance: AtomicI64,
 }
 
+#[cfg(test)]
 impl Account {
     fn new(balance: i64) -> Self {
         Self {

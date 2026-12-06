@@ -13,6 +13,6 @@ threads_pinned failed on example 1 of 1
                                                  locks and unlocks
          locks and unlocks
   failed at:
-    crates/proptastic/tests/report/threads.rs:109:10
+    crates/proptastic/tests/report/threads.rs:112:10
   saved:
     $DIR/events/proptastic__report_threads__threads_pinned-27ad2f49.json
