@@ -55,7 +55,7 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by `run`, `explain` and `corpus` so far, `example` and `fuzz` saying so
+  is, by `run`, `explain`, `corpus` and `fuzz` so far, `example` saying so
   (`edition-not-released`); Swift's waits for its edition;
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
@@ -95,8 +95,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   version in the local Maven repository, and starts the worker with the agent on `--cover`'s
   packages; it speaks protocol 1 to `--workers` of them, each on its own properties, a thread each.
   Anything that keeps a worker from starting, a JDK below 24 or `NOT-READY`, is said, and
-  `fuzz/rounds.rs` runs the build in rounds instead. `fuzz/live.rs` draws the live line or the
-  heartbeat.
+  `fuzz/rounds.rs` runs the build in rounds instead. On a Rust project, `fuzz/binaries.rs` has
+  cargo build the test binaries once (`cargo test --no-run`) and runs rounds of them, each property
+  in a process of its own, `<binary> <path> --exact` in its package's directory, with its share of
+  the round as `PROPTASTIC_BUDGET` and the variables cargo and nextest give a test, so its id is
+  the manifest's; one still running well past its share, or when Ctrl-C stops the search, is
+  stopped (`process::start`). cargo builds them without coverage counters, so its first line says
+  the search isn't coverage-guided; the instrumented build comes with RH6. `fuzz/live.rs` draws
+  the live line or the heartbeat.
 
 ## The hosts
 
@@ -130,7 +136,8 @@ PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build:
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
 filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
-for proptastic, as cargo's JSON is, and says how it exited.
+for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
+it as it runs and may stop it, as `fuzz` does a test binary.
 
 A change the CLI needs in the family's crates is a pull request to mutastic-rs, then a move of the
 rev here.

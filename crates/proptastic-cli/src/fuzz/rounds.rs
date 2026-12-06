@@ -9,9 +9,10 @@ use std::io::Write as _;
 use std::time::{Duration, Instant, SystemTime};
 
 use proptastic_files::events::{self, Event};
+use proptastic_files::manifest::Property;
 use proptastic_files::time;
-use proptastic_hosts::Host;
 use proptastic_hosts::process::{self, Output, Variable};
+use proptastic_hosts::{Host, Module};
 
 use super::live::{Live, Now};
 use super::{Asked, Plan, Searched};
@@ -29,7 +30,7 @@ pub fn search(
     asked: &Asked<'_>,
     why: &str,
 ) -> Result<Searched, Failure> {
-    let note = format!("host rounds, not coverage-guided: {why}");
+    let note = format!("host rounds{}{why}", super::NOT_GUIDED);
     if !matches!(asked.said.format, "agent" | "jsonl") {
         let _ = writeln!(std::io::stderr(), "fuzz: {note}");
     }
@@ -80,45 +81,69 @@ fn one_round(
     let start = time::Instant::from_system(SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     let share = round / u32::try_from(plan.chosen.len().max(1)).unwrap_or(1);
-    let ran = process::run(&invocation, &variables(plan, share), Output::Kept)
+    let ran = process::run(&invocation, &variables(plan.tries, share), Output::Kept)
         .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
     let mut any = false;
     for (module, property) in &plan.chosen {
-        let event = events::read(&module.files, &property.id)
-            .ok()
-            .flatten()
-            .filter(|event| event.started_since(start));
-        match event {
-            Some(Event::Passed(passed)) => {
-                any = true;
-                searched.tries += passed.tries;
-            }
-            Some(Event::Failed(failed)) if failed.example.is_some() || failed.tries == Some(0) => {
-                let said = failed.assertion.clone().unwrap_or_default();
-                searched.before = Some((select::header(property), said));
-                return Ok(true);
-            }
-            Some(Event::Failed(failed)) => {
-                searched.tries += failed.tries.unwrap_or(0);
-                searched.found = Some((property.id.clone(), failed.id.clone()));
-                return Ok(true);
-            }
-            _ => {}
+        match heard(module, property, start, searched) {
+            Heard::Passed => any = true,
+            Heard::Over => return Ok(true),
+            Heard::Silent => {}
         }
     }
     if !any && !ran.passed() && !tastic_terminal::stopping() {
-        searched.host_failed = Some(ran.tail);
+        searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
         return Ok(true);
     }
     Ok(false)
 }
 
+/// What a round left of one property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Heard {
+    /// It passed: the search goes on.
+    Passed,
+    /// It failed: on a counterexample the search found, or before the search began.
+    Over,
+    /// It wrote no event since the round began.
+    Silent,
+}
+
+/// What `property`, of `module`, said since `start`, its tries counted in `searched`, and what it
+/// found or failed on before the search there.
+pub(super) fn heard(
+    module: &Module,
+    property: &Property,
+    start: time::Instant,
+    searched: &mut Searched,
+) -> Heard {
+    let event = events::read(&module.files, &property.id)
+        .ok()
+        .flatten()
+        .filter(|event| event.started_since(start));
+    match event {
+        Some(Event::Passed(passed)) => {
+            searched.tries += passed.tries;
+            Heard::Passed
+        }
+        Some(Event::Failed(failed)) if failed.example.is_some() || failed.tries == Some(0) => {
+            let said = failed.assertion.clone().unwrap_or_default();
+            searched.before = Some((select::header(property), said));
+            Heard::Over
+        }
+        Some(Event::Failed(failed)) => {
+            searched.tries += failed.tries.unwrap_or(0);
+            searched.found = Some((property.id.clone(), failed.id.clone()));
+            Heard::Over
+        }
+        _ => Heard::Silent,
+    }
+}
+
 /// A round's variables: a fresh seed, the tries, each property's budget, and the corpus recorded.
-fn variables(plan: &Plan<'_>, share: Duration) -> Vec<Variable> {
+pub(super) fn variables(tries: Option<u64>, share: Duration) -> Vec<Variable> {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
-    let tries = plan
-        .tries
-        .map_or_else(|| UNLIMITED.to_string(), |tries| tries.to_string());
+    let tries = tries.map_or_else(|| UNLIMITED.to_string(), |tries| tries.to_string());
     vec![
         set("PROPTASTIC_COMMANDS", "proptastic".to_string()),
         Variable::Removed("PROPTASTIC_EVENTS".to_string()),

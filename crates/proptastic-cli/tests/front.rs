@@ -68,10 +68,15 @@ fn fuzz_before_any_run_says_to_run_first_with_its_edition() {
 }
 
 #[test]
-fn this_repository_has_proptastic_whose_fuzz_runs_on_cargo_later() {
+fn this_repository_has_proptastic_whose_example_runs_on_cargo_later() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let said = proptastic(
-        &["fuzz", &here.display().to_string(), "--format=agent"],
+        &[
+            "example",
+            "c0123abcd",
+            &here.display().to_string(),
+            "--format=agent",
+        ],
         &[],
     );
     assert_eq!(said.status.code(), Some(2));
@@ -81,8 +86,8 @@ fn this_repository_has_proptastic_whose_fuzz_runs_on_cargo_later() {
     assert_eq!(
         event["message"],
         format!(
-            "{} is a Rust project that depends on proptastic, and proptastic fuzz doesn't run on \
-             cargo yet: of proptastic's commands, run, explain and corpus do. To run its properties:",
+            "{} is a Rust project that depends on proptastic, and proptastic example doesn't run \
+             on cargo yet: of proptastic's commands, run, explain, corpus and fuzz do. To run its properties:",
             here.display()
         )
     );
