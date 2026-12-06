@@ -1,0 +1,151 @@
+//! Which of a shrunk counterexample's draws mattered, the explain phase (decision 60). Each draw in
+//! turn is drawn afresh, `PROPTASTIC_REDRAWS` times, 20 unless it says, from a stream of its own
+//! keyed on the run's seed, the others held at the choices shrinking left them; a draw for which
+//! every counted try still fails as the same bug didn't matter, and the failure says so: `fails
+//! for any: value 2`. A try a filter or an assumption rejects isn't counted, and fewer than half
+//! counted say nothing.
+
+use proptastic_files::choices::Choices;
+
+use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::bug::Bug;
+use crate::source::{SplitMix64, mixed};
+use crate::{Domain, Source};
+
+/// Mixed into the run's seed for the fresh draws' streams, the Java edition's constant.
+const EXPLAIN: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// The sources a property's draws are drawn from apart, one for each, so one can be drawn afresh
+/// while the others are held: what [`Domain::draw_apart`] draws from.
+#[doc(hidden)]
+pub struct Apart {
+    sources: Vec<Source>,
+    /// Where each draw started in the one source every draw shares, when they share one: to find
+    /// each draw's own choices.
+    starts: Option<Vec<usize>>,
+}
+
+impl Apart {
+    /// The source draw `place` draws from; each draw asks once, in order.
+    #[doc(hidden)]
+    pub fn source(&mut self, place: usize) -> &mut Source {
+        match &mut self.starts {
+            Some(starts) => {
+                starts.push(self.sources[0].mark());
+                &mut self.sources[0]
+            }
+            None => &mut self.sources[place],
+        }
+    }
+}
+
+/// What a property is, for its draws to be drawn afresh: its domain, its check, and the bug it
+/// failed as.
+pub(crate) struct Checked<'a, D, C> {
+    pub domain: &'a D,
+    pub check: &'a mut C,
+    pub bug: Bug,
+}
+
+/// The places of the draws that fail whatever their value, the others held at `shrunk`'s, each
+/// drawn afresh `redraws` times from a stream keyed on `seed`; none when that's never.
+pub(crate) fn free<T, R: CheckResult>(
+    property: Checked<'_, impl Domain<T>, impl FnMut(T) -> R>,
+    shrunk: &Choices,
+    seed: u64,
+    redraws: u32,
+) -> Vec<usize> {
+    if redraws == 0 {
+        return Vec::new();
+    }
+    let segments = segments(property.domain, shrunk);
+    let mut property = property;
+    (0..segments.len())
+        .filter(|&place| {
+            always_fails(
+                &mut property,
+                &segments,
+                place,
+                stream(seed, place),
+                redraws,
+            )
+        })
+        .collect()
+}
+
+/// The stream the draw at `place` is drawn afresh from, its own, keyed on the run's `seed`.
+fn stream(seed: u64, place: usize) -> SplitMix64 {
+    SplitMix64(mixed(seed ^ EXPLAIN).wrapping_add(place as u64))
+}
+
+/// Each draw's own choices in `shrunk`, in order.
+fn segments<T>(domain: &impl Domain<T>, shrunk: &Choices) -> Vec<Choices> {
+    let mut apart = Apart {
+        sources: vec![Source::replay(shrunk)],
+        starts: Some(Vec::new()),
+    };
+    let _ = caught(|| domain.draw_apart(&mut apart));
+    let mut starts = apart.starts.unwrap_or_default();
+    let drawn = apart.sources[0].choices();
+    starts.push(drawn.len());
+    starts
+        .windows(2)
+        .map(|run| Choices::from(drawn.choices()[run[0]..run[1]].to_vec()))
+        .collect()
+}
+
+/// Whether the property fails as its bug with the draw at `place` drawn afresh `redraws` times,
+/// at least half of those tries counted.
+fn always_fails<T, R: CheckResult>(
+    property: &mut Checked<'_, impl Domain<T>, impl FnMut(T) -> R>,
+    segments: &[Choices],
+    place: usize,
+    mut stream: SplitMix64,
+    redraws: u32,
+) -> bool {
+    let mut counted = 0;
+    for _ in 0..redraws {
+        let sources = segments
+            .iter()
+            .enumerate()
+            .map(|(each, held)| {
+                if each == place {
+                    Source::random(stream.next())
+                } else {
+                    Source::replay(held)
+                }
+            })
+            .collect();
+        let mut apart = Apart {
+            sources,
+            starts: None,
+        };
+        let outcome = match caught(|| property.domain.draw_apart(&mut apart)) {
+            Ok(value) => attempt(|| (property.check)(value)),
+            Err(outcome) => outcome,
+        };
+        match outcome {
+            Outcome::Discarded(_) => continue,
+            Outcome::Failed(failure) if Bug::of(&failure).same(&property.bug) => counted += 1,
+            _ => return false,
+        }
+    }
+    counted >= redraws.div_ceil(2)
+}
+
+/// The draws at `places` as a failure names them: `value 2`, or `the value` when there's one draw.
+pub(crate) fn named(places: &[usize], draws: usize) -> Vec<String> {
+    places
+        .iter()
+        .map(|place| {
+            if draws == 1 {
+                "the value".to_string()
+            } else {
+                format!("value {}", place + 1)
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

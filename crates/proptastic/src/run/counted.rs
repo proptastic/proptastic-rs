@@ -8,9 +8,11 @@ use proptastic_files::events::Incomplete;
 use super::{Count, Run, Tries, grouped};
 use crate::attempt::{CheckResult, Outcome, attempt, caught};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
+use crate::exhaustive;
 use crate::health::{self, Drawing, Health, measured};
 use crate::report::block;
 use crate::statistics;
+use crate::targeting::{Scores, scoring};
 use crate::{Domain, Source, SourceForm};
 
 impl Run {
@@ -20,30 +22,42 @@ impl Run {
         self
     }
 
-    /// One try of `check` on what `source` draws from `domain`, counting the labels it marks when
-    /// it runs and isn't discarded: how it went, none when `ran` says a corpus entry already drew
-    /// it, and what drawing took.
+    /// With `.exhaustively()` said or not.
+    pub(crate) fn exhaustively(mut self, every: bool) -> Self {
+        self.exhaustively = every;
+        self
+    }
+
+    /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
+    /// keeping the scores it says when it runs and isn't discarded.
     pub(super) fn one<T, R: CheckResult>(
         &self,
         source: &mut Source,
         ran: impl Fn(&Source) -> bool,
         domain: &impl Domain<T>,
         check: &mut impl FnMut(T) -> R,
-    ) -> (Option<Outcome>, Drawing) {
+    ) -> One {
         let mut labels = self.labels.borrow_mut();
-        let ((outcome, drawing), held) = labels.counting(|| {
-            let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
-            let outcome = match drawn {
-                Ok(_) if ran(source) => None,
-                Ok(value) => Some(attempt(|| check(value))),
-                Err(outcome) => Some(outcome),
-            };
-            (outcome, drawing)
+        let (((outcome, drawing), scores), held) = labels.counting(|| {
+            scoring(|| {
+                let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
+                let outcome = match drawn {
+                    Ok(_) if ran(source) => None,
+                    Ok(value) => Some(attempt(|| check(value))),
+                    Err(outcome) => Some(outcome),
+                };
+                (outcome, drawing)
+            })
         });
-        if outcome.as_ref().is_some_and(counts) {
+        let counted = outcome.as_ref().is_some_and(counts);
+        if counted {
             labels.add(held);
         }
-        (outcome, drawing)
+        One {
+            outcome,
+            drawing,
+            scores: if counted { scores } else { Vec::new() },
+        }
     }
 
     /// A random draw, for the health checks, judged once their window is full.
@@ -89,7 +103,7 @@ impl Run {
         entries: &[proptastic_files::corpus::Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<Option<Vec<Incomplete>>, String> {
-        let mut judge = Judge::new(self.certainty);
+        let mut judge = Judge::new(self.certainty, tries.every.is_some());
         let most = tries.count.limit.saturating_mul(MORE);
         let mut verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));
         while !verdict.unsure.is_empty()
@@ -163,6 +177,29 @@ impl Run {
         Ok(report)
     }
 
+    /// What a pass says on stdout before its statistics, if anything.
+    pub(super) fn print_passed<T>(&self, tries: &Tries, domain: &impl Domain<T>) {
+        if let Some(said) = self.pass_line(tries, domain) {
+            println!("{said}");
+        }
+    }
+
+    /// That a pass ran every value, or, for a random pass over draws with no more values than it
+    /// tried, how to check them all (decision 47); nothing when it tried nothing.
+    pub(super) fn pass_line<T>(&self, tries: &Tries, domain: &impl Domain<T>) -> Option<String> {
+        let ran = u64::from(tries.count.tried);
+        let name = &self.identity.name;
+        if tries.every.is_some() {
+            let discarded = u64::from(tries.count.discarded);
+            return Some(exhaustive::passed(name, ran, discarded));
+        }
+        if ran == 0 {
+            return None;
+        }
+        let every = exhaustive::every(domain, tries.count.tried as usize)?;
+        Some(exhaustive::hint(name, ran, every.len() as u64))
+    }
+
     /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels to show: the header, then
     /// the `classify` table, on stdout.
     pub(super) fn print_statistics(&self, count: &Count) {
@@ -191,6 +228,14 @@ impl Run {
         }
         format!("\n\n{}", labels.table(tries))
     }
+}
+
+/// One try as it went: none when a corpus entry already drew it, what drawing took, and the
+/// scores it said, none unless it counts.
+pub(super) struct One {
+    pub outcome: Option<Outcome>,
+    pub drawing: Drawing,
+    pub scores: Scores,
 }
 
 /// Whether a try that went this way is counted, as one that ran: not discarded.

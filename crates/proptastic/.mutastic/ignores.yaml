@@ -140,3 +140,21 @@ ignores:
     code: 'if self.bound(at) == u64::MAX && self.bound(at + 1) == u64::MAX {'
     reason: 'When this choice isn''t a full 64-bit one, the run counted from it is empty, and an empty run returns at once without a run; the next place starts the real run.'
     kind: equivalent
+  - id: m72da06e1
+    at: 'mutations::anywhere_up_to, line 47'
+    change: '`<=` becomes `<`'
+    code: 'if drawn <= bound {'
+    reason: 'Differs only when a draw equals the bound exactly, one draw in 2^63 or more: the draw is then kept or drawn again, and every value stays as likely.'
+    kind: equivalent
+  - id: mbab2f850
+    at: 'splittable::Splittable::below, line 47'
+    change: '`>=` becomes `>`'
+    code: 'if unsigned.wrapping_add(most).wrapping_sub(remainder) >= 0 {'
+    reason: 'Differs only when unsigned + (bound - 1) - remainder wraps to exactly 0. A remainder is never more than the number it is of, so the sum is at least bound - 1 and below 2^32 (2^64 for a long): it can wrap negative, but never to 0.'
+    kind: equivalent
+  - id: m5e227435
+    at: 'splittable::Splittable::long_below, line 70'
+    change: '`>=` becomes `>`'
+    code: 'if unsigned.wrapping_add(most).wrapping_sub(remainder) >= 0 {'
+    reason: 'Differs only when unsigned + (bound - 1) - remainder wraps to exactly 0. A remainder is never more than the number it is of, so the sum is at least bound - 1 and below 2^32 (2^64 for a long): it can wrap negative, but never to 0.'
+    kind: equivalent

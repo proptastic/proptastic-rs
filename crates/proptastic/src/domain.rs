@@ -5,6 +5,7 @@ use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
 use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple};
+use crate::explain::Apart;
 use crate::spans::Label;
 
 /// Draws values of `T` from a [`Source`]'s choices, laid out so that smaller choices draw simpler
@@ -81,6 +82,19 @@ pub trait Domain<T> {
     fn several(&self) -> bool {
         false
     }
+
+    /// How many draws this domain is: a tuple's parts, else 1.
+    #[doc(hidden)]
+    fn draws(&self) -> usize {
+        1
+    }
+
+    /// A value drawn as [`draw`](Domain::draw) draws it, each of its [`draws`](Domain::draws)
+    /// from the source `apart` gives it, so one can be drawn afresh while the others are held.
+    #[doc(hidden)]
+    fn draw_apart(&self, apart: &mut Apart) -> T {
+        self.draw(apart.source(0))
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
@@ -99,6 +113,14 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
     fn several(&self) -> bool {
         (**self).several()
     }
+
+    fn draws(&self) -> usize {
+        (**self).draws()
+    }
+
+    fn draw_apart(&self, apart: &mut Apart) -> T {
+        (**self).draw_apart(apart)
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
@@ -116,6 +138,14 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn several(&self) -> bool {
         (**self).several()
+    }
+
+    fn draws(&self) -> usize {
+        (**self).draws()
+    }
+
+    fn draw_apart(&self, apart: &mut Apart) -> T {
+        (**self).draw_apart(apart)
     }
 }
 
@@ -220,6 +250,15 @@ macro_rules! tuples {
 
             fn several(&self) -> bool {
                 true
+            }
+
+            fn draws(&self) -> usize {
+                [$($index),+].len()
+            }
+
+            /// Each part from its own source, in order.
+            fn draw_apart(&self, apart: &mut Apart) -> ($($value,)+) {
+                ($(self.0.$index.draw(apart.source($index)),)+)
             }
         }
     )*};

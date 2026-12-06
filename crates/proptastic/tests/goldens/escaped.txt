@@ -2,6 +2,7 @@ not ascii
 
 escaped failed after 1 try (seed 0x5eed)
   shrunk counterexample: "right-to-left \u{202e} mark"
+          fails for any: the value
                  pin it: .example("right-to-left \u{202e} mark".to_string())
               failed at: crates/proptastic/tests/report/cases.rs:110:23
                   saved: $DIR/events/proptastic__report_cases__escaped-b8c4b9b1.json

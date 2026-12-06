@@ -4,3 +4,4 @@ incomplete passed, but its coverage is incomplete after 6,400 tries (seed 0x5eed
   ! more tries settle it, .tries(…), and so does drawing it more often: weighted(…), .edges(…),
     average_size(…), or a share asked for that the tries clear
   ! PROPTASTIC_INCOMPLETE=fail fails the property on it, as for CI
+incomplete passed 6,400 tries · this draws 2 values: .exhaustively() checks them all

@@ -10,7 +10,8 @@
 //!                   saved: target/proptastic/events/sort_keeps_size-1a2b3c4d.json
 //! ```
 //!
-//! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; the pin line,
+//! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; `fails for
+//! any`, the draws that fail whatever their value (decision 60); the pin line,
 //! or the seed's when the input has no source form; `failed at`, where the check panicked; and
 //! `saved`, the event the CLI reads (R6). A pinned example's failure has no pin line. The
 //! counterexample's key is always the longest, so its line keeps the two-space indent mutastic
@@ -39,6 +40,9 @@ pub(crate) const NARROWEST: usize = 40;
 /// The facts that are for copying, whose length alone never stacks the block.
 const COPIED: [&str; 3] = ["failed at", "rerun", "saved"];
 
+/// The fact naming the draws that fail whatever their value (decision 60).
+const FAILS_FOR_ANY: &str = "fails for any";
+
 /// What a flaky failure warns, on its `!` lines.
 const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
                      the input:\ntime, shared state, threads or iteration order. A pinned example \
@@ -63,12 +67,13 @@ impl Fact {
     }
 }
 
-/// The input as a failure shows it: each draw for people, the whole as source, and the types in it
-/// whose source doesn't name their fields.
+/// The input as a failure shows it: each draw for people, the whole as source, the types in it
+/// whose source doesn't name their fields, and the draws that fail whatever their value.
 pub(crate) struct Shown {
     draws: Vec<Form>,
     source: Option<Form>,
     unnamed: Vec<String>,
+    fails_for_any: Vec<String>,
 }
 
 impl Shown {
@@ -85,6 +90,7 @@ impl Shown {
             draws: draws.iter().map(|draw| draw.shown()).collect(),
             source: value.source_form(),
             unnamed,
+            fails_for_any: Vec::new(),
         }
     }
 
@@ -94,7 +100,21 @@ impl Shown {
             draws: vec![Form::text(format!("choices {choices}"))],
             source: None,
             unnamed: Vec::new(),
+            fails_for_any: Vec::new(),
         }
+    }
+
+    /// This, naming the draws that fail whatever their value (decision 60).
+    pub(crate) fn explained(self, fails_for_any: Vec<String>) -> Self {
+        Self {
+            fails_for_any,
+            ..self
+        }
+    }
+
+    /// The draws that fail whatever their value, by name: `value 2`, `the value`.
+    pub(crate) fn fails_for_any(&self) -> &[String] {
+        &self.fails_for_any
     }
 
     /// The draws one after another, `[0, 0], 7`, broken over lines when they pass `width`: then
@@ -184,6 +204,12 @@ impl Said<'_> {
             note: self.shown.note(),
             ..Fact::new(key, self.shown.text(width))
         }];
+        if !self.shown.fails_for_any.is_empty() {
+            facts.push(Fact::new(
+                FAILS_FOR_ANY,
+                self.shown.fails_for_any.join(", "),
+            ));
+        }
         if let Some(seed) = self.seed {
             let pin = self
                 .shown

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use proptastic::{Domain, Source, for_all};
+use proptastic::{Domain, Source, for_all, target};
 use proptastic_files::counterexamples;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest;
@@ -54,15 +54,18 @@ fn ran(name: &str, variables: &[(&str, &str)]) -> bool {
 #[test]
 #[ignore = "run by a pass and a failure leave files the schemas take, in a child process"]
 fn passes() {
-    for_all(Digits).seed(1).tries(5).check(|_| ());
+    for_all(Digits)
+        .seed(1)
+        .tries(5)
+        .check(|digit| target((digit, "digit")));
 }
 
 #[test]
 #[ignore = "run by a pass and a failure leave files the schemas take, in a child process"]
 fn fails() {
-    for_all(Digits)
+    for_all((Digits, Digits))
         .seed(1)
-        .check(|digit| assert!(digit < 3, "digit {digit}"));
+        .check(|(digit, _)| assert!(digit < 3, "digit {digit}"));
 }
 
 #[test]
@@ -139,10 +142,11 @@ fn a_pass_and_a_failure_leave_files_the_schemas_take() {
         panic!("a failure");
     };
     assert_eq!(failed.id, saved.id);
-    assert!(matches!(
-        events::read(&dir, &id("passes")).unwrap(),
-        Some(Event::Passed(_))
-    ));
+    assert_eq!(failed.fails_for_any, Some(vec!["value 2".to_string()]));
+    let Some(Event::Passed(passed)) = events::read(&dir, &id("passes")).unwrap() else {
+        panic!("a pass");
+    };
+    assert!(passed.targets.unwrap().contains_key("digit"));
 }
 
 #[test]

@@ -547,3 +547,45 @@ fn slow_drawing_only_warns() {
 fn only_the_checks_can_be_allowed() {
     let _ = for_all(booleans()).allow("fast", "why");
 }
+
+/// The tries of a run that made `tried` of them and discarded `discarded`, over `every` value when
+/// it says.
+fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::Tries {
+    crate::run::Tries {
+        stream: crate::source::SplitMix64(0),
+        count: Count {
+            tried,
+            discarded,
+            ..Count::default()
+        },
+        next: 0,
+        health: crate::health::Health::new(Vec::new()),
+        every,
+        of_every: 0,
+        targeting: crate::targeting::Targeting::new(0),
+        targeted: 0,
+    }
+}
+
+#[test]
+fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[]).unwrap());
+    let every = Some(Vec::new());
+    assert_eq!(
+        run.pass_line(&made(3, 1, every), &booleans()).as_deref(),
+        Some("p passed every value, all 3 · 1 discarded")
+    );
+    let one = integers::<u8>().at_most(0);
+    assert_eq!(run.pass_line(&made(0, 0, None), &one), None);
+    assert_eq!(
+        run.pass_line(&made(1, 0, None), &one).as_deref(),
+        Some("p passed 1 try · this draws 1 value: .exhaustively() checks them all")
+    );
+    let digits = integers::<u8>().at_most(9);
+    assert_eq!(run.pass_line(&made(9, 0, None), &digits), None);
+    assert_eq!(
+        run.pass_line(&made(10, 0, None), &digits).as_deref(),
+        Some("p passed 10 tries · this draws 10 values: .exhaustively() checks them all")
+    );
+}

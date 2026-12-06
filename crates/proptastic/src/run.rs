@@ -4,7 +4,10 @@
 //! keyed on the run's seed and the test's name. A failure is replayed once and shrunk
 //! ([`crate::shrinking`]), then saves the shrunk input, adds it to the corpus when that's asked, and
 //! writes its event; a pass writes its own ([`crate::files`]). With no tries asked for, as a replay
-//! asks (decision 53), no random try is drawn.
+//! asks (decision 53), no random try is drawn. With `.exhaustively()`, every value runs in place of
+//! the random tries ([`crate::exhaustive`]); with `target`, the tries from a quarter of the way in
+//! climb from the best-scoring one ([`crate::targeting`]); and a shrunk failure names the draws
+//! that fail whatever their value ([`crate::explain`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -16,6 +19,9 @@ use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed,
 use proptastic_files::manifest::{self, At, Edition, Seeded};
 
 use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
+use crate::bug::Bug;
+use crate::exhaustive::{self, MOST};
+use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
 use crate::found::Found;
 use crate::health::Health;
@@ -27,6 +33,7 @@ use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
 use crate::spans::Label;
 use crate::statistics::Labels;
+use crate::targeting::Targeting;
 use crate::{Domain, Source, SourceForm};
 
 mod counted;
@@ -83,13 +90,29 @@ struct Count {
     duplicates: u32,
 }
 
-/// The tries as they go: the random stream, the counts, the next corpus entry, and the health
-/// checks over the random draws.
+/// The tries as they go: the random stream, the counts, the next corpus entry, the health checks
+/// over the random draws, every value of a small domain and the next to run, and the climb toward
+/// higher scores with the tries it made.
 struct Tries {
     stream: SplitMix64,
     count: Count,
     next: usize,
     health: Health,
+    every: Option<Vec<Choices>>,
+    of_every: usize,
+    targeting: Targeting,
+    targeted: u32,
+}
+
+/// Where a try's input came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    Corpus,
+    /// One of every value a small domain draws.
+    Every,
+    /// A change of the best-scoring try so far.
+    Targeted,
+    Random,
 }
 
 /// One run of a property: who it is, its seed and how many tries it makes, where its files go, and
@@ -116,6 +139,10 @@ pub(crate) struct Run {
     certainty: f64,
     /// Whether a `require` share still unsure at the cap fails the property.
     incomplete_fails: bool,
+    /// Whether every value runs in place of random tries: `.exhaustively()`.
+    exhaustively: bool,
+    /// How many times each draw of a shrunk failure is drawn afresh: `PROPTASTIC_REDRAWS`.
+    redraws: u32,
     pub started: SystemTime,
     pub clock: std::time::Instant,
 }
@@ -144,6 +171,8 @@ impl Run {
             statistics: settings.statistics,
             certainty: settings.certainty,
             incomplete_fails: settings.incomplete_fails,
+            exhaustively: false,
+            redraws: settings.redraws,
             started: SystemTime::now(),
             clock: std::time::Instant::now(),
         }
@@ -303,36 +332,58 @@ impl Run {
         self.files.measured(&outcomes);
     }
 
-    /// The corpus entries, then the random tries, until one fails or the tries are made; then the
-    /// health checks, if the tries were too few to fill their window, and the shares `require`
-    /// asked for, which may draw more tries.
+    /// The corpus entries, then every value or the random tries, until one fails or the tries are
+    /// made; then the health checks, if the tries were too few to fill their window, and the shares
+    /// `require` asked for, which may draw more tries; then what the pass says.
     pub(crate) fn tries<T: SourceForm, R: CheckResult>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
+        let every = self.every(domain)?;
         let mut tries = Tries {
             stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
             count: Count {
-                limit: self.limit(entries.len()),
+                limit: self.limit(entries.len(), every.as_deref()),
                 ..Count::default()
             },
             next: 0,
             health: Health::new(self.allowed.clone()),
+            every,
+            of_every: 0,
+            targeting: Targeting::new(self.seeding.seed),
+            targeted: 0,
         };
         self.more(&mut tries, domain, entries, check)?;
         if tries.health.waiting() {
             self.healthy(&mut tries.health)?;
         }
         let incomplete = self.covered(&mut tries, domain, entries, check)?;
+        self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
-        let _ = self.files.event(&self.passed(&tries.count, incomplete));
+        let _ = self.files.event(&self.passed(&tries, incomplete));
         Ok(())
     }
 
-    /// The tries up to the limit, until one fails: the corpus entries left, then random ones. A
-    /// random draw a corpus entry already ran isn't run again or counted.
+    /// With `.exhaustively()`, every value the domain draws, refused when there are too many.
+    fn every<T>(&self, domain: &impl Domain<T>) -> Result<Option<Vec<Choices>>, String> {
+        if !self.exhaustively {
+            return Ok(None);
+        }
+        let every = exhaustive::every(domain, MOST).ok_or_else(|| {
+            format!(
+                "proptastic: {}: .exhaustively() runs every value, but its draws have more than \
+                 {}: bound them, or draw them at random",
+                self.identity.name,
+                grouped(MOST as u64)
+            )
+        })?;
+        Ok(Some(every))
+    }
+
+    /// The tries up to the limit, until one fails: the corpus entries left, then every value, or
+    /// targeted and random ones. A draw a corpus entry already ran isn't run again or counted.
     fn more<T: SourceForm, R: CheckResult>(
         &self,
         tries: &mut Tries,
@@ -341,30 +392,26 @@ impl Run {
         check: &mut impl FnMut(T) -> R,
     ) -> Result<(), String> {
         while tries.count.tried < tries.count.limit {
-            let entry = entries.get(tries.next);
-            tries.next += usize::from(entry.is_some());
-            if entry.is_none() && self.tries == 0 {
+            let Some((mut source, by)) = self.next(tries, entries) else {
+                break;
+            };
+            let ran = |source: &Source| by != By::Corpus && already_ran(entries, source);
+            let one = self.one(&mut source, ran, domain, check);
+            if one.outcome.is_none() && tries.count.duplicate() {
                 break;
             }
-            let mut source = entry.map_or_else(
-                || Source::random(tries.stream.next()),
-                |entry| Source::replay(&entry.choices),
-            );
-            let ran = |source: &Source| entry.is_none() && already_ran(entries, source);
-            let (outcome, drawing) = self.one(&mut source, ran, domain, check);
-            if outcome.is_none() && tries.count.duplicate() {
-                break;
-            }
-            let Some(outcome) = outcome else {
+            let Some(outcome) = one.outcome else {
                 continue;
             };
-            if entry.is_none() {
-                self.drew(&mut tries.health, &source, &outcome, drawing)?;
+            if by == By::Random {
+                self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
             }
-            tries.count.from_corpus += u32::from(entry.is_some());
+            tries.count.from_corpus += u32::from(by == By::Corpus);
+            tries.targeted += u32::from(by == By::Targeted && outcome == Outcome::Passed);
+            tries.targeting.scored(one.scores, || source.choices());
             let tried = Tried {
                 source: &source,
-                from_corpus: entry.is_some(),
+                from_corpus: by == By::Corpus,
             };
             if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
                 return Err(self.found(domain, check, found));
@@ -373,11 +420,37 @@ impl Run {
         Ok(())
     }
 
+    /// Where the next try comes from: a corpus entry while there are any, then each value of a
+    /// small domain; or, from a quarter of the way in once a try has scored, a change of the best
+    /// one; else a random draw. None once every value ran, or, with no tries asked for, once the
+    /// entries ran.
+    fn next(&self, tries: &mut Tries, entries: &[Entry]) -> Option<(Source, By)> {
+        if let Some(entry) = entries.get(tries.next) {
+            tries.next += 1;
+            return Some((Source::replay(&entry.choices), By::Corpus));
+        }
+        if let Some(every) = &tries.every {
+            let source = Source::replay(every.get(tries.of_every)?);
+            tries.of_every += 1;
+            return Some((source, By::Every));
+        }
+        if self.tries == 0 {
+            return None;
+        }
+        if tries.targeting.started() && tries.count.tried >= tries.count.limit / 4 {
+            return Some((Source::replay(&tries.targeting.next()), By::Targeted));
+        }
+        Some((Source::random(tries.stream.next()), By::Random))
+    }
+
     /// How many tries the run makes: its tries, corpus entries among them; but in the `pr` profile,
-    /// or with no tries asked for, as a replay asks (decision 53), every entry, then its tries.
-    fn limit(&self, entries: usize) -> u32 {
+    /// or with no tries asked for, as a replay asks (decision 53), every entry, then its tries; and
+    /// with every value of a small domain, every entry, then every value.
+    fn limit(&self, entries: usize, every: Option<&[Choices]>) -> u32 {
         let entries = u32::try_from(entries).unwrap_or(u32::MAX);
-        if self.profile != Profile::Pr && self.tries > 0 {
+        if let Some(every) = every {
+            entries.saturating_add(u32::try_from(every.len()).unwrap_or(u32::MAX))
+        } else if self.profile != Profile::Pr && self.tries > 0 {
             self.tries
         } else {
             entries.saturating_add(self.tries)
@@ -431,7 +504,7 @@ impl Run {
     ) -> String {
         let found = shrunk(found, self.shrink, domain, check);
         let id = self.files.save(found.seed, &found.choices);
-        let shown = redrawn(domain, &found);
+        let shown = redrawn(domain, &found).explained(self.free(domain, check, &found));
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
         }
@@ -449,6 +522,26 @@ impl Run {
         };
         let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
         self.reported(&report, event)
+    }
+
+    /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
+    /// none when shrinking didn't run or found nothing (decision 60).
+    fn free<T, R: CheckResult>(
+        &self,
+        domain: &impl Domain<T>,
+        check: &mut impl FnMut(T) -> R,
+        found: &Found,
+    ) -> Vec<String> {
+        if !found.shrunk {
+            return Vec::new();
+        }
+        let property = Checked {
+            domain,
+            check,
+            bug: Bug::of(&found.failure),
+        };
+        let free = explain::free(property, &found.choices, found.seed, self.redraws);
+        explain::named(&free, domain.draws())
     }
 
     /// The error for a property whose assumptions or domains discarded nearly every try, naming
@@ -488,10 +581,17 @@ impl Run {
         u64::try_from(self.clock.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    /// The pass's event: the tries, corpus entries among them, and how sure it is, from the tries
-    /// drawn at random (decision 61).
-    fn passed(&self, count: &Count, incomplete: Option<Vec<Incomplete>>) -> Event {
-        let random = count.tried.saturating_sub(count.from_corpus);
+    /// The pass's event: the tries, corpus entries among them, each label's best score, and how
+    /// sure it is, from the tries drawn at random, none when every value ran (decision 61).
+    fn passed(&self, tries: &Tries, incomplete: Option<Vec<Incomplete>>) -> Event {
+        let count = &tries.count;
+        let random = match tries.every {
+            Some(_) => 0,
+            None => count
+                .tried
+                .saturating_sub(count.from_corpus)
+                .saturating_sub(tries.targeted),
+        };
         Event::Passed(Box::new(Passed {
             stamp: self.stamp(),
             tries: u64::from(count.tried),
@@ -502,7 +602,7 @@ impl Run {
             budget: None,
             statistics: self.labels.borrow().recorded(),
             sizes: None,
-            targets: None,
+            targets: tries.targeting.scores(),
             duration_ms: self.milliseconds(),
             how_sure: (random > 0).then(|| how_sure(random)),
             model: None,
@@ -557,7 +657,7 @@ impl Run {
             shrunk: found.shrunk,
             flaky: found.flaky,
             pin: shown.pin(usize::MAX),
-            fails_for_any: Some(Vec::new()),
+            fails_for_any: Some(shown.fails_for_any().to_vec()),
             statistics: Some(self.labels.borrow().recorded()),
             duration_ms: Some(self.milliseconds()),
             ..self.failing(&found.failure, shown, rendered)
