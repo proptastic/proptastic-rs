@@ -121,6 +121,24 @@ fn their_wrapper() -> PathBuf {
 }
 
 #[test]
+fn as_cargos_wrapper_proptastic_runs_rustc_as_its_given() {
+    let wrapping = Command::new(env!("CARGO_BIN_EXE_proptastic"))
+        .args([
+            "sh",
+            "-c",
+            "exit 7",
+            "--crate-name",
+            "magic",
+            "--crate-type",
+            "lib",
+        ])
+        .env("PROPTASTIC_FUZZ_WRAPPING", "")
+        .output()
+        .unwrap();
+    assert_eq!(wrapping.status.code(), Some(7), "{wrapping:?}");
+}
+
+#[test]
 fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     let project = project();
     // The builds are kept, the plain one and the one with coverage counters, so a run builds

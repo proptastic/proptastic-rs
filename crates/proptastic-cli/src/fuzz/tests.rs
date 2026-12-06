@@ -49,5 +49,6 @@ fn what_was_searched_is_said_never_a_pass() {
 fn the_covered_packages_or_crates_read_as_a_person_reads_them() {
     assert_eq!(crates("com/example/,org/x/"), "com/example, org/x");
     assert_eq!(crates("bank,teller"), "bank, teller");
+    assert_eq!(crates("bank,,teller/"), "bank, teller");
     assert_eq!(crates(""), "");
 }

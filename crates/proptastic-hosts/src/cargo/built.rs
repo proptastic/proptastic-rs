@@ -252,6 +252,12 @@ mod tests {
             Some(PathBuf::from("/t/debug/deps/libproptastic_probes-2.rlib"))
         );
         assert_eq!(rlib(&output, "proptastic-macros"), None);
+        let said = made(
+            "proptastic_probes",
+            &["/t/debug/deps/libproptastic_probes-3.rlib"],
+        )
+        .replace("compiler-artifact", "compiler-message");
+        assert_eq!(rlib(&said, "proptastic-probes"), None);
         let unmade = made(
             "proptastic_probes",
             &["/t/debug/deps/libproptastic_probes-2.rmeta"],

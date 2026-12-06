@@ -167,19 +167,6 @@ const FEE: &str = "bank tests::a_fee_is_never_more_than_the_amount";
 const TRANSFER: &str = "bank::transfers a_transfer_keeps_the_total";
 const RECEIPT: &str = "teller::bin/teller tests::a_receipt_shows_the_amount";
 
-/// Takes away what's in proptastic's directory `files` but the build with coverage counters in
-/// it, `fuzz`, which is kept as the plain build is, so each case doesn't build the library again.
-fn clear_but_the_build_with_counters(files: &Path) {
-    for entry in std::fs::read_dir(files).into_iter().flatten().flatten() {
-        if entry.file_name() != "fuzz" {
-            let path = entry.path();
-            std::fs::remove_dir_all(&path)
-                .or_else(|_| std::fs::remove_file(&path))
-                .ok();
-        }
-    }
-}
-
 /// The fixture, held for one case until it's dropped, its files and corpus from a run before
 /// gone, so the next run is its first. The cases share the fixture's target directory, so they
 /// take turns under a lock on a file there, which holds across processes too, as mutastic runs
@@ -188,12 +175,8 @@ fn afresh() -> std::fs::File {
     std::fs::create_dir_all(target()).unwrap();
     let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
     lock.lock().unwrap();
-    clear_but_the_build_with_counters(&target().join("proptastic"));
+    std::fs::remove_dir_all(target().join("proptastic")).ok();
     std::fs::remove_dir_all(target().join("corpus")).ok();
-    // What a coverage-guided search kept beside each package, in `.proptastic/fuzz`.
-    for package in ["bank", "teller"] {
-        std::fs::remove_dir_all(fixture().join(package).join(".proptastic")).ok();
-    }
     lock
 }
 
@@ -404,16 +387,6 @@ fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
     );
     let events = run_events(answered(&at, 0).as_bytes());
     assert_eq!(events[0]["chosen"], serde_json::json!([TRANSFER]));
-    let fuzz = [
-        "fuzz",
-        "--only",
-        TRANSFER,
-        "--for=1s",
-        "--tries=100",
-        "--format=jsonl",
-    ];
-    let fuzzed = json_lines(answered(&proptastic(&fixture(), &fuzz, &[]), 0).as_bytes());
-    assert_eq!(fuzzed[0]["chosen"], serde_json::json!([TRANSFER]));
 }
 
 /// A workspace at a directory of its own, `bank` depending on the library, with a stand-in
@@ -1191,95 +1164,6 @@ fn last_line(said: &str) -> &str {
     said.trim_end().lines().last().unwrap_or_default()
 }
 
-#[test]
-fn fuzz_searches_the_test_binaries_built_with_coverage_counters() {
-    let _held = afresh();
-    answered(&proptastic(&fixture(), &["run"], &[]), 0);
-    // `--tries` ends each property's search, as `PROPTASTIC_BUDGET` would.
-    let fuzz = proptastic(
-        &fixture(),
-        &["fuzz", "--for=2s", "--tries=2000", "--format=concise"],
-        &[],
-    );
-    let said = answered(&fuzz, 0);
-    let searched = regex::Regex::new(
-        r"^searched [0-9.]+s · (?<tries>[0-9.,]+K?) tries · (?<reached>[0-9,]+) of (?<loaded>[0-9,]+) branches in bank, teller · nothing found$",
-    )
-    .unwrap();
-    let last = last_line(&said);
-    let caught = searched.captures(last).unwrap_or_else(|| panic!("{said}"));
-    let count = |name: &str| caught[name].replace(',', "").parse::<u64>().unwrap();
-    assert!(
-        0 < count("reached") && count("reached") < count("loaded"),
-        "{said}"
-    );
-    assert_ne!(&caught["tries"], "0", "{said}");
-    assert!(!said.contains("not coverage-guided"), "{said}");
-    assert!(!said.contains("cargo built no test binary"), "{said}");
-    let stderr = text(&fuzz.stderr);
-    let covered = target().join("proptastic/fuzz").display().to_string();
-    assert!(
-        stderr.starts_with(&format!(
-            "proptastic: building cargo test --no-run --no-fail-fast \
-             --message-format=json-render-diagnostics -p bank -p teller --lib --test transfers \
-             --bin teller --target-dir {covered}\nfuzz: coverage-guided, counting branches in \
-             bank, teller: 1 worker, a test binary built with coverage counters\n"
-        )),
-        "{stderr}"
-    );
-
-    let jsonl = proptastic(
-        &fixture(),
-        &[
-            "fuzz",
-            "--for=1s",
-            "--tries=2000",
-            "--only=a_transfer_keeps_the_total",
-            "--format=jsonl",
-        ],
-        &[],
-    );
-    let lines = json_lines(answered(&jsonl, 0).as_bytes());
-    assert_eq!(lines.last().unwrap()["reason"], "run-finished", "{lines:?}");
-    let report = std::fs::read_to_string(target().join("proptastic/report/report.json")).unwrap();
-    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
-    let fuzzed = &report["fuzz"];
-    assert_eq!(fuzzed["guided"], true, "{fuzzed}");
-    assert_eq!(fuzzed["why"], serde_json::Value::Null, "{fuzzed}");
-    assert_eq!(fuzzed["cover"], "bank,teller", "{fuzzed}");
-    let tries = fuzzed["tries"].as_u64().unwrap();
-    assert!((1..=2000).contains(&tries), "{fuzzed}");
-    assert!(fuzzed["branchesLoaded"].as_u64().unwrap() > 0, "{fuzzed}");
-    assert!(text(&jsonl.stderr).is_empty(), "{}", text(&jsonl.stderr));
-}
-
-#[test]
-fn fuzz_finds_a_counterexample_then_its_saved_one_fails_before_the_search() {
-    let _held = afresh();
-    answered(&proptastic(&fixture(), &["run"], &[]), 0);
-    let broken = [("BANK_BROKEN", "1")];
-    let only = "--only=a_fee_is_never_more_than_the_amount";
-    let found = proptastic(&fixture(), &["fuzz", "--for=1m", only], &broken);
-    let said = answered(&found, 1);
-    let id = regex::Regex::new(r"found (?<id>c[0-9a-f]{8})$").unwrap();
-    let caught = id
-        .captures(last_line(&said))
-        .unwrap_or_else(|| panic!("{said}"));
-    let id = &caught["id"];
-    holds(&said, &format!("  counterexample {id}\n"));
-    holds(
-        &said,
-        &format!(" Next: proptastic example {id} · or propose: "),
-    );
-
-    let before = proptastic(&fixture(), &["fuzz", "--for=1m", only], &broken);
-    answered(&before, 3);
-    holds(
-        &text(&before.stderr),
-        " failed before its search began, on a pinned example or its saved counterexample: ",
-    );
-}
-
 /// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
 /// the file open for writing: a thread forking meanwhile would take the open file with it, and
 /// running the script would fail with "Text file busy".
@@ -1328,8 +1212,8 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// Armed, with `PROPTASTIC_FUZZ` set, it answers as `FAKE_ARMED` says instead: `searched` searches
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
 /// no counters and runs on, `stopped` starts, sends proptastic a Ctrl-C and waits for `STOP`,
-/// `found` finds a counterexample, `before` fails before its search, and `fail` fails with no
-/// answer. Otherwise it says nothing.
+/// `found` finds a counterexample, `before` fails before its search, `fail` fails with no
+/// answer, and `die` sends proptastic a Ctrl-C and fails. Otherwise it says nothing.
 fn fuzzed(name: &str) -> (PathBuf, String) {
     let (dir, path) = stand_in(name, "");
     let binary = dir.join("bin/transfers-0123");
@@ -1359,6 +1243,7 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
          FOUND\\tc0123abcd\\t70\\n' \"$PROPTASTIC_FUZZ\"; exit 101 ;;\n  \
          keeps:before) printf 'ERROR\\tkeeps failed before its search: no\\n'; exit 101 ;;\n  \
          keeps:fail) echo 'thread main panicked' >&2; exit 101 ;;\n  \
+         keeps:die) kill -INT $PPID; exit 101 ;;\n  \
          *) exit 0 ;;\nesac\ncase \"$1:$FAKE_TEST\" in\n  \
          keeps:pass) /bin/cp \"$here/passed.json\" '{keeps}' ;;\n  \
          adds:pass) /bin/cp \"$here/passed.json\" '{adds}' ;;\n  \
@@ -1753,6 +1638,101 @@ fn ctrl_c_sends_the_armed_test_binary_stop_and_says_what_it_searched() {
         ),
         "{said}"
     );
+    assert_eq!(tested(&dir).len(), 1);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ctrl_c_as_the_counters_are_built_stops_the_search() {
+    let (dir, path) = fuzzed("fuzz-armed-building");
+    std::fs::write(dir.join("probes.json"), format!("{PROBES_MADE}\n")).unwrap();
+    for (covered, builds) in [("1", 1), ("link", 2)] {
+        std::fs::remove_file(dir.join("wrapped.txt")).ok();
+        let env = [
+            ("PATH", path.as_str()),
+            ("FAKE_COVERED", covered),
+            ("FAKE_INTERRUPT", "1"),
+        ];
+        let stopped = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+        let said = answered(&stopped, 130);
+        assert!(
+            last_line(&said).ends_with(" 0 tries · stopped with Ctrl-C, nothing found"),
+            "{said}"
+        );
+        assert_eq!(wrapped(&dir).len(), builds, "{covered}");
+        assert!(tested(&dir).is_empty());
+        assert!(!text(&stopped.stderr).contains("not coverage-guided"));
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_build_with_the_rlib_that_fails_or_builds_none_chosen_is_said() {
+    let (dir, path) = fuzzed("fuzz-armed-unbuilt");
+    std::fs::write(dir.join("probes.json"), format!("{PROBES_MADE}\n")).unwrap();
+    let env = [
+        ("PATH", path.as_str()),
+        ("FAKE_COVERED", "link"),
+        ("FAKE_BUILD_EXIT", "101"),
+    ];
+    let failed = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    answered(&failed, 3);
+    assert_eq!(
+        first_fuzz_line(&failed.stderr).as_deref(),
+        Some(
+            "fuzz: rounds of the test binaries, not coverage-guided: the build with coverage \
+             counters failed: error[E0425]: cannot find value"
+        ),
+        "{}",
+        text(&failed.stderr)
+    );
+    assert_eq!(wrapped(&dir).len(), 2);
+    std::fs::write(dir.join("built.json"), "").unwrap();
+    let env = [("PATH", path.as_str()), ("FAKE_COVERED", "1")];
+    let unbuilt = proptastic(&dir, &["fuzz"], &env);
+    answered(&unbuilt, 2);
+    holds(
+        &text(&unbuilt.stderr),
+        "proptastic: cargo built no test binary for any of the properties chosen: ",
+    );
+    assert!(tested(&dir).is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ctrl_c_as_an_armed_binary_fails_is_a_stop_not_its_failure() {
+    let (dir, path) = fuzzed("fuzz-armed-die");
+    let env = [
+        ("PATH", path.as_str()),
+        ("FAKE_COVERED", "1"),
+        ("FAKE_ARMED", "die"),
+    ];
+    let stopped = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    let said = answered(&stopped, 130);
+    assert!(
+        last_line(&said).ends_with(" 0 tries · stopped with Ctrl-C, nothing found"),
+        "{said}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_streamed_armed_search_says_nothing_else_and_searches_the_one_chosen() {
+    let (dir, path) = fuzzed("fuzz-armed-jsonl");
+    let env = [
+        ("PATH", path.as_str()),
+        ("FAKE_COVERED", "1"),
+        ("FAKE_ARMED", "searched"),
+    ];
+    let args = ["fuzz", "--only=keeps", "--for=1s", "--format=jsonl"];
+    let streamed = proptastic(&dir, &args, &env);
+    let lines = json_lines(answered(&streamed, 0).as_bytes());
+    assert_eq!(
+        lines[0]["chosen"],
+        serde_json::json!(["bank::transfers keeps"])
+    );
+    assert_eq!(lines.last().unwrap()["reason"], "run-finished", "{lines:?}");
+    assert_eq!(text(&streamed.stderr), "");
     assert_eq!(tested(&dir).len(), 1);
     std::fs::remove_dir_all(dir).ok();
 }

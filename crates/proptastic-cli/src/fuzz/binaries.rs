@@ -209,9 +209,11 @@ fn one_round(
             _ if tastic_terminal::stopping() => return Ok(true),
             Heard::Passed => index += 1,
             Heard::Silent if overran => {
-                searched
-                    .notes
-                    .push(overran_note(target, round.share, asked));
+                searched.notes.push(overran_note(
+                    target,
+                    round.share,
+                    &super::dir_word(asked.words),
+                ));
                 targets.remove(index);
             }
             Heard::Silent if !ran.passed() => {
@@ -306,8 +308,9 @@ pub(super) fn shown(invocation: &Invocation, here: &Path) -> String {
     }
 }
 
-/// `target` ran past its share of a round, and was stopped.
-pub(super) fn overran_note(target: &Target<'_>, share: Duration, asked: &Asked<'_>) -> String {
+/// `target` ran past its share of a round, and was stopped; `dir` is the directory as typed, after
+/// a command.
+pub(super) fn overran_note(target: &Target<'_>, share: Duration, dir: &str) -> String {
     let past = OVERRUN.max(share);
     format!(
         "{} ran {} past its share of a round, {}, so fuzz stopped it and searched it no more: a \
@@ -316,7 +319,7 @@ pub(super) fn overran_note(target: &Target<'_>, share: Duration, asked: &Asked<'
         super::live::elapsed(past),
         super::live::elapsed(share),
         proptastic_hosts::quoted(&target.property.id),
-        super::dir_word(asked.words)
+        dir
     )
 }
 
