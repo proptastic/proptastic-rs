@@ -1,11 +1,12 @@
-# Releasing proptastic's command line
+# Releasing proptastic-rs
 
 A release is a version tag, `v<version>`, matching the version in `Cargo.toml`. The release
 workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds `proptastic` for
 each system from it, installs each archive with the installers as a person would, and publishes
 the GitHub release with the archives and `SHA256SUMS`. That release is what
 `curl -fsSL https://proptastic.io/install.sh | sh` and `irm https://proptastic.io/install.ps1 | iex`
-install. Nothing goes to crates.io.
+install. Then, once its reviewer approves, it publishes the library's four crates to crates.io
+([below](#cratesio)).
 
 | System | Archive |
 |---|---|
@@ -19,7 +20,8 @@ install. Nothing goes to crates.io.
 ## Each release
 
 1. **The release commit,** `chore(release): version X.Y.Z`, in a pull request: the version in
-   `Cargo.toml` (and `Cargo.lock`, `just lock`), and the changelog's section for it,
+   `Cargo.toml`, both the workspace's and the `=X.Y.Z` the library's crates pin each other at in
+   `[workspace.dependencies]` (and `Cargo.lock`, `just lock`), and the changelog's section for it,
    `scripts/changelog.sh release X.Y.Z` ([changes/README.md](changes/README.md)). The first
    release creates `CHANGELOG.md`, with a `## Unreleased` section above its own.
 2. **The tag,** once the pull request is merged and `main` is green. Tags are the owner's alone
@@ -29,9 +31,12 @@ install. Nothing goes to crates.io.
    ```
 3. **The workflow** checks the tag is `Cargo.toml`'s version and that `CHANGELOG.md` has its
    section, builds, sums and attests the archives, installs them on Linux, macOS and Windows, and
-   publishes the release as the latest. A failure before the last job publishes nothing.
-4. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
-   `proptastic --version` says `proptastic X.Y.Z`.
+   publishes the release as the latest. A failure before the release job publishes nothing.
+4. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
+   page (Review deployments), and it publishes the four crates to crates.io.
+5. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
+   `proptastic --version` says `proptastic X.Y.Z`; `cargo add proptastic@X.Y.Z --dev` adds the
+   library, and docs.rs builds its docs.
 
 ## Before a tag
 
@@ -50,3 +55,29 @@ settings named the same way (`PROPTASTIC_NATIVE_VERSION`, `PROPTASTIC_HOME`, `PR
 proptastic.io redirects there. The copies are pinned with the CLI's docs, by commit:
 `scripts/pin-cli.sh` in the proptastic repository fetches them, and its docs tests fail when a copy
 isn't the file the pin names. So after a change to an installer here, move that pin.
+
+## crates.io
+
+The library is four crates, at the workspace's version, each pinning the others exactly:
+`proptastic-files`, `proptastic-probes` and `proptastic-macros`, which `proptastic` depends on,
+then `proptastic`, the one users add. `.github/crates-publish.sh` publishes them in that order,
+skipping any whose version crates.io has already, so a re-run after a failure publishes only the
+rest. The command line's crates stay `publish = false`: `proptastic-cli` and `cargo-proptastic`
+are reserved on crates.io, and the command ships as archives.
+
+**Trusted publishing.** No crates.io token is stored anywhere. The crates job, in the `release`
+environment, exchanges the run's OIDC token for a crates.io token with
+`rust-lang/crates-io-auth-action`; it lasts 30 minutes and is revoked when the job ends. Each crate
+trusts this repository's `release.yml` in the `release` environment, set on crates.io (the crate's
+Settings, Trusted Publishing). A new crate can't be trusted before it exists, so it's published
+once by its owner first, by hand, as the four 0.0.1 placeholders were.
+
+**What can start it.** Only a pushed `v*` tag, which only the owner can push (the "release tags"
+ruleset), then the `release` environment's required reviewer's approval; the job refuses if the
+environment has no reviewer. A run by hand, or a pull request's run, skips the job.
+
+**Before a tag,** every pull request checks what the release would publish: CI's Linux job packages
+the four crates and builds each from its package alone (`cargo publish --dry-run`), and its
+"Library's API and docs" job builds their docs as docs.rs does and checks their API with
+cargo-semver-checks against each crate's newest release at 1.0 or later, which starts with 1.1.0.
+A break needs a major version. `just crates` runs the three.
