@@ -44,9 +44,51 @@ fn outer_build_only(name: &str) -> bool {
         || name.starts_with("PROPTASTIC_")
 }
 
+/// cargo's home, where cargo looks first for a subcommand such as `cargo nextest`.
+fn cargo_home() -> PathBuf {
+    std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cargo"))
+}
+
+/// A cargo home without nextest: cargo's own, its registry and the rest, but for its programs.
+/// Made once, in the fixture's target directory.
+fn home_without_nextest() -> &'static Path {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = target().join("cargo-home");
+        std::fs::create_dir_all(&home).unwrap();
+        for entry in std::fs::read_dir(cargo_home()).unwrap() {
+            let entry = entry.unwrap();
+            let link = home.join(entry.file_name());
+            if entry.file_name() != "bin" && !link.exists() {
+                std::os::unix::fs::symlink(entry.path(), link).ok();
+            }
+        }
+        home
+    })
+}
+
+/// The PATH's value with no nextest on it: the cargo running these tests first, when cargo runs
+/// them, as the directory nextest is in can be the only one with cargo.
+fn path_without_nextest() -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let running =
+        std::env::var_os("CARGO").map(|cargo| Path::new(&cargo).parent().unwrap().to_path_buf());
+    let dirs = running
+        .into_iter()
+        .chain(std::env::split_paths(&path))
+        .filter(|dir| !dir.join(NEXTEST).exists());
+    std::env::join_paths(dirs).unwrap().into_string().unwrap()
+}
+
+/// The program `cargo nextest` runs.
+const NEXTEST: &str = "cargo-nextest";
+
 /// `proptastic` with `args`, run in `dir` with `env`, the fixture's target directory, its corpus
 /// there too, not beside its sources, and no network: the fixture's lock names only what the
-/// workspace already has.
+/// workspace already has. nextest isn't installed, as far as it can tell, unless `env` puts it on
+/// the PATH.
 fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
     command.args(args).current_dir(dir);
@@ -56,6 +98,8 @@ fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
         }
     }
     command
+        .env("CARGO_HOME", home_without_nextest())
+        .env("PATH", path_without_nextest())
         .env("CARGO_TARGET_DIR", target())
         .env("PROPTASTIC_CORPUS", target().join("corpus"))
         .env("CARGO_NET_OFFLINE", "true")
@@ -479,4 +523,124 @@ fn the_fixtures_lock_has_the_workspaces_versions() {
         .collect();
     assert!(theirs.len() > 2, "{theirs:?}");
     assert_eq!(strays, Vec::<&(String, String)>::new());
+}
+
+#[test]
+fn nextest_runs_the_properties_where_cargo_nextest_runs() {
+    let (dir, path) = transfers_built("nextest");
+    let nextest = Path::new(&path).join(NEXTEST);
+    std::fs::copy(dir.join("bin/cargo"), &nextest).unwrap();
+    let ran = proptastic(&dir, &["run", "--format=jsonl"], &[("PATH", &path)]);
+    answered(&ran, 2);
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    holds(
+        &ran,
+        "test --no-run --message-format=json-render-diagnostics --workspace\nnextest run \
+         --no-fail-fast --no-tests=warn -p bank --test transfers -E binary_id(bank::transfers) & \
+         test(=keeps)\n",
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The PATH without nextest but for a directory of its own put first, when it's installed. CI
+/// installs it and sets `PROPTASTIC_TEST_NEXTEST=required`, so there its tests never skip.
+fn nextest_path() -> Option<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = std::iter::once(cargo_home().join("bin"))
+        .chain(std::env::split_paths(&path))
+        .map(|dir| dir.join(NEXTEST))
+        .find(|program| program.is_file());
+    let Some(installed) = installed else {
+        let required = std::env::var_os("PROPTASTIC_TEST_NEXTEST");
+        assert!(
+            required.is_none_or(|value| value != "required"),
+            "PROPTASTIC_TEST_NEXTEST=required, and there's no {NEXTEST} in cargo's home or on \
+             the PATH"
+        );
+        return None;
+    };
+    let dir = target().join("nextest");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(installed, dir.join(NEXTEST)).ok();
+    Some(format!("{}:{}", dir.display(), path_without_nextest()))
+}
+
+#[test]
+fn nextest_registers_the_properties_and_runs_those_chosen_by_its_filterset() {
+    let Some(path) = nextest_path() else {
+        return;
+    };
+    let _held = afresh();
+    let nextest = [("PATH", path.as_str())];
+    let first = proptastic(&fixture(), &["run", "--format=concise"], &nextest);
+    let said = answered(&first, 0);
+    holds(&said, " Properties  ✓ 3 passed (3)\n");
+    holds(
+        &said,
+        "Ran  cargo nextest run --no-fail-fast --no-tests=warn --workspace\n",
+    );
+    holds(
+        &said,
+        "registered 3 properties; later runs run only those\n",
+    );
+
+    let every = answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &nextest),
+        0,
+    );
+    holds(&every, " Properties  ✓ 3 passed (3)\n");
+    holds(
+        &every,
+        "Ran  cargo nextest run --no-fail-fast --no-tests=warn -p bank -p teller --lib --test \
+         transfers --bin teller -E 'binary_id(bank) & \
+         test(=tests::a_fee_is_never_more_than_the_amount) | binary_id(bank::transfers) & \
+         test(=a_transfer_keeps_the_total) | binary_id(teller::bin/teller) & \
+         test(=tests::a_receipt_shows_the_amount)'\n",
+    );
+
+    let teller = proptastic(
+        &fixture().join("teller"),
+        &["run", "--format=jsonl"],
+        &nextest,
+    );
+    let events = json_lines(answered(&teller, 0).as_bytes());
+    assert_eq!(events[0]["host"], "nextest");
+    assert_eq!(events[0]["chosen"], serde_json::json!([RECEIPT]));
+    assert_eq!(
+        events[0]["command"],
+        "cargo nextest run --no-fail-fast --no-tests=warn -p teller --bin teller -E \
+         'binary_id(teller::bin/teller) & test(=tests::a_receipt_shows_the_amount)'"
+    );
+    assert_eq!(events[1]["reason"], "property-passed");
+}
+
+#[test]
+fn nextest_exits_1_on_a_failure_and_replays_it() {
+    let Some(path) = nextest_path() else {
+        return;
+    };
+    let _held = afresh();
+    let broken = [("PATH", path.as_str()), ("BANK_BROKEN", "1")];
+    let first = proptastic(&fixture(), &["run", "--format=full"], &broken);
+    let said = answered(&first, 1);
+    holds(&said, " Properties  ✓ 2 passed · ✗ 1 failed (3)\n");
+    holds(
+        &said,
+        &format!(" Next: proptastic run --only='{FEE}' --seed=0x"),
+    );
+
+    let replay = proptastic(
+        &fixture(),
+        &["run", "--replay", "--only", FEE, "--format=jsonl"],
+        &broken,
+    );
+    let events = json_lines(answered(&replay, 1).as_bytes());
+    assert_eq!(events[1]["reason"], "property-failed");
+    assert_eq!(events[1]["tries"], 0);
+    let fixed = proptastic(
+        &fixture(),
+        &["run", "--replay", "--only", FEE],
+        &broken[..1],
+    );
+    holds(&answered(&fixed, 0), "✓ 1 passed (1)");
 }

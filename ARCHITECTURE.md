@@ -10,11 +10,11 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven and cargo; nextest later |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven, cargo and nextest |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps, steps on threads and `proptastic::sync`, following a model, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
 
@@ -119,7 +119,10 @@ test on a first run; for chosen properties, first `cargo test --no-run
 by their binary ids (decision 116), then one call with each property's package and target flag
 (`--lib`, `--test <stem>`, `--bin <name>`…) and `-- --exact` with each test's path. The manifest is
 the workspace's, `target/proptastic`, shared by its members, so each property is the scope's by its
-binary id's package. `process` runs the command with the variables, its output on stderr as it
+binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home's `bin` or on the
+PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
+--no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
+filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited.
 
@@ -241,6 +244,16 @@ rev here.
   `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
   panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
   test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
+- `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
+  `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
+  a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
+  model, a process once a property, Lake's program found in `models/lean` (`PROPTASTIC_MODELS`),
+  and speaks its JSON lines; `model::version` is a Lean model's version when it gives none, its
+  Lake package's or a hash of its sources. `json` is a model's JSON over serde's data model
+  (E15), never `serde_json`'s: whole numbers as their digits, at any size, and a set marked by
+  `json::set` or `Set` compared as one. `following` counts each outcome, and after the tries
+  fails an outcome that never came up, with the seed (decision 77), before a pass says what it
+  followed and its event names the model.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.

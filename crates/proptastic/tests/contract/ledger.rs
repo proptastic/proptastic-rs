@@ -13,7 +13,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "big_integers",
         "the scalars' `bigint` row, behind the `num-bigint` feature",
     ),
-    ("command", "models, RL17 (E15)"),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
     ("decimals", "the value types, PD7 (E24)"),
@@ -27,7 +26,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "excluding",
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
-    ("follows", "models, RL17 (E15)"),
     (
         "from_state",
         "handles (decision 105), planned with the step builder (E12)",
@@ -47,7 +45,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "keep",
         "handles (decision 105), planned with the step builder (E12)",
     ),
-    ("lean", "models, RL17 (E15)"),
     ("offsets", "the value types, PD7 (E24)"),
     ("on", "the value types, PD7 (E24)"),
     (
@@ -57,7 +54,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("places", "the value types, PD7 (E24)"),
     ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
-    ("unreachable", "models, RL17 (E15)"),
     ("uuids", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
@@ -77,7 +73,6 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "Handles",
         "handles (decision 105), planned with the step builder (E12)",
     ),
-    ("Model", "models, RL17 (E15)"),
     (
         "PathProfile",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
@@ -435,6 +430,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "what `thread([…])` and `first([…])` return",
     ),
     (
+        "LeanModel",
+        Some("R9"),
+        "what `lean(…)` takes: a model's name, or a Lake project's path and its executable",
+    ),
+    (
         "Parts",
         Some("E25"),
         "what `Arbitrary::holds` names the held types in",
@@ -533,6 +533,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`alphabets::LOWERCASE`, the named alphabets",
     ),
     (
+        "set",
+        Some("R12"),
+        "`proptastic::json::set`, the set marker for a field, `#[serde(with = …)]`",
+    ),
+    (
         "atomic",
         Some("R13"),
         "`proptastic::sync::atomic`, std's atomics swapped in by `cfg(proptastic)`",
@@ -624,6 +629,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E13",
         "src/threads/tests.rs#the_first_steps_are_taken_before_the_threads_and_shown_above_them",
+    ),
+    (
+        "E15",
+        "src/json/tests.rs#a_marked_set_is_a_set_and_any_other_collection_an_array",
     ),
     (
         "E17",

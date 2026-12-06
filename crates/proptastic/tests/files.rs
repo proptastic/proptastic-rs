@@ -189,6 +189,45 @@ fn stateful_tests_leave_events_the_schema_takes() {
 }
 
 #[test]
+#[cfg(unix)]
+#[ignore = "run by following a model leaves an event the schema takes, in a child process"]
+fn follows() {
+    let hello = r#"{"model":"Parity","outcomes":[{"name":"even","about":"divisible by 2"},{"name":"odd"}],"version":"1.0.0"}"#;
+    let script = format!(
+        "echo '{hello}'; while read -r line; do case $line in \
+         *[02468]]) echo '{{\"outcome\":\"even\",\"answer\":true}}';; \
+         *) echo '{{\"outcome\":\"odd\",\"answer\":false}}';; esac; done"
+    );
+    for_all(Digits)
+        .seed(1)
+        .tries(20)
+        .follows(proptastic::command(["sh", "-c", &script]), |digit| {
+            digit % 2 == 0
+        });
+}
+
+#[test]
+#[cfg(unix)]
+fn following_a_model_leaves_an_event_the_schema_takes() {
+    let dir = scratch("follows");
+    assert!(ran("follows", &[("PROPTASTIC_DIR", dir.to_str().unwrap())]));
+    valid(&validator("events"), &events::file(&dir, &id("follows")));
+    let Some(Event::Passed(passed)) = events::read(&dir, &id("follows")).unwrap() else {
+        panic!("a pass");
+    };
+    let model = passed.model.unwrap();
+    assert_eq!(
+        (model.name.as_str(), model.kind.as_str()),
+        ("Parity", "command")
+    );
+    assert_eq!(model.version.as_deref(), Some("1.0.0"));
+    let outcomes = passed.outcomes.unwrap();
+    assert_eq!(outcomes[0].about.as_deref(), Some("divisible by 2"));
+    assert_eq!(outcomes[0].smallest.as_deref(), Some("0"));
+    assert_eq!(outcomes[0].count + outcomes[1].count, 20);
+}
+
+#[test]
 fn the_files_go_to_the_target_directory_the_binary_is_in() {
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
     let dir = target.join("proptastic");

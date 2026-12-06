@@ -26,6 +26,7 @@ use crate::colour;
 use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
+use crate::following::{Followed, Following};
 use crate::found::Found;
 use crate::health::Health;
 use crate::how_sure::{self, Unit};
@@ -158,6 +159,8 @@ pub(crate) struct Run {
     stateful: bool,
     /// Whether its steps run on threads, whose runs a pass counts as runs on threads.
     threaded: bool,
+    /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
+    pub(crate) following: Option<std::rc::Rc<Following>>,
     /// The command that runs its test alone, without the seed, for the rerun line; none where
     /// it can't be told, or the chain fixes the seed ([`crate::rerun`]).
     rerun: Option<String>,
@@ -201,6 +204,7 @@ impl Run {
             redraws: settings.redraws,
             stateful: false,
             threaded: false,
+            following: None,
             rerun: None,
             colours: settings.colours,
             agent: settings.agent,
@@ -450,10 +454,11 @@ impl Run {
             self.healthy(&mut tries.health)?;
         }
         let incomplete = self.covered(&mut tries, domain, entries, check)?;
+        let followed = self.followed()?;
         self.log("passed", u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
-        let _ = self.files.event(&self.passed(&tries, incomplete));
+        let _ = self.files.event(&self.passed(&tries, incomplete, followed));
         Ok(random(&tries))
     }
 
@@ -703,8 +708,17 @@ impl Run {
     }
 
     /// The pass's event: the tries, corpus entries among them, each label's best score, and how
-    /// sure it is, from the tries drawn at random, none when every value ran (decision 61).
-    fn passed(&self, tries: &Tries, incomplete: Option<Vec<Incomplete>>) -> Event {
+    /// sure it is, from the tries drawn at random, none when every value ran (decision 61); and
+    /// the model it followed, if any, with how often each of its outcomes came up.
+    fn passed(
+        &self,
+        tries: &Tries,
+        incomplete: Option<Vec<Incomplete>>,
+        followed: Option<Followed>,
+    ) -> Event {
+        let (model, outcomes) = followed
+            .map(|followed| (followed.model, followed.outcomes))
+            .unzip();
         let count = &tries.count;
         let random = random(tries);
         Event::Passed(Box::new(Passed {
@@ -720,8 +734,8 @@ impl Run {
             targets: tries.targeting.scores(),
             duration_ms: self.milliseconds(),
             how_sure: (random > 0).then(|| how_sure(random, self.unit())),
-            model: None,
-            outcomes: None,
+            model,
+            outcomes,
             incomplete,
         }))
     }

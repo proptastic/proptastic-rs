@@ -71,13 +71,16 @@ pub mod domains;
 mod exhaustive;
 mod explain;
 mod files;
+mod following;
 mod form;
 mod found;
 mod health;
 mod how_sure;
 mod identity;
 pub mod internet;
+pub mod json;
 mod log;
+mod model;
 mod mutations;
 mod place;
 mod property;
@@ -113,6 +116,8 @@ pub use domains::{
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;
+pub use json::Set;
+pub use model::{LeanModel, Model, command, lean};
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
 /// Derives [`Arbitrary`](trait@Arbitrary) for a struct or an enum, and a field token for each of a

@@ -4,8 +4,9 @@
 //! a reviewer reads. The cases in `report/counted.rs` do the same for what `classify`, `require`
 //! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass, and those
 //! in `report/explored.rs` for what `.exhaustively()` and the explain phase say (decisions 47 and
-//! 60), and those in `report/threads.rs` for what steps on threads say (decisions 39, 40 and 109). The proptastic directory, a fresh one in the system's temporary directory,
-//! reads `$DIR` there.
+//! 60), and those in `report/threads.rs` for what steps on threads say (decisions 39, 40 and 109), and those in
+//! `report/follows.rs` for what following a model says (decisions 33, 37 and 77). The proptastic
+//! directory, a fresh one in the system's temporary directory, reads `$DIR` there.
 //!
 //! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
 //! print.
@@ -21,6 +22,10 @@ mod counted;
 
 #[path = "report/explored.rs"]
 mod explored;
+
+#[cfg(unix)]
+#[path = "report/follows.rs"]
+mod follows;
 
 #[path = "report/rerun.rs"]
 mod rerun;
@@ -482,6 +487,40 @@ fn answers_no_order_gives_say_what_the_threads_saw_and_the_orders_tried() {
     golden("threads::race", &[]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failure_to_follow_a_model_leads_with_the_verdict_then_what_each_said() {
+    golden("follows::does_not_follow", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pass_names_the_model_its_version_its_outcomes_and_how_sure() {
+    printed_golden("follows::followed", "followed", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pass_says_why_an_outcome_was_left_out() {
+    printed_golden(
+        "follows::followed_with_one_unreachable",
+        "followed_with_one_unreachable",
+        &[],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outcome_that_never_came_up_fails_with_the_seed() {
+    golden("follows::never_came_up", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreachable_outcome_that_came_up_fails_with_the_seed() {
+    golden("follows::unreachable_came_up", &[]);
+}
+
 #[test]
 fn a_failure_ends_with_the_line_that_runs_its_test_again() {
     let dir = scratch("rerun");
@@ -629,4 +668,13 @@ fn strip(text: &str) -> String {
         rest = after.split_once('m').unwrap().1;
     }
     out + rest
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outcome_that_never_came_up_ends_with_its_rerun_line() {
+    golden(
+        "follows::never_came_up_seeded_by_the_setting",
+        &[("PROPTASTIC_SEED", "0x5eed")],
+    );
 }

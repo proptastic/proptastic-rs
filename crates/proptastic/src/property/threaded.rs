@@ -30,6 +30,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
             exhaustively: self.exhaustively,
             stateful: true,
             threaded: true,
+            unreachable: self.unreachable,
             at: self.at,
         }
     }
@@ -99,6 +100,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
             exhaustively: self.exhaustively,
             stateful: self.stateful,
             threaded: self.threaded,
+            unreachable: std::mem::take(&mut self.unreachable),
             at: self.at,
         }
     }

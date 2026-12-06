@@ -212,6 +212,12 @@ ignores:
     code: '.map_err(|error| needs(&error))?;'
     reason: 'Differs only when regex-syntax''s translator refuses a class its parser read. That can''t happen because the class''s Unicode properties and the flags around it are refused first, and its other refusal, a class that can match invalid UTF-8, needs the (?-u) flag.'
     kind: unreachable
+  - id: ma31ca12b
+    at: 'model::Running::over, line 225'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let (to, from) = piped.ok_or("proptastic: the model''s input and output weren''t piped")?;'
+    reason: 'Differs only when a started model has no piped input or output. That can''t happen: spawned() always pipes both, so std gives Child::stdin and Child::stdout.'
+    kind: unreachable
   - id: m3f6291d7
     at: 'source::Source::edge, line 301'
     change: '`<` becomes `<=`'
