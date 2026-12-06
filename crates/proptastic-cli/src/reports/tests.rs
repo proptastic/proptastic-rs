@@ -60,6 +60,13 @@ fn a_file_is_shown_from_where_the_cli_runs() {
         shown(Path::new("/elsewhere/r.json"), &here),
         "/elsewhere/r.json"
     );
+    let elsewhere = std::fs::canonicalize(&here).unwrap();
+    let inside = elsewhere.join("x");
+    assert_eq!(
+        shown(&elsewhere, &inside),
+        elsewhere.display().to_string(),
+        "a file that's there ends in no separator"
+    );
 }
 
 /// The JSON report the CLI wrote on proptastic's `sample-maven`, the files crate's golden one.

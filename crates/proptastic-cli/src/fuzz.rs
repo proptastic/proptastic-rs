@@ -358,6 +358,7 @@ fn report(
     let mut report = Report {
         ran: searched.ran.clone(),
         project: asked.project.dir.display().to_string(),
+        edition: asked.project.edition(),
         host: host.name().to_lowercase(),
         chosen: plan.chosen.iter().map(|(_, p)| p.id.clone()).collect(),
         duration_ms: u64::try_from(searched.elapsed.as_millis()).unwrap_or(u64::MAX),

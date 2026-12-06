@@ -150,7 +150,12 @@ fn listing(packages: Listed<'_>) -> String {
                 .iter()
                 .map(|name| serde_json::json!({ "name": name }))
                 .collect();
-            serde_json::json!({ "name": name, "dependencies": dependencies })
+            let manifest = format!("/w/{name}/Cargo.toml");
+            serde_json::json!({
+                "name": name,
+                "manifest_path": manifest,
+                "dependencies": dependencies,
+            })
         })
         .collect();
     serde_json::json!({
@@ -190,12 +195,44 @@ fn the_whole_graph_is_read_only_when_the_members_cant_settle_it() {
             Workspace {
                 root: PathBuf::from("/w"),
                 target: PathBuf::from("/w/out"),
-                proptastic
+                proptastic,
+                packages: members
+                    .iter()
+                    .map(|(name, _)| Package {
+                        name: name.to_string(),
+                        dir: PathBuf::from(format!("/w/{name}")),
+                    })
+                    .collect(),
             },
             "{members:?}"
         );
         std::fs::remove_dir_all(dir).ok();
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_member_cargo_doesnt_name_or_place_isnt_one() {
+    let members = serde_json::json!({
+        "workspace_root": "/w",
+        "target_directory": "/w/target",
+        "packages": [
+            { "name": "bank", "manifest_path": "/w/bank/Cargo.toml", "dependencies": [] },
+            { "manifest_path": "/w/nameless/Cargo.toml", "dependencies": [] },
+            { "name": "placeless", "dependencies": [] },
+            { "name": "rootless", "manifest_path": "/", "dependencies": [] },
+        ],
+    });
+    let (dir, path) = stand_in(&members.to_string(), "{}");
+    let found = workspace(&dir, Some(&path)).unwrap();
+    assert_eq!(
+        found.packages,
+        [Package {
+            name: "bank".to_string(),
+            dir: PathBuf::from("/w/bank"),
+        }]
+    );
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[cfg(unix)]

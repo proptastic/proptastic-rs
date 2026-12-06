@@ -25,7 +25,7 @@ pub fn started(report: &Report) -> Value {
     json!({
         "schema": "proptastic.events/v1",
         "reason": "run-started",
-        "edition": "java",
+        "edition": report.edition,
         "project": report.project,
         "host": report.host,
         "command": report.ran,
@@ -40,7 +40,7 @@ pub fn finished(report: &Report, exit: u8) -> Value {
     json!({
         "schema": "proptastic.events/v1",
         "reason": "run-finished",
-        "edition": "java",
+        "edition": report.edition,
         "passed": report.passed.len(),
         "failed": report.failed.len(),
         "missing": missing,
