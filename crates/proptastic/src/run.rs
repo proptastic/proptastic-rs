@@ -428,6 +428,8 @@ impl Run {
             how_sure: (random > 0).then(|| how_sure(random)),
             model: None,
             outcomes: None,
+            // `require` and its labels come with RL10.
+            incomplete: None,
         }))
     }
 
