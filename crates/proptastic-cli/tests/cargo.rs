@@ -905,5 +905,14 @@ fn what_a_rust_projects_files_cant_tell_is_said() {
     );
     answered(&corpus, 2);
     holds(&text(&corpus.stderr), "proptastic: couldn't read ");
+    std::fs::remove_file(dir.join("target/proptastic/events")).unwrap();
+    let gone = [("PATH", path.as_str()), ("FAKE_GONE", "1")];
+    let unrun = proptastic(&dir, &["explain", "bank::transfers keeps"], &gone);
+    answered(&unrun, 2);
+    holds(
+        &text(&unrun.stderr),
+        "proptastic: couldn't run cargo test --no-fail-fast -p bank --test transfers -- --exact \
+         keeps: ",
+    );
     std::fs::remove_dir_all(dir).ok();
 }
