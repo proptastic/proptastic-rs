@@ -145,7 +145,9 @@ fn seed_of(said: &str) -> Result<u64, String> {
         .then(|| {
             said.parse::<u64>()
                 .ok()
-                .or_else(|| said.parse::<i64>().ok().map(i64::cast_unsigned))
+                // A negative seed is its two's complement, bit for bit (`cast_unsigned`
+                // is 1.87's, past the library's 1.85).
+                .or_else(|| said.parse::<i64>().ok().map(|seed| seed as u64))
         })
         .flatten()
         .ok_or_else(|| format!("`seed={said}` isn't a seed, a 64-bit number"))

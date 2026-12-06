@@ -14,10 +14,16 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`. Pure parsing, no processes | Now: the readers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: its place; the code from RL1 on |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: its place; `#[derive(Arbitrary)]` and `#[step_builder]` later |
 
-The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; nothing reaches up.
+The order holds: `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
+`proptastic-macros` and `files`; nothing reaches up, and no CLI crate uses the library's, as the
+CLI reads what the library writes, never its code.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
-and places each crate as it lands. The name `proptastic` belongs to the Rust library, which users
+and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
+the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
+which `just msrv` and CI's MSRV job build on, and are tested on macOS and Windows as well as Linux. The name `proptastic` belongs to the Rust library, which users
 add with `cargo add proptastic --dev`, so the binary's crate is `proptastic-cli`.
 
 ## What comes from mutastic-rs
