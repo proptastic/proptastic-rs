@@ -1,0 +1,7 @@
+# A Cargo workspace laid out as the binary ids once misled the library (the contract's decision
+# 125), for `tests/cargo.rs`: `dates`, whose one integration test is at a path of its own, as
+# `time`'s is, and `hexdump`, a library and a binary of one name whose binary declares its tests'
+# module, as `hexyl`'s does. It builds in the same target directory as `cargo-bank`.
+[workspace]
+members = ["dates", "hexdump"]
+resolver = "3"

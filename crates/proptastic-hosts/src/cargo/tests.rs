@@ -201,6 +201,7 @@ fn the_whole_graph_is_read_only_when_the_members_cant_settle_it() {
                     .map(|(name, _)| Package {
                         name: name.to_string(),
                         dir: PathBuf::from(format!("/w/{name}")),
+                        targets: Vec::new(),
                     })
                     .collect(),
             },
@@ -217,7 +218,17 @@ fn a_member_cargo_doesnt_name_or_place_isnt_one() {
         "workspace_root": "/w",
         "target_directory": "/w/target",
         "packages": [
-            { "name": "bank", "manifest_path": "/w/bank/Cargo.toml", "dependencies": [] },
+            {
+                "name": "bank",
+                "manifest_path": "/w/bank/Cargo.toml",
+                "dependencies": [],
+                "targets": [
+                    { "kind": ["test"], "name": "tests", "src_path": "/w/bank/tests/it/main.rs" },
+                    { "kind": [], "name": "kindless", "src_path": "/w/bank/src/k.rs" },
+                    { "kind": ["bin"], "src_path": "/w/bank/src/main.rs" },
+                    { "kind": ["bin"], "name": "rootless" },
+                ],
+            },
             { "manifest_path": "/w/nameless/Cargo.toml", "dependencies": [] },
             { "name": "placeless", "dependencies": [] },
             { "name": "rootless", "manifest_path": "/", "dependencies": [] },
@@ -230,6 +241,11 @@ fn a_member_cargo_doesnt_name_or_place_isnt_one() {
         [Package {
             name: "bank".to_string(),
             dir: PathBuf::from("/w/bank"),
+            targets: vec![Target {
+                kind: "test".to_string(),
+                name: "tests".to_string(),
+                root: PathBuf::from("/w/bank/tests/it/main.rs"),
+            }],
         }]
     );
     std::fs::remove_dir_all(dir).ok();

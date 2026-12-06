@@ -51,7 +51,7 @@ fn artifact(line: &str, packages: &[Package]) -> Option<Binary> {
 
 /// The binary id of `package`'s target `name`, of cargo's `kind`: the package's alone for its
 /// library, of whatever crate type.
-fn binary_id(package: &str, kind: &str, name: &str) -> String {
+pub fn binary_id(package: &str, kind: &str, name: &str) -> String {
     match kind {
         "test" => format!("{package}::{name}"),
         "bin" | "example" | "bench" => format!("{package}::{kind}/{name}"),
@@ -84,6 +84,7 @@ mod tests {
             .map(|name| Package {
                 name: name.to_string(),
                 dir: PathBuf::from(format!("/w/{name}")),
+                targets: Vec::new(),
             })
             .to_vec()
     }
