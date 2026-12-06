@@ -353,3 +353,109 @@ fn what_s_allowed_did_and_differs_is_said_nearest_first() {
     assert!(detail(&[one.clone(), near.clone()], &[], &two).ends_with("differs j 0 → 1"));
     assert!(detail(&[near, one], &[], &two).ends_with("differs j 0 → 1"));
 }
+
+#[test]
+fn a_spec_is_followed_by_named_steps_under_settings_that_hold() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |_| true,
+        )
+    };
+    let values = crate::steps_of(|| 0_u32, 0..=1_u8, |count, step| *count += u32::from(step));
+    let refused = crate::for_all(values).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        refused.unwrap_err(),
+        "proptastic: a spec's actions are steps by name: follow it with steps(…) and .step(…), \
+         not steps_of(…)"
+    );
+    let named = || crate::steps(|| 0_u32).step("increment", (), |count, ()| *count += 1);
+    let unsettled = crate::for_all(named()).spec_followed(Err("refused".into()), &counted());
+    assert_eq!(unsettled.unwrap_err(), "refused");
+    let missing = spec(
+        "Missing",
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let unread = crate::for_all(named()).spec_followed(Ok(settings()), &missing);
+    assert!(unread.unwrap_err().contains("Missing.dot"));
+    let none = crate::steps(|| 0_u32);
+    let empty = crate::for_all(none).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        empty.unwrap_err(),
+        "proptastic: steps(…) needs at least one .step(…) to take"
+    );
+}
+
+#[test]
+fn half_the_steps_leaving_the_model_isn_t_most() {
+    let unreachable = vec![("Reset".to_string(), "nothing resets it".to_string())];
+    let spec = spec(
+        ("Counter", fixture("Counter.dot")),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |count| *count <= 1,
+    );
+    let following = spec.following(&settings(), unreachable).unwrap();
+    following.start(&0).unwrap();
+    following.step(&1, &taken(&["increment"])).unwrap();
+    following.step(&2, &taken(&["increment"])).unwrap();
+    assert!(
+        following
+            .claim(0, false, &Pointed::new())
+            .ends_with("left the model 50%")
+    );
+    let step = Step::of(&[named_said("reserve", &"A".to_string())]);
+    assert_eq!(step.tla(&["B".to_string()]), "<<\"Reserve\", \"A\">>");
+}
+
+#[test]
+fn a_state_two_of_the_spec_s_reach_is_allowed_once() {
+    let work = crate::tla::tlc::Work::new().unwrap();
+    let node = |id: &str, j: u8, last: &str, filled: bool| {
+        let style = if filled { ",style = filled" } else { "" };
+        format!("{id} [label=\"/\\\\ i = 0\\n/\\\\ j = {j}\\n/\\\\ last = {last}\"{style}]")
+    };
+    let graph = [
+        node("1", 0, "<<\\\"Init\\\">>", true),
+        node("2", 1, "<<\\\"Init\\\">>", true),
+        node("3", 2, "<<\\\"Go\\\">>", false),
+        "1 -> 3 [label=\"Next\"];".to_string(),
+        "2 -> 3 [label=\"Next\"];".to_string(),
+    ]
+    .join("\n");
+    work.write("Two.dot", &graph).unwrap();
+    let two = spec(
+        ("Two", work.path.join("Two.dot")),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let following = two.following(&settings(), Vec::new()).unwrap();
+    following.start(&0).unwrap();
+    let (message, _, _) = left(following.step(&5, &taken(&["go"])));
+    assert!(
+        message.ends_with("  allowed i = 0\n  did     i = 5\n  differs i 0 → 5"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_run_that_leaves_the_spec_fails_the_property() {
+    let counted = spec(
+        ("Counter", fixture("Counter.dot")),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let stuck = crate::steps(|| 0_u32)
+        .step("increment", (), |_, ()| {})
+        .step("reset", (), |count, ()| *count = 0);
+    let failed = crate::for_all(stuck)
+        .id("a_stuck_counter")
+        .seed(0x5eed)
+        .spec_followed(Ok(settings()), &counted);
+    let failure = failed.unwrap_err();
+    assert!(
+        failure.contains("does not follow spec Counter sha256:989bea44 (TLA+)"),
+        "{failure}"
+    );
+}

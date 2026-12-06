@@ -269,11 +269,107 @@ fn lake_builds_the_lean_models_and_a_failure_says_what_it_printed() {
 
 #[test]
 fn lake_is_looked_for_on_the_path_then_where_elan_puts_it() {
-    let lake = Lake::from_env();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let on_path = std::env::split_paths(&path)
-        .filter(|place| !place.as_os_str().is_empty())
-        .count();
-    assert!(lake.places.len() >= on_path, "{:?}", lake.places);
-    assert!(lake.places.len() <= on_path + 1, "{:?}", lake.places);
+    let path = std::env::join_paths(["/a", "", "/b"]).unwrap();
+    let home = Some(OsString::from("/home/me"));
+    let elan = Lake::of(&path, Some("/elan".into()), home.clone());
+    let places = |lake: Lake| lake.places;
+    assert_eq!(
+        places(elan),
+        [
+            Path::new("/a"),
+            Path::new("/b"),
+            &Path::new("/elan").join("bin")
+        ]
+    );
+    let homed = Lake::of(&path, Some(OsString::new()), home);
+    assert_eq!(
+        places(homed)[2],
+        Path::new("/home/me").join(".elan").join("bin")
+    );
+    assert_eq!(
+        places(Lake::of(OsStr::new(""), None, None)),
+        Vec::<PathBuf>::new()
+    );
+    let here = Lake::from_env();
+    assert!(!here.places.is_empty());
+}
+
+/// A `java` of its own, a script that runs `body` with the arguments TLC is given.
+#[cfg(unix)]
+fn java(body: &str) -> (Work, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = Work::new().unwrap();
+    let java = bin.path.join("java");
+    std::fs::write(&java, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (bin, java)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_tlc_did_decides_whether_there_s_a_graph() {
+    let models = copied(&["Counter"]);
+    let with = |java: PathBuf| Place {
+        java,
+        ..place(&models.path, Some("tla2tools.jar".into()))
+    };
+    let work = Work::new().unwrap();
+    // TLC said it passed, but dumped no graph.
+    let (_bin, quiet) = java("echo checked");
+    let refused = dumped(&with(quiet), "Counter", &work.path.join("a")).unwrap_err();
+    assert_eq!(
+        refused,
+        "proptastic: TLC couldn't check Counter.tla (exit 0), so its graph wasn't dumped:\nchecked"
+    );
+    // TLC stopped at the most states a graph is dumped with.
+    let (_bin, stopped) = java("echo 'Error: Invariant FollowedStates is violated.'; exit 12");
+    assert_eq!(
+        dumped(&with(stopped), "Counter", &work.path.join("b")),
+        Ok(None)
+    );
+    // TLC failed: building says so.
+    let (_bin, failed) = java("echo broken; exit 1");
+    let refused = built(&with(failed), &no_lake()).unwrap_err();
+    assert!(
+        refused.contains("(exit 1), so its graph wasn't dumped:\nbroken"),
+        "{refused}"
+    );
+    let missing = with(PathBuf::from("/nowhere/java"));
+    let refused = built(&missing, &no_lake()).unwrap_err();
+    assert!(
+        refused.starts_with("couldn't start /nowhere/java: "),
+        "{refused}"
+    );
+    assert!(checked(&missing).is_err());
+    // A work directory that can't be made.
+    let (_bin, quiet) = java("echo checked");
+    std::fs::write(work.path.join("file"), "").unwrap();
+    let refused = dumped(&with(quiet), "Counter", &work.path.join("file")).unwrap_err();
+    assert!(
+        refused.starts_with("proptastic: couldn't write "),
+        "{refused}"
+    );
+    // A spec with no config can't be dumped.
+    std::fs::remove_file(models.path.join("tla/Counter.cfg")).unwrap();
+    let (_bin, quiet) = java("echo checked");
+    let refused = dumped(&with(quiet), "Counter", &work.path.join("c")).unwrap_err();
+    assert!(refused.contains("Counter.cfg: "), "{refused}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lake_that_fails_or_can_t_run_fails_the_build() {
+    let (bin, _) = java("exit 0");
+    let lake = bin.path.join("lake");
+    std::fs::write(&lake, "not a program").unwrap();
+    let lakes = Lake {
+        places: vec![bin.path.clone()],
+    };
+    let project = Work::new().unwrap();
+    project.write("lakefile.toml", "").unwrap();
+    assert!(lakes.built(&project.path).is_err());
+    let models = copied(&[]);
+    std::fs::create_dir_all(models.path.join("lean")).unwrap();
+    std::fs::write(models.path.join("lean/lakefile.toml"), "").unwrap();
+    assert!(built(&place(&models.path, None), &lakes).is_err());
 }

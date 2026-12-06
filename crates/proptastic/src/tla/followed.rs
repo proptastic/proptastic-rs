@@ -232,9 +232,8 @@ fn definition<'a>(tokens: &'a [Token], name: &str) -> Result<&'a [Token], String
 /// Whether `token` starts the next definition, or the module's end: first on its line, at its
 /// start, a name, `====` or `----`.
 fn starts_definition(token: &Token) -> bool {
-    token.first
-        && token.column == 0
-        && (token.text.starts_with('=') || token.text.starts_with('-') || token.identifier())
+    let rule = matches!(token.text.chars().next(), Some('=' | '-'));
+    token.first && token.column == 0 && (rule || token.identifier())
 }
 
 #[cfg(test)]

@@ -130,7 +130,7 @@ impl Graph {
 fn edge(line: &str) -> Option<Edge> {
     let (from, rest) = line.split_once(" -> ")?;
     let (to, rest) = rest.split_once(" [label=\"")?;
-    let label = rest.split('"').next()?;
+    let label = rest.split('"').next().unwrap_or_default();
     let words =
         |text: &str| !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
     (id(from) && id(to) && words(label)).then(|| Edge {

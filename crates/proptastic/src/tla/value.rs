@@ -214,7 +214,6 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn value(&mut self) -> Result<Value, String> {
-        self.space();
         if self.take("<<") {
             return self.items(">>").map(Value::Seq);
         }

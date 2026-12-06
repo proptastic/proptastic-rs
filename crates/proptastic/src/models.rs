@@ -17,6 +17,7 @@
 //! `JAVA_HOME`, else the `PATH` (the `tlc` binding, E18); Lake is found on the `PATH`, in
 //! `$ELAN_HOME/bin` or in `~/.elan/bin`. `PROPTASTIC_MODELS` moves the models' directory.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -283,17 +284,22 @@ pub(crate) struct Lake {
 impl Lake {
     /// The places this process's `PATH`, `ELAN_HOME` and home say.
     fn from_env() -> Self {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let elan = std::env::var_os("ELAN_HOME").filter(|elan| !elan.is_empty());
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-        let mut places: Vec<PathBuf> = std::env::split_paths(&path)
+        Self::of(
+            &std::env::var_os("PATH").unwrap_or_default(),
+            std::env::var_os("ELAN_HOME"),
+            home,
+        )
+    }
+
+    /// The places to look: each on `path`, then `elan`'s `bin`, else `home`'s `.elan/bin`.
+    fn of(path: &OsStr, elan: Option<OsString>, home: Option<OsString>) -> Self {
+        let mut places: Vec<PathBuf> = std::env::split_paths(path)
             .filter(|place| !place.as_os_str().is_empty())
             .collect();
-        match (elan, home) {
-            (Some(elan), _) => places.push(PathBuf::from(elan).join("bin")),
-            (None, Some(home)) => places.push(PathBuf::from(home).join(".elan").join("bin")),
-            (None, None) => {}
-        }
+        let elan = elan.filter(|elan| !elan.is_empty()).map(PathBuf::from);
+        let elan = elan.or_else(|| home.map(|home| PathBuf::from(home).join(".elan")));
+        places.extend(elan.map(|elan| elan.join("bin")));
         Self { places }
     }
 

@@ -42,14 +42,12 @@ pub(crate) fn uncommented(source: &str) -> String {
             ),
             _ => None,
         };
-        match end {
-            Some(end) => {
-                let blanked = out[at..end].iter_mut().filter(|c| **c != '\n');
-                blanked.for_each(|c| *c = ' ');
-                at = end;
-            }
-            None => at += 1,
+        // What's blanked is spaces, read past one at a time.
+        if let Some(end) = end {
+            let blanked = out[at..end].iter_mut().filter(|c| **c != '\n');
+            blanked.for_each(|c| *c = ' ');
         }
+        at += 1;
     }
     out.into_iter().collect()
 }
@@ -101,10 +99,9 @@ fn token_length(rest: &str) -> usize {
             .map_or(rest.len(), |end| from + end)
     };
     let first = rest.chars().next().unwrap_or(' ');
-    if let Some(after) = rest.strip_prefix('\\') {
-        if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-            return word(1, |c| c.is_ascii_alphabetic());
-        }
+    // `\E`, `\in`: a backslash and the letters after it, or a backslash alone.
+    if first == '\\' {
+        return word(1, |c| c.is_ascii_alphabetic());
     }
     if first.is_ascii_alphabetic() || first == '_' {
         return word(0, |c| c.is_ascii_alphanumeric() || c == '_');

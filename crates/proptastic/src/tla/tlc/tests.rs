@@ -95,3 +95,32 @@ fn tlc_runs_a_job_on_its_modules() {
     let printed = run(&tlc, &library, &job, Duration::from_secs(120)).unwrap();
     assert!(printed.contains("<<\"x\", 1>>"), "{printed}");
 }
+
+#[test]
+fn a_job_whose_modules_can_t_be_written_is_refused() {
+    let job = Job {
+        module: "Said".into(),
+        modules: vec![("in/no/directory".into(), String::new())],
+        config: String::new(),
+    };
+    let refused = run(
+        Path::new("tlc.jar"),
+        Path::new("."),
+        &job,
+        Duration::from_secs(1),
+    )
+    .unwrap_err();
+    assert!(refused.starts_with("couldn't write "), "{refused}");
+    let unconfigured = Job {
+        module: "in/no/directory".into(),
+        modules: Vec::new(),
+        config: String::new(),
+    };
+    let refused = run(
+        Path::new("tlc.jar"),
+        Path::new("."),
+        &unconfigured,
+        Duration::from_secs(1),
+    );
+    assert!(refused.unwrap_err().starts_with("couldn't write "));
+}

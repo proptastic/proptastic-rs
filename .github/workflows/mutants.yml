@@ -64,6 +64,8 @@ jobs:
       - run: |
           curl -fsSL https://mutastic.io/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # TLC, pinned by its checksum, so the tests that follow a TLA+ spec run and catch its mutants.
+      - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
       # main's newest build of the CLI's crate, which builds the others too; a pull request may
       # read main's cache, and only main's runs save one.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -119,6 +121,8 @@ jobs:
       - run: |
           curl -fsSL https://mutastic.io/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # TLC, pinned by its checksum, so the tests that follow a TLA+ spec run and catch its mutants.
+      - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
       # A cache entry can't be replaced, so each run saves its own and the next restores the newest.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

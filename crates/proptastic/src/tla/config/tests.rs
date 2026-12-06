@@ -171,3 +171,25 @@ fn a_spec_s_version_is_its_comment_else_a_hash_of_its_sources_else_its_graph_s()
     work.write("G.tla", "\\* version: 2.0  \n").unwrap();
     assert_eq!(version("G", &work.path, &work.path.join("G.dot")), "2.0");
 }
+
+#[test]
+fn a_constant_s_value_is_read_past_its_braces() {
+    let braced =
+        config("CONSTANTS a = {x=1} b = 2 My_Limit = 3 S = {p, q} T = {p} u = v{w} y = z}w");
+    assert_eq!(
+        braced.values(),
+        [
+            ("a".to_string(), "{x=1}".to_string()),
+            ("b".into(), "2".into()),
+            ("My_Limit".into(), "3".into()),
+            ("S".into(), "{p, q}".into()),
+            ("T".into(), "{p}".into()),
+            ("u".into(), "v".into()),
+            ("y".into(), "z".into()),
+        ]
+    );
+    // Each model value once, however many constants name it.
+    assert_eq!(braced.model_values(), ["x", "p", "q", "v", "z"]);
+    let plurals = config("PROPERTIES p CONSTRAINTS c ACTION_CONSTRAINTS a INVARIANT i");
+    assert_eq!(plurals.invariants(), ["i"]);
+}

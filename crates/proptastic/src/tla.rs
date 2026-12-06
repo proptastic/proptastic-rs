@@ -70,8 +70,13 @@ type Variables<S> = dyn Fn(&S) -> Result<State, String>;
 /// let counter = steps(|| 0_u32)
 ///     .step("increment", (), |count, ()| *count += 1)
 ///     .step("reset", (), |count, ()| *count = 0);
-/// let counter_spec = spec(("Counter", "tests/fixture/models/tla/Counter.dot"), |count: &u32| Counted { i: *count }, |count| *count <= 8);
-/// # let _ = (counter, counter_spec);
+/// // Spec Counter counts to 8, so a count past it has left the model.
+/// let counted = spec(
+///     ("Counter", "tests/models/tla/Counter.dot"),
+///     |count: &u32| Counted { i: *count },
+///     |count| *count <= 8,
+/// );
+/// for_all(counter).id("a_counter_follows_its_spec").follows(counted);
 /// ```
 pub fn spec<S, V: Serialize>(
     spec: impl SpecGraph,
@@ -438,7 +443,6 @@ impl<S> Watch<S> for Following<S> {
         let mut progress = self.progress.borrow_mut();
         progress.runs += 1;
         progress.out = !(self.within)(state);
-        progress.at.clear();
         if progress.out {
             return Ok(());
         }

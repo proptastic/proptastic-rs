@@ -319,3 +319,42 @@ fn source_is_tokens_its_comments_blanked() {
     assert!(tokens::of("_x").first().unwrap().identifier());
     assert_eq!(tokens::of("\\ x")[0].text, "\\");
 }
+
+#[test]
+fn an_item_goes_on_over_lines_indented_past_its_bullet() {
+    let spec = "---- MODULE S ----\nNext ==\n  \\/ A\n     \\/ B\n  \\/ C\n====\n";
+    let followed = of(spec, CONFIG).unwrap();
+    assert!(
+        followed.module.contains(
+            "FollowedNext == (((A /\\ last' = <<\"A\">>) \\/ (B /\\ last' = <<\"B\">>)) \\/ (C \
+             /\\ last' = <<\"C\">>))"
+        ),
+        "{}",
+        followed.module
+    );
+    let binders = "---- MODULE S ----\nNext == \\E x \\in {y \\in S : y > 1} : Go(x)\n====\n";
+    assert!(
+        of(binders, CONFIG)
+            .unwrap()
+            .module
+            .contains("(\\E x \\in {y \\in S : y > 1} : (Go(x) /\\ last' = <<\"Go\", x>>))")
+    );
+    let shape = |next: &str| {
+        of(
+            &format!("---- MODULE S ----\nNext == {next}\n====\n"),
+            CONFIG,
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        shape("\\E x \\in S :"),
+        "Next ends where an action was expected"
+    );
+    assert!(shape("1").starts_with("Next has `1` at line 2"));
+    let init = of(DESK, "INIT My_Init\nNEXT Next\n").unwrap();
+    assert!(init.module.contains("FollowedInit == My_Init /\\"));
+    assert_eq!(rewritten("INIT My_Init"), "INIT FollowedInit");
+    assert!(tokens::of("a1")[0].identifier());
+    assert_eq!(tokens::of("_x")[0].text, "_x");
+    assert_eq!(tokens::uncommented("(* a * b *)x"), "           x");
+}

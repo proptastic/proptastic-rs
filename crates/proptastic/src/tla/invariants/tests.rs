@@ -192,3 +192,27 @@ fn tlc_says_which_invariants_the_code_s_state_keeps() {
         "{said:?}"
     );
 }
+
+#[test]
+fn an_explanation_names_each_value_once_and_shows_a_definition_up_to_sixty_characters() {
+    let state: State = [("x".to_string(), Value::Number("1".into()))].into();
+    let explained = |sources: String, name: &str| {
+        let mut config = Config::beside("Reserve", &fixture());
+        config.sources = sources;
+        Invariants::of(config, None, false).explained(name, &state)
+    };
+    assert_eq!(
+        explained("Twice == x + x\n".into(), "Twice"),
+        ": x + x, with x = 1"
+    );
+    let sixty = format!("x = {}", "y".repeat(56));
+    assert_eq!(
+        explained(format!("At == {sixty}\n"), "At"),
+        format!(": {sixty}, with x = 1")
+    );
+    let printed =
+        "<<\"My_Inv\", TRUE>>\n<<\"open\n<<\"x\">>\n<<\"Within\", TRUE>>\n<<\"Accounted\", FALSE>>";
+    let holds = reserve(None, false).printed(printed).unwrap();
+    assert_eq!(holds[0], ("My_Inv".to_string(), true));
+    assert_eq!(holds.len(), 3);
+}

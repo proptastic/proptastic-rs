@@ -285,3 +285,28 @@ fn a_value_is_written_back_as_tla() {
     assert!(!whole("1a"));
     assert!(whole("12"));
 }
+
+#[test]
+fn a_value_inside_a_function_or_a_record_that_can_t_be_read_says_where() {
+    for (text, expected) in [
+        ("(<< :> 1)", "a value"),
+        ("(a :> <<)", "a value"),
+        ("[ , ]", "a value"),
+        ("[a |-> <<]", "a value"),
+        ("{1, <<}", "a value"),
+    ] {
+        let refused = read(text).unwrap_err();
+        assert!(
+            refused.starts_with(&format!("not a TLA+ value: expected {expected} at ")),
+            "{text}: {refused}"
+        );
+    }
+}
+
+#[test]
+fn a_function_whose_keys_changed_differs_as_a_whole() {
+    let more = state(&[("f", read("(A :> 1 @@ B :> 2)").unwrap())]);
+    let less = state(&[("f", read("(A :> 1)").unwrap())]);
+    assert_eq!(differences(&more, &less), ["f {A=1, B=2} → {A=1}"]);
+    assert_eq!(differences(&less, &more), ["f {A=1} → {A=1, B=2}"]);
+}

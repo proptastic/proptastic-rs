@@ -125,3 +125,32 @@ fn a_label_s_escapes_are_undone_and_its_variables_read() {
     assert_eq!(alone.get("i"), Some(&Value::Number("3".into())));
     assert!(variables(" = 3").unwrap().is_empty());
 }
+
+#[test]
+fn every_state_must_keep_last_and_names_may_have_underscores() {
+    let text = [
+        node_line(
+            "1",
+            "/\\\\ last = <<\\\"Init\\\">>\\n/\\\\ my_count = 0",
+            true,
+        ),
+        node_line("2", "/\\\\ my_count = 1", false),
+    ]
+    .join("\n");
+    assert!(Graph::of("Spec", &text).is_err());
+    let underscored = format!(
+        "{}\n{}\n{}",
+        node_line(
+            "1",
+            "/\\\\ last = <<\\\"Init\\\">>\\n/\\\\ my_count = 0",
+            true
+        ),
+        node_line("2", "/\\\\ last = 7\\n/\\\\ my_count = 1", false),
+        "1 -> 2 [label=\"Followed_Next\"];"
+    );
+    let graph = Graph::of("Spec", &underscored).unwrap();
+    assert_eq!(graph.actions, ["Followed_Next"]);
+    assert!(graph.states["1"].contains_key("my_count"));
+    assert!(!id("1a"));
+    assert!(!id("a1"));
+}

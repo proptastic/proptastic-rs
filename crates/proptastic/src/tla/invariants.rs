@@ -237,7 +237,6 @@ pub(crate) fn definition(sources: &str, operator: &str) -> Option<String> {
         .iter()
         .take_while(|line| line.trim().is_empty() || line.starts_with(char::is_whitespace))
     {
-        body.push(' ');
         body.push_str(line);
     }
     Some(body.split_whitespace().collect::<Vec<_>>().join(" "))

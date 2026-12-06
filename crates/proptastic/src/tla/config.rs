@@ -171,14 +171,12 @@ fn keywords(text: &str) -> Vec<(usize, &'static str)> {
     out
 }
 
-/// `CONSTANTS` as `CONSTANT`: a config may say either.
+/// `CONSTANTS` as `CONSTANT` and `INVARIANTS` as `INVARIANT`: a config may say either. The others'
+/// plurals are never read.
 fn singular(keyword: &str) -> &str {
     match keyword {
         "CONSTANTS" => "CONSTANT",
         "INVARIANTS" => "INVARIANT",
-        "PROPERTIES" => "PROPERTY",
-        "CONSTRAINTS" => "CONSTRAINT",
-        "ACTION_CONSTRAINTS" => "ACTION_CONSTRAINT",
         other => other,
     }
 }
