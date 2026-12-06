@@ -50,6 +50,12 @@ pub trait Host {
         whole: &[Whole],
         build: &[String],
     ) -> Invocation;
+    /// The test sources of `module` changed since `since` that call the edition's `forAll`, each
+    /// as what to run whole, a class's full name or a test binary's id, and its source set, for a
+    /// property written since the module's manifest was: Java's classes unless the host says.
+    fn added(&self, module: &Module, since: std::time::SystemTime) -> Vec<(String, String)> {
+        changed(&module.dir, since)
+    }
     /// Whether `property`, one of the manifest's, is one of the tests the host runs from where it
     /// runs: a manifest a workspace's packages share has others'.
     fn owns(&self, _property: &Property) -> bool {
@@ -102,13 +108,13 @@ pub trait Host {
     ) -> Result<runtime::TestRuntime, String>;
 }
 
-/// A test class run whole, so that a property added to it since the manifest was written runs and
-/// is registered.
+/// A test class run whole, or a Rust test binary, so that a property added to it since the
+/// manifest was written runs and is registered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Whole {
     /// The module it's in.
     pub module: Module,
-    /// Its full name, `com.example.SortTest`.
+    /// Its full name, `com.example.SortTest`, or a test binary's id, `bank::transfers`.
     pub class: String,
     /// The task that runs it, as the manifest names one: a property's of the class, or the source
     /// set's for a class the manifest hasn't, `docsTest` for `src/docsTest`.
