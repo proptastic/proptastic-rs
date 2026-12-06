@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::*;
 
@@ -54,37 +54,43 @@ fn every_setting_has_its_default_when_none_is_set() {
     assert_eq!(settings, defaults);
 }
 
+/// The contract's settings, its `PROPTASTIC_*` variables, in its order.
+fn the_contracts() -> Vec<String> {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+    let contract: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    contract["settings"]["variables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|setting| setting["variable"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The settings read each of the contract's variables, and no other of proptastic's.
+#[test]
+fn the_settings_read_the_contracts_variables() {
+    let asked = std::cell::RefCell::new(BTreeSet::new());
+    Settings::read(&|name| {
+        asked.borrow_mut().insert(name.to_string());
+        None
+    })
+    .unwrap();
+    let ours: BTreeSet<String> = asked
+        .into_inner()
+        .into_iter()
+        .filter(|name| name.starts_with("PROPTASTIC_"))
+        .collect();
+    let contracts: BTreeSet<String> = the_contracts().into_iter().collect();
+    assert_eq!(ours, contracts);
+}
+
 #[test]
 fn a_blank_setting_counts_as_not_set() {
-    let names = [
-        "PROPTASTIC_SEED",
-        "PROPTASTIC_TRIES",
-        "PROPTASTIC_SHRINK",
-        "PROPTASTIC_REDRAWS",
-        "PROPTASTIC_PROFILE",
-        "PROPTASTIC_BUDGET",
-        "PROPTASTIC_REPLAY",
-        "PROPTASTIC_DIR",
-        "PROPTASTIC_CORPUS",
-        "PROPTASTIC_CORPUS_RECORD",
-        "PROPTASTIC_CORPUS_REKEY",
-        "PROPTASTIC_FUZZ_KEEP",
-        "PROPTASTIC_MODELS",
-        "PROPTASTIC_TLC",
-        "PROPTASTIC_STATISTICS",
-        "PROPTASTIC_CERTAINTY",
-        "PROPTASTIC_INCOMPLETE",
-        "PROPTASTIC_COLOR",
-        "PROPTASTIC_EXPLAIN",
-        "PROPTASTIC_AGENT",
-        "PROPTASTIC_COMMANDS",
-        "PROPTASTIC_EVENTS",
-        "PROPTASTIC_LOG",
-        "PROPTASTIC_MUTANT",
-        "PROPTASTIC_CORPUS_MATRIX",
-    ];
+    let names = the_contracts();
     for blank in ["", " ", "\t \n"] {
-        let variables: Vec<(&str, &str)> = names.iter().map(|name| (*name, blank)).collect();
+        let variables: Vec<(&str, &str)> =
+            names.iter().map(|name| (name.as_str(), blank)).collect();
         assert_eq!(set(&variables), set(&[]), "{blank:?}");
     }
 }

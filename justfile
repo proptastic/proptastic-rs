@@ -87,10 +87,11 @@ audit:
 docs-output:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run --test explain --test example --test corpus --test fuzz
 
-# Checks the CLI against proptastic's contract at its pin
+# Checks the CLI and the library against proptastic's contract at its pin, and says what the
+# contract has yet to mark implemented for Rust
 [group('contract')]
 contract:
-    cargo test --locked --test contract
+    cargo test --locked --test contract -- --show-output
 
 # Pins proptastic's contract at a commit or branch of proptastic, main by default
 [group('contract')]

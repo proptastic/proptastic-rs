@@ -354,3 +354,16 @@ the events schema's. It also holds the readers to the contract's counterexamples
 `goldenIds` binding (E23): each golden id, each golden corpus entry name, and each of the choices'
 texts read, written back or refused. `tests/docs.rs` holds `docs/commands.json` and
 `docs/reference/commands.md` to the declarations (`just docs-output` writes them again).
+
+`crates/proptastic/tests/contract.rs` holds the library to the same copy, as Java's `ContractTest`
+holds Java's. Every contract word Rust has is a public name in snake case, and every public name is
+a word, a type, an item of a Rust difference, or one of Rust's own in `tests/contract/ledger.rs`,
+which also lists the words not built yet and the test that holds each binding and difference Rust
+has. The public names are read from the sources as rustfmt lays them out
+(`tests/contract/surface.rs`), since rustdoc's JSON needs a nightly toolchain. Each entry the
+contract marks implemented for Rust must be held, and one it still marks pending that is held is
+printed for the contract to catch up (`just contract` shows it). The conformance scenarios run in
+child processes, their reports masked and compared with the contract's, and their files validated
+against the schemas, whose copies are held to the pinned hashes. The settings and the golden ids,
+corpus names and file names go through the library's own reader and store, in the unit tests of
+`settings` and `files`.
