@@ -234,6 +234,8 @@ fn found(binary: &Path) -> Result<(), String> {
         (!output.status.success(), "the test failed"),
         (said(&output).contains(header), "the header counts a search"),
         (said(&output).contains("[202, 254, 186, 190, 0]"), "shrunk"),
+        // Without the counters reset or the comparisons read, it takes a million and more.
+        (tries < 50_000, "found in fewer than 50,000 tries"),
     ];
     held(&checks, &output)?;
     let saved = counterexamples::read(&project.join("out"), HEADER_READER)
@@ -244,8 +246,10 @@ fn found(binary: &Path) -> Result<(), String> {
     }
     let kept = fuzz::read(&fuzz::dir(&project.join(fuzz::DIR), HEADER_READER))
         .map_err(|error| error.to_string())?;
-    if kept.is_empty() {
-        return Err("nothing kept for the next search".into());
+    // Each input's counts its own, after a reset: carried from one to the next, every input
+    // looks new, and a search keeps five times as many.
+    if kept.is_empty() || kept.len() > 30 {
+        return Err(format!("{} kept for the next search", kept.len()));
     }
     eprintln!(
         "searched: found in {tries} tries, {} inputs kept",

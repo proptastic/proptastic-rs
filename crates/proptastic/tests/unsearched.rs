@@ -8,6 +8,7 @@ use std::process::Command;
 use proptastic::{for_all, integers};
 
 const TEST: &str = "an_armed_property_without_coverage_says_why_and_runs_a_round";
+const SEEDED: &str = "a_search_s_seed_that_isnt_one_is_refused";
 
 #[test]
 fn an_armed_property_without_coverage_says_why_and_runs_a_round() {
@@ -29,4 +30,25 @@ fn an_armed_property_without_coverage_says_why_and_runs_a_round() {
                 proptastic's coverage wrapper\n";
     assert!(stdout.contains(said), "{stdout}");
     assert!(!stdout.contains("STARTED"), "{stdout}");
+}
+
+#[test]
+fn a_search_s_seed_that_isnt_one_is_refused() {
+    for_all(integers::<u8>()).tries(1).check(|_| ());
+    if std::env::var_os("PROPTASTIC_FUZZ").is_some() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unsearched-seed");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([SEEDED, "--exact", "--nocapture", "--test-threads=1"])
+        .env("PROPTASTIC_FUZZ", "elsewhere")
+        .env("PROPTASTIC_FUZZ_SEED", "12")
+        .env("PROPTASTIC_DIR", dir.join("out"))
+        .env("PROPTASTIC_CORPUS", "off")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    let refused = "proptastic: PROPTASTIC_FUZZ_SEED is 12, which isn't a seed.";
+    assert!(said.contains(refused), "{said}");
 }

@@ -593,3 +593,21 @@ fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is(
         )
     );
 }
+
+#[test]
+fn a_search_with_nothing_compared_draws_its_changes_alone() {
+    let dir = scratch();
+    let armed = armed(&dir, 0x5eed, 400, fake::COUNTERS);
+    let mut seen = Vec::new();
+    searched(&armed, &[], |bytes| {
+        fake::hit(bytes.len().min(fake::COUNTERS - 1));
+        seen.push(bytes);
+    });
+    let lengths: usize = seen.iter().map(Vec::len).sum();
+    let sum: u64 = seen.iter().flatten().map(|&byte| u64::from(byte)).sum();
+    assert_eq!((lengths, sum), UNCOMPARED);
+}
+
+/// What the 400 inputs of `a_search_with_nothing_compared_draws_its_changes_alone` were: their
+/// bytes, and their sum.
+const UNCOMPARED: (usize, u64) = (5_666, 419_922);

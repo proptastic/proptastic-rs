@@ -66,13 +66,13 @@ pub fn file_name(choices: &Choices) -> String {
 }
 
 /// Writes what `search` kept into the property's directory `dir`, each input once, at most `cap`
-/// of them there after it; with a cap of 0, nothing, and no directory is made.
+/// of them there after it, the directory made as the first is written; with a cap of 0, nothing,
+/// and what's there is left. A file that can't be removed is left past the cap: the next search
+/// starts from one more input.
 pub fn write(dir: &Path, search: &Searched<'_>, cap: usize) -> Result<(), Error> {
     if cap == 0 {
         return Ok(());
     }
-    let fail = |error: std::io::Error| Error::new(dir, error.to_string());
-    crate::folder::create_dir_all(dir).map_err(fail)?;
     let there: Vec<String> = crate::files_in(dir, "txt")?
         .iter()
         .filter_map(|file| file.file_name())
@@ -81,13 +81,10 @@ pub fn write(dir: &Path, search: &Searched<'_>, cap: usize) -> Result<(), Error>
     let searched = most_useful_first(search);
     let keep = kept(&searched, &there, search.found, cap);
     for name in there.iter().filter(|name| !keep.contains(name.as_str())) {
-        std::fs::remove_file(dir.join(name)).map_err(fail)?;
+        let _ = std::fs::remove_file(dir.join(name));
     }
-    for (name, choices) in &searched {
-        let file = dir.join(name);
-        if keep.contains(name.as_str()) && !file.exists() {
-            crate::replace(&file, &format!("{CHOICES}{}\n", choices.text()))?;
-        }
+    for (name, choices) in searched.iter().filter(|(name, _)| keep.contains(name)) {
+        crate::replace(&dir.join(name), &format!("{CHOICES}{}\n", choices.text()))?;
     }
     Ok(())
 }
@@ -201,6 +198,34 @@ mod tests {
     }
 
     #[test]
+    fn the_same_input_kept_twice_counts_once_toward_the_cap() {
+        let dir = property_dir();
+        let kept = [choices("1/9"), choices("1/9"), choices("2/9")];
+        let search = Searched {
+            kept: &kept,
+            reached: &[5, 4, 1],
+            found: false,
+        };
+        write(&dir, &search, 2).unwrap();
+        assert_eq!(texts(&dir), sorted(vec!["1/9", "2/9"]));
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_or_written_is_an_error() {
+        let dir = property_dir();
+        let kept = [choices("1/9")];
+        let search = Searched {
+            kept: &kept,
+            reached: &[1],
+            found: false,
+        };
+        std::fs::create_dir_all(dir.join(file_name(&kept[0]))).unwrap();
+        assert!(write(&dir, &search, 10).is_err());
+        std::fs::write(dir.join("0000000000000000.txt"), [0xFF, 0xFE]).unwrap();
+        assert!(read(&dir).is_err());
+    }
+
+    #[test]
     fn a_cap_of_0_keeps_nothing_and_makes_no_folder() {
         let dir = property_dir();
         let kept = [choices("1/1")];
@@ -212,6 +237,16 @@ mod tests {
         write(&dir, &search, 0).unwrap();
         assert!(!dir.exists());
         assert_eq!(read(&dir).unwrap(), Vec::<Choices>::new());
+        // What's there already stays.
+        write(&dir, &search, 1).unwrap();
+        let other = [choices("2/9")];
+        let none = Searched {
+            kept: &other,
+            reached: &[1],
+            found: false,
+        };
+        write(&dir, &none, 0).unwrap();
+        assert_eq!(texts(&dir), ["1/1"]);
     }
 
     #[test]
