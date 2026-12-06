@@ -257,7 +257,9 @@ rev here.
   (E15), never `serde_json`'s: whole numbers as their digits, at any size, and a set marked by
   `json::set` or `Set` compared as one. `following` counts each outcome, and after the tries
   fails an outcome that never came up, with the seed (decision 77), before a pass says what it
-  followed and its event names the model.
+  followed and its event names the model. `tests/lean.rs` builds `tests/lean`, a Lake project, with
+  a real `lake build` and follows its program by path and by name; CI's Lean job installs Lean
+  and sets `PROPTASTIC_TEST_LEAN=required`, so there it never skips.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.
