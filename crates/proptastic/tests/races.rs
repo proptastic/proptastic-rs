@@ -55,8 +55,19 @@ mod tally;
 #[path = "races/transfers.rs"]
 mod transfers;
 
+/// What would change what a case says, in colour or width, unset for it as `report.rs` does.
+const UNSET: [&str; 7] = [
+    "COLUMNS",
+    "RUST_BACKTRACE",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "CLICOLOR_FORCE",
+    "CARGO_TERM_COLOR",
+    "TERM",
+];
+
 /// Runs the ignored test `case` alone in a child process, its files in `dir`, with no other
-/// `PROPTASTIC_*` setting, and gives its panic's message.
+/// `PROPTASTIC_*` setting nor any that colours it, and gives its panic's message.
 // `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
 #[cfg(test)]
 fn failed(case: &str, dir: &Path) -> String {
@@ -64,11 +75,12 @@ fn failed(case: &str, dir: &Path) -> String {
     command.args([case, "--exact", "--ignored", "--test-threads=1"]);
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
-        if key.starts_with("PROPTASTIC_") || key == "COLUMNS" || key == "RUST_BACKTRACE" {
+        if key.starts_with("PROPTASTIC_") || key.starts_with("NEXTEST") || UNSET.contains(&&*key) {
             command.env_remove(key);
         }
     }
     command
+        .env("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"))
         .env("PROPTASTIC_DIR", dir)
         .env("PROPTASTIC_CORPUS", "off")
         .env("PROPTASTIC_REPLAY", "false");
