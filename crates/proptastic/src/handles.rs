@@ -214,9 +214,8 @@ impl Pool {
     }
 
     /// Takes a step, `take`, keeping what it keeps here: what it returned, and the handles it
-    /// kept, in order.
+    /// kept, in order. Nothing keeps outside a step, so none is left from before it.
     pub(crate) fn taking<R>(&self, take: impl FnOnce() -> R) -> (R, Vec<Kept>) {
-        self.0.borrow_mut().by_the_step.clear();
         let before = CURRENT.with(|current| current.replace(Some(self.clone())));
         let returned = take();
         CURRENT.with(|current| current.replace(before));

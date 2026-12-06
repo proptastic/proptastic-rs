@@ -309,3 +309,51 @@ fn handles_are_named_as_a_word_a_number_can_follow() {
         );
     }
 }
+
+/// Choices that say another step every time, and pick the last step.
+fn always_the_last() -> Source {
+    let ones: Vec<Choice> = (0..400).map(|_| Choice { value: 1, bound: 1 }).collect();
+    Source::replay(&Choices::from(ones))
+}
+
+/// Steps that draw handles, and `then`, which the choices of [`always_the_last`] take each time.
+fn then<R: crate::CheckResult>(
+    then: impl Fn(&mut Purse, ()) -> R + 'static,
+    holds: bool,
+) -> Steps<Purse> {
+    steps(Purse::default)
+        .step("spend", handles::<usize>("account"), |_: &mut Purse, _| ())
+        .step("then", (), then)
+        .invariant("holds", move |purse| holds || purse.cents == 0)
+}
+
+#[test]
+fn steps_drawn_as_the_run_goes_are_drawn_until_the_run_ends_or_fifty() {
+    let passes = then(|_: &mut Purse, ()| (), true);
+    assert_eq!(always_the_last().draw(&passes).len(), LONGEST);
+    let skips = then(|_: &mut Purse, ()| assume(false), true);
+    assert_eq!(always_the_last().draw(&skips).len(), LONGEST);
+    let fails = then(
+        |purse: &mut Purse, ()| assert!(purse.cents > 0, "fails"),
+        true,
+    );
+    assert_eq!(always_the_last().draw(&fails).len(), 1);
+    let threw = then(|_: &mut Purse, ()| Err::<(), _>("threw"), true);
+    assert_eq!(always_the_last().draw(&threw).len(), 1);
+    let breaks = then(|purse: &mut Purse, ()| purse.cents += 1, false);
+    assert_eq!(always_the_last().draw(&breaks).len(), 1);
+}
+
+#[test]
+fn a_step_drawn_as_the_run_goes_is_a_span_of_its_flag_pick_and_arguments() {
+    let choices: Vec<Choice> = [(1, 1), (0, 1), (0, 0), (1, 1), (1, 1), (0, 1)]
+        .into_iter()
+        .map(|(value, bound)| Choice { value, bound })
+        .collect();
+    let mut source = Source::spanned(&choices);
+    source.draw(then(|_: &mut Purse, ()| (), true));
+    assert_eq!(
+        source.drawn().spans.text(),
+        "steps[0,6){step[0,3){argument[2,3)} step[3,5){argument[5,5)}}"
+    );
+}

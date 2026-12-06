@@ -183,3 +183,61 @@ fn a_first_step_that_fails_while_drawing_leaves_the_rest_drawn() {
         "{failure}"
     );
 }
+
+#[test]
+fn after_a_first_step_fails_while_drawing_no_later_one_is_taken() {
+    let accounts = handles::<usize>("account");
+    let keeping = accounts.clone();
+    let failing = shared_steps(Bank::new)
+        .step("open", (), move |bank: &Bank, ()| {
+            keeping.keep(bank.open());
+            assert!(bank.opened.load(Ordering::SeqCst) > 9, "closed");
+        })
+        .step("withdraw", accounts, |_: &Bank, _| ());
+    let threads = Threads::new(failing, 1).unwrap();
+    let mut drawn = Vec::new();
+    for seed in 0..60 {
+        let run = threads.draw(&mut Source::random(seed));
+        drawn.extend(run.threads[0].iter().map(|step| step.said.shown.flat()));
+    }
+    assert!(
+        drawn.contains(&"withdraw(account1)".to_string()),
+        "{drawn:?}"
+    );
+    assert!(
+        !drawn.contains(&"withdraw(account2)".to_string()),
+        "{drawn:?}"
+    );
+}
+
+#[test]
+fn a_first_step_skipped_is_neither_counted_nor_shown() {
+    let withdraw = |number: usize| step("withdraw", (handle("account", number), 60_i64));
+    let parts = vec![
+        first([withdraw(1), step("open", ())]),
+        thread([withdraw(1)]),
+        thread([withdraw(1)]),
+    ];
+    let failure = played(bank(), 2, pinned(parts)).unwrap_err();
+    assert!(
+        failure.contains("\n    first\n    1. let account1 = open()\n    thread 1"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn steps_that_draw_only_from_domains_draw_ahead_on_threads() {
+    let never = shared_steps(|| Account::new(0))
+        .step("withdraw", amounts(), |_: &Account, _| ())
+        .when(|_| false);
+    let threads = Threads::new(never, 1).unwrap();
+    let mut first = 0;
+    for seed in 0..20 {
+        let run = threads.draw(&mut Source::random(seed));
+        for step in &run.first {
+            assert_ne!(step.said.shown.flat(), "withdraw()");
+            first += 1;
+        }
+    }
+    assert!(first > 0);
+}
