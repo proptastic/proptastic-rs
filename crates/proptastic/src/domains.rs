@@ -1,0 +1,35 @@
+//! The domains proptastic draws from, and the types their functions return: numbers, sizes,
+//! collections, picks, and domains made from others. The functions themselves are at the crate's
+//! root, `proptastic::integers`, as the contract's words.
+
+mod collections;
+mod combinators;
+mod doubles;
+mod integers;
+mod picks;
+mod sizes;
+mod whole;
+
+pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
+pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, domain, domain_of};
+pub use doubles::{Doubles, Float, doubles};
+pub use integers::{Integer, Integers, integers};
+pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
+pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
+
+/// What `domain` draws from `text`'s choices, and the choices it drew, as their text.
+#[cfg(test)]
+pub(crate) fn replayed<T>(domain: impl crate::IntoDomain<T>, text: &str) -> (T, String) {
+    let choices = proptastic_files::choices::Choices::parse(text).unwrap();
+    let mut source = crate::Source::replay(&choices);
+    let value = source.draw(domain);
+    (value, source.choices().text().to_string())
+}
+
+/// `count` values `domain` draws at random from `seed`.
+#[cfg(test)]
+pub(crate) fn sampled<T>(domain: impl crate::IntoDomain<T>, seed: u64, count: usize) -> Vec<T> {
+    let domain = domain.into_domain();
+    let mut source = crate::Source::random(seed);
+    (0..count).map(|_| source.draw(&domain)).collect()
+}

@@ -1,0 +1,238 @@
+//! `integers::<T>()`, every integer type from `i8` to `u128`, bounded by the words of decision 8.
+
+use std::fmt::Display;
+
+use super::whole::Whole;
+use crate::{Domain, Source};
+
+/// An integer type `integers::<T>()` draws: `i8` to `i128`, `u8` to `u128`, `isize` and `usize`.
+/// Sealed: proptastic draws its own.
+pub trait Integer: Copy + Display + sealed::Keyed {}
+
+mod sealed {
+    /// An integer by its key: an unsigned 128-bit image of it that keeps its order.
+    pub trait Keyed: Sized {
+        const LEAST: Self;
+        const MOST: Self;
+        const ZERO: Self;
+        fn key(self) -> u128;
+        fn from_key(key: u128) -> Self;
+    }
+}
+
+/// The top bit, which a signed integer's key flips, so the least is key 0.
+const SIGN: u128 = 1 << 127;
+
+macro_rules! signed {
+    ($($integer:ty),*) => {$(
+        impl Integer for $integer {}
+
+        impl sealed::Keyed for $integer {
+            const LEAST: Self = <$integer>::MIN;
+            const MOST: Self = <$integer>::MAX;
+            const ZERO: Self = 0;
+
+            fn key(self) -> u128 {
+                (i128::from(self) as u128) ^ SIGN
+            }
+
+            fn from_key(key: u128) -> Self {
+                ((key ^ SIGN) as i128) as $integer
+            }
+        }
+    )*};
+}
+
+macro_rules! unsigned {
+    ($($integer:ty),*) => {$(
+        impl Integer for $integer {}
+
+        impl sealed::Keyed for $integer {
+            const LEAST: Self = <$integer>::MIN;
+            const MOST: Self = <$integer>::MAX;
+            const ZERO: Self = 0;
+
+            fn key(self) -> u128 {
+                u128::from(self)
+            }
+
+            fn from_key(key: u128) -> Self {
+                key as $integer
+            }
+        }
+    )*};
+}
+
+signed!(i8, i16, i32, i64, i128);
+unsigned!(u8, u16, u32, u64, u128);
+
+// The platform's widths, drawn through 64 bits: their keys are those of `i64` and `u64`.
+impl Integer for isize {}
+
+impl sealed::Keyed for isize {
+    const LEAST: Self = isize::MIN;
+    const MOST: Self = isize::MAX;
+    const ZERO: Self = 0;
+
+    fn key(self) -> u128 {
+        (self as i64).key()
+    }
+
+    fn from_key(key: u128) -> Self {
+        i64::from_key(key) as isize
+    }
+}
+
+impl Integer for usize {}
+
+impl sealed::Keyed for usize {
+    const LEAST: Self = usize::MIN;
+    const MOST: Self = usize::MAX;
+    const ZERO: Self = 0;
+
+    fn key(self) -> u128 {
+        self as u128
+    }
+
+    fn from_key(key: u128) -> Self {
+        key as usize
+    }
+}
+
+/// Every value of the integer type `T`; bound it with `.at_least(n)`, `.at_most(n)`,
+/// `.greater_than(n)` and `.less_than(n)` (decision 8), or write a range, `1..=100`, where a domain
+/// goes (decision 10). Name the type where nothing else does, `integers::<i64>()` (R2).
+///
+/// A choice of 0 draws the number nearest 0, then they go outwards, the positive before the
+/// negative: so a counterexample shrinks toward 0, or the bound nearest it. Both ends are drawn
+/// often. `integers::<i32>()` draws -1 as the choice `2/4294967295`; a 128-bit integer takes two
+/// choices, the most significant first.
+pub fn integers<T: Integer>() -> Integers<T> {
+    Integers::all()
+}
+
+/// Integers of type `T` in a range: made by [`integers`].
+#[derive(Debug, Clone)]
+pub struct Integers<T> {
+    min: T,
+    max: T,
+    whole: Whole,
+    /// How the domain was written, `integers::<i32>().at_least(10)`, for an error to quote.
+    said: String,
+}
+
+impl<T: Integer> Integers<T> {
+    pub(crate) fn all() -> Self {
+        let said = format!("integers::<{}>()", std::any::type_name::<T>());
+        Self::between(T::LEAST, T::MOST, said)
+    }
+
+    fn between(min: T, max: T, said: String) -> Self {
+        Self {
+            min,
+            max,
+            whole: Whole::new(min.key(), max.key(), T::ZERO.key()),
+            said,
+        }
+    }
+
+    /// `n` or more.
+    #[track_caller]
+    pub fn at_least(self, n: T) -> Self {
+        let max = self.max;
+        self.bounded(format!("at_least({n})"), n, max)
+    }
+
+    /// `n` or less.
+    #[track_caller]
+    pub fn at_most(self, n: T) -> Self {
+        let min = self.min;
+        self.bounded(format!("at_most({n})"), min, n)
+    }
+
+    /// More than `n`.
+    #[track_caller]
+    pub fn greater_than(self, n: T) -> Self {
+        let word = format!("greater_than({n})");
+        match above(n) {
+            Some(min) => {
+                let max = self.max;
+                self.bounded(word, min, max)
+            }
+            None => panic!("{}", self.beyond(&word, "greater than", n)),
+        }
+    }
+
+    /// Less than `n`.
+    #[track_caller]
+    pub fn less_than(self, n: T) -> Self {
+        let word = format!("less_than({n})");
+        match below(n) {
+            Some(max) => {
+                let min = self.min;
+                self.bounded(word, min, max)
+            }
+            None => panic!("{}", self.beyond(&word, "less than", n)),
+        }
+    }
+
+    /// This domain from `min` to `max`, said with `word` after it: an empty range refused.
+    #[track_caller]
+    fn bounded(self, word: String, min: T, max: T) -> Self {
+        let written = format!("{}.{word}", self.said);
+        if min.key() > max.key() {
+            panic!("{}", empty(&written, &self.base(), min, max));
+        }
+        Self::between(min, max, written)
+    }
+
+    /// The domain's word without its bounds, `integers::<i32>()`.
+    fn base(&self) -> String {
+        match self.said.split_once(").") {
+            Some((base, _)) => format!("{base})"),
+            None => self.said.clone(),
+        }
+    }
+
+    /// The error for a bound past the type's end: `greater_than(i8::MAX)`.
+    fn beyond(&self, word: &str, relation: &str, n: T) -> String {
+        format!(
+            "proptastic: {}.{word} has no values, because no {} is {relation} {n}.",
+            self.said,
+            std::any::type_name::<T>()
+        )
+    }
+}
+
+impl<T: Integer> Domain<T> for Integers<T> {
+    fn draw(&self, source: &mut Source) -> T {
+        T::from_key(self.whole.draw(source))
+    }
+}
+
+/// A number in `[min, max]`, drawn as `integers::<T>()` draws one, for a domain that draws whole
+/// numbers on its way to its own values.
+pub(crate) fn drawn_between<T: Integer>(min: T, max: T, source: &mut Source) -> T {
+    T::from_key(Whole::new(min.key(), max.key(), T::ZERO.key()).draw(source))
+}
+
+/// The integer after `n`, if `T` has one.
+fn above<T: Integer>(n: T) -> Option<T> {
+    (n.key() != T::MOST.key()).then(|| T::from_key(n.key() + 1))
+}
+
+/// The integer before `n`, if `T` has one.
+fn below<T: Integer>(n: T) -> Option<T> {
+    (n.key() != T::LEAST.key()).then(|| T::from_key(n.key() - 1))
+}
+
+/// The error for bounds with nothing between them, in the person's words (Java's `RangeDomain`).
+pub(crate) fn empty(written: &str, base: &str, min: impl Display, max: impl Display) -> String {
+    format!(
+        "proptastic: {written} has no values, because {min} is above {max}.\nSwap the bounds, or \
+         drop one:\n  {base}.at_least({max}).at_most({min})"
+    )
+}
+
+#[cfg(test)]
+mod tests;

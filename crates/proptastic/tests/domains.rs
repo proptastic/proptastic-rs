@@ -1,0 +1,129 @@
+//! The domains held to the contract: the golden ids' choices draw the values they say, the wide
+//! choices' examples draw their 128-bit values, and a property draws from words and ranges alike.
+
+use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+
+use proptastic::{
+    Choices, Domain, Source, at_least, at_most, booleans, doubles, for_all, integers, lists,
+    one_of, sets,
+};
+use serde_json::Value;
+
+// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+#[cfg(test)]
+fn counterexamples() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+    let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    contract["counterexamples"].clone()
+}
+
+/// The golden id's choices for `property`.
+#[cfg(test)]
+fn golden(property: &str) -> String {
+    let golden = counterexamples()["ids"]["golden"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let entry = golden.iter().find(|entry| entry["property"] == property);
+    entry.unwrap()["choices"].as_str().unwrap().to_string()
+}
+
+/// A source replaying `text`.
+#[cfg(test)]
+fn replay(text: &str) -> Source {
+    Source::replay(&Choices::parse(text).unwrap())
+}
+
+#[test]
+fn a_list_of_integers_draws_the_golden_list() {
+    let text = golden("com.example.SortTest#sortKeepsSize()");
+    let mut source = replay(&text);
+    assert_eq!(source.draw(lists(integers::<i32>())), vec![0, 0]);
+    assert_eq!(source.choices().text(), text);
+}
+
+#[test]
+fn two_integers_draw_the_golden_negatives() {
+    let text = golden("com.example.MathTest#subtractionUndoesAddition()");
+    let mut source = replay(&text);
+    let pair = source.draw((integers::<i32>(), integers::<i32>()));
+    assert_eq!(pair, (-1, i32::MIN));
+    assert_eq!(source.choices().text(), text);
+}
+
+#[test]
+fn every_wide_example_draws_its_128_bit_value() {
+    let examples = counterexamples()["choices"]["examples"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let wide: Vec<&Value> = examples
+        .iter()
+        .filter(|e| e.get("wide").is_some())
+        .collect();
+    assert!(wide.len() >= 6, "{}", wide.len());
+    for example in wide {
+        let text = example["text"].as_str().unwrap();
+        let number = |key: &str| example["wide"][key].as_str().unwrap().to_string();
+        let mut source = replay(text);
+        let drawn = if number("atLeast").starts_with('-') {
+            let at_least: i128 = number("atLeast").parse().unwrap();
+            let at_most: i128 = number("atMost").parse().unwrap();
+            let domain = integers::<i128>().at_least(at_least).at_most(at_most);
+            source.draw(domain).to_string()
+        } else {
+            let at_least: u128 = number("atLeast").parse().unwrap();
+            let at_most: u128 = number("atMost").parse().unwrap();
+            let domain = integers::<u128>().at_least(at_least).at_most(at_most);
+            source.draw(domain).to_string()
+        };
+        assert_eq!(drawn, number("value"), "{text}");
+        assert_eq!(source.choices().text(), text);
+    }
+}
+
+#[test]
+fn a_property_draws_from_ranges_and_words_alike() {
+    let mut seen = HashSet::new();
+    for_all((1..=6, lists(booleans()).of_size((at_least(1), at_most(3)))))
+        .id("ranges_and_words")
+        .tries(200)
+        .check(|(die, flags)| {
+            assert!((1..=6).contains(&die));
+            assert!((1..=3).contains(&flags.len()));
+            seen.insert(die);
+        });
+    assert_eq!(seen.len(), 6);
+}
+
+#[test]
+fn a_property_s_values_are_owned_and_need_no_clone() {
+    struct Opaque(u8);
+    for_all(integers::<u8>().map(Opaque))
+        .id("no_clone")
+        .tries(20)
+        .check(|Opaque(n)| assert!(u16::from(n) < 256));
+}
+
+#[test]
+fn a_filter_that_rejects_nearly_everything_gives_up() {
+    let property = for_all(doubles::<f64>().filter(|_| false))
+        .id("rejects")
+        .tries(3);
+    let failure = catch_unwind(AssertUnwindSafe(|| property.check(|_| ()))).unwrap_err();
+    let message = failure.downcast_ref::<String>().unwrap();
+    assert!(message.contains(" gave up after 31 tries"), "{message}");
+}
+
+#[test]
+fn a_set_or_a_pick_draws_inside_a_property() {
+    for_all((sets(0..10_u8).of_size(3), one_of((0..=1_i64, 100..=101))))
+        .id("sets_and_picks")
+        .tries(50)
+        .check(|(digits, pick)| {
+            assert_eq!(digits.len(), 3);
+            assert!([0, 1, 100, 101].contains(&pick));
+        });
+}

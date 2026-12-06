@@ -10,7 +10,7 @@ use crate::attempt::{CheckResult, Outcome, attempt};
 use crate::identity::{Identity, checked_id};
 use crate::settings::{Settings, TRIES_BY_DEFAULT};
 use crate::source::{SplitMix64, mixed};
-use crate::{Domain, Source};
+use crate::{Domain, IntoDomain, Source};
 
 /// At most this many discarded tries per try asked for before the property gives up.
 const DISCARDS_PER_TRY: u32 = 10;
@@ -18,14 +18,14 @@ const DISCARDS_PER_TRY: u32 = 10;
 /// Mixed into the run's seed for its random stream.
 const STREAM: u64 = 0x012E_7177;
 
-/// Starts a property over a domain, or over a tuple of domains for several draws at once:
+/// Starts a property over a domain, a range, or a tuple of them for several draws at once:
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
 ///
 /// It keeps where it was called, the property's `at` in the files proptastic writes.
 #[track_caller]
-pub fn for_all<T, D: Domain<T>>(domain: D) -> Property<T, D> {
+pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
     Property {
-        domain,
+        domain: domain.into_domain(),
         examples: Vec::new(),
         tries: TRIES_BY_DEFAULT,
         seed: None,

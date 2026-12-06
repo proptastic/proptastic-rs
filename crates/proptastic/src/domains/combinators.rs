@@ -1,0 +1,174 @@
+//! Domains made from others: `.map`, `.filter`, `.flat_map` and `.edges`, several draws as a
+//! tuple, and your own, named, `domain(|source| …)`, or combined, `domain_of((a, b), |(x, y)| …)`.
+
+use std::marker::PhantomData;
+
+use crate::{Domain, IntoDomain, Source, assume};
+
+/// How many values a filter draws before it discards the try.
+const FILTER_ATTEMPTS: usize = 100;
+
+/// How often `.edges(…)` draws one of its values: one try in this many.
+const EDGES_ONE_IN: u64 = 8;
+
+/// A domain's values passed through a function: made by [`Domain::map`] and [`domain_of`].
+pub struct Map<D, F, T> {
+    domain: D,
+    f: F,
+    from: PhantomData<fn(T)>,
+}
+
+impl<D, F, T> Map<D, F, T> {
+    pub(crate) fn new(domain: D, f: F) -> Self {
+        Self {
+            domain,
+            f,
+            from: PhantomData,
+        }
+    }
+}
+
+impl<T, U, D: Domain<T>, F: Fn(T) -> U> Domain<U> for Map<D, F, T> {
+    fn draw(&self, source: &mut Source) -> U {
+        (self.f)(self.domain.draw(source))
+    }
+}
+
+/// A domain's values that pass a test: made by [`Domain::filter`].
+pub struct Filter<D, P> {
+    domain: D,
+    keep: P,
+}
+
+impl<D, P> Filter<D, P> {
+    pub(crate) fn new(domain: D, keep: P) -> Self {
+        Self { domain, keep }
+    }
+}
+
+impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
+    fn draw(&self, source: &mut Source) -> T {
+        for _ in 1..FILTER_ATTEMPTS {
+            let value = self.domain.draw(source);
+            if (self.keep)(&value) {
+                return value;
+            }
+        }
+        let last = self.domain.draw(source);
+        assume((self.keep)(&last));
+        last
+    }
+}
+
+/// A value from the domain another value picks: made by [`Domain::flat_map`].
+pub struct FlatMap<D, F, T> {
+    domain: D,
+    f: F,
+    from: PhantomData<fn(T)>,
+}
+
+impl<D, F, T> FlatMap<D, F, T> {
+    pub(crate) fn new(domain: D, f: F) -> Self {
+        Self {
+            domain,
+            f,
+            from: PhantomData,
+        }
+    }
+}
+
+impl<T, U, E: IntoDomain<U>, D: Domain<T>, F: Fn(T) -> E> Domain<U> for FlatMap<D, F, T> {
+    fn draw(&self, source: &mut Source) -> U {
+        let first = self.domain.draw(source);
+        source.draw((self.f)(first))
+    }
+}
+
+/// A domain with edge values of your own: made by [`Domain::edges`]. It draws as
+/// `one_of((weighted(7, domain), elements(values)))` draws, a part, then its value.
+pub struct Edges<D, T> {
+    domain: D,
+    values: Vec<T>,
+}
+
+impl<D, T> Edges<D, T> {
+    #[track_caller]
+    pub(crate) fn new(domain: D, values: Vec<T>) -> Self {
+        if values.is_empty() {
+            panic!("proptastic: .edges(…) needs at least one value");
+        }
+        Self { domain, values }
+    }
+}
+
+impl<T: Clone, D: Domain<T>> Domain<T> for Edges<D, T> {
+    fn draw(&self, source: &mut Source) -> T {
+        if source.even(EDGES_ONE_IN - 1) < EDGES_ONE_IN - 1 {
+            return self.domain.draw(source);
+        }
+        self.values[source.even(self.values.len() as u64 - 1) as usize].clone()
+    }
+}
+
+/// Several draws, in order: what a tuple of domains becomes, `for_all((a, b))`.
+pub struct Tuple<P>(pub(crate) P);
+
+/// Your own domain, named: each value drawn from the [`Source`] the closure is handed, in the
+/// order written (decision 6). Rust's docs lead with this form.
+///
+/// ```
+/// use proptastic::{booleans, domain, elements};
+///
+/// struct Trade {
+///     symbol: String,
+///     quantity: u64,
+///     buy: bool,
+/// }
+///
+/// let trades = domain(|source| Trade {
+///     symbol: source.draw(elements(["AAPL", "MSFT"])).to_string(),
+///     quantity: source.draw(1..=1_000_000),
+///     buy: source.draw(booleans()),
+/// });
+/// # let _ = trades;
+/// ```
+pub fn domain<T, F: Fn(&mut Source) -> T>(body: F) -> Named<F> {
+    Named(body)
+}
+
+/// Your own domain, named: made by [`domain`].
+pub struct Named<F>(F);
+
+impl<T, F: Fn(&mut Source) -> T> Domain<T> for Named<F> {
+    fn draw(&self, source: &mut Source) -> T {
+        (self.0)(source)
+    }
+}
+
+/// Your own domain, combined: a value made from one drawn from each of `domains`, in order, by
+/// `make` (decision 6). Rust has no overloads, so this form has a name of its own (R4).
+///
+/// ```
+/// use proptastic::{booleans, domain_of, elements};
+///
+/// struct Trade {
+///     symbol: &'static str,
+///     quantity: u64,
+///     buy: bool,
+/// }
+///
+/// let trades = domain_of(
+///     (elements(["AAPL", "MSFT"]), 1..=1_000_000, booleans()),
+///     |(symbol, quantity, buy)| Trade { symbol, quantity, buy },
+/// );
+/// # let _ = trades;
+/// ```
+pub fn domain_of<T, U, I: IntoDomain<T>, F: Fn(T) -> U>(
+    domains: I,
+    make: F,
+) -> Map<I::Domain, F, T> {
+    Map::new(domains.into_domain(), make)
+}
+
+#[cfg(test)]
+mod tests;
