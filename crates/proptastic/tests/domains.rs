@@ -220,7 +220,8 @@ fn big_counterexample(id: &str, fails: fn(&num_bigint::BigInt) -> bool) -> (Stri
         property.check(|n| assert!(!fails(&n), "fails on {n}"));
     }))
     .unwrap_err();
-    let message = failure.downcast_ref::<String>().unwrap();
+    // CI forces colour (`CARGO_TERM_COLOR=always`): the lines are read without it.
+    let message = plain(failure.downcast_ref::<String>().unwrap());
     let line = |label: &str| {
         let found = message
             .lines()
@@ -230,6 +231,23 @@ fn big_counterexample(id: &str, fails: fn(&num_bigint::BigInt) -> bool) -> (Stri
             .to_string()
     };
     (line("counterexample: "), line("pin it: "))
+}
+
+/// `text` without its colours' escape sequences, `\x1b[…m`.
+#[cfg(test)]
+#[cfg(feature = "num-bigint")]
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut escaped = false;
+    for c in text.chars() {
+        match (escaped, c) {
+            (false, '\x1b') => escaped = true,
+            (false, _) => out.push(c),
+            (true, 'm') => escaped = false,
+            (true, _) => {}
+        }
+    }
+    out
 }
 
 /// Shrinking lowers a run of 64-bit choices as one number, so a failure past 2^100 ends exactly
