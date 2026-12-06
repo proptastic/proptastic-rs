@@ -118,3 +118,19 @@ fn a_budget_that_runs_out_among_every_value_ends_them() {
     let passed = passed(&dir);
     assert_eq!((passed.tries, passed.budget.as_deref()), (4, Some("100ms")));
 }
+
+#[test]
+fn a_budget_that_runs_out_mid_replay_leaves_the_entries_after_it() {
+    let dir = scratch();
+    keep(&dir, &digits_shape(), &["0/9", "3/9", "5/9"]);
+    let variables = [("PROPTASTIC_BUDGET", "100ms"), ("PROPTASTIC_TRIES", "0")];
+    let mut seen = Vec::new();
+    let property = for_all(Digits).seed(1);
+    let ended = property.run(settings(&dir, &variables), |digit| {
+        seen.push(digit);
+        std::thread::sleep(Duration::from_millis(150));
+    });
+    assert_eq!((seen, ended), (vec![0], Ok(())));
+    let passed = passed(&dir);
+    assert_eq!((passed.tries, passed.budget.as_deref()), (1, Some("100ms")));
+}
