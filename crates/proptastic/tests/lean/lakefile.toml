@@ -1,0 +1,16 @@
+# A model in the shape of the walkthrough's, small enough to build in seconds: whether a year is a
+# leap year, proved for the years the tests name, and run as `leap-year`, the program
+# `tests/lean.rs` follows. Core Lean only, so `lake build` downloads nothing.
+name = "leap"
+# The version a property that follows the model names, beside its verdict.
+version = "0.1.0"
+defaultTargets = ["Leap", "leap-year"]
+
+# The rule and its theorems.
+[[lean_lib]]
+name = "Leap"
+
+# The model as a program that speaks proptastic's model protocol: one JSON line in, one out.
+[[lean_exe]]
+name = "leap-year"
+root = "Main"
