@@ -1,5 +1,5 @@
-//! The chain: `for_all(domain)`, then `.example`, `.examples`, `.via`, `.tries`, `.seed` and `.id`
-//! in any order, and `.check`, which runs the property there and then ([`crate::run`]): its
+//! The chain: `for_all(domain)`, then `.example`, `.examples`, `.via`, `.tries`, `.seed`, `.id`
+//! and `.allow` in any order, and `.check`, which runs the property there and then ([`crate::run`]): its
 //! examples first, then its saved counterexample and corpus, then its random tries, each drawn from
 //! a stream keyed on the run's seed and the test's name.
 
@@ -25,6 +25,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         tries: TRIES_BY_DEFAULT,
         seed: None,
         id: None,
+        allowed: Vec::new(),
         at: Location::caller(),
     }
 }
@@ -37,6 +38,7 @@ pub struct Property<T, D> {
     tries: u32,
     seed: Option<u64>,
     id: Option<String>,
+    allowed: Vec<(&'static str, String)>,
     at: &'static Location<'static>,
 }
 
@@ -93,6 +95,20 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
+    /// Says a health check is fine for this property, and why: `.allow("filter", "most strings
+    /// aren't dates")`. The check isn't made. The checks are `filter`, more than 3 in 4 of the
+    /// first random tries discarded or of the values filters drew rejected; `large`, more than 1 in
+    /// 4 draws taking over 10,000 choices; and `slow`, drawing them taking over a second, which
+    /// only warns (decision 46).
+    #[track_caller]
+    pub fn allow(mut self, check: &str, reason: impl Into<String>) -> Self {
+        match crate::health::named(check) {
+            Ok(check) => self.allowed.push((check, reason.into())),
+            Err(refused) => panic!("{refused}"),
+        }
+        self
+    }
+
     /// Runs the property now: the examples, then the random tries, each handing `check` a value
     /// drawn from the domain. A try fails when `check` panics, as an assertion does, or returns an
     /// `Err`; then the property panics with the assertion's message, a blank line, and the line
@@ -129,7 +145,8 @@ impl<T, D: Domain<T>> Property<T, D> {
             settings.tries(self.tries),
             &settings,
             shape::<D>(),
-        );
+        )
+        .allowing(self.allowed);
         run.rekey(&self.domain);
         run.examples(self.examples, self.domain.several(), &mut check)?;
         run.saved(&self.domain, &mut check)?;

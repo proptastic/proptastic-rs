@@ -55,19 +55,23 @@
 extern crate self as proptastic;
 
 mod attempt;
+mod coverage;
 mod domain;
 pub mod domains;
 mod files;
 mod form;
 mod found;
+mod health;
 mod identity;
 mod place;
 mod property;
 mod report;
 mod run;
 mod settings;
+mod shares;
 mod source;
 mod source_form;
+mod statistics;
 
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain};
@@ -84,3 +88,4 @@ pub use source::Source;
 pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
+pub use statistics::{classify, require};
