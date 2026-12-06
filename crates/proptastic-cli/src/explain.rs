@@ -68,6 +68,7 @@ pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
     let mut out = String::new();
     for (index, chosen) in chosen.iter().enumerate() {
         let mut found = Found::of(chosen, &reading)?;
+        // A property another has taken the place of has an event, from before, so isn't run.
         if found.event.is_none() {
             found.event = ran_once(chosen, asked)?;
         }
@@ -100,13 +101,15 @@ struct Reading<'a> {
 }
 
 /// What's known of one property: the manifest's record, the name a command gives it, its last
-/// event, its saved counterexample, its proposals and its corpus.
+/// event, the property that has taken its place since, its saved counterexample, its proposals and
+/// its corpus.
 struct Found<'a> {
     module: &'a Module,
     property: &'a Property,
     name: String,
     rust: bool,
     event: Option<Event>,
+    replaced_by: Option<String>,
     saved: Option<counterexamples::Counterexample>,
     proposals: Vec<Proposal>,
     kept: Kept,
@@ -136,21 +139,31 @@ impl<'a> Found<'a> {
             .filter(|proposal| proposal.property == property.id)
             .collect();
         let root = crate::corpus::root_of(&home, reading.asked.environment);
+        let source = property
+            .at
+            .as_ref()
+            .and_then(|at| source(&sources_of(project, module), &at.path));
+        let replaced_by = replaced::by(reading.known, known, event.as_ref(), source.as_deref())
+            .map(|other| select::name_in(reading.known, other));
         Ok(Found {
             module,
             property,
             name: select::name_in(reading.known, property),
             rust: project.edition() == "rust",
             event,
+            replaced_by,
             saved,
             proposals,
             kept: kept(&root, property),
-            source: property
-                .at
-                .as_ref()
-                .and_then(|at| source(&sources_of(project, module), &at.path)),
+            source,
             project: &project.dir,
         })
+    }
+
+    /// Its last run's event: none when another property has taken its place since, as its event
+    /// is from before.
+    fn last_run(&self) -> Option<&Event> {
+        self.event.as_ref().filter(|_| self.replaced_by.is_none())
     }
 
     /// The property as one JSON line, for a tool: who and where it is, its last event as the
@@ -325,7 +338,7 @@ fn dir_word(words: &Words) -> String {
 
 /// The glyph for how a property's last run went.
 fn verdict(found: &Found<'_>, color: bool) -> String {
-    match &found.event {
+    match found.last_run() {
         Some(Event::Passed(_)) => paint::paint(color, paint::GREEN, glyphs::PASS),
         Some(Event::Failed(_)) => paint::paint(color, paint::RED, glyphs::FAIL),
         _ => paint::paint(color, paint::AMBER, glyphs::OPEN),
@@ -334,12 +347,13 @@ fn verdict(found: &Found<'_>, color: bool) -> String {
 
 /// A property's last run in a few words, and where its `forAll` is.
 fn summary_of(found: &Found<'_>) -> String {
-    let mut said = match &found.event {
-        Some(Event::Passed(passed)) => vec![passed_said(passed)],
-        Some(Event::Failed(failed)) => vec![failed_said(failed)],
+    let mut said = match (found.last_run(), &found.replaced_by) {
+        (_, Some(other)) => vec![format!("didn't run: {other} is at its line now")],
+        (Some(Event::Passed(passed)), _) => vec![passed_said(passed)],
+        (Some(Event::Failed(failed)), _) => vec![failed_said(failed)],
         _ => vec!["no last run".to_string()],
     };
-    if let Some(Event::Passed(passed)) = &found.event
+    if let Some(Event::Passed(passed)) = found.last_run()
         && let Some(model) = &passed.model
     {
         said.push(format!("followed {}", model.name));
@@ -368,7 +382,7 @@ fn failed_said(failed: &Failed) -> String {
 fn card(found: &Found<'_>, said: Said<'_>, words: &Words) -> String {
     let color = said.color;
     let name = select::header(found.property);
-    let (label, code) = match &found.event {
+    let (label, code) = match found.last_run() {
         Some(Event::Passed(_)) => (format!("{} PASSED", glyphs::PASS), paint::GREEN),
         Some(Event::Failed(_)) => (format!("{} FAILED", glyphs::FAIL), paint::RED),
         _ => (format!("{} NOT RUN", glyphs::OPEN), paint::AMBER),
@@ -422,9 +436,10 @@ type Fact = (&'static str, Vec<String>);
 
 /// The facts of a property's last run.
 fn facts(found: &Found<'_>) -> Vec<Fact> {
-    let mut facts = match &found.event {
-        Some(Event::Passed(passed)) => passed_facts(passed),
-        Some(Event::Failed(failed)) => failed_facts(failed),
+    let mut facts = match (found.last_run(), &found.replaced_by) {
+        (_, Some(other)) => vec![("last run", replaced_said(found, other))],
+        (Some(Event::Passed(passed)), _) => passed_facts(passed),
+        (Some(Event::Failed(failed)), _) => failed_facts(failed),
         _ => vec![(
             "last run",
             vec!["none: it didn't run, so nothing is known of it".into()],
@@ -455,6 +470,19 @@ fn facts(found: &Found<'_>) -> Vec<Fact> {
         },
     ));
     facts
+}
+
+/// Why a property another has taken the place of didn't run, and when its event is from.
+fn replaced_said(found: &Found<'_>, other: &str) -> Vec<String> {
+    let started = found
+        .event
+        .as_ref()
+        .and_then(Event::stamp)
+        .map_or("", |stamp| stamp.started.as_str());
+    vec![
+        format!("none since {other} took its line, and this test is named nowhere in its file"),
+        format!("its last event, from {started}, is from before"),
+    ]
 }
 
 fn inputs(count: usize) -> String {
@@ -661,7 +689,10 @@ fn dim_label(line: &str, color: bool) -> String {
 /// else run it again.
 fn next(found: &Found<'_>, color: bool, dir: &str) -> String {
     let id = &found.name;
-    let command = match (&found.event, &found.saved) {
+    if let Some(other) = &found.replaced_by {
+        return said_next(&format!("proptastic explain {}{dir}", quoted(other)), color);
+    }
+    let command = match (found.last_run(), &found.saved) {
         (_, Some(saved)) => format!(
             "proptastic example {}{dir} · proptastic example {} --propose --reason=\"<why>\"{dir}",
             saved.id_or_computed(&found.property.id),
@@ -677,10 +708,14 @@ fn next(found: &Found<'_>, color: bool, dir: &str) -> String {
         }
         _ => format!("proptastic run --only={}{dir}", quoted(id)),
     };
+    said_next(&command, color)
+}
+
+fn said_next(command: &str, color: bool) -> String {
     format!(
         " {} {}\n\n",
         paint::paint(color, paint::BLUE, "Next:"),
-        paint::paint(color, paint::CYAN, &command)
+        paint::paint(color, paint::CYAN, command)
     )
 }
 
@@ -742,7 +777,7 @@ fn outcome_card(
 ) -> Result<String, Failure> {
     let color = said.color;
     let property = found.name.clone();
-    let Some(Event::Passed(passed)) = &found.event else {
+    let Some(Event::Passed(passed)) = found.last_run() else {
         return Err(Code::UnknownOutcome.with(format!(
             "{property}'s last run didn't pass, so it says nothing of its model's outcomes. To \
              see what it knows:\n  proptastic explain {}",
@@ -869,5 +904,6 @@ fn shown(path: &Path, here: &Path) -> String {
     )
 }
 
+mod replaced;
 #[cfg(test)]
 mod tests;
