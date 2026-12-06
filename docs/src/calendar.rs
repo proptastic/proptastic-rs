@@ -7,3 +7,14 @@ pub fn is_leap(year: u32) -> bool {
     year.is_multiple_of(4) && !year.is_multiple_of(100)
 }
 // end snippet
+
+/// The calendar with the rule written whole.
+pub mod fixed {
+    // snippet: how-sure-fixed
+    /// Every fourth year, but not a century, unless it's every 400th.
+    pub fn is_leap(year: u32) -> bool {
+        let century = year.is_multiple_of(100);
+        year.is_multiple_of(4) && (!century || year.is_multiple_of(400))
+    }
+    // end snippet
+}

@@ -1,0 +1,8 @@
+does not follow model Calendar.is_leap 1.0.0 (command)
+model Calendar.is_leap said true, code said false (outcome every-400th)
+
+every_case failed after 21 tries (seed 0x5eed)
+  shrunk counterexample: 400
+                 pin it: .example(400_u32)
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test calendar -- --exact every_case
+                  saved: target/proptastic/events/docs__calendar_every_case-3494474b.json

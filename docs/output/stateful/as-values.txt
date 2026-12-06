@@ -1,0 +1,19 @@
+invariant "no balance goes below zero" broke after step 3: Operation::Withdrawal { from: "alice", amount: 1 }
+
+every_operation_keeps_the_books failed after 52 tries (seed 0x5eed)
+  shrunk steps:
+    1. Operation::Deposit { to: "alice", amount: 1 }
+    2. Operation::Transfer { from: "alice", to: "bob", amount: 1 }
+    3. Operation::Withdrawal { from: "alice", amount: 1 }    ← alice = -1, bob = 1
+  pin it:
+    .example([
+        Operation::Deposit { to: "alice".to_string(), amount: 1_i64 },
+        Operation::Transfer { from: "alice".to_string(), to: "bob".to_string(), amount: 1_i64 },
+        Operation::Withdrawal { from: "alice".to_string(), amount: 1_i64 },
+    ])
+  failed at:
+    docs/tests/stateful.rs:143:10
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test stateful -- --exact as_values::every_operation_keeps_the_books
+  saved:
+    target/proptastic/events/docs__stateful_as_values__every_operation_keeps_the_books-79088d9a.json
