@@ -9,6 +9,7 @@
 //! `src/bin/<name>/` that binary's, `src/main.rs` the package's own binary's, and any other file
 //! under `src` the library's, or the package's binary's when it has no library.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -25,7 +26,7 @@ const PLACES: [&str; 4] = ["src", "tests", "examples", "benches"];
 pub fn changed(packages: &[&Package], since: SystemTime) -> Vec<String> {
     let mut binaries = Vec::new();
     for package in packages {
-        let mut files = Vec::new();
+        let mut files = BTreeSet::new();
         for place in PLACES {
             sources(&package.dir.join(place), since, &mut files);
         }
@@ -42,14 +43,12 @@ pub fn changed(packages: &[&Package], since: SystemTime) -> Vec<String> {
     binaries
 }
 
-/// The `.rs` files under `dir`, in order, changed since `since` and calling `for_all(`.
-fn sources(dir: &Path, since: SystemTime, found: &mut Vec<PathBuf>) {
+/// The `.rs` files under `dir` changed since `since` and calling `for_all(`, kept in order.
+fn sources(dir: &Path, since: SystemTime, found: &mut BTreeSet<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut entries: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
+    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
         if path.is_dir() {
             sources(&path, since, found);
             continue;
@@ -60,7 +59,7 @@ fn sources(dir: &Path, since: SystemTime, found: &mut Vec<PathBuf>) {
             .and_then(|metadata| metadata.modified())
             .is_ok_and(|modified| modified > since);
         if rust && newer && std::fs::read_to_string(&path).is_ok_and(|t| t.contains(CALL)) {
-            found.push(path);
+            found.insert(path);
         }
     }
 }
@@ -171,6 +170,40 @@ mod tests {
             )
             .is_empty()
         );
+        std::fs::remove_dir_all(&bank.dir).unwrap();
+    }
+
+    #[test]
+    fn a_binarys_files_in_a_directory_are_found_once_in_order() {
+        let bank = package("nested", &["src/lib.rs"]);
+        let before = SystemTime::now() - std::time::Duration::from_secs(60);
+        let property = "fn t() { for_all(0..9).check(|_| ()); }\n";
+        for file in [
+            "tests/zeta.rs",
+            "tests/integration/main.rs",
+            "tests/integration/dates.rs",
+            "tests/alpha.rs",
+            "tests/notes/readme.txt",
+        ] {
+            let path = bank.dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, property).unwrap();
+        }
+        assert_eq!(
+            changed(&[&bank], before),
+            ["bank::alpha", "bank::integration", "bank::zeta"]
+        );
+        std::fs::remove_dir_all(&bank.dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_when_the_manifest_was_written_isnt_newer() {
+        let bank = package("same", &["src/lib.rs"]);
+        let path = bank.dir.join("tests/transfers.rs");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "fn t() { for_all(0..9).check(|_| ()); }\n").unwrap();
+        let written = path.metadata().unwrap().modified().unwrap();
+        assert!(changed(&[&bank], written).is_empty());
         std::fs::remove_dir_all(&bank.dir).unwrap();
     }
 }

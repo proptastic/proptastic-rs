@@ -432,5 +432,14 @@ fn the_sources_changed_since_a_time_that_call_forall_are_found_by_class_and_set(
     let after = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
     assert!(crate::changed(&dir, after).is_empty());
     assert!(crate::changed(&dir.join("nowhere"), before).is_empty());
+    std::fs::write(dir.join("settings.gradle.kts"), "").unwrap();
+    std::fs::write(dir.join("gradlew"), "").unwrap();
+    let gradle = Gradle::at(&dir, None, None).unwrap();
+    let module = crate::Module {
+        dir: dir.clone(),
+        files: dir.join("build/proptastic"),
+        path: ":".to_string(),
+    };
+    assert_eq!(gradle.added(&module, before), found);
     std::fs::remove_dir_all(dir).ok();
 }
