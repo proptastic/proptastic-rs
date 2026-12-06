@@ -12,35 +12,15 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
     ("decimals", "the value types, PD7 (E24)"),
-    (
-        "drop",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
     ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
         "excluding",
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
-    (
-        "from_state",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
-    (
-        "handle",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
-    (
-        "handles",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
-    (
-        "keep",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
     ("offsets", "the value types, PD7 (E24)"),
     ("on", "the value types, PD7 (E24)"),
     (
@@ -56,18 +36,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
-    (
-        "Argument",
-        "handles (decision 105), planned with the step builder (E12)",
-    ),
     ("Compares", "the comparison hooks, RL19 and RL20 (R14)"),
     (
         "Handle",
         "R10: the attribute `#[handle(\"account\")]` stands in its place",
-    ),
-    (
-        "Handles",
-        "handles (decision 105), planned with the step builder (E12)",
     ),
     (
         "PathProfile",
@@ -169,6 +141,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ("Field", Some("E25"), "a field token, `Trade::QUANTITY`"),
     ("Form", Some("R3"), "the literal a `SourceForm` writes"),
     (
+        "FromState",
+        None,
+        "what `from_state(…)` returns, an `Argument` drawn from a domain the state gives",
+    ),
+    (
         "Hosts",
         Some("R8"),
         "what `domains()` and `domains_under(…)` return, in `proptastic::internet`",
@@ -177,6 +154,12 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "IpAddresses",
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
+    ),
+    (
+        "Kept",
+        None,
+        "what `handle(\"account\", 1)` and a step builder's `account(1)` return: a handle a \
+         step drew, as a pin names it",
     ),
     ("Mutex", Some("E14"), "what `lock(name)` returns"),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),
@@ -370,7 +353,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E12",
-        "src/steps/tests/built.rs#a_trait_s_methods_are_steps_pinned_as_their_own_calls",
+        "src/steps/tests/built.rs#a_trait_s_handles_are_kept_drawn_and_pinned_by_their_references",
     ),
     (
         "E16",
@@ -378,7 +361,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R10",
-        "src/steps/tests/built.rs#a_trait_s_methods_are_steps_pinned_as_their_own_calls",
+        "src/steps/tests/built.rs#a_trait_s_handles_are_kept_drawn_and_pinned_by_their_references",
     ),
     (
         "E14",

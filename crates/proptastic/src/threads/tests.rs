@@ -963,3 +963,5 @@ fn in_colour_a_pass_on_threads_is_painted() {
     assert_eq!(crate::colour::stripped(&claim), plain);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod handles;

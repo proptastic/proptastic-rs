@@ -84,6 +84,18 @@ impl Source {
         }
     }
 
+    /// The choices drawn from `mark` on, read back again, as only a check of what they draw: the
+    /// same draw twice, once to keep and once to take, as steps drawn as the run goes are.
+    pub(crate) fn again(&self, mark: usize) -> Self {
+        Self {
+            checking: true,
+            ..Self::from(Origin::Replay {
+                choices: self.drawn[mark..].to_vec(),
+                next: 0,
+            })
+        }
+    }
+
     /// Says whether the domain drawn next is a tuple of the property's draws, whose sizes are each
     /// counted under its own draw.
     pub(crate) fn several(&mut self, several: bool) {

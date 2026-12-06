@@ -93,7 +93,7 @@ pub(crate) struct Shown {
     /// Whether these are a stateful test's steps.
     steps: bool,
     /// What the pin line notes after it, if anything.
-    pin_note: Option<&'static str>,
+    pin_note: Option<String>,
 }
 
 impl Shown {
@@ -141,7 +141,7 @@ impl Shown {
 
     /// Steps shown as `text`, pinned as `source` with `note` after the pin: one thread's, or the
     /// interleaving of several ([`crate::threads`]).
-    pub(crate) fn stepped(text: String, source: Option<Form>, note: Option<&'static str>) -> Self {
+    pub(crate) fn stepped(text: String, source: Option<Form>, note: Option<String>) -> Self {
         Self {
             source,
             steps: true,
@@ -279,7 +279,7 @@ impl Said<'_> {
     fn pin(&self, seed: u64, width: usize) -> Fact {
         match self.shown.pin(width) {
             Some(pin) => Fact {
-                note: self.shown.pin_note.unwrap_or_default().to_string(),
+                note: self.shown.pin_note.clone().unwrap_or_default(),
                 ..Fact::new("pin it", pin)
             },
             None => Fact::new(

@@ -78,7 +78,7 @@ pub(crate) struct Interleaving {
 impl Interleaving {
     /// The interleaving as a failure shows and pins it.
     pub(crate) fn shown(&self) -> Shown {
-        Shown::stepped(self.text(), self.source(), Some(TYPED_PINS))
+        Shown::stepped(self.text(), self.source(), Some(TYPED_PINS.to_string()))
     }
 
     /// `first` and the steps taken first, numbered, when there are any; then the threads' columns,
@@ -234,6 +234,7 @@ mod tests {
             shown: Form::text(shown),
             source: source.map(Form::text),
             by_name: true,
+            uses: None,
         }
     }
 

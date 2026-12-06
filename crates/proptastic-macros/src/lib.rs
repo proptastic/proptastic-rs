@@ -9,6 +9,7 @@
 use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 
 mod arbitrary;
+mod handles;
 mod source_form;
 mod step_builder;
 mod step_sources;
@@ -50,7 +51,7 @@ pub fn derive_source_form(input: TokenStream) -> TokenStream {
 pub fn step_builder(attribute: TokenStream, item: TokenStream) -> TokenStream {
     let attribute_trees = trees(attribute.clone());
     let item_trees = trees(item.clone());
-    let mut out = item.clone();
+    let mut out = without_handles(item.clone());
     match step_builder::build(&attribute_trees, &item_trees) {
         // The code written is always Rust; were it not, the trait's uses would fail to compile.
         Ok(code) => out.extend(code.parse::<TokenStream>().unwrap_or_default()),
@@ -68,6 +69,36 @@ pub fn step_builder(attribute: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
     out
+}
+
+/// `stream` without its `#[handle(…)]` attributes, at any depth: the step builder reads them, and
+/// they're no attribute the compiler knows. Every other token keeps its span.
+fn without_handles(stream: TokenStream) -> TokenStream {
+    let mut out = Vec::new();
+    let mut tokens = stream.into_iter().peekable();
+    while let Some(token) = tokens.next() {
+        let handle = matches!(&token, TokenTree::Punct(hash) if hash.as_char() == '#')
+            && matches!(tokens.peek(), Some(TokenTree::Group(group)) if is_handle(group));
+        if handle {
+            tokens.next();
+            continue;
+        }
+        out.push(match token {
+            TokenTree::Group(group) => {
+                let mut kept = Group::new(group.delimiter(), without_handles(group.stream()));
+                kept.set_span(group.span());
+                TokenTree::Group(kept)
+            }
+            other => other,
+        });
+    }
+    out.into_iter().collect()
+}
+
+/// Whether `group` is the brackets of a `#[handle(…)]`.
+fn is_handle(group: &Group) -> bool {
+    group.delimiter() == Delimiter::Bracket
+        && matches!(group.stream().into_iter().next(), Some(TokenTree::Ident(word)) if word.to_string() == "handle")
 }
 
 /// The span of the token in `stream` that `target` was copied from, as [`trees`] copied `trees`
