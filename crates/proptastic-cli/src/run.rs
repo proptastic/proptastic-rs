@@ -15,7 +15,7 @@
 //! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
-//! nextest is installed, unless `--host=cargo` says otherwise (decision 125).
+//! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
 
 use std::path::Path;
 use std::time::SystemTime;

@@ -4,7 +4,7 @@
 //! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. A Swift
 //! build is refused until its edition's CLI support is released, `edition-not-released`.
 //! `--host` chooses the host, and with it the edition, where the build files would choose
-//! another: Maven beside a Gradle build, or cargo where nextest is installed (decision 125).
+//! another: Maven beside a Gradle build, or cargo where nextest is installed (decision 132).
 
 use std::path::{Path, PathBuf};
 
@@ -30,7 +30,7 @@ const GRADLE: &[&str] = &[
 ];
 const MAVEN: &[&str] = &["pom.xml"];
 
-/// Each host `--host` names, with its edition and the build files it runs (decision 125).
+/// Each host `--host` names, with its edition and the build files it runs (decision 132).
 static HOSTED: &[(&str, Builds)] = &[
     (
         "gradle",
@@ -294,7 +294,7 @@ fn typed_without(args: &[String], name: &str) -> Vec<String> {
 
 /// Whether nextest runs `project`'s tests, `installed` saying whether `cargo nextest` runs here:
 /// where it's installed, unless `--host=cargo` says otherwise; `--host=nextest` where it isn't is
-/// refused, `option-value`, with the line on cargo (decision 125). Never for a Java project.
+/// refused, `option-value`, with the line on cargo (decision 132). Never for a Java project.
 pub fn on_nextest(
     project: &Project,
     host: Option<&str>,
