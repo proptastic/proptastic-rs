@@ -1,0 +1,19 @@
+[32mpassed[0m on [1m2 threads[0m, 101 runs ([1mevery schedule with up to 2 preemptions: 2,811[0m) · no deadlock · held "never overdrawn" · each fits an order of its steps, one at a time
+  [2mhow sure:[0m 0 of 100 runs failed, so under [1m3%[0m of runs drawn this way fail it (95% confidence)
+    [2mthe runs:[0m 100, drawn at random, each a sequence of steps for every thread,
+      and none failed. Examples and corpus entries were chosen, not drawn, so
+      they aren't counted.
+    [2mthe schedules:[0m every schedule the first line names was run, in a fixed
+      order, not drawn: that part is a search, not a sample, so it needs no
+      bound. The bound is over the runs.
+    [2mthe bound:[0m if 2.95% of runs drawn this way failed, all 100 runs would pass
+      only 5% of the time, and less often if more failed. So, at 95% confidence,
+      under 2.95% fail, shown rounded up as 3%. That's 1 - 0.05^(1/100), about
+      3/100: the rule of three.
+    [2mdrawn this way:[0m steps and their arguments as this property draws them. The
+      bound says nothing of sequences it never draws, nor of how often real use
+      takes any.
+    [2medge cases:[0m a step or an argument the steps never draw was never tried: the
+      counts on the first line say which came up.
+    [2mshrinking:[0m only runs after a failure, so it has no part in a pass.
+       [2mwhy:[0m [36mhttps://docs.proptastic.io/concepts/how-sure-is-a-pass/[0m
