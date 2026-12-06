@@ -1,0 +1,20 @@
+no order of the threads' steps, one at a time, gives what they saw
+  they saw:          thread 1: add(1)
+                     thread 2: add_unlocked(1)
+  one at a time:     add_unlocked(1), then add(1), and the state ends as total 2
+  the threads left:  total 1
+  thread 1's add(1) began before thread 2's add_unlocked(1) and ended after it
+
+missing_lock failed after 3 tries (seed 0x1)
+  shrunk steps:
+    thread 1                                      thread 2
+    1. add(1)
+         locks Mutex made at tally.rs:18
+         paused before it stores at tally.rs:30
+                                                  1. add_unlocked(1)
+         unlocks
+  pin it:
+    .example([thread([step("add", 1_i64)]), thread([step("add_unlocked", 1_i64)])])
+    // typed pins come from #[step_builder]
+  saved:
+    $DIR/events/proptastic__races_tally__missing_lock-4f0d51a3.json
