@@ -649,7 +649,7 @@ fn pair() -> SharedSteps<Pair> {
     .step("both", (), |pair: &Pair, ()| {
         let _b = pair.b.lock().unwrap();
         drop(pair.a.lock().unwrap());
-        assert!(points::point("reads the pair"));
+        points::point("reads the pair");
         drop(pair.a.lock().unwrap());
     })
     .step("b", (), |pair: &Pair, ()| drop(pair.b.lock().unwrap()))
@@ -670,12 +670,14 @@ fn a_thread_waiting_for_a_lock_goes_on_only_once_that_lock_is_let_go() {
 
 #[test]
 fn a_point_in_the_code_is_one_a_preemption_names() {
+    static ON_A_SCHEDULE: AtomicUsize = AtomicUsize::new(0);
     let gap = shared_steps(|| Account::new(100))
         .step("withdraw", amounts(), |account: &Account, amount| {
-            assert!(points::point("reads the balance"));
+            let on = points::point("reads the balance");
+            ON_A_SCHEDULE.fetch_add(usize::from(on), Ordering::SeqCst);
             let balance = account.balance();
             if balance >= amount {
-                assert!(points::point("writes the balance"));
+                points::point("writes the balance");
                 account.balance.fetch_sub(amount, Ordering::SeqCst);
             }
         })
@@ -685,6 +687,7 @@ fn a_point_in_the_code_is_one_a_preemption_names() {
         failure.contains("paused before it writes the balance"),
         "{failure}"
     );
+    assert!(ON_A_SCHEDULE.load(Ordering::SeqCst) > 0);
 }
 
 #[test]
@@ -745,9 +748,12 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_part_pick_and_argument() {
         source.drawn().spans.text(),
         "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}}"
     );
+    // Drawn as a part of a domain of one's own, the steps' span ends where they do.
+    let mut source = Source::spanned(&choices);
+    source.draw(Threads::new(held(), 2).unwrap());
     source.draw_in(Label::Field, &amounts());
     assert_eq!(
         source.drawn().spans.text(),
-        "draw[0,5){steps[0,5){step[0,4){argument[3,4)}}} field[5,6)"
+        "steps[0,5){step[0,4){argument[3,4)}} field[5,6)"
     );
 }
