@@ -6,6 +6,9 @@
 //! that is plain code over them that the crate's own tests run, as a proc-macro's API works only
 //! inside the compiler.
 
+// On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 
 mod arbitrary;

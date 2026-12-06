@@ -25,6 +25,9 @@
 //! v1 those only gain fields: a field this doesn't know is ignored, and an event whose reason it
 //! doesn't know is [`events::Event::Other`]. The tests hold the readers to the schemas, closed.
 
+// On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 

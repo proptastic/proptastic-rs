@@ -56,6 +56,9 @@
 //! worth trying first are kept in `.proptastic/corpus/` beside the package, which is meant to be
 //! committed.
 
+// On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 // The derives name the library as `::proptastic`, which its own tests use them by too.
 extern crate self as proptastic;
 
