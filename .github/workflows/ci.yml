@@ -140,9 +140,9 @@ jobs:
       - run: just test -p proptastic --test lean
         env:
           PROPTASTIC_TEST_LEAN: required
-      # The docs' walkthrough, which follows the Lean model in docs/models/lean, built the same
-      # way: its pages' captures are checked here, where Lean is.
-      - run: just test -p docs --test walkthrough
+      # The docs' walkthrough and Lean counter, which follow the models in docs/models/lean,
+      # built the same way: their pages' captures are checked here, where Lean is.
+      - run: just test -p docs --test walkthrough --test counter_lean
         env:
           PROPTASTIC_TEST_LEAN: required
 

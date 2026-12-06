@@ -21,6 +21,8 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 workspace = true
 
 [dev-dependencies]
+# "Formats": a base64 text decoded and encoded back, by the crate most code decodes with.
+base64 = "0.22"
 # "A type from another library": money with a currency, drawn as minor units.
 rusty-money = "0.5"
 # The decimal rusty-money counts in, for a fee's rate.
