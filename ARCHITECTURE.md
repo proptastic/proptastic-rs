@@ -281,9 +281,10 @@ rev here.
 - `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
   by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
   `threads::points` before what it does: a lock named by where it was made, from
-  `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
-  panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
-  test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
+  `#[track_caller]`, or by `lock_of(name, value)`, whose `lock(name)` is `lock_of(name, ())`
+  (decision 129, R32), an atomic's operation by its place. A guard let go as a panic unwinds
+  poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's test kit is
+  `tests/races.rs`: each race found the same way twice and held against its capture.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`

@@ -54,6 +54,9 @@ mod tally;
 #[cfg(test)]
 #[path = "races/transfers.rs"]
 mod transfers;
+#[cfg(test)]
+#[path = "races/wallet.rs"]
+mod wallet;
 
 /// What would change what a case says, in colour or width, unset for it as `report.rs` does.
 const UNSET: [&str; 7] = [
@@ -203,4 +206,34 @@ fn a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned() {
         said.contains("poisons Mutex made at poisoned.rs:"),
         "{said}"
     );
+}
+
+#[test]
+fn a_value_a_named_lock_guards_held_twice_is_found_and_names_the_lock() {
+    let said = found("wallet::split_hold");
+    assert!(said.contains("locks \"coins\""), "{said}");
+    assert!(!said.contains("Mutex made at"), "{said}");
+}
+
+#[test]
+fn the_pin_a_named_lock_s_race_prints_replays_it() {
+    let raced = found("wallet::split_hold");
+    let pinned = found("wallet::split_hold_pinned");
+    assert!(
+        raced.contains(
+            ".example([thread([step(\"deposit\", 1_i64)]), \
+             thread([step(\"deposit_in_two\", 1_i64)])])"
+        ),
+        "{raced}"
+    );
+    assert!(pinned.contains("failed on example 1 of 1"), "{pinned}");
+    let steps = |said: &str| {
+        let (_, after) = said.split_once("steps:\n").unwrap();
+        let till = after
+            .find("\n  pin it:")
+            .or(after.find("\n  saved:"))
+            .unwrap();
+        after[..till].to_string()
+    };
+    assert_eq!(steps(&pinned), steps(&raced));
 }

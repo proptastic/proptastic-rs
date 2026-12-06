@@ -150,7 +150,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
     ),
-    ("Mutex", Some("E14"), "what `lock(name)` returns"),
+    (
+        "Mutex",
+        Some("E14"),
+        "what `lock(name)` and `lock_of(name, value)` return",
+    ),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),
     (
         "Part",
