@@ -1,0 +1,48 @@
+# RS2's spike (spikes/rs2-coverage-on-stable) on the systems a Linux machine can't answer for:
+# whether sanitizer coverage works on stable on macOS and Windows as it does on Linux. Linux runs
+# beside them, so the three tables can be read side by side. Only when the spike changes, or by
+# hand; the spike's facts and logs are kept as an artifact. Actions are pinned to a commit: a tag
+# can be moved.
+name: RS2 spike
+
+on:
+  pull_request:
+    paths:
+      - "spikes/rs2-coverage-on-stable/**"
+      - ".github/workflows/rs2-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  facts:
+    name: RS2 on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            os: ubuntu-latest
+          - system: macOS
+            os: macos-latest
+          - system: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The library's MSRV, the pinned toolchain, and nightly for comparison.
+      - shell: bash
+        run: rustup toolchain install 1.85.0 1.100.0 nightly --profile minimal
+      - shell: bash
+        run: OUT="$RUNNER_TEMP/rs2" RS2_TARGET="$RUNNER_TEMP/rs2-target" sh spikes/rs2-coverage-on-stable/run.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rs2-${{ matrix.system }}
+          path: ${{ runner.temp }}/rs2

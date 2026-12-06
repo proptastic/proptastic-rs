@@ -1,0 +1,10 @@
+# RS2's spike: can a property test built on stable Rust get coverage feedback from the compiler's
+# sanitizer coverage? (The Rust edition plan's RS2.) Its own workspace, so the CLI's builds never
+# see it, and so its one crate with unsafe code, `probes`, is outside the CLI's `forbid`.
+[workspace]
+members = ["probes", "wrapper", "parser", "parser-cli"]
+resolver = "3"
+
+# The overhead is measured in both profiles: `cargo test` builds the first, `--release` the second.
+[profile.release]
+debug = false
