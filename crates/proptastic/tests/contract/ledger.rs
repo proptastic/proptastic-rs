@@ -312,6 +312,10 @@ pub const HELD: &[(&str, &str)] = &[
         "E25",
         "src/arbitrary/tests.rs#with_gives_a_field_its_own_domain_at_any_depth",
     ),
+    (
+        "E26",
+        "src/arbitrary/tests.rs#a_char_draws_as_a_string_draws_each_of_its_own",
+    ),
     ("E27", "tests/contract.rs#the_alphabets_are_the_contracts"),
     (
         "E28",

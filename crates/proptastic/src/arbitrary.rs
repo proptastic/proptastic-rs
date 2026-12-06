@@ -1,6 +1,6 @@
 //! [`Arbitrary`], a type that says how it's drawn, behind [`any::<T>()`](any) (R5): every number
-//! type, `bool`, `String`, `Option`, `Vec`, the sets and maps, tuples, arrays, `Box`, `Rc`, `Arc`,
-//! `Result` and the `NonZero` integers, and a struct or an enum of yours with
+//! type, `bool`, `char`, `String`, `Option`, `Vec`, the sets and maps, tuples, arrays, `Box`,
+//! `Rc`, `Arc`, `Result` and the `NonZero` integers, and a struct or an enum of yours with
 //! `#[derive(Arbitrary)]`. [`Any::with`] gives one field its own domain wherever its type is drawn,
 //! named by the field token the derive makes, `Trade::QUANTITY` (E25).
 
