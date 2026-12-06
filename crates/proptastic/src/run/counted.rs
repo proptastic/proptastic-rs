@@ -5,7 +5,7 @@
 
 use proptastic_files::events::Incomplete;
 
-use super::{Count, Run, Tries, grouped};
+use super::{Count, Run, Tries, counted, grouped, said};
 use crate::attempt::{CheckResult, Outcome, attempt, caught};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
 use crate::exhaustive;
@@ -134,6 +134,7 @@ impl Run {
             && verdict.too_rare.is_empty()
             && tries.count.limit < most
             && self.tries > 0
+            && !tries.ran_out
         {
             tries.count.limit = most.min(tries.count.limit.saturating_mul(2));
             self.more(tries, domain, entries, check)?;
@@ -205,18 +206,24 @@ impl Run {
         Ok(report)
     }
 
-    /// What a pass says on stdout before its statistics, if anything.
+    /// What a pass says on stdout before its statistics, if anything; and on stderr, that its
+    /// budget ran out before its tries did.
     pub(super) fn print_passed<T>(&self, tries: &Tries, domain: &impl Domain<T>) {
         if let Some(said) = self.pass_line(tries, domain) {
             println!("{}", self.painted(said));
         }
+        eprint!("{}", self.budget_line(tries));
     }
 
     /// That a pass ran every value, or, for a random pass over draws with no more values than it
-    /// tried, how to check them all (decision 47); nothing when it tried nothing.
+    /// tried, how to check them all (decision 47); nothing when it tried nothing, or its budget ran
+    /// out first, as then it tried fewer than it meant to.
     pub(super) fn pass_line<T>(&self, tries: &Tries, domain: &impl Domain<T>) -> Option<String> {
         let ran = u64::from(tries.count.tried);
         let name = &self.identity.name;
+        if tries.ran_out {
+            return None;
+        }
         if tries.every.is_some() {
             let discarded = u64::from(tries.count.discarded);
             return Some(exhaustive::passed(name, ran, discarded));
@@ -226,6 +233,22 @@ impl Run {
         }
         let every = exhaustive::every(domain, tries.count.tried as usize)?;
         Some(exhaustive::hint(name, ran, every.len() as u64))
+    }
+
+    /// `proptastic: fee_test passed 40 of 100 tries before its budget of 2s ran out` and a line
+    /// break, when it did; else nothing.
+    pub(super) fn budget_line(&self, tries: &Tries) -> String {
+        let Some(budget) = self.budget.filter(|_| tries.ran_out) else {
+            return String::new();
+        };
+        let limit = u64::from(tries.count.limit);
+        format!(
+            "proptastic: {} passed {} of {} before its budget of {} ran out\n",
+            self.identity.name,
+            grouped(u64::from(tries.count.tried)),
+            counted(limit, "try", "tries"),
+            said(budget)
+        )
     }
 
     /// A pass's statistics, with `PROPTASTIC_STATISTICS` on and labels or sizes to show: the

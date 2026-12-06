@@ -10,10 +10,16 @@
 # archive is attested. Linux builds are static (musl), and Windows builds link the C runtime
 # statically, so nothing else needs installing.
 #
+# Once the release is published, the library's four crates go to crates.io (.github/crates-publish.sh),
+# by crates.io's trusted publishing: the crates job asks crates.io for a token for this run alone,
+# in the `release` environment, which waits for its required reviewer. The command line's crates
+# don't go: the archives are how it ships.
+#
 # Run by hand, or on a pull request that changes this workflow or an installer, it builds and checks
-# everything the same way and keeps the archives as the run's artifacts, with no release. Tags on
-# this repository are the owner's alone (the "release tags" ruleset), so the tag is the approval.
-# Nothing goes to crates.io. Actions are pinned to a commit: a tag can be moved.
+# everything the same way and keeps the archives as the run's artifacts, with no release and nothing
+# on crates.io. Tags on this repository are the owner's alone (the "release tags" ruleset), so the
+# tag is the approval, and the crates job runs only for a pushed tag, and only once the `release`
+# environment's reviewer approves it. Actions are pinned to a commit: a tag can be moved.
 name: Release
 
 on:
@@ -311,3 +317,51 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
             archives/proptastic-*.tar.gz archives/proptastic-*.zip archives/SHA256SUMS
+
+  # The library's crates to crates.io, once the release is published: on a pushed tag alone, never
+  # a run by hand or a pull request's, and only in this repository. The job waits in the `release`
+  # environment for its required reviewer, and refuses to go on if the environment has none, so
+  # nobody approved it. Every crate is packaged and built first, with no token anywhere near; then
+  # crates.io's trusted publishing gives a token for this run alone, which lasts 30 minutes and is
+  # revoked when the job ends. crates.io trusts this workflow, in this environment, for each crate
+  # (RELEASING.md, crates.io); no token is stored. A re-run publishes only what crates.io lacks.
+  crates:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'proptastic/proptastic-rs'
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      # Reading the `release` environment's reviewers.
+      actions: read
+      # crates.io's trusted publishing: the OIDC token it exchanges for a token of its own.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ needs.version.outputs.toolchain }}
+      # Every crate packaged and built from its package alone, before anything is published and
+      # without the token: building runs the dependencies' build scripts, which have no business
+      # near it. The upload below then builds nothing.
+      - name: Package the crates
+        run: sh .github/crates-publish.sh --dry-run
+      - name: The release environment has a required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length') ||
+            reviewers=0
+          if [ "$reviewers" -eq 0 ]; then
+            echo "::error::the release environment has no required reviewer, so nobody approved this: add one (Settings, Environments, release), then re-run the job"
+            exit 1
+          fi
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: crates-io
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: sh .github/crates-publish.sh "$VERSION"

@@ -6,3 +6,6 @@ target/
 # A coverage-guided search of the CLI's Cargo fixture keeps what it reached beside each package, in
 # `.proptastic/fuzz`, where a person's search keeps it; the tests clear it as they start.
 /crates/proptastic-cli/tests/fixtures/cargo-bank/*/.proptastic/
+# The docs' properties too, which the pages show without one.
+/docs/.proptastic/
+/docs/quickstart/.proptastic/

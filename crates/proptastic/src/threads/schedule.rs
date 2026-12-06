@@ -35,22 +35,12 @@ pub(crate) const POISONS: &str = "poisons";
 /// How long a running thread may go without reaching a point.
 pub(crate) const STUCK: Duration = Duration::from_secs(10);
 
-/// How long one may in proptastic's own unit tests, which run beside hundreds of others: on a
-/// loaded runner a thread has gone unscheduled for more than [`STUCK`]. A thread that never comes
-/// back still fails, only later; the tests of a stuck thread set their own with [`stuck_after`].
-#[cfg(test)]
-const STUCK_IN_TESTS: Duration = Duration::from_secs(60);
-
 thread_local! {
     /// The schedule and thread this thread takes steps for, while it does.
     static CURRENT: RefCell<Option<Worker>> = const { RefCell::new(None) };
-    /// How long a thread may go without reaching a point: [`STUCK`], or in proptastic's own tests
-    /// [`STUCK_IN_TESTS`], or shorter in its tests of a stuck thread, set on the thread that runs
-    /// the schedules.
-    #[cfg(not(test))]
+    /// How long a thread may go without reaching a point: [`STUCK`], or shorter in proptastic's
+    /// tests of a stuck thread, set on the thread that runs the schedules.
     static STUCK_AFTER: Cell<Duration> = const { Cell::new(STUCK) };
-    #[cfg(test)]
-    static STUCK_AFTER: Cell<Duration> = const { Cell::new(STUCK_IN_TESTS) };
 }
 
 /// What a thread taking steps unwinds with when its schedule has ended another way: a deadlock, a
@@ -336,23 +326,46 @@ impl Shared {
         mut control: MutexGuard<'a, Control>,
         wait: Duration,
     ) -> MutexGuard<'a, Control> {
-        let mut seen = control.moves;
-        let mut left = 10;
+        let mut quiet = Quiet::since(control.moves);
         while !control.over {
-            control = self
+            let (woken, waited) = self
                 .turn
                 .wait_timeout(control, wait / 10)
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .0;
-            left = if control.moves == seen { left - 1 } else { 10 };
-            seen = control.moves;
-            if left == 0 {
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            control = woken;
+            if quiet.for_the_whole_wait(control.moves, waited.timed_out()) {
                 let stuck = stuck(control.running.unwrap_or_default(), wait);
                 control.end(Some(Ended::Stuck(stuck)));
                 self.turn.notify_all();
             }
         }
         control
+    }
+}
+
+/// How long a schedule has gone with no thread reaching a point, in tenths of the wait for one.
+/// Only a tenth that timed out counts, as a condition variable may wake with no notify: counting
+/// each wake as a tenth, a Windows runner found a thread stuck seconds into a 60-second wait.
+struct Quiet {
+    moves: u64,
+    tenths: u32,
+}
+
+impl Quiet {
+    /// Quiet since the schedule had made `moves` picks.
+    fn since(moves: u64) -> Self {
+        Self { moves, tenths: 0 }
+    }
+
+    /// Whether, now `moves` picks are made, after a tenth that `timed_out` or was woken, the whole
+    /// wait has gone with no point reached.
+    fn for_the_whole_wait(&mut self, moves: u64, timed_out: bool) -> bool {
+        if moves != self.moves {
+            *self = Self::since(moves);
+        } else if timed_out {
+            self.tenths += 1;
+        }
+        self.tenths == 10
     }
 }
 
@@ -756,6 +769,16 @@ pub(crate) fn alone<T>(run: impl FnOnce() -> T) -> (Result<T, Outcome>, Vec<Stri
     (result, said, events.collect())
 }
 
+impl Worker {
+    /// Wakes every thread waiting on the schedule, as a condition variable may with no notify, and
+    /// no thread moving on.
+    #[cfg(test)]
+    pub(crate) fn woken_for_nothing(&self) {
+        let _control = self.shared.lock();
+        self.shared.turn.notify_all();
+    }
+}
+
 /// Runs `run` with a thread counted stuck after `wait`, as proptastic's own tests of one do.
 #[cfg(test)]
 pub(crate) fn stuck_after<T>(wait: Duration, run: impl FnOnce() -> T) -> T {
@@ -825,12 +848,28 @@ mod tests {
     }
 
     #[test]
-    fn a_user_s_thread_is_stuck_after_10_seconds_and_a_test_s_after_its_own_limit() {
+    fn a_thread_is_stuck_after_10_seconds_unless_a_test_sets_its_own() {
         assert_eq!(STUCK, Duration::from_secs(10));
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK_IN_TESTS);
+        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
         let short = Duration::from_millis(300);
         assert_eq!(stuck_after(short, || STUCK_AFTER.with(Cell::get)), short);
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK_IN_TESTS);
+        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
+    }
+
+    #[test]
+    fn only_ten_tenths_timed_out_in_a_row_with_no_move_are_the_whole_wait() {
+        let mut quiet = Quiet::since(3);
+        for _ in 0..100 {
+            assert!(!quiet.for_the_whole_wait(3, false));
+        }
+        for _ in 0..9 {
+            assert!(!quiet.for_the_whole_wait(3, true));
+        }
+        assert!(!quiet.for_the_whole_wait(4, true));
+        for _ in 0..9 {
+            assert!(!quiet.for_the_whole_wait(4, true));
+        }
+        assert!(quiet.for_the_whole_wait(4, true));
     }
 
     #[test]

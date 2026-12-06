@@ -1,0 +1,145 @@
+//! What the docs' tests share. A page's property that fails on purpose is an ignored test, so
+//! `cargo test` passes; the page's file runs each one alone in a child process, as cargo runs it,
+//! and holds what it printed to `docs/output/<file>/<test>.txt`, so what a page shows is what the
+//! property prints. `PROPTASTIC_DOCS_WRITE=1` writes them again (`just docs-output`).
+//!
+//! `cfg(test)` marks the module as the tests', where clippy lets `unwrap` stand as an assertion.
+#![cfg(test)]
+#![allow(dead_code, reason = "each page's file uses what it needs of it")]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The variables that would change what a property prints, beyond the seed: the settings, the
+/// width, backtraces, colour, and nextest's, which change the rerun line's host.
+const UNSET: [&str; 7] = [
+    "COLUMNS",
+    "RUST_BACKTRACE",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "CLICOLOR_FORCE",
+    "CARGO_TERM_COLOR",
+    "TERM",
+];
+
+/// The workspace's root, which a failure's `saved:` path starts with on this machine.
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|dir| dir.join("Cargo.lock").is_file())
+        .unwrap()
+        .to_path_buf()
+}
+
+/// The docs' directory, `docs/` in the workspace.
+pub fn docs() -> PathBuf {
+    root().join("docs")
+}
+
+/// Whether this run writes what's kept, `PROPTASTIC_DOCS_WRITE=1`, rather than checks it.
+pub fn writing() -> bool {
+    std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some_and(|value| value == "1")
+}
+
+/// One property that fails on purpose, run for a page.
+pub struct Failing<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The ignored test that fails, by its path in this test binary.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+    /// The variables a runner sets, beyond cargo's: nextest's `NEXTEST_BINARY_ID`, say.
+    pub under: &'a [(&'a str, &'a str)],
+}
+
+/// Runs each of `failing` alone in a child process, and holds the message it panicked with to
+/// `docs/output/<page>/<name>.txt`. A capture of the page's that no test here makes fails, so one
+/// can't go stale.
+pub fn failures(page: &str, failing: &[Failing]) {
+    let dir = docs().join("output").join(page);
+    let mut kept = BTreeSet::new();
+    for Failing {
+        name,
+        test,
+        seed,
+        under,
+    } in failing
+    {
+        let printed = run_alone(test, seed, under);
+        let message = message_of(&printed).unwrap_or_else(|| {
+            panic!("{page}/{name} didn't fail, so a page can't show it:\n{printed}")
+        });
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &message,
+            &format!("{page}/{name}"),
+        );
+        kept.insert(format!("{name}.txt"));
+    }
+    stale(&dir, &kept, page);
+}
+
+/// The test binary itself, running the ignored test `test` alone with the seed `seed`, as cargo
+/// runs it: what it printed. Its files go to `target/proptastic`, where a reader's go, wherever
+/// this run's binaries were built (`cargo llvm-cov` builds them elsewhere).
+fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().into_owned();
+        if key.starts_with("PROPTASTIC_") || key.starts_with("NEXTEST") || UNSET.contains(&&*key) {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .env("PROPTASTIC_DIR", root().join("target").join("proptastic"))
+        .env("PROPTASTIC_SEED", seed)
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false")
+        .envs(under.iter().copied())
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// The panic's message in what a test binary printed, the workspace's root taken off its paths
+/// so it reads as it does on any machine: `saved: target/proptastic/events/…`.
+fn message_of(printed: &str) -> Option<String> {
+    let after = printed.split_once("panicked at ")?.1;
+    let message = after.split_once(":\n")?.1;
+    let message = message.split_once("\nnote: run with `RUST_BACKTRACE=1`")?.0;
+    let root = format!("{}{}", root().display(), std::path::MAIN_SEPARATOR);
+    Some(format!("{}\n", message.replace(&root, "")))
+}
+
+/// Holds `file` to `now`, or writes it when the docs are being written.
+fn hold(file: &Path, now: &str, name: &str) {
+    let kept = std::fs::read_to_string(file).unwrap_or_default();
+    if kept != now {
+        assert!(
+            writing(),
+            "docs/output/{name}.txt isn't what the property prints now (just docs-output):\n{now}"
+        );
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, now).unwrap();
+    }
+}
+
+/// Fails on a capture in `dir` that none of `kept` makes, or takes it out when writing.
+fn stale(dir: &Path, kept: &BTreeSet<String>, page: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        if !kept.contains(&name) {
+            assert!(
+                writing(),
+                "docs/output/{page}/{name} is no test's capture: take it off its page (just docs-output)"
+            );
+            std::fs::remove_file(dir.join(&name)).unwrap();
+        }
+    }
+}
