@@ -54,7 +54,8 @@ Formatting is rustfmt's, with its defaults: that is the spec, not taste.
    make CI run one that fails.
 10. A line should read as a sentence. Name locals for what they hold.
 11. No unsafe code (`unsafe_code = "forbid"`), and no `unwrap` or `expect` outside tests. The
-    family's one crate with unsafe code is `tastic-terminal`, audited in mutastic-rs.
+    family's crates with unsafe code are `tastic-terminal`, audited in mutastic-rs, and
+    `proptastic-probes`, whose coverage callbacks LLVM names (D13): each place says why beside it.
 12. Commits follow Conventional Commits and 50/72: `type(scope): subject` in at most 50
     characters, imperative and lower case; a blank line; then a body wrapped at 72 that says why.
     `.githooks/commit-msg` checks each message (`just setup` turns it on), and CI checks every new
