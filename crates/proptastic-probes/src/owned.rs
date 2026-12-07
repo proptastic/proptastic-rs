@@ -78,12 +78,20 @@ pub(crate) fn owned() -> Option<&'static [bool]> {
     static OWNED: OnceLock<Option<Vec<bool>>> = OnceLock::new();
     OWNED
         .get_or_init(|| {
-            let symbols = Symbols::read(&std::env::current_exe().ok()?)?;
             let here = crate::callbacks::__sanitizer_cov_pcs_init as *const () as usize as u64;
-            let bias = here.wrapping_sub(symbols.address(ANCHOR)?);
-            Some(counted(&crate::pc_table(), &symbols, bias))
+            std::env::current_exe()
+                .ok()
+                .and_then(|binary| owned_in(&binary, &crate::pc_table(), here))
         })
         .as_deref()
+}
+
+/// For each of `pcs`, whether its branch counts, in the binary at `binary`, whose callback
+/// [`ANCHOR`] is at `here`; none when its symbols can't be read, or don't have the callback.
+fn owned_in(binary: &Path, pcs: &[Pc], here: u64) -> Option<Vec<bool>> {
+    let symbols = Symbols::read(binary)?;
+    let bias = here.wrapping_sub(symbols.address(ANCHOR)?);
+    Some(counted(pcs, &symbols, bias))
 }
 
 /// Whether the test binary at `binary` can tell its branches from proptastic's: whether its

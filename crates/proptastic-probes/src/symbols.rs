@@ -79,24 +79,32 @@ impl Symbols {
         let after = self
             .functions
             .partition_point(|function| function.start <= address);
-        let function = self.functions.get(after.checked_sub(1)?)?;
+        let function = &self.functions[after.checked_sub(1)?];
         (address < function.end).then_some(function.name.as_str())
     }
 }
 
-/// A little-endian `u16` at `at` in `bytes`.
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+/// The `N` bytes at `at` in `bytes`, which the caller has checked are there: a header read whole,
+/// or an entry of a table read in entries of its length.
+fn bytes_at<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
+    let mut read = [0; N];
+    read.copy_from_slice(&bytes[at..at + N]);
+    read
 }
 
-/// A little-endian `u32` at `at` in `bytes`.
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+/// A little-endian `u16` at `at` in `bytes`, as [`bytes_at`].
+fn u16_at(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes(bytes_at(bytes, at))
 }
 
-/// A little-endian `u64` at `at` in `bytes`.
-fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
+/// A little-endian `u32` at `at` in `bytes`, as [`bytes_at`].
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes_at(bytes, at))
+}
+
+/// A little-endian `u64` at `at` in `bytes`, as [`bytes_at`].
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes_at(bytes, at))
 }
 
 /// The name at `at` in a string table: its bytes up to the first 0.

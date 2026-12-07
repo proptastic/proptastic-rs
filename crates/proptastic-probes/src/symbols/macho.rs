@@ -41,7 +41,7 @@ struct Defined {
 /// The functions in `image`'s symbol table; none when it has none.
 pub(super) fn functions(image: &mut impl Image) -> Option<Vec<Function>> {
     let header = image.bytes(0, HEADER)?;
-    let commands = image.bytes(HEADER, u64::from(u32_at(&header, 20)?))?;
+    let commands = image.bytes(HEADER, u64::from(u32_at(&header, 20)))?;
     let (sections, table) = commands_of(&commands)?;
     let symbols = image.bytes(table.symbols, table.count * SYMBOL as u64)?;
     let strings = image.bytes(table.strings, table.size)?;
@@ -53,14 +53,16 @@ pub(super) fn functions(image: &mut impl Image) -> Option<Vec<Function>> {
     Some(ended(&defined, &sections))
 }
 
-/// The sections' ends, by their numbers less 1, and the symbol table, from the load commands.
+/// The sections' ends, by their numbers less 1, and the symbol table, from the load commands;
+/// none when a command runs past them, or there's no symbol table.
 fn commands_of(mut commands: &[u8]) -> Option<(Vec<u64>, Table)> {
     let mut sections = Vec::new();
     let mut table = None;
     while !commands.is_empty() {
-        let size = usize::try_from(u32_at(commands, 4)?).ok()?.max(8);
+        let header = commands.get(..8)?;
+        let size = (u32_at(header, 4) as usize).max(8);
         let command = commands.get(..size)?;
-        match u32_at(command, 0)? {
+        match u32_at(header, 0) {
             SEGMENT_64 => sections.extend(section_ends(command)?),
             SYMTAB => table = Some(symbol_table(command)?),
             _ => {}
@@ -70,36 +72,40 @@ fn commands_of(mut commands: &[u8]) -> Option<(Vec<u64>, Table)> {
     Some((sections, table?))
 }
 
-/// Where each section of a segment ends.
+/// Where each section of a segment ends; none when the segment is too short to hold them.
 fn section_ends(segment: &[u8]) -> Option<Vec<u64>> {
-    let count = usize::try_from(u32_at(segment, 64)?).ok()?;
-    (0..count)
-        .map(|index| {
-            let at = SECTIONS + index * SECTION;
-            Some(u64_at(segment, at + 32)?.saturating_add(u64_at(segment, at + 40)?))
-        })
-        .collect()
+    let count = u32_at(segment.get(..SECTIONS)?, 64) as usize;
+    let sections = segment.get(SECTIONS..SECTIONS + count * SECTION)?;
+    Some(
+        sections
+            .chunks_exact(SECTION)
+            .map(|section| u64_at(section, 32).saturating_add(u64_at(section, 40)))
+            .collect(),
+    )
 }
 
+/// Where `LC_SYMTAB` says the symbols are; none when it's too short to say.
 fn symbol_table(command: &[u8]) -> Option<Table> {
+    let command = command.get(..24)?;
     Some(Table {
-        symbols: u64::from(u32_at(command, 8)?),
-        count: u64::from(u32_at(command, 12)?),
-        strings: u64::from(u32_at(command, 16)?),
-        size: u64::from(u32_at(command, 20)?),
+        symbols: u64::from(u32_at(command, 8)),
+        count: u64::from(u32_at(command, 12)),
+        strings: u64::from(u32_at(command, 16)),
+        size: u64::from(u32_at(command, 20)),
     })
 }
 
 /// The symbol `symbol` is, when it's defined in a section and not a debugging entry, its name
-/// from `strings` without the `_` Mach-O puts before every C name.
+/// from `strings` without the `_` Mach-O puts before every C name; none when it isn't, or its
+/// name isn't in `strings`.
 fn defined(symbol: &[u8], strings: &[u8]) -> Option<Defined> {
     let kind = symbol[4];
     if kind & STAB != 0 || kind & IN_SECTION != IN_SECTION {
         return None;
     }
-    let name = name_at(strings, usize::try_from(u32_at(symbol, 0)?).ok()?)?;
+    let name = name_at(strings, u32_at(symbol, 0) as usize)?;
     Some(Defined {
-        start: u64_at(symbol, 8)?,
+        start: u64_at(symbol, 8),
         section: symbol[5],
         name: name.strip_prefix('_').map(str::to_string).unwrap_or(name),
     })

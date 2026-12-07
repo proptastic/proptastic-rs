@@ -33,12 +33,12 @@ struct Section {
 /// has no symbol table.
 pub(super) fn functions(image: &mut impl Image) -> Option<Vec<Function>> {
     let header = image.bytes(0, HEADER)?;
-    if header.get(4..6)? != [CLASS_64, LITTLE_ENDIAN] {
+    if header[4..6] != [CLASS_64, LITTLE_ENDIAN] {
         return None;
     }
     let sections = sections(image, &header)?;
     let symtab = sections.iter().find(|section| section.kind == SYMTAB)?;
-    let strtab = sections.get(usize::try_from(symtab.link).ok()?)?;
+    let strtab = sections.get(symtab.link as usize)?;
     let symbols = image.bytes(symtab.offset, symtab.size)?;
     let strings = image.bytes(strtab.offset, strtab.size)?;
     Some(
@@ -51,33 +51,33 @@ pub(super) fn functions(image: &mut impl Image) -> Option<Vec<Function>> {
 
 /// The section headers, from where the header says they are.
 fn sections(image: &mut impl Image, header: &[u8]) -> Option<Vec<Section>> {
-    let offset = u64_at(header, 0x28)?;
-    let count = u16_at(header, 0x3c)?;
+    let offset = u64_at(header, 0x28);
+    let count = u16_at(header, 0x3c);
     let table = image.bytes(offset, u64::from(count) * SECTION as u64)?;
-    table
-        .chunks_exact(SECTION)
-        .map(|section| {
-            Some(Section {
-                kind: u32_at(section, 4)?,
-                offset: u64_at(section, 0x18)?,
-                size: u64_at(section, 0x20)?,
-                link: u32_at(section, 0x28)?,
+    Some(
+        table
+            .chunks_exact(SECTION)
+            .map(|section| Section {
+                kind: u32_at(section, 4),
+                offset: u64_at(section, 0x18),
+                size: u64_at(section, 0x20),
+                link: u32_at(section, 0x28),
             })
-        })
-        .collect()
+            .collect(),
+    )
 }
 
-/// The function `symbol` is, named from `strings`; none when it's another kind of symbol, or
-/// undefined here.
+/// The function `symbol` is, named from `strings`; none when it's another kind of symbol, is
+/// undefined here, or its name isn't in `strings`.
 fn function(symbol: &[u8], strings: &[u8]) -> Option<Function> {
-    let defined = u16_at(symbol, 6)? != 0;
+    let defined = u16_at(symbol, 6) != 0;
     if symbol[4] & 0xf != FUNCTION || !defined {
         return None;
     }
-    let start = u64_at(symbol, 8)?;
+    let start = u64_at(symbol, 8);
     Some(Function {
         start,
-        end: start.saturating_add(u64_at(symbol, 16)?),
-        name: name_at(strings, usize::try_from(u32_at(symbol, 0)?).ok()?)?,
+        end: start.saturating_add(u64_at(symbol, 16)),
+        name: name_at(strings, u32_at(symbol, 0) as usize)?,
     })
 }

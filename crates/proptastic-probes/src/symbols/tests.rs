@@ -325,3 +325,175 @@ fn a_windows_binary_has_no_symbols_read() {
 fn a_missing_file_has_none() {
     assert_eq!(Symbols::read(std::path::Path::new("no/such/binary")), None);
 }
+
+/// `bytes` with `value`'s little-endian bytes written at `at`.
+fn patched<const N: usize>(mut bytes: Vec<u8>, at: usize, value: [u8; N]) -> Vec<u8> {
+    bytes[at..at + N].copy_from_slice(&value);
+    bytes
+}
+
+/// An ELF file with one function, `main`, and where its section headers start.
+fn one_function_elf() -> (Vec<u8>, usize) {
+    let file = elf(&[function("main", 0x1000, 0x20)]);
+    let sections = file.len() - 3 * 64;
+    (file, sections)
+}
+
+#[test]
+fn an_elf_file_that_points_past_its_end_has_none() {
+    let (file, sections) = one_function_elf();
+    let far = 1u64 << 40;
+    let cases = [
+        ("cut inside its header", file[..16].to_vec()),
+        (
+            "headers past the end",
+            patched(file.clone(), 0x28, far.to_le_bytes()),
+        ),
+        (
+            "a link to no section",
+            patched(file.clone(), sections + 64 + 0x28, 9u32.to_le_bytes()),
+        ),
+        (
+            "symbols past the end",
+            patched(file.clone(), sections + 64 + 0x18, far.to_le_bytes()),
+        ),
+        (
+            "names past the end",
+            patched(file.clone(), sections + 128 + 0x18, far.to_le_bytes()),
+        ),
+    ];
+    for (case, bytes) in cases {
+        assert_eq!(read(bytes), None, "{case}");
+    }
+}
+
+#[test]
+fn an_elf_symbol_whose_name_isnt_in_the_table_is_left_out() {
+    let file = elf(&[function("main", 0x1000, 0x20), function("next", 0x2000, 8)]);
+    // The first symbol after the null one, at the start of the symbols, after the names.
+    let first = 64 + b"\0main\0next\0".len() + 24;
+    let symbols = read(patched(file, first, 9999u32.to_le_bytes())).unwrap();
+
+    assert_eq!(functions(&symbols), [(0x2000, 0x2008, "next")]);
+}
+
+/// A Mach-O file with one section and one symbol, `_main`: its header is 32 bytes, its segment
+/// 152, the command it doesn't know 8, then `LC_SYMTAB` 24, then the symbol.
+fn one_symbol_macho() -> Vec<u8> {
+    macho(
+        &[(0x1000, 0x100)],
+        &[defined("_main", IN_SECTION, 1, 0x1000)],
+    )
+}
+
+const SEGMENT_AT: usize = 32;
+const UNKNOWN_AT: usize = 32 + 152;
+const SYMTAB_AT: usize = 32 + 152 + 8;
+const SYMBOL_AT: usize = SYMTAB_AT + 24;
+
+#[test]
+fn a_mach_o_file_that_points_past_its_end_or_its_commands_has_none() {
+    let file = one_symbol_macho();
+    assert!(read(file.clone()).is_some());
+    let far = 1u32 << 30;
+    let commands = (152 + 8 + 24) as u32;
+    let cases = [
+        ("cut inside its header", file[..16].to_vec()),
+        (
+            "commands past the end",
+            patched(file.clone(), 20, far.to_le_bytes()),
+        ),
+        (
+            "symbols past the end",
+            patched(file.clone(), SYMTAB_AT + 8, far.to_le_bytes()),
+        ),
+        (
+            "names past the end",
+            patched(file.clone(), SYMTAB_AT + 16, far.to_le_bytes()),
+        ),
+        (
+            "a command cut short at the end",
+            patched(file.clone(), 20, (commands + 4).to_le_bytes()),
+        ),
+        (
+            "a command longer than the rest",
+            patched(file.clone(), UNKNOWN_AT + 4, 1000u32.to_le_bytes()),
+        ),
+        (
+            "a segment too short for its header",
+            patched(file.clone(), SEGMENT_AT + 4, 8u32.to_le_bytes()),
+        ),
+        (
+            "a segment too short for its sections",
+            patched(file.clone(), SEGMENT_AT + 64, 2u32.to_le_bytes()),
+        ),
+        (
+            "a symbol table too short",
+            patched(file.clone(), SYMTAB_AT + 4, 8u32.to_le_bytes()),
+        ),
+    ];
+    for (case, bytes) in cases {
+        assert_eq!(read(bytes), None, "{case}");
+    }
+}
+
+#[test]
+fn a_mach_o_symbol_whose_name_isnt_in_the_table_is_left_out() {
+    let symbols = read(patched(
+        one_symbol_macho(),
+        SYMBOL_AT,
+        9999u32.to_le_bytes(),
+    ))
+    .unwrap();
+
+    assert_eq!(functions(&symbols), []);
+}
+
+#[test]
+fn mach_o_symbols_out_of_order_end_where_the_next_by_address_starts() {
+    let symbols = read(macho(
+        &[(0x1000, 0x100)],
+        &[
+            defined("_later", IN_SECTION, 1, 0x1080),
+            defined("_first", IN_SECTION, 1, 0x1000),
+        ],
+    ))
+    .unwrap();
+
+    assert_eq!(
+        functions(&symbols),
+        [(0x1000, 0x1080, "first"), (0x1080, 0x1100, "later")]
+    );
+}
+
+/// A file that can't be read: it fails to seek, or, when `seeks`, to read.
+struct Unreadable {
+    seeks: bool,
+}
+
+impl std::io::Read for Unreadable {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("unreadable"))
+    }
+}
+
+impl std::io::Seek for Unreadable {
+    fn seek(&mut self, _: std::io::SeekFrom) -> std::io::Result<u64> {
+        if self.seeks {
+            Ok(0)
+        } else {
+            Err(std::io::Error::other("unseekable"))
+        }
+    }
+}
+
+#[test]
+fn an_image_gives_the_bytes_asked_for_or_none() {
+    use super::Image;
+    let mut cursor = Cursor::new(b"0123456789".to_vec());
+
+    assert_eq!(cursor.bytes(2, 3), Some(b"234".to_vec()));
+    assert_eq!(cursor.bytes(8, 3), None, "the image ends first");
+    assert_eq!(Unreadable { seeks: false }.bytes(0, 1), None);
+    assert_eq!(Unreadable { seeks: true }.bytes(0, 1), None);
+}

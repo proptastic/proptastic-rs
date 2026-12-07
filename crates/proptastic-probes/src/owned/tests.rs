@@ -1,7 +1,7 @@
 //! Telling proptastic's functions from the person's by their mangled names, and the PC table's
 //! entries by the functions that hold them.
 
-use super::{attributable, counted, is_proptastics};
+use super::{ANCHOR, attributable, counted, is_proptastics, owned_in};
 use crate::counters::Pc;
 use crate::symbols::{Function, Symbols};
 
@@ -142,6 +142,25 @@ fn a_binary_without_the_probes_callbacks_isnt_attributable() {
     assert_eq!(Symbols::read(&without.0).unwrap().address("main"), Some(0));
     assert!(!attributable(&without.0));
     assert!(!attributable(&not_a_binary.0));
+    let pcs = [pc(0x10000)];
+    assert_eq!(owned_in(&without.0, &pcs, 0), None);
+    assert_eq!(owned_in(&not_a_binary.0, &pcs, 0), None);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_test_binary_says_which_of_its_entries_count() {
+    let here = std::env::current_exe().unwrap();
+    let anchor = crate::callbacks::__sanitizer_cov_pcs_init as *const () as usize;
+    let ours = crate::counters::reset as *const () as usize;
+    let theirs = std::process::id as *const () as usize;
+    // `proptastic_probes::reset` is proptastic's, std's `process::id` isn't, and an address past
+    // every function counts.
+    let pcs = [pc(ours), pc(theirs), pc(usize::MAX), pc(0)];
+
+    let owned = owned_in(&here, &pcs, anchor as u64).unwrap();
+    assert_eq!(owned, [false, true, true, false]);
+    assert!(Symbols::read(&here).unwrap().address(ANCHOR).is_some());
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
