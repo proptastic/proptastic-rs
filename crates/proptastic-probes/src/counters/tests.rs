@@ -41,10 +41,17 @@ const fn table() -> [usize; 2 * LEN] {
 
 static TURN: Mutex<()> = Mutex::new(());
 
-/// Hands the counters and the PC table over, twice each, as macOS's codegen units do, and sets
-/// every byte of [`COUNTS`] to 0; the turn to read them.
+/// Takes the turn to read the counters, then hands them and the PC table over, twice each, as
+/// macOS's codegen units do, and sets every byte of [`COUNTS`] to 0.
 fn installed() -> MutexGuard<'static, ()> {
     let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    handed_over();
+    turn
+}
+
+/// Hands the counters and the PC table over, twice each, and sets every byte of [`COUNTS`] to 0:
+/// only with the turn held, so no other test's hand-overs land between a count and its check.
+fn handed_over() {
     let start = COUNTS.0[FIRST].as_ptr();
     let stop = COUNTS.0[FIRST + LEN - 1].as_ptr().wrapping_add(1);
     let table = TABLE.as_ptr_range();
@@ -56,7 +63,6 @@ fn installed() -> MutexGuard<'static, ()> {
         .0
         .iter()
         .for_each(|count| count.store(0, Ordering::Relaxed));
-    turn
 }
 
 fn set(index: usize, count: u8) {
@@ -68,10 +74,9 @@ fn a_region_handed_over_again_is_counted_once() {
     let _turn = installed();
     let calls = init_calls();
 
-    let _again = {
-        drop(_turn);
-        installed()
-    };
+    // Again within the same turn: another test's hand-overs, between the count and the check,
+    // would count too.
+    handed_over();
 
     assert_eq!(counters(), LEN);
     assert_eq!(init_calls(), calls + 2);
