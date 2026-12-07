@@ -359,6 +359,30 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
     reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'
+  - id: m4b3bb627
+    at: 'checker::deadline::unless_stuck, line 25'
+    change: '`>=` becomes `>`'
+    code: 'if start.elapsed() >= wait {'
+    reason: 'Differs only when a try''s time since its first poll is exactly its wait, to the nanosecond, on the poll after a pending one. That can''t be arranged: Instant::now is read at the poll, after the timer woke it, and >= and > then agree, as the wait is never zero in a run.'
+    kind: equivalent
+  - id: mb229c7eb
+    at: 'checker::deadline::Timer::passed, line 119'
+    change: '`passed.is_empty()` is always false'
+    code: 'if !passed.is_empty() {'
+    reason: 'Differs only in that the timer thread returns an empty list and comes straight back, spinning instead of waiting on the condvar: it still passes each deadline when it comes and wakes the same tries at the same times, so only the CPU it burns differs, which no test can see.'
+    kind: equivalent
+  - id: mc9fe6535
+    at: 'run::counted::Run::covered, line 120'
+    change: '`>` becomes `>=`'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
+  - id: mca372d91
+    at: 'run::counted::Run::covered, line 120'
+    change: '`self.tries > 0` is always true'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
   - id: m8499c780
     at: 'domains::whole::Whole::before, line 84'
     change: '`<` becomes `<=`'
