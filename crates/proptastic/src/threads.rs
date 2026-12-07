@@ -36,7 +36,7 @@ mod recorded;
 pub(crate) mod schedule;
 mod script;
 mod searched;
-mod tasks;
+pub(crate) mod tasks;
 
 use std::collections::HashSet;
 use std::panic;
@@ -388,7 +388,7 @@ impl<S: 'static> Judge<'_, S> {
         let shown = |line, key| interleaving(run, &result, self.on, line, key);
         if let Some(ended) = result.ended.clone() {
             let (failure, line, key) = self.ended(&result.first, ended);
-            unwind(failure, shown(line, key));
+            unwind(self.hedged(failure), shown(line, key));
         }
         let broken = self
             .steps
@@ -413,8 +413,21 @@ impl<S: 'static> Judge<'_, S> {
         let mut linearizer = linearizer.on(self.on, self.mode);
         if checked.insert(linearizer.history()) {
             if let Some((message, key)) = self.no_order(&mut linearizer).await {
-                unwind(Failure::said(message), shown(None, Some(key)));
+                unwind(self.hedged(Failure::said(message)), shown(None, Some(key)));
             }
+        }
+    }
+
+    /// `failure`, saying under its message, for tasks played alone where a future was left
+    /// waiting with no wake, that inside a runtime that may be a wake the runtime deferred.
+    fn hedged(&self, failure: Failure) -> Failure {
+        let alone = self.on == On::Tasks && self.mode == Mode::Alone;
+        if !alone || !tasks::alone::unwoken() {
+            return failure;
+        }
+        Failure {
+            message: format!("{}\n{}", failure.message, tasks::alone::HEDGE),
+            ..failure
         }
     }
 
