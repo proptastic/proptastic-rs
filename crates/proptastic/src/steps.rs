@@ -42,7 +42,7 @@ use play::Drawn;
 pub use play::Run;
 #[cfg(test)]
 pub(crate) use trace::Ending;
-pub(crate) use trace::{Later, Said, TYPED_PINS, Trace};
+pub(crate) use trace::{Later, Said, Trace};
 
 use crate::argument::{Argument, Drawing, Part};
 use crate::attempt::CheckResult;

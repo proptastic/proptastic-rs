@@ -13,6 +13,5 @@ lost_update failed after 2 tries (seed 0x1)
                                                     1. increment()
   pin it:
     .example([thread([step("increment", ())]), thread([step("increment", ())])])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_counter__lost_update-18e215f8.json

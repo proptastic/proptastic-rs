@@ -22,6 +22,5 @@ wait_once failed after 2 tries (seed 0x1)
          waits on Condvar made at mailbox.rs:18
   pin it:
     .example([thread([step("relay", "a"), step("relay", "a")]), thread([step("relay", "a")])])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_mailbox__wait_once-b19c359c.json

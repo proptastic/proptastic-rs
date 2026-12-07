@@ -19,7 +19,6 @@ withdrawals_at_once_keep_the_books failed after 23 tries (seed 0x90)
        → true
   pin it:
     .example([thread([step("withdraw", 26_i64)]), thread([step("withdraw", 75_i64)])])
-    // typed pins come from #[step_builder]
   rerun:
     PROPTASTIC_SEED=0x90 cargo test -p docs --test concurrency -- --exact withdrawals_at_once_keep_the_books
   saved:
