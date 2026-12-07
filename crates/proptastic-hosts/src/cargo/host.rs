@@ -14,7 +14,10 @@
 //!
 //! proptastic's files are in the workspace's target directory, `target/proptastic`, shared by
 //! every package, unless `PROPTASTIC_DIR` says: a whole path for every package, or a path that
-//! each package's tests, which cargo runs in the package's directory, place under it.
+//! each package's tests, which cargo runs in the package's directory, place under it. Tests run
+//! apart from the CLI may have saved in a target directory of their own inside it, as
+//! cargo-llvm-cov builds in `target/llvm-cov-target`: `example`, `explain` and `corpus` read
+//! whichever of those last registered a property ([`Host::ran`]).
 
 use std::path::{Path, PathBuf};
 
@@ -25,6 +28,9 @@ use crate::{Host, Invocation, Module, Whole};
 
 /// Where proptastic writes, in the workspace's target directory, unless `PROPTASTIC_DIR` says.
 pub const FILES: &str = "proptastic";
+
+/// The file cargo keeps at a target directory's root.
+const RUSTC_INFO: &str = ".rustc_info.json";
 
 /// cargo, as the PATH finds it.
 const PROGRAM: &str = "cargo";
@@ -168,6 +174,23 @@ impl Cargo {
             ..self.invocation([words(before), args].concat())
         }
     }
+}
+
+/// The target directories of their own inside `target`: each with `.rustc_info.json`, which cargo
+/// keeps at a target directory's root and never in `<triple>` inside it, as the library tells one
+/// where it saves (proptastic-rs#154).
+fn targets_within(target: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(target).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .filter(|dir| dir.join(RUSTC_INFO).is_file())
+        .collect()
+}
+
+/// When `files`' manifest was last written, where it has one.
+fn written(files: &Path) -> Option<std::time::SystemTime> {
+    let manifest = std::fs::metadata(files.join(manifest::FILE));
+    manifest.and_then(|metadata| metadata.modified()).ok()
 }
 
 /// The module whose tests are in `dir`, with proptastic's directory `files`.
@@ -315,6 +338,24 @@ impl Host for Cargo {
         modules
             .into_iter()
             .filter(|module| module.files.join(manifest::FILE).is_file())
+            .collect()
+    }
+
+    /// Where the tests last saved, when `PROPTASTIC_DIR` doesn't say: the workspace's target
+    /// directory's own, or a target directory's of its own inside it, as cargo-llvm-cov's
+    /// `target/llvm-cov-target` is, whichever manifest was written last (proptastic-rs#152); of
+    /// two written at once, the one whose path sorts last, `target/proptastic` before any inside.
+    fn ran(&self) -> Vec<Module> {
+        if self.files.is_some() {
+            return self.registered();
+        }
+        let within = targets_within(&self.workspace.target);
+        let stores = std::iter::once(self.files()).chain(within.iter().map(|dir| dir.join(FILES)));
+        let last = stores
+            .filter_map(|files| Some((written(&files)?, files)))
+            .max_by(|one, other| one.cmp(other));
+        last.map(|(_, files)| module(&self.workspace.root, files))
+            .into_iter()
             .collect()
     }
 
