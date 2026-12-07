@@ -93,6 +93,18 @@ impl<T, R: CheckResult, F: AsyncFnMut(T) -> R> Checker<T> for Asynchronous<F> {
     }
 }
 
+/// A check that waits and keeps its own deadlines, as steps on tasks keep one for each play of a
+/// schedule (R39): as [`Asynchronous`], but a try is never dropped as stuck as a whole, as one try
+/// plays many schedules, each its own wait.
+pub(crate) struct Deadlined<F>(pub F);
+
+impl<T, R: CheckResult, F: AsyncFnMut(T) -> R> Checker<T> for Deadlined<F> {
+    fn watched(&mut self, value: T, watch: &dyn Fn(bool)) -> impl Future<Output = Outcome> {
+        let check = &mut self.0;
+        async move { judged(caught_polls(watching(watch, check(value))).await) }
+    }
+}
+
 /// `future`, `watch` told `true` just before each of its polls and `false` after it: a check that
 /// waits is watched only while it runs, never between its polls, where the runtime runs other
 /// tasks, nor in the try's own futures around it. A poll that panics leaves its comparisons to be

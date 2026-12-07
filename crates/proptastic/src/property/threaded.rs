@@ -1,15 +1,20 @@
 //! Steps on threads, `for_all(steps).threads(n)`: `.tries`, `.seed`, `.id` and `.via` as on any
 //! property, its own `.example([…])` of a `thread(…)` for each thread, and `.check()`, which prints
-//! what a pass searched and how sure it is (decisions 39, 40 and 41).
+//! what a pass searched and how sure it is (decisions 39, 40 and 41). Steps on tasks,
+//! `for_all(steps).tasks(n)`, the same, with a `task(…)` for each task, and `.check_async()`
+//! besides (R38).
 
 use std::cell::RefCell;
 
 use super::{Chain, Property};
+use crate::checker::{Deadlined, now};
 use crate::how_sure::{self, Pointed, Unit};
-use crate::report::WIDTH_BY_DEFAULT;
+use crate::report::{ByValue, WIDTH_BY_DEFAULT};
 use crate::run::Example;
+use crate::search::armed::Armed;
 use crate::settings::Settings;
-use crate::threads::{Part, Searched, SharedSteps, Threaded, Threads};
+use crate::stuck;
+use crate::threads::{Mode, Part, Searched, SharedSteps, Tasks, Threaded, Threads};
 
 impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// Runs the steps on `count` threads sharing one state, from 1 to 8: each try's steps are
@@ -106,5 +111,187 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
             names: Vec::new(),
             at: self.at,
         })
+    }
+}
+
+impl<S: 'static> Property<Threaded<S>, SharedSteps<S>> {
+    /// Runs the steps on `count` tasks sharing one state, from 1 to 8, the async counterpart of
+    /// [`threads`](Self::threads) (R38): each try's steps are drawn for each task, and some to take
+    /// first, then played on every schedule with at most 2 preemptions, fewest first, up to 1,000
+    /// a try, by proptastic's own executor. It polls one task at a time, on one thread, so the
+    /// state needs neither `Send` nor `Sync`, and switches wherever a task waits, at an `.await`
+    /// that isn't ready, and between two of a task's steps. A task the code under test starts with
+    /// `tokio::spawn` isn't one of them: it runs in the runtime's own order.
+    #[track_caller]
+    pub fn tasks(self, count: usize) -> Property<Threaded<S>, Tasks<S>> {
+        let chain = self.0;
+        let tasks = Tasks::new(chain.domain, count).unwrap_or_else(|refused| panic!("{refused}"));
+        Property(Chain {
+            domain: tasks,
+            examples: chain.examples,
+            tries: chain.tries,
+            seed: chain.seed,
+            id: chain.id,
+            allowed: chain.allowed,
+            exhaustively: chain.exhaustively,
+            stateful: true,
+            threaded: true,
+            unreachable: chain.unreachable,
+            names: Vec::new(),
+            at: chain.at,
+        })
+    }
+}
+
+impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
+    /// Each task's steps, before the random tries, as a failure's `pin it:` line gives them: a
+    /// `task(…)` for each task, after a `first(…)` of the steps taken before the tasks, if any:
+    /// `.example([task([step("add", ())]), task([step("add", ())])])`. Every schedule is played,
+    /// as for a drawn try.
+    #[track_caller]
+    pub fn example(&mut self, parts: impl IntoIterator<Item = Part>) -> Self {
+        let run = self.domain.pinned(parts.into_iter().collect());
+        self.examples.push(Example {
+            value: run,
+            via: None,
+        });
+        self.taken()
+    }
+
+    /// Runs it now, with no runtime: the examples, then the random tries, each on every schedule
+    /// within the bound, the tasks played alone, so every wake is their own and a point where none
+    /// can go on is a deadlock. A step may await what needs no runtime, as `tokio::sync`'s locks,
+    /// channels and `Notify` do; one awaiting a runtime's timers or IO, or a test already inside a
+    /// runtime, as a `#[tokio::test]` is, takes [`check_async`](Self::check_async). It panics with
+    /// the shrunk steps and their interleaving if a schedule goes wrong; a pass prints what it
+    /// searched and checked, and how sure it is.
+    #[track_caller]
+    pub fn check(&mut self) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        match self.taken().played(settings, &how_sure::POINTED) {
+            Ok(claim) => println!("{claim}"),
+            Err(failure) => panic!("{failure}"),
+        }
+    }
+
+    /// Runs it as [`check`](Self::check) does, as a future for the test's runtime to await: the
+    /// tasks played within it, so a step may await its timers, IO and actors, and a play still
+    /// waiting after 10 seconds is dropped and fails as stuck (R39).
+    ///
+    /// ```
+    /// use std::rc::Rc;
+    ///
+    /// use proptastic::{for_all, shared_steps};
+    ///
+    /// # let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    /// # runtime.block_on(async {
+    /// let counter = shared_steps(|| Rc::new(tokio::sync::Mutex::new(0_u32)))
+    ///     .step_async("add", (), async |count: &Rc<tokio::sync::Mutex<u32>>, ()| {
+    ///         *count.lock().await += 1;
+    ///     });
+    /// for_all(counter).tasks(2).id("adds_on_a_runtime").tries(5).check_async().await;
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn check_async(&mut self) -> impl Future<Output = ()> {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        let awaited = self.taken().awaited(settings, &how_sure::POINTED);
+        // On the heap: a run's future holds every part of the run, and a test's thread may be
+        // small.
+        Box::pin(async move {
+            match awaited.await {
+                Ok(claim) => println!("{claim}"),
+                Err(failure) => panic!("{failure}"),
+            }
+        })
+    }
+
+    /// The steps on tasks run under `settings`, played alone: what a pass claims and how sure it
+    /// is, pointing to the guide unless `pointed` says it has been; or what it failed with.
+    pub(crate) fn played(
+        self,
+        settings: Result<Settings, String>,
+        pointed: &Pointed,
+    ) -> Result<String, String> {
+        let said = Said::of(&settings);
+        let tasks = self.domain.ready()?.wide(said.width);
+        let searched = RefCell::new(Searched::default());
+        let random = self.ran(settings, |run| {
+            let bound = now(tasks.play(run, Mode::Alone));
+            searched.borrow_mut().add(bound);
+        })?;
+        Ok(said.claimed(tasks.claim(&searched.borrow()), random, pointed))
+    }
+
+    /// The steps on tasks run under `settings` as a future, begun here, played within the runtime
+    /// that awaits it: what a pass claims, or what it failed with.
+    pub(crate) fn awaited<'p>(
+        self,
+        settings: Result<Settings, String>,
+        pointed: &'p Pointed,
+    ) -> impl Future<Output = Result<String, String>> + 'p
+    where
+        S: 'p,
+    {
+        let said = Said::of(&settings);
+        let mut chain = self.0;
+        let tasks = chain.domain.ready().map(|tasks| tasks.wide(said.width));
+        let begun = chain.begun(settings);
+        let mode = Mode::Within(stuck::wait());
+        async move {
+            let tasks = tasks?;
+            let searched = RefCell::new(Searched::default());
+            let check = Deadlined(async |run| {
+                let bound = tasks.play(run, mode).await;
+                searched.borrow_mut().add(bound);
+            });
+            let random = chain
+                .running::<ByValue>(begun, Armed::taken, check, None)
+                .await?;
+            Ok(said.claimed(tasks.claim(&searched.borrow()), random, pointed))
+        }
+    }
+
+    /// This property, moved out of `self`, which keeps its steps and nothing more.
+    fn taken(&mut self) -> Self {
+        Property(Chain {
+            domain: self.domain.clone(),
+            examples: std::mem::take(&mut self.examples),
+            tries: self.tries,
+            seed: self.seed,
+            id: self.id.take(),
+            allowed: std::mem::take(&mut self.allowed),
+            exhaustively: self.exhaustively,
+            stateful: self.stateful,
+            threaded: self.threaded,
+            unreachable: std::mem::take(&mut self.unreachable),
+            names: Vec::new(),
+            at: self.at,
+        })
+    }
+}
+
+/// How a pass of steps on tasks is said, as the settings say: how wide, whether in colour, and
+/// whether how sure it is is explained.
+struct Said {
+    width: usize,
+    colours: bool,
+    explain: bool,
+}
+
+impl Said {
+    fn of(settings: &Result<Settings, String>) -> Self {
+        let settings = settings.as_ref().ok();
+        Self {
+            width: settings.map_or(WIDTH_BY_DEFAULT, |settings| settings.width),
+            colours: settings.is_some_and(|settings| settings.colours),
+            explain: settings.is_some_and(|settings| settings.explain),
+        }
+    }
+
+    /// `claim`, then how sure `random` passing runs make it.
+    fn claimed(&self, claim: String, random: u32, pointed: &Pointed) -> String {
+        let told = how_sure::told(random, Unit::ThreadedRuns, self.explain, pointed);
+        crate::colour::painted_if(self.colours, format!("{claim}{told}"))
     }
 }
