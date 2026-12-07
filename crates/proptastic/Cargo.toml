@@ -99,10 +99,6 @@ sha2 = "0.10"
 # runtime. actix-web's fixed releases need Rust 1.89, past this crate's 1.85, so its tests are the
 # examples workspace's (AS4).
 tokio = { version = "1.54", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
-# jiff's global tz database the system's copy, `TZDIR` first, as jiff's default features have it in
-# a person's own tests, so a test can show a pin reads the bundled copy whatever that one says
-# (decision 168).
-jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-zoneinfo"] }
 
 # docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
 # systems or features have says which; with every feature, so each feature's items are there.
