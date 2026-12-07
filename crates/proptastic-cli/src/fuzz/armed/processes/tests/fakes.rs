@@ -507,3 +507,30 @@ fn a_binary_that_ended_of_itself_has_its_stderr_read_to_its_end() {
     let (_, tail) = take(&covered.shared.searched).host_failed.unwrap();
     assert_eq!(tail, ["late"]);
 }
+
+#[test]
+fn a_binary_that_finds_inside_its_first_second_has_its_branches_counted() {
+    let module = module();
+    let (finds, waits) = (
+        property("bank::transfers keeps"),
+        property("bank::transfers adds"),
+    );
+    // As a binary says it: no PROGRESS in its first second, but how far it got just before FOUND.
+    let found = "printf 'STARTED\\tx\\t40\\nPROGRESS\\t7\\t7\\t1\\t12\\t9\\t40\\n\
+                 FOUND\\tc0123abcd\\t7\\n'; exit 101";
+    let stopped = "printf 'STARTED\\tx\\t40\\n'; read stop; \
+                   printf 'SEARCHED\\t3\\t3\\t0\\t2\\t40\\n'";
+    let targets = [
+        scripted(&module, &finds, found),
+        scripted(&module, &waits, stopped),
+    ];
+    let plan = plan(2, Some(Duration::from_secs(5)));
+    let guided = searching(&plan, &targets, Searched::default(), &talk(), quiet());
+    let Guided::Searched(searched) = guided else {
+        panic!("rounds")
+    };
+    assert_eq!((searched.reached, searched.loaded), (Some(9), Some(40)));
+    let said = crate::fuzz::said(&searched, &plan);
+    let counted = " · 9 of 40 branches in bank · found c0123abcd";
+    assert!(said.contains(counted), "{said}");
+}
