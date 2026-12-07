@@ -4,9 +4,9 @@
 //! a choice among the live ones in the order they were kept, the first the simplest.
 //!
 //! A step's argument holds the handle drawn, a [`Kept`]: its name and its number, `account1`,
-//! resolved to the value when the step is taken, from the [`Pool`] of the run taking it. So a
-//! pin, `handle("account", 1)`, replays on its own run's first account, and a step whose handle
-//! isn't live, as when shrinking deleted the step that kept it, is skipped.
+//! resolved to the value when the step is taken, from the [`Pool`] of the run taking it. So a pin,
+//! `proptastic::handle("account", 1)`, replays on its own run's first account, and a step whose
+//! handle isn't live, as when shrinking deleted the step that kept it, is skipped.
 
 use std::any::{Any, type_name};
 use std::cell::RefCell;
@@ -25,7 +25,7 @@ use crate::steps::plain;
 /// precondition doesn't hold.
 ///
 /// A failure names each by its name and its order, `let account1 = open()` then
-/// `deposit(account1, 1)`, and pins it `handle("account", 1)`.
+/// `deposit(account1, 1)`, and pins it `proptastic::handle("account", 1)`.
 ///
 /// ```
 /// use proptastic::{for_all, handles, integers, steps};
@@ -130,8 +130,8 @@ impl<T: PartialEq + 'static> Handles<T> {
 }
 
 /// A handle a step drew, or a pin names: the `number`th its handles named `name` kept in the run,
-/// from 1. Shown `account1`; pinned `handle("account", 1)`, or `account(1)` where a step builder
-/// made that reference.
+/// from 1. Shown `account1`; pinned `proptastic::handle("account", 1)`, or `account(1)` where a
+/// step builder made that reference.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Kept {
     name: String,
@@ -149,7 +149,11 @@ impl SourceForm for Kept {
         Some(Form::text(if referenced {
             format!("{}({})", self.name, self.number)
         } else {
-            format!("handle({}, {})", quoted(&self.name), self.number)
+            format!(
+                "proptastic::handle({}, {})",
+                quoted(&self.name),
+                self.number
+            )
         }))
     }
 

@@ -315,3 +315,41 @@ fn a_value_its_domain_writes_names_the_types_whose_source_doesn_t_name_their_fie
     let shown = Shown::written(&points, &Point(1, 0));
     assert_eq!(shown.note(), "Point(i64, i64)");
 }
+
+fn names(names: &[&str]) -> Vec<Option<String>> {
+    names.iter().map(|name| Some((*name).to_string())).collect()
+}
+
+#[test]
+fn named_draws_are_named_on_their_line_in_the_event_and_in_the_pin() {
+    let shown = Shown::of(&(1_u8, "a".to_string()), true).named(&names(&["n", "s"]));
+    assert_eq!(shown.text(100), "n = 1, s = \"a\"");
+    assert_eq!(
+        shown.pin(100).unwrap(),
+        ".example((/* n */ 1_u8, /* s */ \"a\".to_string()))"
+    );
+    assert_eq!(shown.values()[1].name.as_deref(), Some("s"));
+    let one = Shown::of(&7_u8, false).named(&names(&["n"]));
+    assert_eq!(one.text(100), "n = 7");
+    assert_eq!(one.pin(100).unwrap(), ".example(7_u8)");
+}
+
+#[test]
+fn one_draw_of_a_tuple_is_named_whole_and_its_pin_has_no_comment() {
+    let pair = Shown::of(&(1_u8, 2_u8), false).named(&names(&["pair"]));
+    assert_eq!(pair.text(100), "pair = (1, 2)");
+    assert_eq!(pair.pin(100).unwrap(), ".example((1_u8, 2_u8))");
+}
+
+#[test]
+fn names_that_aren_t_one_for_each_draw_or_for_no_drawn_value_name_nothing() {
+    let several = Shown::of(&(1_u8, 2_u8), true);
+    let unnamed = several.named(&names(&["pair"]));
+    assert_eq!(unnamed.text(100), "1, 2");
+    assert_eq!(unnamed.values()[0].name, None);
+    let undrawn = Shown::undrawn("3/9").named(&names(&["n"]));
+    assert_eq!(undrawn.text(100), "choices 3/9");
+    let steps = Shown::stepped("1. open()".to_string(), None, None).named(&names(&["n"]));
+    assert_eq!(steps.text(100), "1. open()");
+    assert_eq!(steps.values()[0].name, None);
+}

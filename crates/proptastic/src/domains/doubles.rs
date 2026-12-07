@@ -4,6 +4,7 @@
 use std::fmt::Debug;
 
 use super::integers::{drawn_between, empty};
+use super::written_range::WrittenRange;
 use crate::{Domain, Source};
 
 /// A floating-point type `doubles::<T>()` draws: `f64` or `f32`. Sealed: proptastic draws its own.
@@ -160,6 +161,17 @@ impl<T: Float> Doubles<T> {
     pub fn less_than(self, n: T) -> Self {
         let min = self.min;
         self.bounded(format!("less_than({n:?})"), min, next_down(n))
+    }
+
+    /// Refuses `range` if it holds no finite number, naming it as written: `10.0..=1.0`.
+    #[track_caller]
+    pub(crate) fn refuse_empty(range: &WrittenRange<T>) {
+        let holds = |range: &WrittenRange<T>| {
+            range.holds(T::MOST.negated(), T::MOST, |end| Some(next_down(end)))
+        };
+        if let Some(refusal) = range.refusal(holds, std::any::type_name::<T>()) {
+            panic!("{}", refusal.of_domain(range));
+        }
     }
 
     /// This domain from `min` to `max`, finite, said with `word` after it: an empty range refused.

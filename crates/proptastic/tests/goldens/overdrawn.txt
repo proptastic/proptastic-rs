@@ -11,7 +11,10 @@ overdrawn failed after 31 tries (seed 0x5eed)
                                                  locks and unlocks
          locks and unlocks
   pin it:
-    .example([thread([step("withdraw", 1_i64)]), thread([step("withdraw", 100_i64)])])
+    .example([
+        proptastic::thread([proptastic::step("withdraw", 1_i64)]),
+        proptastic::thread([proptastic::step("withdraw", 100_i64)]),
+    ])
   failed at:
     crates/proptastic/tests/report/threads.rs:112:10
   saved:

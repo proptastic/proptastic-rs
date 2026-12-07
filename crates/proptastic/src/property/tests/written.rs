@@ -143,7 +143,7 @@ fn adding() -> Property<Run<u64>, Steps<u64>> {
 fn a_step_s_argument_keeps_its_form_shrunk_or_not() {
     let shrunk = adding().played(settings(&[])).unwrap_err();
     assert!(
-        pin(&shrunk).starts_with(".example([step(\"add\", Cents::parse(\"100\"))])"),
+        pin(&shrunk).starts_with(".example([proptastic::step(\"add\", Cents::parse(\"100\"))])"),
         "{shrunk}"
     );
     let unshrunk = adding()
@@ -151,7 +151,8 @@ fn a_step_s_argument_keeps_its_form_shrunk_or_not() {
         .unwrap_err();
     assert!(
         unshrunk.contains(
-            "\n    .example([step(\"add\", Cents::parse(\"0\")), step(\"add\", Cents::parse(\"609\"))])\n"
+            "\n    .example([\n        proptastic::step(\"add\", Cents::parse(\"0\")),\n        \
+             proptastic::step(\"add\", Cents::parse(\"609\")),\n    ])\n"
         ),
         "{unshrunk}"
     );

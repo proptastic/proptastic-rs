@@ -16,7 +16,9 @@
 //!
 //! On a Rust project the chain starts with `for_all(…)`, in the file the manifest names from the
 //! workspace's root, and a chain in a macro or outside the test function is refused
-//! ([`proptastic_pin::rust`]). cargo compiles the property's own test binary first, `cargo test
+//! ([`proptastic_pin::rust`]). The pin goes in as rustfmt would lay it out, breaking a chain
+//! rustfmt kept on one line, and `--remove` finds it by its tokens wherever `cargo fmt` moved it
+//! (decision 126). cargo compiles the property's own test binary first, `cargo test
 //! --no-run`, so a pinned line that doesn't compile is taken out before anything runs.
 
 use std::path::{Path, PathBuf};
@@ -405,9 +407,29 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
         paint::paint(asked.color, paint::CYAN, &pending.id),
         paint::paint(asked.color, paint::CYAN, &place),
         select::header(property),
-        pinned.inserted.trim_start(),
+        indented(&pinned.inserted),
         pending.id
     )))
+}
+
+/// `code`'s lines, as the source has them, moved to start two spaces in, after the first: a pin
+/// on one line or several.
+fn indented(code: &str) -> String {
+    let lines: Vec<&str> = code.lines().collect();
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let moved: Vec<String> = lines
+        .iter()
+        .map(|line| match line.get(indent..).unwrap_or("") {
+            "" => String::new(),
+            line => format!("  {line}"),
+        })
+        .collect();
+    moved.join("\n").trim_start().to_string()
 }
 
 /// `before`, the source, with `pending`'s line inserted in the chain on its line `line`: a Rust
@@ -696,14 +718,14 @@ fn remove(
             continue;
         };
         let shown = shown(&file, &asked.environment.cwd);
-        match proptastic_pin::remove(&text, id) {
+        match removed(asked.project, &text, id) {
             Some((rest, found)) => {
                 write(&file, &rest, &shown)?;
                 return Ok(done(format!(
                     "took out the line pinning {id}, {shown}:{}:\n  {}\nTo put it back, \
                      paste it into the chain again.\n",
                     found.line,
-                    found.text.trim()
+                    indented(&found.text)
                 )));
             }
             None if proptastic_pin::mentions(&text, id) => changed = Some(shown),
@@ -721,6 +743,15 @@ fn remove(
             dir_word(asked.words)
         )),
     })
+}
+
+/// `text` without the pin proptastic inserted for `id`, and the pin: in Rust wherever `cargo fmt`
+/// moved it, by its tokens; in Java the line as inserted.
+fn removed(project: &Project, text: &str, id: &str) -> Option<(String, proptastic_pin::Found)> {
+    match project.host {
+        Host::Cargo(_) => proptastic_pin::rust::remove(text, id),
+        Host::Gradle | Host::Maven => proptastic_pin::remove(text, id),
+    }
 }
 
 /// Each source file a property the manifests have is in, once.
