@@ -46,6 +46,11 @@ pub const UNBUILT_ITEMS: &[(&str, &str)] = &[];
 pub const OWN: &[(&str, Option<&str>, &str)] = &[
     // Functions and methods.
     (
+        "broken",
+        None,
+        "`Lawful::broken`, hidden: the law three values break, for `Laws` over a comparison's laws or equality's (decisions 150 and 151)",
+    ),
+    (
         "arbitrary",
         Some("R5"),
         "`Arbitrary`'s one method, which a hand-written one defines",
@@ -54,6 +59,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "build",
         Some("E31"),
         "`proptastic::models::build`, each spec's graph written and the Lean models built, a step before the tests",
+    ),
+    (
+        "warned",
+        None,
+        "`Lawful::warned`, hidden: what three values warn of, a comparison inconsistent with `==` (decision 150)",
     ),
     (
         "call",

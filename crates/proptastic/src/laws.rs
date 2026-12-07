@@ -191,16 +191,14 @@ impl<T, D: Domain<T>, L: Lawful<T>> Laws<T, D, L> {
         T: Debug,
         D: Writes<T>,
     {
-        let Self {
-            mut property,
-            laws,
-        } = self;
+        let Self { mut property, laws } = self;
         let warned = Cell::new(false);
         property.run_written(settings, |(a, b, c): (T, T, T)| {
             if let Some(warning) = laws.warned(&a, &b, &c).filter(|_| !warned.replace(true)) {
                 eprintln!("{warning}");
             }
-            laws.broken(&a, &b, &c).map_or(Ok(()), |broken| Err(Broken(broken)))
+            laws.broken(&a, &b, &c)
+                .map_or(Ok(()), |broken| Err(Broken(broken)))
         })
     }
 }
@@ -234,17 +232,22 @@ impl<T: Debug + PartialEq, F: Fn(&T, &T) -> Ordering> Lawful<T> for Order<F> {
             let equal = values[x] == values[y];
             (level != equal).then(|| {
                 let (first, second) = (values[x], values[y]);
-                let says = if level {
-                    "compares them as Equal, but == tells them apart"
-                } else {
-                    "tells them apart, but == says they're equal"
-                };
+                let says = inconsistency(level);
                 format!(
                     "! consistent with equals: comparing {first:?} with {second:?} {says}, so a \
                      BTreeSet or BTreeMap ordered so keeps only one of them"
                 )
             })
         })
+    }
+}
+
+/// How a comparison and `==` disagree, where the comparison says `level` or not.
+fn inconsistency(level: bool) -> &'static str {
+    if level {
+        "compares them as Equal, but == tells them apart"
+    } else {
+        "tells them apart, but == says they're equal"
     }
 }
 
@@ -309,21 +312,36 @@ pub struct Equality;
 impl<T: Debug + Eq + Hash> Lawful<T> for Equality {
     fn broken(&self, a: &T, b: &T, c: &T) -> Option<String> {
         let values = [a, b, c];
+        #[expect(
+            clippy::eq_op,
+            reason = "reflexive: a value compared with itself is the law"
+        )]
         let unequal_to_itself = (0..3).find(|&at| values[at] != values[at]);
         if let Some(at) = unequal_to_itself {
             return Some(format!("reflexive: {} doesn't equal itself", NAMES[at]));
         }
-        let lopsided = pairs().find(|&(x, y)| (values[x] == values[y]) != (values[y] == values[x]));
+        let lopsided =
+            pairs().find(|&(x, y)| equals(values[x], values[y]) != equals(values[y], values[x]));
         if let Some((x, y)) = lopsided {
             let (first, second) = (NAMES[x], NAMES[y]);
-            let says = if values[x] == values[y] { "equals" } else { "doesn't equal" };
-            let back = if values[y] == values[x] { "does" } else { "doesn't" };
+            let says = if values[x] == values[y] {
+                "equals"
+            } else {
+                "doesn't equal"
+            };
+            let back = if values[y] == values[x] {
+                "does"
+            } else {
+                "doesn't"
+            };
             return Some(format!(
                 "symmetric: {first} {says} {second}, but {second} {back} equal {first}"
             ));
         }
         if a == b && b == c && a != c {
-            return Some("transitive: a equals b and b equals c, but a doesn't equal c".to_string());
+            return Some(
+                "transitive: a equals b and b equals c, but a doesn't equal c".to_string(),
+            );
         }
         pairs().find_map(|(x, y)| {
             let (there, back) = (hashed(values[x]), hashed(values[y]));
@@ -336,6 +354,11 @@ impl<T: Debug + Eq + Hash> Lawful<T> for Equality {
             })
         })
     }
+}
+
+/// Whether `a == b`, by `a`'s own `eq`: either way round, as the symmetric law compares them.
+fn equals<T: PartialEq>(a: &T, b: &T) -> bool {
+    a == b
 }
 
 /// `value` written to a fresh `DefaultHasher::new()`, whose keys are fixed, and finished.
@@ -397,7 +420,11 @@ impl<D> Triples<D> {
 /// Each value written by the domain's own writing: `(a, b, c)`, shown one draw after another.
 impl<T, D: Writes<T>> Writes<(T, T, T)> for Triples<D> {
     fn shown(&self, (a, b, c): &(T, T, T)) -> Form {
-        Form::call("(", vec![self.0.shown(a), self.0.shown(b), self.0.shown(c)], ")")
+        Form::call(
+            "(",
+            vec![self.0.shown(a), self.0.shown(b), self.0.shown(c)],
+            ")",
+        )
     }
 
     fn source(&self, (a, b, c): &(T, T, T)) -> Option<Form> {
