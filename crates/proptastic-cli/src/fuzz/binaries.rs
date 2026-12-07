@@ -263,7 +263,9 @@ fn ran(
     let mut overran = false;
     while !running.ended() {
         if tastic_terminal::stopping()
-            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+            || deadline.is_some_and(|deadline| {
+                deadline.saturating_duration_since(Instant::now()).is_zero()
+            })
         {
             overran = !tastic_terminal::stopping();
             running.stop();
