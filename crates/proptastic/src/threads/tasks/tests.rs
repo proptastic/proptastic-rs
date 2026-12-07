@@ -853,8 +853,8 @@ fn on_its_own_a_future_woken_once_then_left_waiting_ends() {
 /// Slots opened in turn, as a count.
 struct Slots(Cell<usize>);
 
-/// Async steps drawn as the run goes, on slots: `open` keeps one, `use` draws one kept. Each start
-/// and each take is counted in `counted`, which outlives `start`.
+/// Async steps drawn as the run goes, on slots: `open` keeps one, and fails on a state's third;
+/// `use` draws one kept. Each start and each take is counted in `counted`, which outlives `start`.
 fn slots(counted: &Rc<[Cell<usize>; 2]>) -> SharedSteps<Slots> {
     let kept = crate::handles::<usize>("slot");
     let keeping = kept.clone();
@@ -866,7 +866,9 @@ fn slots(counted: &Rc<[Cell<usize>; 2]>) -> SharedSteps<Slots> {
     .step_async("open", (), async move |slots: &Slots, ()| {
         yield_now().await;
         opens[1].set(opens[1].get() + 1);
-        keeping.keep(slots.0.replace(slots.0.get() + 1));
+        let slot = slots.0.replace(slots.0.get() + 1);
+        assert!(slot < 2, "a third slot");
+        keeping.keep(slot);
     })
     .step_async("use", kept, async move |_: &Slots, _slot| {
         yield_now().await;
@@ -874,34 +876,67 @@ fn slots(counted: &Rc<[Cell<usize>; 2]>) -> SharedSteps<Slots> {
     })
 }
 
-/// The starts and the takes `counted` counted while `run` ran, from none.
-fn counted_in(counted: &[Cell<usize>; 2], run: impl FnOnce()) -> (usize, usize) {
+/// The starts and the takes `counted` counted while `run` ran, from none, and the line naming the
+/// step that failed, if one did.
+fn counted_in(
+    counted: &[Cell<usize>; 2],
+    run: impl FnOnce() -> Result<Bound, crate::attempt::Outcome>,
+) -> (usize, usize, Option<String>) {
     counted.iter().for_each(|count| count.set(0));
-    run();
-    (counted[0].get(), counted[1].get())
+    let failed = match run() {
+        Ok(_) => None,
+        Err(crate::attempt::Outcome::Failed(failure)) => {
+            failure.steps.and_then(|steps| steps.line())
+        }
+        Err(other) => Some(format!("{other:?}")),
+    };
+    (counted[0].get(), counted[1].get(), failed)
 }
 
 #[test]
 fn a_try_starts_and_takes_only_what_its_schedules_do() {
     // Decision 167: the try's first schedule draws the run as it takes the first steps, so the
-    // try starts and takes exactly what playing its run, drawn already, does, and no more.
+    // try starts and takes exactly what playing its run, drawn already, does, and no more, and
+    // ends where it does, as when a first step fails.
     let counted = Rc::new([Cell::new(0), Cell::new(0)]);
     let tasks = Tasks::new(slots(&counted), 2).unwrap();
-    let mut first = 0;
-    for seed in 0..20 {
+    let played = |run| crate::attempt::caught(|| crate::checker::now(tasks.play(run, Mode::Alone)));
+    let (mut first, mut failed) = (0, 0);
+    for seed in 0..40 {
         let mut source = crate::Source::random(seed);
         let tried = counted_in(&counted, || {
             let run = crate::Domain::draw_for_check(&tasks, &mut source);
             let lent = source.lent();
-            crate::checker::now(tasks.play(run, Mode::Alone));
+            let tried = played(run);
             source.returned(lent);
+            tried
         });
         let drawn = crate::Domain::draw(&tasks, &mut crate::Source::replay(&source.choices()));
         first += drawn.first.len();
-        let played = counted_in(&counted, || {
-            crate::checker::now(tasks.play(drawn, Mode::Alone));
-        });
-        assert_eq!(tried, played, "seed {seed}");
+        failed += usize::from(
+            tried
+                .2
+                .as_deref()
+                .is_some_and(|f| f.contains("of the first")),
+        );
+        assert_eq!(tried, counted_in(&counted, || played(drawn)), "seed {seed}");
     }
-    assert!(first > 0);
+    assert!(
+        first > 0 && failed > 0,
+        "{first} first steps, {failed} failed"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn within_a_runtime_a_first_step_drawn_as_it_goes_may_await_its_timers() {
+    let kept = crate::handles::<u8>("slot");
+    let keeping = kept.clone();
+    let timed = shared_steps(|| ())
+        .step_async("open", (), async move |_: &(), ()| {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            keeping.keep(1);
+        })
+        .step_async("use", kept, async |_: &(), _| yield_now().await);
+    let claim = awaited(timed, 2, |chain| chain.tries(10)).await.unwrap();
+    assert!(claim.starts_with("passed on 2 tasks, 10 runs ("), "{claim}");
 }

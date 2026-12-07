@@ -233,7 +233,11 @@ fn steps_that_draw_only_from_domains_draw_ahead_on_threads() {
     let threads = Threads::new(never, 1).unwrap();
     let mut first = 0;
     for seed in 0..20 {
-        let run = threads.draw(&mut Source::random(seed));
+        let mut tried = Source::random(seed);
+        assert!(threads.draw_for_check(&mut tried).lent.is_none());
+        let mut ahead = Source::random(seed);
+        let run = threads.draw(&mut ahead);
+        assert_eq!(tried.choices(), ahead.choices());
         for step in &run.first {
             assert_ne!(step.said.shown.flat(), "withdraw()");
             first += 1;
@@ -247,8 +251,8 @@ struct Slots {
     opened: AtomicUsize,
 }
 
-/// Steps drawn as the run goes, on slots: `open` keeps one, `use` draws one kept. Each start and
-/// each take is counted in `counted`, which outlives `start`.
+/// Steps drawn as the run goes, on slots: `open` keeps one, and fails on a state's third; `use`
+/// draws one kept. Each start and each take is counted in `counted`, which outlives `start`.
 fn slots(counted: &Arc<[AtomicUsize; 2]>) -> SharedSteps<Slots> {
     let kept = handles::<usize>("slot");
     let keeping = kept.clone();
@@ -265,42 +269,69 @@ fn slots(counted: &Arc<[AtomicUsize; 2]>) -> SharedSteps<Slots> {
     })
     .step("open", (), move |slots: &Slots, ()| {
         opens[1].fetch_add(1, Ordering::SeqCst);
-        keeping.keep(slots.opened.fetch_add(1, Ordering::SeqCst));
+        let slot = slots.opened.fetch_add(1, Ordering::SeqCst);
+        assert!(slot < 2, "a third slot");
+        keeping.keep(slot);
     })
     .step("use", kept, move |_: &Slots, _slot| {
         uses[1].fetch_add(1, Ordering::SeqCst);
     })
 }
 
-/// The starts and the takes `counted` counted while `run` ran, from none.
-fn counting(counted: &[AtomicUsize; 2], run: impl FnOnce()) -> (usize, usize) {
+/// The starts and the takes `counted` counted while `run` ran, from none, and the line naming the
+/// step that failed, if one did.
+fn counting(
+    counted: &[AtomicUsize; 2],
+    run: impl FnOnce() -> Result<(), Outcome>,
+) -> (usize, usize, Option<String>) {
     counted
         .iter()
         .for_each(|count| count.store(0, Ordering::SeqCst));
-    run();
+    let failed = match run() {
+        Ok(()) => None,
+        Err(Outcome::Failed(failure)) => failure.steps.and_then(|steps| steps.line()),
+        Err(other) => Some(format!("{other:?}")),
+    };
     let [starts, takes] = counted;
-    (starts.load(Ordering::SeqCst), takes.load(Ordering::SeqCst))
+    (
+        starts.load(Ordering::SeqCst),
+        takes.load(Ordering::SeqCst),
+        failed,
+    )
 }
 
 #[test]
 fn a_try_starts_and_takes_only_what_its_schedules_do() {
     // Decision 167: the try's first schedule draws the run as it takes the first steps, so the
-    // try starts and takes exactly what playing its run, drawn already, does, and no more.
+    // try starts and takes exactly what playing its run, drawn already, does, and no more, and
+    // ends where it does, as when a first step fails.
     let counted = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
     let threads = Threads::new(slots(&counted), 2).unwrap();
-    let mut first = 0;
-    for seed in 0..20 {
+    let (mut first, mut failed) = (0, 0);
+    for seed in 0..40 {
         let mut source = Source::random(seed);
         let tried = counting(&counted, || {
             let run = threads.draw_for_check(&mut source);
             let lent = source.lent();
-            threads.play(run, &mut Searched::default());
+            let played = caught(|| threads.play(run, &mut Searched::default()));
             source.returned(lent);
+            played
         });
         let drawn = threads.draw(&mut Source::replay(&source.choices()));
         first += drawn.first.len();
-        let played = counting(&counted, || threads.play(drawn, &mut Searched::default()));
+        let played = counting(&counted, || {
+            caught(|| threads.play(drawn, &mut Searched::default()))
+        });
+        failed += usize::from(
+            tried
+                .2
+                .as_deref()
+                .is_some_and(|f| f.contains("of the first")),
+        );
         assert_eq!(tried, played, "seed {seed}");
     }
-    assert!(first > 0);
+    assert!(
+        first > 0 && failed > 0,
+        "{first} first steps, {failed} failed"
+    );
 }

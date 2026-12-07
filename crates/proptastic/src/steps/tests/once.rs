@@ -197,3 +197,48 @@ fn a_bug_in_a_server_that_outlives_start_is_found_shrunk_and_replayed() {
     };
     assert_eq!(shown(), shown());
 }
+
+/// Steps drawn as the run goes that each count their take in `takes`: `note` draws from the state.
+fn noted(takes: &Rc<Cell<usize>>) -> Steps<usize> {
+    let takes = Rc::clone(takes);
+    steps(|| 0_usize).step(
+        "note",
+        from_state(|taken: &usize| *taken..=*taken),
+        move |taken: &mut usize, _| {
+            takes.set(takes.get() + 1);
+            *taken += 1;
+        },
+    )
+}
+
+/// How many steps a try of `steps` took, drawing them from `source` as it went.
+fn tried_from(steps: &Steps<usize>, takes: &Cell<usize>, mut source: Source) -> usize {
+    takes.set(0);
+    let run = steps.draw_for_check(&mut source);
+    let lent = source.lent();
+    crate::checker::now(steps.play(run));
+    source.returned(lent);
+    takes.get()
+}
+
+#[test]
+fn a_try_draws_at_most_50_steps_as_it_goes() {
+    let takes = Rc::new(Cell::new(0));
+    let steps = noted(&takes);
+    let another = Choices::parse(&vec!["1/1"; 300].join(" ")).unwrap();
+    assert_eq!(
+        tried_from(&steps, &takes, Source::replay(&another)),
+        LONGEST
+    );
+}
+
+#[test]
+fn a_run_whose_source_was_never_lent_draws_and_takes_nothing() {
+    let takes = Rc::new(Cell::new(0));
+    let steps = noted(&takes);
+    let mut source = Source::random(1);
+    let run = steps.draw_for_check(&mut source);
+    crate::checker::now(steps.play(run));
+    assert_eq!(takes.get(), 0);
+    assert!(tried_from(&steps, &takes, Source::random(1)) > 0);
+}
