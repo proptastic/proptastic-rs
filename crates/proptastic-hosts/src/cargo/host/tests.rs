@@ -240,6 +240,70 @@ fn the_manifest_is_the_workspaces_or_where_proptastic_dir_says() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// `dir`'s manifest, written `ago` before now.
+fn manifest_written(dir: &Path, ago: u64) {
+    manifest_in(dir);
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(ago);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(dir.join(manifest::FILE))
+        .unwrap();
+    file.set_modified(when).unwrap();
+}
+
+/// `example`, `explain` and `corpus` read where the tests last saved (proptastic-rs#152): the
+/// target directory's own files, or those of a target directory of its own inside it, as
+/// cargo-llvm-cov's `target/llvm-cov-target` is, whichever manifest was written last; never a
+/// `<triple>` directory's, a part of the target directory, nor one `PROPTASTIC_DIR` overrules.
+#[test]
+fn what_a_run_left_is_read_where_the_tests_last_saved() {
+    let root = on_disk();
+    let at = |files: Option<&str>| Cargo {
+        workspace: workspace(&root),
+        scope: root.clone(),
+        files: files.map(str::to_string),
+        nextest: false,
+    };
+    assert_eq!(at(None).ran(), []);
+    let coverage = root.join("target/llvm-cov-target");
+    manifest_written(&coverage.join("proptastic"), 60);
+    assert_eq!(
+        at(None).ran(),
+        [],
+        "not a target directory without rustc's file"
+    );
+    std::fs::write(coverage.join(".rustc_info.json"), "{}").unwrap();
+    let in_coverage = [module(&root, coverage.join("proptastic"))];
+    assert_eq!(at(None).ran(), in_coverage);
+    let own = [module(&root, root.join("target/proptastic"))];
+    manifest_written(&root.join("target/proptastic"), 120);
+    assert_eq!(
+        at(None).ran(),
+        in_coverage,
+        "the coverage run's is the later"
+    );
+    assert_eq!(at(None).registered(), own);
+    manifest_written(&root.join("target/proptastic"), 0);
+    assert_eq!(at(None).ran(), own, "a run since is the later");
+    let triple = root.join("target/x86_64-unknown-linux-gnu");
+    std::fs::create_dir_all(&triple).unwrap();
+    std::fs::write(triple.join("CACHEDIR.TAG"), "").unwrap();
+    manifest_written(&triple.join("proptastic"), 0);
+    assert_eq!(
+        at(None).ran(),
+        own,
+        "a triple's directory is the target directory's"
+    );
+    let shared = root.join("shared");
+    manifest_written(&shared, 600);
+    let shared_text = shared.display().to_string();
+    assert_eq!(
+        at(Some(&shared_text)).ran(),
+        [module(&root, shared.clone())]
+    );
+    std::fs::remove_dir_all(root).ok();
+}
+
 #[test]
 fn cargo_runs_where_it_is_pointed_and_has_no_jvm() {
     let root = PathBuf::from("/w");

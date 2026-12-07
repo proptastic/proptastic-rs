@@ -176,8 +176,15 @@ fn afresh() -> std::fs::File {
     let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
     lock.lock().unwrap();
     std::fs::remove_dir_all(target().join("proptastic")).ok();
+    std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
     std::fs::remove_dir_all(target().join("corpus")).ok();
     lock
+}
+
+/// A target directory of its own inside the fixture's, as cargo-llvm-cov builds in
+/// `target/llvm-cov-target`: marked as cargo marks one, with rustc's file at its root.
+fn coverage_target() -> PathBuf {
+    target().join("llvm-cov-target")
 }
 
 #[test]
@@ -1228,6 +1235,90 @@ fn explain_says_what_a_rust_run_left_and_finds_its_for_all() {
     let teller = answered(&proptastic(&fixture().join("teller"), &["explain"], &[]), 0);
     assert!(!teller.contains("a_fee"), "{teller}");
     holds(&teller, "tests::a_receipt_shows_the_amount");
+}
+
+/// The bank library's test binary, as cargo built it for the fixture's runs.
+fn bank_tests() -> PathBuf {
+    let mut command = Command::new("cargo");
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            command.env_remove(name);
+        }
+    }
+    let built = command
+        .args([
+            "test",
+            "--no-run",
+            "-p",
+            "bank",
+            "--lib",
+            "--message-format=json",
+        ])
+        .current_dir(fixture())
+        .env("CARGO_HOME", home_without_nextest())
+        .env("PATH", path_without_nextest())
+        .env("CARGO_TARGET_DIR", target())
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    let executable = json_lines(&built.stdout)
+        .into_iter()
+        .find_map(|line| Some(line["executable"].as_str()?.to_string()));
+    PathBuf::from(executable.unwrap())
+}
+
+/// proptastic-rs#152: `cargo llvm-cov` builds and runs the tests in a target directory of its own,
+/// `target/llvm-cov-target`, so a failure it finds is saved there. `example` and `explain` read
+/// it where the tests ran, as the later of the two runs. The bank's tests run here as
+/// cargo-llvm-cov runs them, their binary in its directory, with no `CARGO_TARGET_DIR`.
+#[test]
+fn example_and_explain_read_a_coverage_run_where_its_tests_ran() {
+    let _held = afresh();
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    let deps = coverage_target().join("debug").join("deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(coverage_target().join("CACHEDIR.TAG"), "").unwrap();
+    std::fs::write(coverage_target().join(".rustc_info.json"), "{}").unwrap();
+    let tests = bank_tests();
+    let covered = deps.join(tests.file_name().unwrap());
+    std::fs::copy(&tests, &covered).unwrap();
+    let mut command = Command::new(&covered);
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            command.env_remove(name);
+        }
+    }
+    let bank = fixture().join("bank");
+    let failed = command
+        .args(["--exact", "tests::a_fee_is_never_more_than_the_amount"])
+        .current_dir(&bank)
+        .env("CARGO_PKG_NAME", "bank")
+        .env("CARGO_MANIFEST_DIR", &bank)
+        .env("BANK_BROKEN", "1")
+        .output()
+        .unwrap();
+    holds(&text(&failed.stdout), "llvm-cov-target/proptastic/events/");
+    let listed = answered(&proptastic(&fixture(), &["example"], &[]), 0);
+    holds(&listed, "tests::a_fee_is_never_more_than_the_amount  0\n");
+    holds(&listed, "pin it: .example(0_i64)\n");
+    let card = answered(&proptastic(&fixture(), &["explain", FEE], &[]), 0);
+    holds(
+        &card,
+        "  ✗ FAILED  tests::a_fee_is_never_more_than_the_amount\n",
+    );
+    // A run since is where the tests last ran: it passed, and nothing is waiting.
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(
+        &answered(&proptastic(&fixture(), &["example"], &[]), 0),
+        "nothing is waiting",
+    );
+    std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
 }
 
 #[test]
