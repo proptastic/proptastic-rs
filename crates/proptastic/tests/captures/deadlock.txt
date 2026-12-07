@@ -12,6 +12,5 @@ deadlock failed after 3 tries (seed 0x1)
          waits for Mutex made at transfers.rs:15
   pin it:
     .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_transfers__deadlock-e2621122.json
