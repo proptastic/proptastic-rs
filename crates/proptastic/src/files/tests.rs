@@ -120,9 +120,14 @@ fn each_golden_id_is_the_one_the_store_saves() {
     {
         let files = named(text(&golden["property"]), &[("PROPTASTIC_DIR", &root)]);
         let choices = Choices::parse(text(&golden["choices"])).unwrap();
-        assert_eq!(files.save(1, &choices), golden["id"], "{}", golden["what"]);
         assert_eq!(
-            files.save(2, &choices),
+            files.save(1, &choices, None),
+            golden["id"],
+            "{}",
+            golden["what"]
+        );
+        assert_eq!(
+            files.save(2, &choices, None),
             golden["id"],
             "kept: {}",
             golden["what"]
@@ -186,7 +191,7 @@ fn each_golden_name_is_every_stores() {
         let settings = Settings::read(&|name| map.get(name).map(|v| (*v).to_string())).unwrap();
         let identity = Identity::of(Some(property), None, None, at).unwrap();
         let files = Files::of(&settings, &identity, "u64");
-        files.save(1, &Choices::parse("0/1").unwrap());
+        files.save(1, &Choices::parse("0/1").unwrap(), None);
         assert!(placed("counterexamples").is_file(), "{}", golden["what"]);
         assert_eq!(
             files.event_file(),

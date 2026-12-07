@@ -278,6 +278,7 @@ impl Run {
                 seed: None,
                 at: failed.at.as_ref(),
                 rerun: None,
+                tzdb: None,
             },
             warnings: Vec::new(),
             message: &lead,
@@ -377,6 +378,7 @@ impl Run {
                 shrunk: false,
                 flaky: false,
                 searched: false,
+                saved_under: saved.tzdb,
             };
             return Err(self.found(domain, check, found).await);
         }
@@ -605,6 +607,7 @@ impl Run {
                     shrunk: false,
                     flaky: false,
                     searched: false,
+                    saved_under: None,
                 }));
             }
         }
@@ -632,7 +635,10 @@ impl Run {
         found: Found,
     ) -> (String, String) {
         let found = shrunk(found, self.shrink, domain, check).await;
-        let id = self.files.save(found.seed, &found.choices);
+        let tzdb = drew_region_zones(domain, &found.choices)
+            .then(report::tzdb)
+            .flatten();
+        let id = self.files.save(found.seed, &found.choices, tzdb);
         // A stateful test's steps as the failing run took them, which name their own failure.
         let shown = match found.failure.steps.as_deref() {
             Some(steps) => steps.shown(),
@@ -652,6 +658,7 @@ impl Run {
                 seed: Some(found.seed),
                 at: found.failure.at.as_ref(),
                 rerun: self.rerun_line(found.seed),
+                tzdb,
             },
             warnings: report::warnings(&found),
             message: &lead,
@@ -870,6 +877,12 @@ fn redrawn<T>(domain: &impl Showing<T>, found: &Found) -> Shown {
             Err(_) => Shown::undrawn(found.choices.text()),
         },
     )
+}
+
+/// Whether the input `choices` draw from `domain` has a value in a region zone (decision 91).
+fn drew_region_zones<T>(domain: &impl Domain<T>, choices: &Choices) -> bool {
+    let mut source = Source::replay(choices);
+    caught(|| source.draw(domain)).is_ok() && source.drew_region_zones()
 }
 
 /// One try of `check` on what `source` draws from `domain`, its draw in the property's span.

@@ -51,6 +51,9 @@ const COPIED: [&str; 3] = ["failed at", "rerun", "saved"];
 /// The fact naming the draws that fail whatever their value (decision 60).
 const FAILS_FOR_ANY: &str = "fails for any";
 
+/// The fact naming the tz database a region zone's rules came from (decision 91).
+const TZDB: &str = "tzdb";
+
 /// What a flaky failure warns, on its `!` lines.
 const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
                      the input:\ntime, shared state, threads or iteration order. A pinned example \
@@ -359,7 +362,7 @@ impl Shown {
 pub(crate) struct Report<'a> {
     pub header: String,
     pub said: Said<'a>,
-    pub warnings: Vec<&'static str>,
+    pub warnings: Vec<String>,
     pub message: &'a str,
     /// The `classify` table after a blank line, or nothing when no try was labelled.
     pub statistics: String,
@@ -370,7 +373,8 @@ impl Report<'_> {
     /// then the statistics.
     pub(crate) fn block(&self, saved: Option<&Path>, width: usize) -> String {
         let facts = self.said.facts(saved, width);
-        let block = block(&self.header, &facts, &self.warnings, width);
+        let warnings: Vec<&str> = self.warnings.iter().map(String::as_str).collect();
+        let block = block(&self.header, &facts, &warnings, width);
         format!("{block}{}", self.statistics)
     }
 }
@@ -386,6 +390,8 @@ pub(crate) struct Said<'a> {
     pub at: Option<&'a Place>,
     /// The rerun line, where the test's command is known and the chain doesn't fix the seed.
     pub rerun: Option<String>,
+    /// The tz database's version, when the input drew a value in a region zone (decision 91).
+    pub tzdb: Option<&'static str>,
 }
 
 impl Said<'_> {
@@ -409,6 +415,9 @@ impl Said<'_> {
                 FAILS_FOR_ANY,
                 self.shown.fails_for_any.join(", "),
             ));
+        }
+        if let Some(tzdb) = self.tzdb {
+            facts.push(Fact::new(TZDB, tzdb.to_string()));
         }
         if let Some(seed) = self.seed {
             facts.push(self.pin(seed, width));
@@ -473,9 +482,41 @@ pub(crate) fn header(name: &str, found: &Found) -> String {
     }
 }
 
-/// The `!` lines a failure ends with.
-pub(crate) fn warnings(found: &Found) -> Vec<&'static str> {
-    if found.flaky { vec![FLAKY] } else { Vec::new() }
+/// The `!` lines a failure ends with: a flaky input, and a counterexample saved under another tz
+/// database than the one it's replayed under (decision 91).
+pub(crate) fn warnings(found: &Found) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if found.flaky {
+        warnings.push(FLAKY.to_string());
+    }
+    let saved = found.saved_under.as_deref();
+    if let Some((saved, now)) = saved.zip(tzdb()).filter(|(saved, now)| saved != now) {
+        warnings.push(other_tzdb(saved, now));
+    }
+    warnings
+}
+
+/// The warning when a counterexample saved under the tz database `saved` fails again under `now`:
+/// a zone's rules, and so the value its choices draw, may differ.
+fn other_tzdb(saved: &str, now: &str) -> String {
+    format!(
+        "saved under tzdb {saved}, replayed under {now}: a zone's rules may have changed, and with \
+         them the value its choices draw"
+    )
+}
+
+/// The version of the tz database a region zone's rules come from: the `zones` feature's bundled
+/// copy, and none without it, where no region zone is drawn.
+#[cfg(feature = "zones")]
+pub(crate) fn tzdb() -> Option<&'static str> {
+    Some(crate::zones::tzdb())
+}
+
+/// The version of the tz database a region zone's rules come from: none without the `zones`
+/// feature, where no region zone is drawn.
+#[cfg(not(feature = "zones"))]
+pub(crate) fn tzdb() -> Option<&'static str> {
+    None
 }
 
 /// Whether every fact goes key on one line, value below: when a value spans lines, or a line other

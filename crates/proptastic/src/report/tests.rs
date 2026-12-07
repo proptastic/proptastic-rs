@@ -23,6 +23,7 @@ fn found(tries: u64) -> Found {
         shrunk: false,
         flaky: false,
         searched: false,
+        saved_under: None,
     }
 }
 
@@ -137,7 +138,53 @@ fn the_header_says_how_the_input_was_found() {
         "sort failed on try 1,234, then passed when that input ran again (seed 0x5eed)"
     );
     assert_eq!(warnings(&flaky), [FLAKY]);
-    assert_eq!(warnings(&found(1)), Vec::<&str>::new());
+    assert_eq!(warnings(&found(1)), Vec::<String>::new());
+}
+
+#[cfg(feature = "zones")]
+#[test]
+fn a_counterexample_saved_under_another_tzdb_says_so_and_one_under_this_doesnt() {
+    let now = crate::zones::tzdb();
+    let saved_under = |tzdb: &str| Found {
+        saved: true,
+        saved_under: Some(tzdb.to_string()),
+        ..found(0)
+    };
+    assert_eq!(
+        warnings(&saved_under("1999z")),
+        [format!(
+            "saved under tzdb 1999z, replayed under {now}: a zone's rules may have changed, and \
+             with them the value its choices draw"
+        )]
+    );
+    assert_eq!(warnings(&saved_under(now)), Vec::<String>::new());
+    let flaky = Found {
+        flaky: true,
+        ..saved_under("1999z")
+    };
+    assert_eq!(warnings(&flaky)[0], FLAKY);
+    assert_eq!(warnings(&flaky).len(), 2);
+}
+
+#[test]
+fn a_region_zone_s_tzdb_comes_before_the_pin() {
+    let shown = Shown::of(&7_i32, false);
+    let said = Said {
+        shown: &shown,
+        shrunk: false,
+        seed: Some(0x5eed),
+        at: None,
+        rerun: None,
+        tzdb: Some("2026f"),
+    };
+    assert_eq!(
+        said.facts(None, 100),
+        [
+            fact("counterexample", "7"),
+            fact("tzdb", "2026f"),
+            fact("pin it", ".example(7_i32)"),
+        ]
+    );
 }
 
 #[test]
@@ -159,6 +206,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
         seed: Some(0x5eed),
         at: Some(&at),
         rerun: Some("PROPTASTIC_SEED=0x5eed cargo test -p sort --lib -- --exact sort".into()),
+        tzdb: None,
     };
     let saved = Path::new("target/proptastic/events/sort.json");
     assert_eq!(
@@ -201,6 +249,7 @@ fn an_input_with_no_source_form_pins_the_seed() {
         seed: Some(0x5eed),
         at: None,
         rerun: None,
+        tzdb: None,
     };
     assert_eq!(
         said.facts(None, 100),
@@ -222,6 +271,7 @@ fn too_wide_the_facts_stack_and_the_values_break_to_fit() {
         seed: Some(1),
         at: None,
         rerun: None,
+        tzdb: None,
     };
     let facts = said.facts(None, 60);
     assert_eq!(

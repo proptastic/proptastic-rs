@@ -64,6 +64,7 @@ impl Run {
             shrunk: false,
             flaky: false,
             searched: true,
+            saved_under: None,
         };
         let (id, message) = self.saved_found(domain, check, found).await;
         armed.found(&id, progress.tries);

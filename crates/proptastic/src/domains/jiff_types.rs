@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::Offset;
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 
 use super::dates::{self, sealed::Dated};
 use super::durations::{Parts, sealed::Parted};
@@ -208,6 +208,21 @@ impl SourceForm for Offset {
         } else {
             format!("Offset::from_seconds({seconds}).unwrap()")
         }))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+/// `"2026-10-25T01:30:00+00:00[Europe/London]".parse::<ZonedDateTime>().unwrap()`: RFC 9557's
+/// text, its offset and its zone, so a wall time the zone repeats keeps the offset it was drawn
+/// at, the later in that one (decision 135); shown as jiff writes it.
+impl SourceForm for ZonedDateTime {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!(
+            "\"{self}\".parse::<ZonedDateTime>().unwrap()"
+        )))
     }
 
     fn shown(&self) -> Form {

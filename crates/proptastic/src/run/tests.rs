@@ -899,3 +899,61 @@ fn a_failing_try_is_logged_by_where_it_came_from() {
     assert_eq!(said_by(By::Targeted, &[], 0), "targeted");
     assert_eq!(said_by(By::Random, &[], 0), "random");
 }
+
+#[cfg(feature = "zones")]
+#[test]
+fn a_failure_in_a_region_zone_names_the_tzdb_and_a_replay_under_another_says_so() {
+    use jiff::civil::DateTime;
+
+    use crate::date_times;
+    use crate::domains::is_region;
+    use crate::zones::{tzdb, zones};
+
+    let dir = scratch();
+    let run = || {
+        for_all(date_times::<DateTime>().in_zones(zones()))
+            .seed(1)
+            .run(settings(&dir, &[]), |at| {
+                assert!(!is_region(at.time_zone()), "in a region zone");
+            })
+    };
+    let failure = run().unwrap_err();
+    // The pin line is wide, so the facts stack: the tzdb between the counterexample and the pin.
+    let facts = format!(
+        "  shrunk counterexample:\n    2001-01-01T00:00:00+00:00[Europe/London]\n  tzdb:\n    \
+         {}\n  pin it:\n",
+        tzdb()
+    );
+    assert!(failure.contains(&facts), "{failure}");
+    let file = saved(&dir).unwrap();
+    assert_eq!(file.tzdb.as_deref(), Some(tzdb()));
+    let text = std::fs::read_to_string(&file.file).unwrap();
+    assert!(text.ends_with(&format!("\ntzdb={}\n", tzdb())), "{text}");
+    assert!(!run().unwrap_err().contains("! saved under"));
+    let older = text.replace(&format!("tzdb={}", tzdb()), "tzdb=1999z");
+    std::fs::write(&file.file, older).unwrap();
+    let again = run().unwrap_err();
+    let warning = format!(
+        "\n  ! saved under tzdb 1999z, replayed under {}: a zone's rules may have changed, and \
+         with them the value its choices draw",
+        tzdb()
+    );
+    assert!(again.contains(&warning), "{again}");
+}
+
+#[cfg(feature = "jiff")]
+#[test]
+fn a_failure_in_fixed_offsets_names_no_tzdb() {
+    use jiff::civil::DateTime;
+    use jiff::tz::Offset;
+
+    use crate::{date_times, offsets};
+
+    let dir = scratch();
+    let failure = for_all(date_times::<DateTime>().in_zones(offsets::<Offset>()))
+        .seed(1)
+        .run(settings(&dir, &[]), |_| -> () { panic!("any") })
+        .unwrap_err();
+    assert!(!failure.contains("tzdb:"), "{failure}");
+    assert_eq!(saved(&dir).unwrap().tzdb, None);
+}
