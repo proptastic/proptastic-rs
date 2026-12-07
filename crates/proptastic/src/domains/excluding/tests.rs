@@ -106,6 +106,16 @@ fn a_failure_shrinks_to_the_simplest_value_left() {
     assert!(text.contains("counterexample: \"a\"\n"), "{text}");
 }
 
+/// A label said before `.excluding(…)` names the draw still, as Java's does (decision 141).
+#[test]
+fn a_label_said_before_is_kept() {
+    let note = strings().named("note").excluding([String::new()]);
+    assert_eq!(note.labels(), [Some("note".to_string())]);
+    let text = smallest(note, "labelled");
+    assert!(text.contains("counterexample: note = \"a\"\n"), "{text}");
+    assert!(text.contains("fails for any: note\n"), "{text}");
+}
+
 /// Any other domain rejects a value left out as a filter rejects one, and a try that finds none
 /// to keep is discarded, saying why.
 #[test]
