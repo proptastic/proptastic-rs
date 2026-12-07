@@ -20,7 +20,7 @@ use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed,
 use proptastic_files::manifest::{self, At, Edition, Seeded};
 
 use crate::agent;
-use crate::attempt::{Failure, Outcome, caught, caught_polls};
+use crate::attempt::{Failure, Outcome, caught};
 use crate::bug::Bug;
 use crate::checker::Checker;
 use crate::colour;
@@ -891,8 +891,13 @@ pub(crate) async fn tried<T>(
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
 ) -> Outcome {
-    match caught_polls(source.draw_waiting_in(Label::Draw, domain)).await {
-        Ok(value) => check.attempt(value).await,
+    match caught(|| source.draw_for_check_in(Label::Draw, domain)) {
+        Ok(value) => {
+            let lent = source.lent();
+            let outcome = check.attempt(value).await;
+            source.returned(lent);
+            outcome
+        }
         Err(outcome) => outcome,
     }
 }
@@ -905,8 +910,13 @@ pub(crate) async fn checked<T>(
     check: &mut impl Checker<T>,
     watch: &dyn Fn(bool),
 ) -> Outcome {
-    match caught_polls(source.draw_waiting_in(Label::Draw, domain)).await {
-        Ok(value) => check.watched(value, watch).await,
+    match caught(|| source.draw_for_check_in(Label::Draw, domain)) {
+        Ok(value) => {
+            let lent = source.lent();
+            let outcome = check.watched(value, watch).await;
+            source.returned(lent);
+            outcome
+        }
         Err(outcome) => outcome,
     }
 }
