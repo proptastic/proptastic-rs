@@ -23,8 +23,12 @@ use std::process::Command;
 /// The flags each instrumented crate gets. Pruning is off: with it, sanitizer coverage leaves out
 /// a block another dominates, and with it a comparison whose branch only leaves a loop early, as
 /// `if bytes[at] != MAGIC[at] { return None }` does, so the search never saw the value a header's
-/// loop waits for.
-pub const FLAGS: [&str; 6] = [
+/// loop waits for. The symbols are mangled as v0, as a recent toolchain does by default and the
+/// library's MSRV, 1.85, doesn't: only a v0 name says which types a generic was compiled for, so
+/// only it tells std's code compiled for proptastic's types from std's compiled for the crate's
+/// (decision 165).
+pub const FLAGS: [&str; 7] = [
+    "-Csymbol-mangling-version=v0",
     "-Cpasses=sancov-module",
     "-Cllvm-args=-sanitizer-coverage-level=3",
     "-Cllvm-args=-sanitizer-coverage-prune-blocks=0",

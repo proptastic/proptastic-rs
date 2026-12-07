@@ -235,6 +235,217 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("E24"),
         "`proptastic::serials`, the `serials` module, behind the feature of that name (decision 85)",
     ),
+    // R41's shims of tokio's names, which the contract lists no items for yet.
+    (
+        "abort",
+        Some("R41"),
+        "`JoinHandle::abort`, tokio's, on the `tokio` feature's shim of `spawn`'s handle",
+    ),
+    (
+        "acquire",
+        Some("R41"),
+        "`Semaphore::acquire`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "acquire_many",
+        Some("R41"),
+        "`Semaphore::acquire_many`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "changed",
+        Some("R41"),
+        "`watch::Receiver::changed`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "channel",
+        Some("R41"),
+        "`mpsc::channel`, `oneshot::channel` and `watch::channel`, tokio's, made of the `tokio` feature's shims",
+    ),
+    (
+        "enable",
+        Some("R41"),
+        "`Notified::enable`, tokio's, on the `tokio` feature's shim of a notify's wait",
+    ),
+    (
+        "into_panic",
+        Some("R41"),
+        "`JoinError::into_panic`, tokio's, on the `tokio` feature's shim",
+    ),
+    (
+        "is_cancelled",
+        Some("R41"),
+        "`JoinError::is_cancelled`, tokio's, on the `tokio` feature's shim",
+    ),
+    (
+        "is_finished",
+        Some("R41"),
+        "`JoinHandle::is_finished`, tokio's, on the `tokio` feature's shim",
+    ),
+    (
+        "is_panic",
+        Some("R41"),
+        "`JoinError::is_panic`, tokio's, on the `tokio` feature's shim",
+    ),
+    (
+        "notified",
+        Some("R41"),
+        "`Notify::notified`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "recv",
+        Some("R41"),
+        "`mpsc::Receiver::recv`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "reserve",
+        Some("R41"),
+        "`mpsc::Sender::reserve`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "send",
+        Some("R41"),
+        "`mpsc::Sender::send`, tokio's, a point first on the `tokio` feature's shim",
+    ),
+    (
+        "spawn",
+        Some("R41"),
+        "`tokio::spawn`'s shim behind the `tokio` feature, a task the executor plays inside a play",
+    ),
+    (
+        "subscribe",
+        Some("R41"),
+        "`watch::Sender::subscribe`, tokio's, giving the `tokio` feature's shim of a receiver",
+    ),
+    (
+        "try_into_panic",
+        Some("R41"),
+        "`JoinError::try_into_panic`, tokio's, on the `tokio` feature's shim",
+    ),
+    (
+        "unbounded_channel",
+        Some("R41"),
+        "`mpsc::unbounded_channel`, tokio's, made of the `tokio` feature's shims",
+    ),
+    (
+        "AcquireError",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "JoinError",
+        Some("R41"),
+        "`tokio::task::JoinError`'s shim behind the `tokio` feature: a played task's panic or cancelling",
+    ),
+    (
+        "JoinHandle",
+        Some("R41"),
+        "`tokio::task::JoinHandle`'s shim behind the `tokio` feature, the handle of a task the executor plays",
+    ),
+    (
+        "MappedMutexGuard",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "Notified",
+        Some("R41"),
+        "`tokio::sync::futures::Notified`'s shim behind the `tokio` feature, a point before the wait",
+    ),
+    (
+        "Notify",
+        Some("R41"),
+        "`tokio::sync::Notify`'s shim behind the `tokio` feature",
+    ),
+    (
+        "OwnedMutexGuard",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "OwnedPermit",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
+    ),
+    (
+        "OwnedSemaphorePermit",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "Permit",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
+    ),
+    (
+        "Receiver",
+        Some("R41"),
+        "`mpsc`'s, `oneshot`'s and `watch`'s receivers' shims behind the `tokio` feature",
+    ),
+    (
+        "Ref",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::watch`",
+    ),
+    (
+        "Semaphore",
+        Some("R41"),
+        "`tokio::sync::Semaphore`'s shim behind the `tokio` feature",
+    ),
+    (
+        "SemaphorePermit",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "Sender",
+        Some("R41"),
+        "`mpsc`'s and `watch`'s senders' shims behind the `tokio` feature, and `oneshot`'s, tokio's own",
+    ),
+    (
+        "TryAcquireError",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
+    ),
+    (
+        "UnboundedReceiver",
+        Some("R41"),
+        "`tokio::sync::mpsc::UnboundedReceiver`'s shim behind the `tokio` feature",
+    ),
+    (
+        "UnboundedSender",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
+    ),
+    (
+        "WeakSender",
+        Some("R41"),
+        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
+    ),
+    (
+        "error",
+        Some("R41"),
+        "`mpsc::error`, `oneshot::error` and `watch::error`, tokio's, re-exported beside the `tokio` feature's shims",
+    ),
+    (
+        "mpsc",
+        Some("R41"),
+        "`proptastic::tokio::sync::mpsc`, the `tokio` feature's shims of `tokio::sync::mpsc`",
+    ),
+    (
+        "oneshot",
+        Some("R41"),
+        "`proptastic::tokio::sync::oneshot`, the `tokio` feature's shims of `tokio::sync::oneshot`",
+    ),
+    (
+        "tokio",
+        Some("R41"),
+        "`proptastic::tokio`, the `tokio` feature's shims of `tokio::sync` and `spawn`",
+    ),
+    (
+        "watch",
+        Some("R41"),
+        "`proptastic::tokio::sync::watch`, the `tokio` feature's shims of `tokio::sync::watch`",
+    ),
 ];
 
 /// The test that holds each binding, difference and scenario Rust has that lists no items, as
@@ -476,5 +687,14 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R40",
         "src/threads/tasks/tests.rs#a_schedule_that_can_t_be_replayed_says_so_and_why",
+    ),
+    // Each half: a point before each operation, and a spawn the executor owns.
+    (
+        "R41",
+        "src/tokio/tests.rs#a_race_between_two_uncontended_locks_is_found_through_the_shims_and_not_tokio_s",
+    ),
+    (
+        "R41",
+        "src/tokio/tests.rs#a_race_between_two_spawned_tasks_is_found_in_columns_of_their_own",
     ),
 ];

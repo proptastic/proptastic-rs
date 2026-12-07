@@ -407,3 +407,9 @@ ignores:
     code: '.all(|&width| self.in_range(wall(zone, at + seconds(width))))'
     reason: 'Differs only if WIDTHS weren''t symmetric: each width''s negation is in it too, so at minus each width is the same six instants as at plus each, and all() says the same.'
     kind: equivalent
+  - id: m3c2c4aec
+    at: 'threads::tasks::executor::Playing<''a, ''c>::once, line 346'
+    change: '`?` becomes `.unwrap()`'
+    code: 'let future = self.tasks[task].as_mut()?;'
+    reason: 'Differs only when once() is asked to poll a task that is done. It can''t be: polled() takes a task from ready(), which leaves out the tasks done, and looked_again() only the tasks waiting(), which are the tasks not done.'
+    kind: unreachable
