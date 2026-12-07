@@ -122,7 +122,9 @@ impl<S: 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// a try, by proptastic's own executor. It polls one task at a time, on one thread, so the
     /// state needs neither `Send` nor `Sync`, and switches wherever a task waits, at an `.await`
     /// that isn't ready, and between two of a task's steps. A task the code under test starts with
-    /// `tokio::spawn` isn't one of them: it runs in the runtime's own order.
+    /// `tokio::spawn` isn't one of them: it runs in the runtime's own order. Code that takes the
+    /// `tokio` feature's shims under `cfg(proptastic)` has a point before each of `tokio::sync`'s
+    /// operations that await, and the tasks it spawns played beside the steps' (R41).
     #[track_caller]
     pub fn tasks(self, count: usize) -> Property<Threaded<S>, Tasks<S>> {
         let chain = self.0;

@@ -13,6 +13,7 @@ use super::super::schedule::{Ended, Scheduled};
 use super::super::script::Waiting;
 use super::super::script::{SharedSteps, Took};
 use super::executor::{Choosing, Log, Playing, Task, named};
+use super::hooks::Accompanied;
 use super::{Mode, on_its_own};
 use crate::checker::within;
 use crate::handles::{Kept, Pool};
@@ -57,7 +58,11 @@ pub(super) async fn played<S: 'static>(
             let playing = play.ended(&mut first, &mut choosing, false);
             match crate::checker::deadline::unless_stuck(wait, playing).await {
                 Some(ended) => ended,
-                None => Some(Ended::Stuck(stuck(&choosing.waiting(), wait))),
+                None => Some(Ended::Stuck(stuck(
+                    &choosing.waiting(),
+                    choosing.steps,
+                    wait,
+                ))),
             }
         }
     };
@@ -90,13 +95,13 @@ async fn yielded() {
 }
 
 /// `tasks 1 and 2 were still waiting after 10 seconds…`: a play within a runtime that was still
-/// waiting after `wait`, the tasks `waiting` not done, or none when it was still taking the first
-/// steps.
-pub(super) fn stuck(waiting: &[usize], wait: Duration) -> String {
+/// waiting after `wait`, the tasks `waiting` not done, the first `steps` the steps' own, or none
+/// when it was still taking the first steps.
+pub(super) fn stuck(waiting: &[usize], steps: usize, wait: Duration) -> String {
     let who = if waiting.is_empty() {
         "the first steps".to_string()
     } else {
-        named(waiting)
+        named(waiting, steps)
     };
     format!(
         "the tasks were still waiting after {}, so they're stuck: {who} waited for a wake that \
@@ -144,7 +149,7 @@ impl<'a, S: 'static> Play<'a, S> {
             let took = if alone {
                 on_its_own(step)
             } else {
-                Some(step.await)
+                Some(Accompanied::new(step).await)
             };
             let kept = taking.kept();
             let number = first.taken.len() + 1;

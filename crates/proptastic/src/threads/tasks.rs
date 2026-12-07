@@ -24,11 +24,13 @@
 //!
 //! Only the tasks proptastic plays are scheduled: a task the code under test starts with
 //! `tokio::spawn` runs on tokio's scheduler, in tokio's order, and a race between two operations
-//! that never wait has no point between them. `cfg(proptastic)` shims of `tokio::sync` and
-//! `spawn` (R41) are to come.
+//! that never wait has no point between them. Code that takes `proptastic::tokio`'s shims of
+//! `tokio::sync` and `spawn` under `cfg(proptastic)` (R41) has both: [`hooks`] is how a shim tells
+//! the executor of a point before what it does, and hands it a task to play beside the steps'.
 
 pub(crate) mod alone;
-mod executor;
+pub(crate) mod executor;
+pub(crate) mod hooks;
 mod play;
 
 use std::collections::HashSet;
@@ -47,6 +49,7 @@ use crate::checker::deadline::unless_stuck;
 use crate::report::WIDTH_BY_DEFAULT;
 use crate::steps::Step;
 use executor::Choosing;
+use hooks::Accompanied;
 
 /// How tasks are played, and a step taken one at a time: alone, every wake the tasks' own, under
 /// `.check()`; or within the runtime that awaits `.check_async()`, waiting for it, until stuck
@@ -63,7 +66,7 @@ pub(crate) enum Mode {
 pub(crate) async fn driven<F: Future>(future: F, mode: Mode) -> Option<F::Output> {
     match mode {
         Mode::Alone => on_its_own(future),
-        Mode::Within(wait) => unless_stuck(wait, future).await,
+        Mode::Within(wait) => unless_stuck(wait, Accompanied::new(future)).await,
     }
 }
 
@@ -72,7 +75,7 @@ pub(crate) async fn driven<F: Future>(future: F, mode: Mode) -> Option<F::Output
 /// and waited [`alone::MOST_SPINS`] times in a row. A second look that goes on, and a spin, are
 /// what a runtime does to a wake, and [`alone`] hears of them.
 pub(crate) fn on_its_own<F: Future>(future: F) -> Option<F::Output> {
-    let mut future = pin!(future);
+    let mut future = pin!(Accompanied::new(future));
     let woken = Arc::new(Woken(AtomicBool::new(false)));
     let waker = Waker::from(Arc::clone(&woken));
     let mut cx = Context::from_waker(&waker);

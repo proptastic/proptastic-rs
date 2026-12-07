@@ -523,8 +523,8 @@ fn a_schedule_that_can_t_be_replayed_says_so_and_why() {
 
 #[test]
 fn a_point_replayed_with_other_tasks_ready_names_the_first_that_differs() {
-    assert_eq!(executor::diverged(&[0, 1], &[0, 1]), None);
-    let gone = executor::diverged(&[0, 2], &[0]).unwrap();
+    assert_eq!(executor::diverged(&[0, 1], &[0, 1], 4), None);
+    let gone = executor::diverged(&[0, 2], &[0], 4).unwrap();
     assert!(
         gone.starts_with(
             "a schedule of the tasks couldn't be replayed: task 3 was ready there the first \
@@ -532,7 +532,12 @@ fn a_point_replayed_with_other_tasks_ready_names_the_first_that_differs() {
         ),
         "{gone}"
     );
-    let came = executor::diverged(&[1], &[1, 3]).unwrap();
+    let spawned = executor::diverged(&[0, 2], &[0], 2).unwrap();
+    assert!(
+        spawned.starts_with("a schedule of the tasks couldn't be replayed: spawned 1 was ready"),
+        "{spawned}"
+    );
+    let came = executor::diverged(&[1], &[1, 3], 4).unwrap();
     assert!(
         came.starts_with(
             "a schedule of the tasks couldn't be replayed: task 4 is ready there now, and wasn't \
@@ -541,8 +546,12 @@ fn a_point_replayed_with_other_tasks_ready_names_the_first_that_differs() {
         "{came}"
     );
     assert_eq!(
-        executor::deadlock(&[0, 2]),
+        executor::deadlock(&[0, 2], 4),
         "every task left waits for a wake no task will give: task 1, task 3"
+    );
+    assert_eq!(
+        executor::deadlock(&[0, 2, 3], 2),
+        "every task left waits for a wake no task will give: task 1, spawned 1, spawned 2"
     );
 }
 
@@ -550,16 +559,21 @@ fn a_point_replayed_with_other_tasks_ready_names_the_first_that_differs() {
 fn a_play_stuck_within_a_runtime_names_what_it_waited_for() {
     let wait = Duration::from_millis(300);
     assert_eq!(
-        play::stuck(&[1], wait),
+        play::stuck(&[1], 2, wait),
         "the tasks were still waiting after 300 ms, so they're stuck: task 2 waited for a wake \
          that never came, from another task or from outside the tasks, such as a timer, IO, a \
          task started with tokio::spawn or an actor. The play was dropped, which stopped each \
          task at the .await it was waiting on"
     );
     assert!(
-        play::stuck(&[], wait).contains("stuck: the first steps waited for a wake"),
+        play::stuck(&[], 2, wait).contains("stuck: the first steps waited for a wake"),
         "{}",
-        play::stuck(&[], wait)
+        play::stuck(&[], 2, wait)
+    );
+    assert!(
+        play::stuck(&[0, 2], 2, wait).contains("stuck: task 1, spawned 1 waited"),
+        "{}",
+        play::stuck(&[0, 2], 2, wait)
     );
 }
 
@@ -951,7 +965,7 @@ fn spins_count_one_task_s_self_wakes_with_no_step_between() {
 #[test]
 fn a_spinning_task_is_said_to_spin() {
     assert_eq!(
-        executor::spins(1),
+        executor::spins(executor::name(1, 2)),
         "task 2 woke itself and waited 10,000 times in a row, starting and ending no step: it \
          spins, waiting for what no poll of its own changes, as a task whose budget ran out does \
          inside a runtime"
