@@ -18,7 +18,7 @@ const EDGE_SHARE: f64 = 0.2;
 /// The most places after the point unless `.places(n)` says.
 const PLACES: u32 = 10;
 
-/// The most places a `Decimal` holds.
+/// The most places a `Decimal` holds, past which `.places(n)` is refused (R33).
 const MOST_PLACES: u32 = Decimal::MAX_SCALE;
 
 /// The kinds of edge, in the order a choice picks them: zero at the most places, a tie, the value
@@ -153,7 +153,8 @@ impl Decimals {
         )
     }
 
-    /// At most `most` places after the point, `.places(2)` for cents; a `Decimal` holds 28.
+    /// At most `most` places after the point, `.places(2)` for cents; refused past 28, the most a
+    /// `Decimal` holds (R33).
     #[track_caller]
     pub fn places(self, most: u32) -> Self {
         Self::new(
