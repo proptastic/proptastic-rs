@@ -167,6 +167,38 @@ fn an_empty_range_is_refused_in_the_person_s_words() {
 }
 
 #[test]
+fn an_empty_range_literal_is_refused_as_written() {
+    let drawn = |range| refused(|| crate::Source::random(1).draw(range));
+    assert_eq!(
+        drawn(2.0..=1.0_f64),
+        "proptastic: 2.0..=1.0 has no values, because 2.0 is above 1.0.\nSwap the bounds, or \
+         drop one:\n  1.0..=2.0"
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(1.5..1.5_f32)),
+        "proptastic: 1.5..1.5 has no values, because it stops before 1.5, where it starts.\nTake \
+         its end in:\n  1.5..=1.5"
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(..f64::MIN)),
+        "proptastic: ..-1.7976931348623157e308 has no values, because no f64 is below \
+         -1.7976931348623157e308.\nTake its end in:\n  ..=-1.7976931348623157e308"
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(f64::INFINITY..)),
+        "proptastic: inf.. has no values, because no f64 is between its bounds."
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(..=f64::NAN)),
+        "proptastic: ..=NaN has no values, because no f64 is between its bounds."
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(f64::NAN..1.0)),
+        "proptastic: NaN..1.0 has no values, because no f64 is between its bounds."
+    );
+}
+
+#[test]
 fn at_random_specials_come_up_about_one_try_in_16() {
     let drawn = sampled(doubles::<f64>(), 21, 4000);
     let special = |x: &&f64| x.is_nan() || x.is_infinite() || **x == f64::from_bits(1);

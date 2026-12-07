@@ -5,19 +5,13 @@
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    ("date_times", "the value types, PD7 (E24)"),
-    ("dates", "the value types, PD7 (E24)"),
-    ("every", "the value types, PD7 (E24)"),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
-    ("offsets", "the value types, PD7 (E24)"),
-    ("on", "the value types, PD7 (E24)"),
     (
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
-    ("times", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
@@ -418,5 +412,14 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R35",
         "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
+    ),
+    (
+        "R36",
+        "tests/report.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
+    ),
+    // The try's half: a play of tasks still waiting is AS3's.
+    (
+        "R39",
+        "src/property/tests/asynchronous.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
     ),
 ];

@@ -362,6 +362,30 @@ fn a_function_is_named_by_the_word_after_fn() {
 }
 
 #[test]
+fn a_pin_goes_into_a_chain_awaited_in_an_async_test() {
+    let source = "#[tokio::test(flavor = \"multi_thread\")]
+async fn totals_add_up() {
+    let app = start().await;
+    for_all(lists(integers::<u32>()))
+        .check_async(async |values| {
+            assert_eq!(app.total(&values).await, values.iter().sum());
+        })
+        .await;
+}
+";
+    let pinned = insert(source, 4, ".example(vec![40_u32, 60])", ID, "totals_add_up").unwrap();
+    assert_eq!(
+        pinned.text,
+        source.replace(
+            "        .check_async(",
+            "        .example(vec![40_u32, 60])\n        .via(\"proptastic: c4f1a2b9e\")\n        .check_async("
+        )
+    );
+    let (back, _) = remove(&pinned.text, ID).unwrap();
+    assert_eq!(back, source);
+}
+
+#[test]
 fn a_file_is_read_in_pieces_as_finding_brackets_needs() {
     let text = "a.b_1('x', r#\"(\"#) // c\n/* d */ &'l é _e";
     let read: Vec<&str> = pieces(text, 0).map(|(_, piece)| piece).collect();

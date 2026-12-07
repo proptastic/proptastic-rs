@@ -13,7 +13,16 @@ mod times;
 use std::fmt;
 
 pub(crate) use allowed::AllowedDays;
+#[cfg(feature = "jiff")]
+pub(crate) use date_times::{DateTime, DateTimes};
 pub(crate) use dates::Days;
+#[cfg(feature = "jiff")]
+pub(crate) use offsets::Offsets;
+#[cfg(feature = "jiff")]
+pub(crate) use times::{Clock, DAY, NANOS, Time};
+// What a date domain's refinements leave out, which only a date type's feature draws.
+#[cfg(feature = "jiff")]
+pub(crate) use dates::Leave;
 
 /// What a counterexample shrinks toward: Monday 1 January 2001, ISO week 2001-W01-1, in no leap
 /// year and no century (the contract's `calendar.anchor`).
