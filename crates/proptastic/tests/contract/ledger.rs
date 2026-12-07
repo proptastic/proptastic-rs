@@ -17,10 +17,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
     ("on", "the value types, PD7 (E24)"),
-    (
-        "paths",
-        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
-    ),
     ("times", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
@@ -31,10 +27,6 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
     (
         "Handle",
         "R10: the attribute `#[handle(\"account\")]` stands in its place",
-    ),
-    (
-        "PathProfile",
-        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
     (
         "Points",
@@ -113,6 +105,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
     (
+        "paths_under",
+        None,
+        "`proptastic::paths::paths_under(PathProfile::Windows)`, Java's `paths(profile)`: Rust has no overloads, so it takes a name of its own, as R28's forms do",
+    ),
+    (
         "property",
         Some("E8"),
         "the attribute on a test function that names its draws by its check closure's pattern",
@@ -175,6 +172,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Parts",
         Some("E25"),
         "what `Arbitrary::holds` names the held types in",
+    ),
+    (
+        "Paths",
+        Some("R8"),
+        "what `paths()` and `paths_under(…)` return, in `proptastic::paths`",
     ),
     (
         "Score",
@@ -344,6 +346,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E31",
         "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
+    ),
+    (
+        "E32",
+        "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (
