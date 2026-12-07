@@ -304,6 +304,17 @@ rev here.
   (decision 129, R32), an atomic's operation by its place. A guard let go as a panic unwinds
   poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's test kit is
   `tests/races.rs`: each race found the same way twice and held against its capture.
+- `tokio`, behind the feature of that name: `tokio::sync`'s `Mutex`, `RwLock`, `Notify`,
+  `Semaphore`, `mpsc`, `oneshot` and `watch`, and `spawn`, which the code under test takes by
+  `cfg(proptastic)` (R41). Each is tokio's inside, and derefs to it; an operation that awaits
+  first awaits a `Point`, which inside a task the executor polls waits once, woken at once, naming
+  itself to the executor through `threads::tasks::hooks`, a thread-local set for each poll, so
+  another task may go on there. `spawn` there hands the future to the executor, which plays it
+  beside the steps' tasks, a column of its own, until they're done; anywhere else it's
+  `tokio::spawn`. A step taken one at a time, first or by the linearizer, is polled by
+  `hooks::Accompanied`, which plays the tasks it spawns beside it and hears no points.
+  `threads::tasks::alone` is what a play under `.check()` noticed of a runtime around it: a wake
+  deferred, seen at a second look, or a task that spins, which refuse the check.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`

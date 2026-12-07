@@ -32,7 +32,10 @@
 //! tasks with `for_all(steps).tasks(2)`, the async counterpart of `.threads(2)`: proptastic's own
 //! executor plays every schedule of them, switching wherever a task waits ([`Tasks`]). Only the
 //! tasks it plays are scheduled: one the code under test starts with `tokio::spawn` runs in the
-//! runtime's own order.
+//! runtime's own order. The `tokio` feature adds `proptastic::tokio`, shims of `tokio::sync`'s
+//! types and of `spawn` that the code under test takes under `cfg(proptastic)`, as it takes
+//! [`sync`]'s for std's: each operation that awaits is a point, and a task it spawns is played
+//! beside the steps' (R41). It's never on by default, and starts no runtime.
 //!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
@@ -166,6 +169,9 @@ pub mod sync;
 mod targeting;
 mod threads;
 mod tla;
+#[cfg(feature = "tokio")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tokio")))]
+pub mod tokio;
 mod typed;
 #[cfg(feature = "zones")]
 #[cfg_attr(docsrs, doc(cfg(feature = "zones")))]
