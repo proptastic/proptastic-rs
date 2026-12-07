@@ -359,6 +359,18 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
     reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'
+  - id: mc9fe6535
+    at: 'run::counted::Run::covered, line 120'
+    change: '`>` becomes `>=`'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
+  - id: mca372d91
+    at: 'run::counted::Run::covered, line 120'
+    change: '`self.tries > 0` is always true'
+    code: '&& self.tries > 0'
+    reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
+    kind: equivalent
   - id: m8499c780
     at: 'domains::whole::Whole::before, line 84'
     change: '`<` becomes `<=`'
