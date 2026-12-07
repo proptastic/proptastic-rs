@@ -13,6 +13,5 @@ array_element failed after 1 try (seed 0x1)
                                                     1. increment()
   pin it:
     .example([thread([step("increment", ())]), thread([step("increment", ())])])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_tallies__array_element-9b93a52d.json

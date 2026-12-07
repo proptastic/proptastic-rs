@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::fmt::Debug;
 
 use crate::attempt::caught;
+use crate::checker::Scope;
 use crate::form::Form;
 
 /// A value noted while writing: its type's name, its `Debug`, and its source, none when the
@@ -43,6 +44,22 @@ pub(crate) fn writing<R>(run: impl FnOnce() -> R) -> R {
 
     let _restore = Restore(NOTED.with(|noted| noted.borrow_mut().replace(Vec::new())));
     run()
+}
+
+/// A pin line being written, as [`writing`] writes it, for a part of the run that waits: a
+/// [`Scope`] the run enters around it, noting each value from nothing.
+pub(crate) struct Writing(Option<Vec<Noted>>);
+
+impl Writing {
+    pub(crate) fn new() -> Self {
+        Self(Some(Vec::new()))
+    }
+}
+
+impl Scope for Writing {
+    fn swap(&mut self) {
+        NOTED.with(|noted| std::mem::swap(&mut *noted.borrow_mut(), &mut self.0));
+    }
 }
 
 /// Whether a pin line is being written on this thread.

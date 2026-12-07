@@ -7,8 +7,9 @@
 
 use proptastic_files::choices::Choices;
 
-use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
+use crate::checker::Checker;
 use crate::source::{SplitMix64, mixed};
 use crate::{Domain, Source};
 
@@ -49,8 +50,8 @@ pub(crate) struct Checked<'a, D, C> {
 
 /// The places of the draws that fail whatever their value, the others held at `shrunk`'s, each
 /// drawn afresh `redraws` times from a stream keyed on `seed`; none when that's never.
-pub(crate) fn free<T, R: CheckResult>(
-    property: Checked<'_, impl Domain<T>, impl FnMut(T) -> R>,
+pub(crate) async fn free<T>(
+    property: Checked<'_, impl Domain<T>, impl Checker<T>>,
     shrunk: &Choices,
     seed: u64,
     redraws: u32,
@@ -60,17 +61,14 @@ pub(crate) fn free<T, R: CheckResult>(
     }
     let segments = segments(property.domain, shrunk);
     let mut property = property;
-    (0..segments.len())
-        .filter(|&place| {
-            always_fails(
-                &mut property,
-                &segments,
-                place,
-                stream(seed, place),
-                redraws,
-            )
-        })
-        .collect()
+    let mut free = Vec::new();
+    for place in 0..segments.len() {
+        let stream = stream(seed, place);
+        if always_fails(&mut property, &segments, place, stream, redraws).await {
+            free.push(place);
+        }
+    }
+    free
 }
 
 /// The stream the draw at `place` is drawn afresh from, its own, keyed on the run's `seed`.
@@ -96,8 +94,8 @@ fn segments<T>(domain: &impl Domain<T>, shrunk: &Choices) -> Vec<Choices> {
 
 /// Whether the property fails as its bug with the draw at `place` drawn afresh `redraws` times,
 /// at least half of those tries counted.
-fn always_fails<T, R: CheckResult>(
-    property: &mut Checked<'_, impl Domain<T>, impl FnMut(T) -> R>,
+async fn always_fails<T>(
+    property: &mut Checked<'_, impl Domain<T>, impl Checker<T>>,
     segments: &[Choices],
     place: usize,
     mut stream: SplitMix64,
@@ -121,7 +119,7 @@ fn always_fails<T, R: CheckResult>(
             starts: None,
         };
         let outcome = match caught(|| property.domain.draw_apart(&mut apart)) {
-            Ok(value) => attempt(|| (property.check)(value)),
+            Ok(value) => property.check.attempt(value).await,
             Err(outcome) => outcome,
         };
         match outcome {
