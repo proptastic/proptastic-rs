@@ -36,6 +36,25 @@ pub fn elements<T: Clone>(values: impl IntoIterator<Item = T>) -> Elements<T> {
 #[derive(Debug, Clone)]
 pub struct Elements<T>(Vec<T>);
 
+impl<T: PartialEq> Elements<T> {
+    /// These values without `values`, every copy of each, so none is drawn and a shrink never
+    /// lands on one (decision 92): `elements(["buy", "sell", "hold"]).excluding(["hold"])`. Refused
+    /// if none is left.
+    #[track_caller]
+    pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
+        let out = values.into_excluded();
+        let rest: Vec<T> = self
+            .0
+            .into_iter()
+            .filter(|value| !out.contains(value))
+            .collect();
+        if rest.is_empty() {
+            panic!("proptastic: elements(…).excluding(…) leaves no value to draw");
+        }
+        Self(rest)
+    }
+}
+
 impl<T: Clone> Domain<T> for Elements<T> {
     fn draw(&self, source: &mut Source) -> T {
         self.0[source.even(self.0.len() as u64 - 1) as usize].clone()
