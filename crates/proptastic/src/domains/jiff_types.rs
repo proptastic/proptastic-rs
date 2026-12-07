@@ -225,17 +225,31 @@ impl SourceForm for Offset {
 impl SourceForm for ZonedDateTime {
     fn source_form(&self) -> Option<Form> {
         let text = crate::source_form::quoted(&self.to_string());
-        let named = self.time_zone().iana_name().is_some();
-        Some(Form::text(if cfg!(feature = "zones") && named {
-            format!("proptastic::zones::zoned({text})")
-        } else {
-            format!("{text}.parse::<ZonedDateTime>().unwrap()")
-        }))
+        Some(Form::text(
+            if pinned_through_the_bundled_copy(self.time_zone()) {
+                format!("proptastic::zones::zoned({text})")
+            } else {
+                format!("{text}.parse::<ZonedDateTime>().unwrap()")
+            },
+        ))
     }
 
     fn shown(&self) -> Form {
         Form::text(self.to_string())
     }
+}
+
+/// Whether a zoned value in `zone` is pinned through the bundled tz database: one in a named zone,
+/// with the `zones` feature, which brings it (decision 168).
+#[cfg(feature = "zones")]
+fn pinned_through_the_bundled_copy(zone: &jiff::tz::TimeZone) -> bool {
+    zone.iana_name().is_some()
+}
+
+/// Without the `zones` feature there's no bundled copy to pin through.
+#[cfg(not(feature = "zones"))]
+fn pinned_through_the_bundled_copy(_zone: &jiff::tz::TimeZone) -> bool {
+    false
 }
 
 impl super::Instant for Timestamp {}
