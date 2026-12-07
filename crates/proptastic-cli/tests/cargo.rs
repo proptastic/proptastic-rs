@@ -1321,6 +1321,24 @@ fn example_and_explain_read_a_coverage_run_where_its_tests_ran() {
     std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
 }
 
+/// A manifest that can't be read is said, whichever command reads what the tests left.
+#[test]
+fn a_manifest_that_cant_be_read_is_said_by_what_reads_a_run() {
+    let _held = afresh();
+    let files = target().join("proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("properties.json"), "{").unwrap();
+    for command in ["example", "explain", "corpus"] {
+        let unread = proptastic(&fixture(), &[command], &[]);
+        answered(&unread, 2);
+        holds(
+            &text(&unread.stderr),
+            "proptastic: couldn't read the manifest: ",
+        );
+    }
+    std::fs::remove_dir_all(files).ok();
+}
+
 #[test]
 fn explain_runs_a_rust_property_once_when_it_has_no_last_run() {
     let _held = afresh();

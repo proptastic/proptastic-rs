@@ -176,17 +176,15 @@ impl Cargo {
     }
 }
 
-/// The target directories of their own inside `target`, in order of their names: each with
-/// `.rustc_info.json`, which cargo keeps at a target directory's root and never in `<triple>`
-/// inside it, as the library tells one where it saves (proptastic-rs#154).
+/// The target directories of their own inside `target`: each with `.rustc_info.json`, which cargo
+/// keeps at a target directory's root and never in `<triple>` inside it, as the library tells one
+/// where it saves (proptastic-rs#154).
 fn targets_within(target: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(target).into_iter().flatten().flatten();
-    let mut within: Vec<PathBuf> = entries
+    entries
         .map(|entry| entry.path())
         .filter(|dir| dir.join(RUSTC_INFO).is_file())
-        .collect();
-    within.sort();
-    within
+        .collect()
 }
 
 /// When `files`' manifest was last written, where it has one.
@@ -345,7 +343,8 @@ impl Host for Cargo {
 
     /// Where the tests last saved, when `PROPTASTIC_DIR` doesn't say: the workspace's target
     /// directory's own, or a target directory's of its own inside it, as cargo-llvm-cov's
-    /// `target/llvm-cov-target` is, whichever manifest was written last (proptastic-rs#152).
+    /// `target/llvm-cov-target` is, whichever manifest was written last (proptastic-rs#152); of
+    /// two written at once, the one whose path sorts last, `target/proptastic` before any inside.
     fn ran(&self) -> Vec<Module> {
         if self.files.is_some() {
             return self.registered();
@@ -354,7 +353,7 @@ impl Host for Cargo {
         let stores = std::iter::once(self.files()).chain(within.iter().map(|dir| dir.join(FILES)));
         let last = stores
             .filter_map(|files| Some((written(&files)?, files)))
-            .max_by_key(|(when, _)| *when);
+            .max_by(|one, other| one.cmp(other));
         last.map(|(_, files)| module(&self.workspace.root, files))
             .into_iter()
             .collect()

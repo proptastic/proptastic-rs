@@ -294,6 +294,18 @@ fn what_a_run_left_is_read_where_the_tests_last_saved() {
         own,
         "a triple's directory is the target directory's"
     );
+    // Of two written at once, the one whose path sorts last, whatever order the disk lists them.
+    let at_once = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let again = root.join("target/z-target");
+    manifest_written(&again.join("proptastic"), 0);
+    std::fs::write(again.join(".rustc_info.json"), "{}").unwrap();
+    for files in [coverage.join("proptastic"), again.join("proptastic")] {
+        let manifest = std::fs::File::options()
+            .write(true)
+            .open(files.join(manifest::FILE));
+        manifest.unwrap().set_modified(at_once).unwrap();
+    }
+    assert_eq!(at(None).ran(), [module(&root, again.join("proptastic"))]);
     let shared = root.join("shared");
     manifest_written(&shared, 600);
     let shared_text = shared.display().to_string();
