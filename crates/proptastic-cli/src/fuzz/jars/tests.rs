@@ -35,6 +35,7 @@ fn jars(dir: &Path, bytes: &[u8]) -> Jars<'static> {
         cache: dir.join("cache"),
         remote: format!("file://{}", remote.display()),
         pins: PINNED,
+        curl: PathBuf::from("curl"),
     }
 }
 
@@ -240,6 +241,21 @@ fn no_network_is_said_in_curls_words() {
 }
 
 #[test]
+fn no_curl_is_said() {
+    let dir = scratch("no-curl");
+    let jars = Jars {
+        curl: dir.join("no-such-curl"),
+        ..jars(&dir, JAR)
+    };
+    let why = jars.find("proptastic-agent", "1.0.0").unwrap_err();
+    assert!(
+        why.contains(", and curl, which fetches it from Maven Central, can't run: "),
+        "{why}"
+    );
+    assert!(names(&dir.join("cache")).is_empty(), "nothing kept: {why}");
+}
+
+#[test]
 fn a_cache_that_cant_be_made_is_said() {
     let dir = scratch("no-cache");
     std::fs::write(dir.join("file"), "").unwrap();
@@ -265,6 +281,7 @@ fn the_places_are_the_homes_and_maven_centrals() {
     assert_eq!(jars.cache, Path::new("/home/ada/.cache/proptastic/jars"));
     assert_eq!(jars.remote, "https://repo1.maven.org/maven2");
     assert_eq!(jars.pins.len(), 2);
+    assert_eq!(jars.curl, Path::new("curl"));
     let xdg = crate::Environment::with(&[("HOME", "/home/ada"), ("XDG_CACHE_HOME", "/var/cache")]);
     assert_eq!(
         Jars::of(&xdg).cache,

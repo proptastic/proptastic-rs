@@ -46,6 +46,8 @@ pub struct Jars<'a> {
     pub remote: String,
     /// The jars that may be fetched.
     pub pins: &'a [Pin],
+    /// The program that fetches them: `curl`, found on `PATH`.
+    pub curl: PathBuf,
 }
 
 impl Jars<'static> {
@@ -60,6 +62,7 @@ impl Jars<'static> {
             cache: cache.join("proptastic/jars"),
             remote: CENTRAL.to_string(),
             pins: PINS,
+            curl: PathBuf::from("curl"),
         }
     }
 }
@@ -125,7 +128,7 @@ impl Jars<'_> {
             format!("its cache {} can't be made: {error}", self.cache.display())
         })?;
         let part = file.with_extension(format!("jar.{}.part", std::process::id()));
-        let fetched = curl(&url, &part);
+        let fetched = curl(&self.curl, &url, &part);
         let sum = fetched.and_then(|()| {
             sha256(&part).ok_or_else(|| format!("{} can't be read", part.display()))
         });
@@ -145,9 +148,9 @@ impl Jars<'_> {
     }
 }
 
-/// Fetches `url` into `file` with `curl`: why not, in curl's words, when it can't.
-fn curl(url: &str, file: &Path) -> Result<(), String> {
-    let output = Command::new("curl")
+/// Fetches `url` into `file` with `program`, curl: why not, in curl's words, when it can't.
+fn curl(program: &Path, url: &str, file: &Path) -> Result<(), String> {
+    let output = Command::new(program)
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--connect-timeout", "10", "--max-time", "120"])
         .arg("--output")
