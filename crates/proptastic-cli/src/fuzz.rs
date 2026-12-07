@@ -39,6 +39,7 @@ use crate::{Answer, Environment, formats, reports, run};
 pub mod armed;
 pub mod binaries;
 pub mod guided;
+pub mod jars;
 pub mod live;
 pub mod rounds;
 
