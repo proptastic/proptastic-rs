@@ -5,13 +5,15 @@ mod support;
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use docs::business_calendar::BusinessCalendar;
 use docs::certificates::valid_to;
 use jiff::ToSpan;
-use jiff::civil::{Date, Weekday, date};
+use jiff::civil::{Date, DateTime, Time, Weekday, date};
+use jiff::tz::Offset;
 use proptastic::domains::Dates;
-use proptastic::{dates, for_all, integers};
+use proptastic::{date_times, dates, for_all, integers, offsets, times};
 use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
@@ -32,6 +34,23 @@ fn a_year_on_by_the_calendar_is_valid() {
         let expires = issued + 1.year();
         assert_eq!(expires.year(), issued.year() + 1);
     });
+}
+
+/// A year on from the leap day, by the calendar, is 28 February, as the page says.
+#[test]
+fn a_year_on_from_the_leap_day_is_the_28th() {
+    assert_eq!(date(2000, 2, 29) + 1.year(), date(2001, 2, 28));
+}
+
+/// The page's other words: a bounded date, jiff's other civil types, and a time on a grid.
+#[test]
+fn the_other_words_draw_as_the_page_says() {
+    for_all(dates::<Date>().at_least(date(2026, 1, 1)))
+        .check(|day| assert!(day >= date(2026, 1, 1)));
+    for_all(times::<Time>().every(Duration::from_secs(15 * 60)))
+        .check(|time| assert_eq!((time.minute() % 15, time.second()), (0, 0)));
+    for_all(date_times::<DateTime>()).check(|_| ());
+    for_all(offsets::<Offset>()).check(|_| ());
 }
 
 #[ignore = "fails on purpose: its page shows the failure"]
