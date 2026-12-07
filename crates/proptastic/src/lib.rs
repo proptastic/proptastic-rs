@@ -116,6 +116,9 @@ mod report;
 mod rerun;
 mod run;
 mod search;
+#[cfg(feature = "serials")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
+pub mod serials;
 mod settings;
 mod shares;
 mod shrink;

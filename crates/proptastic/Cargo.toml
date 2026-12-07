@@ -62,6 +62,8 @@ jiff = { version = "1.1", optional = true, default-features = false }
 # Each feature is named after the crate whose types it draws (E24), and adds nothing else.
 [features]
 jiff = ["dep:jiff"]
+# Spreadsheet serial dates (decision 85): a module with no dependency, drawing on the dates.
+serials = []
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
 num-bigint = ["dep:num-bigint"]
