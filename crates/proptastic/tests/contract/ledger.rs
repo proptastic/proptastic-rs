@@ -13,10 +13,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
-    (
-        "named",
-        "a draw's label, with the attribute's names, RL33 (E8, decision 141)",
-    ),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
