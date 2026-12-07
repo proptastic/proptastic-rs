@@ -186,14 +186,13 @@ fn proptastics_own_counts_never_guide_a_search() {
     leave_out_unguiding(&mut counts);
 
     // Where the binary's symbols can be read, the entry in proptastic's function guides nothing,
-    // nor do the two the linker dropped.
+    // nor do the two the linker dropped, whose counters no input reaches; where they can't, every
+    // count is left as it was.
     let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
     assert_eq!(counts[0], 1);
     assert_eq!(counts[PROPTASTICS], u8::from(!attributable));
-    assert_eq!(
-        counts.iter().filter(|count| **count == 1).count(),
-        LEN - 2 - usize::from(attributable)
-    );
+    let guiding = counts.iter().filter(|count| **count == 1).count();
+    assert_eq!(guiding, if attributable { LEN - 3 } else { LEN });
 }
 
 #[test]
