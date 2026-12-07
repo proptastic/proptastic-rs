@@ -31,6 +31,12 @@ pub(crate) struct Days {
     offsets: Whole,
     /// The index of the allowed day nearest the anchor.
     anchor: u64,
+    /// The first and last days of its range, allowed or not.
+    #[cfg_attr(
+        not(all(feature = "serials", feature = "jiff")),
+        allow(dead_code, reason = "only a serial domain reads a range's bounds")
+    )]
+    bounds: (Day, Day),
 }
 
 impl Days {
@@ -60,11 +66,11 @@ impl Days {
             _ => LATEST,
         });
         let days = allowed(said, min, max, leaving);
-        Self::drawing(days)
+        Self::drawing(days, (min, max))
     }
 
     /// What a draw needs, worked out from the allowed days.
-    fn drawing(days: AllowedDays) -> Self {
+    fn drawing(days: AllowedDays, bounds: (Day, Day)) -> Self {
         let anchor = days.nearest(ANCHOR);
         let below = -(anchor as i64);
         let above = (days.count() - 1 - anchor) as i64;
@@ -84,12 +90,19 @@ impl Days {
             as_edges: Rc::new(as_edges),
             offsets,
             anchor,
+            bounds,
         }
     }
 
     /// The first and last days it draws.
     pub(crate) fn range(&self) -> (Day, Day) {
         (self.days.first(), self.days.last())
+    }
+
+    /// The first and last days of its range, allowed or not.
+    #[cfg(all(feature = "serials", feature = "jiff"))]
+    pub(crate) fn bounds(&self) -> (Day, Day) {
+        self.bounds
     }
 }
 

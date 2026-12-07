@@ -74,8 +74,10 @@
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
 //! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
-//! `dates::<Date>()` and `any::<Date>()`, `rust_decimal` for `decimals()` and `any::<Decimal>()`,
-//! and `uuid` for `uuids()` and `any::<Uuid>()`. None is on by default.
+//! `dates::<Date>()`, `times`, `date_times`, `offsets`, `instants::<Timestamp>()` and
+//! `durations::<SignedDuration>()`, and each by type, `any::<Date>()`; `rust_decimal` for
+//! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
+//! by default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -125,6 +127,9 @@ mod report;
 mod rerun;
 mod run;
 mod search;
+#[cfg(feature = "serials")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
+pub mod serials;
 mod settings;
 mod shares;
 mod shrink;
@@ -159,8 +164,8 @@ pub use domains::decimals;
 pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
-    floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
-    one_of, optionals, sets, strings, weighted,
+    floats, greater_than, ibans, instants, integers, isbns, isins, less_than, lists, luhn_numbers,
+    maps, one_of, optionals, sets, strings, weighted,
 };
 #[cfg(feature = "jiff")]
 pub use domains::{date_times, dates, offsets, times};

@@ -418,9 +418,9 @@ fn the_fuzzing_pages_searches() {
     assert!(ran.status.success(), "{}", text(&ran.stdout));
     let (exit, said) = fuzz(&project, &["--for=60s", &format!("--only={PROPERTY}")]);
     assert_eq!(exit, Some(1), "{said}");
-    // A search that finds its counterexample may or may not say how many branches it reached.
+    // A search that finds its counterexample says how many branches it reached, however soon.
     let shape =
-        regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9,]+ tries(?: · [0-9,]+ of [0-9,]+ branches in codec)? · found c[0-9a-f]{8}$").unwrap();
+        regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9,]+ tries · [0-9,]+ of [0-9,]+ branches in codec · found c[0-9a-f]{8}$").unwrap();
     assert!(shape.is_match(&said), "{said}");
     if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
         holds("found", &said);
