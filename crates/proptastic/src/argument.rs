@@ -23,8 +23,8 @@ use crate::{Domain, IntoDomain, Source, SourceForm};
 /// only `from_state` sees; `M` says which of these it is, as the compiler works out, so a domain
 /// and the handles can each be one.
 pub trait Argument<S, M> {
-    /// The value the step takes.
-    type Value;
+    /// The value the step takes, which an async step's future holds.
+    type Value: 'static;
 
     /// What a draw holds, which a failure shows and pins: a domain's value, or a handle.
     #[doc(hidden)]

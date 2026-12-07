@@ -28,18 +28,35 @@
 //! step that kept a handle makes the steps that drew it draw another, or skips them. Drawing takes
 //! each step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
 //! try. Steps that draw neither are drawn ahead as before, so a seed draws them as it did.
+//!
+//! A step that awaits is [`Steps::step_async`], or an `async fn` of a step builder's trait (R37):
+//! each awaited before the next, on the runtime that awaits `for_all(steps).check_async()`, and
+//! the steps are [`Awaits`], which `.check()` refuses to compile. Its future borrows the state and
+//! needn't be `Send`. The try's scopes, the handles' pool among them, are entered for each poll
+//! of the step (decision 138). Steps drawn as the run goes are drawn by a future too, in the try
+//! ([`Domain::draw_waiting`]): each async step awaited while it's drawn, as a step that returns is
+//! taken, so a seed draws them as the same steps returning would. Where drawing can't wait, as a
+//! corpus entry read again, a step that waits ends the run there. A try waiting on a step longer
+//! than a try may, whether it's drawn or taken, fails as stuck (R39).
 
 mod play;
 mod trace;
 
 use std::any::{Any, type_name};
 use std::fmt::Debug;
+use std::future::{Future, ready};
+use std::marker::PhantomData;
 use std::panic::Location;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::Poll;
+use std::time::Duration;
 
-use crate::attempt::{Outcome, caught};
-use play::Drawn;
+use crate::attempt::{Failure, Outcome, caught};
+use crate::checker::deadline::unless_stuck;
+use crate::checker::{now, polled_once};
 pub use play::Run;
+use play::{Drawn, Taking, take, take_on, unwind};
 #[cfg(test)]
 pub(crate) use trace::Ending;
 pub(crate) use trace::{Later, Said, Trace};
@@ -92,6 +109,8 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
         state: None,
         watch: None,
         pins: Pins::default(),
+        stuck: crate::stuck::STUCK,
+        taken: PhantomData,
     }
 }
 
@@ -137,9 +156,13 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
         uses: None,
         plain: None,
     };
-    steps
-        .kinds
-        .push(Kind::new("step", domain.into_domain(), said, take, 0));
+    steps.kinds.push(Kind::new(
+        "step",
+        domain.into_domain(),
+        said,
+        returning(take),
+        0,
+    ));
     steps
 }
 
@@ -162,8 +185,9 @@ pub struct Step {
 }
 
 /// A stateful test's steps, its preconditions and its invariants, made by [`steps`] or
-/// [`steps_of`], run by `for_all(steps).check()`.
-pub struct Steps<S> {
+/// [`steps_of`], run by `for_all(steps).check()`; or, once one is async, `Steps<S, Awaits>`, run by
+/// `for_all(steps).check_async().await` ([`Awaits`]).
+pub struct Steps<S, W = Returns> {
     start: Rc<dyn Fn() -> S>,
     kinds: Vec<Kind<S>>,
     invariants: Vec<Invariant<S>>,
@@ -175,7 +199,31 @@ pub struct Steps<S> {
     watch: Option<Rc<dyn Watch<S>>>,
     /// How a step builder's steps, and the handles it names, pin.
     pins: Pins,
+    /// How long a step drawn as the run goes may wait while it's drawn: as long as a try may.
+    stuck: Duration,
+    /// How the steps are taken: [`Returns`] or [`Awaits`].
+    taken: PhantomData<fn() -> W>,
 }
+
+/// How [`Steps`] are taken while every step returns, as `.check()` takes them: `Steps<S>`, which is
+/// `Steps<S, Returns>`.
+pub enum Returns {}
+
+/// How [`Steps`] are taken once one is async, `.step_async(…)` or an `async fn` of a step
+/// builder's trait: each awaited, so the run is checked by `.check_async().await`, and `.check()`
+/// refuses it (R37). A function that makes them returns `Steps<S, Awaits>`.
+pub enum Awaits {}
+
+/// Steps whose every step returns, so `.check()` can take them: none is async.
+#[diagnostic::on_unimplemented(
+    message = "these steps have an async step, so `.check()` can't take them",
+    label = "a run with an async step is checked with `.check_async().await`",
+    note = "write `for_all(steps).check_async().await` in an async test, such as `#[tokio::test]`"
+)]
+#[doc(hidden)]
+pub trait EveryStepReturns {}
+
+impl EveryStepReturns for Returns {}
 
 /// A check of every step taken, as a spec the steps follow makes (decision 34): told when a run
 /// starts, and of each step it takes.
@@ -217,9 +265,13 @@ type Holds<S> = Rc<dyn Fn(&S) -> bool>;
 type Draw<S> = Rc<dyn Fn(&mut Source, Option<&Drawing<'_, S>>) -> Drawn<S>>;
 
 /// How a pin gives a step its arguments: the step drawn, or none when they aren't of its type.
-type Pin<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
+type Pinned<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
 
-impl<S> Clone for Steps<S> {
+/// How a step takes its arguments once they're its values, as a future borrowing the state: there
+/// and then for a step that returns, its future ready; as the future is polled for an async one.
+type Act<S, V> = Rc<dyn for<'a> Fn(&'a mut S, V) -> Taking<'a>>;
+
+impl<S, W> Clone for Steps<S, W> {
     fn clone(&self) -> Self {
         Self {
             start: Rc::clone(&self.start),
@@ -229,6 +281,8 @@ impl<S> Clone for Steps<S> {
             state: self.state.clone(),
             watch: self.watch.clone(),
             pins: self.pins,
+            stuck: self.stuck,
+            taken: PhantomData,
         }
     }
 }
@@ -238,7 +292,7 @@ impl<S> Clone for Steps<S> {
 struct Kind<S> {
     name: String,
     draw: Draw<S>,
-    pinned: Pin<S>,
+    pinned: Pinned<S>,
     takes: &'static str,
     when: Option<Holds<S>>,
     as_it_goes: bool,
@@ -274,25 +328,45 @@ impl<S> Clone for Invariant<S> {
     }
 }
 
+/// `take`, a step that returns, as an [`Act`]: taken when it's called, its future ready.
+fn returning<S: 'static, V, R: CheckResult>(take: impl Fn(&mut S, V) -> R + 'static) -> Act<S, V> {
+    acting(move |state, arguments| Box::pin(ready(Some(take(state, arguments).failure()))))
+}
+
+/// `take`, an async step, as an [`Act`]: taken as its future is polled.
+fn awaiting<S: 'static, V: 'static, R: CheckResult>(
+    take: impl AsyncFn(&mut S, V) -> R + 'static,
+) -> Act<S, V> {
+    let take = Rc::new(take);
+    acting(move |state, arguments| {
+        let take = Rc::clone(&take);
+        Box::pin(async move { Some(take(state, arguments).await.failure()) })
+    })
+}
+
+/// `act`, as an [`Act`]: a closure whose future borrows the state it's given.
+fn acting<S, V>(act: impl for<'a> Fn(&'a mut S, V) -> Taking<'a> + 'static) -> Act<S, V> {
+    Rc::new(act)
+}
+
 impl<S: 'static> Kind<S> {
     /// The step at `index` that draws its arguments from `arguments`, shows them as `said` says,
-    /// and takes them with `take`, each handle among them its value.
-    fn new<M, X: Argument<S, M> + 'static, R: CheckResult>(
+    /// and takes them as `act` does, each handle among them its value.
+    fn new<M, X: Argument<S, M> + 'static>(
         name: &str,
         arguments: X,
         said: impl Fn(&X::Drawn) -> Said + 'static,
-        take: impl Fn(&mut S, X::Value) -> R + 'static,
+        act: Act<S, X::Value>,
         index: usize,
     ) -> Self {
-        let take = Rc::new(take);
         let drawn = Rc::new(move |drawn: X::Drawn| {
-            let take = Rc::clone(&take);
+            let act = Rc::clone(&act);
             Drawn {
                 kind: index,
                 said: said(&drawn),
-                take: Box::new(move |state: &mut S, pool: &Pool| {
-                    let arguments = X::resolved(drawn, pool)?;
-                    Some(take(state, arguments).failure())
+                take: take(move |state, pool| match X::resolved(drawn, pool) {
+                    Some(arguments) => act(state, arguments),
+                    None => Box::pin(ready(None)),
                 }),
             }
         });
@@ -324,7 +398,7 @@ impl<S: 'static> Kind<S> {
     }
 }
 
-impl<S: 'static> Steps<S> {
+impl<S: 'static, W> Steps<S, W> {
     /// A step named `name`, its arguments drawn from `arguments`, each an [`Argument`]: a domain,
     /// handles, `from_state(…)`, or a tuple of them; and taken by `take`: `.step("deposit",
     /// (people(), amounts()), |accounts, (to, amount)| …)`. A step with nothing to draw draws
@@ -339,11 +413,47 @@ impl<S: 'static> Steps<S> {
         take: impl Fn(&mut S, X::Value) -> R + 'static,
     ) -> Self {
         self.refuse_records("a step");
+        self.push(name, arguments, self.by_name(name), returning(take));
+        self
+    }
+
+    /// An async step, as [`step`](Self::step) is but that `take` awaits: `.step_async("put",
+    /// (keys(), values()), async |store: &mut Store, (key, value)| …)`, each awaited before the
+    /// next is taken, on the runtime that awaits the property. Neither the state, the arguments
+    /// nor the step's future need be `Send`. The steps are then [`Awaits`]: run by
+    /// `for_all(steps).check_async().await`, and pinned as any step is (R37).
+    ///
+    /// ```
+    /// use proptastic::{for_all, steps};
+    ///
+    /// # let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    /// # runtime.block_on(async {
+    /// let purse = steps(|| 0_i64)
+    ///     .step_async("pay", 0..=9_i64, async |cents, paid| {
+    ///         std::future::ready(()).await;
+    ///         *cents += paid;
+    ///     })
+    ///     .invariant("never in debt", |cents| *cents >= 0);
+    /// for_all(purse).id("an_async_purse").check_async().await;
+    /// # });
+    /// ```
+    #[track_caller]
+    pub fn step_async<M, X: Argument<S, M> + 'static, R: CheckResult>(
+        mut self,
+        name: &str,
+        arguments: X,
+        take: impl AsyncFn(&mut S, X::Value) -> R + 'static,
+    ) -> Steps<S, Awaits> {
+        self.refuse_records("a step");
+        self.push(name, arguments, self.by_name(name), awaiting(take));
+        self.awaited()
+    }
+
+    /// How a step named `name` is shown and pinned: by its name, its handles as `pins` says.
+    fn by_name<D: SourceForm>(&self, name: &str) -> impl Fn(&D) -> Said + 'static {
         let named = name.to_string();
         let pins = self.pins;
-        let said = move |drawn: &X::Drawn| named_said(&named, drawn, pins);
-        self.push(name, arguments, said, take);
-        self
+        move |drawn: &D| named_said(&named, drawn, pins)
     }
 
     /// A step `#[step_builder]` made: as [`step`](Self::step), named `written` as its pin
@@ -359,10 +469,25 @@ impl<S: 'static> Steps<S> {
         drawn: X,
         take: impl Fn(&mut S, X::Value) -> R + 'static,
     ) -> Self {
-        let pins = self.pins;
-        let said = move |drawn: &X::Drawn| built_said(written, arguments, drawn, pins);
-        self.push(unraw(written), drawn, said, take);
+        let said = built(written, arguments, self.pins);
+        self.push(unraw(written), drawn, said, returning(take));
         self
+    }
+
+    /// An async step `#[step_builder]` made of an `async fn`: as [`built`](Self::built), but that
+    /// `take` awaits, as [`step_async`](Self::step_async)'s does.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn built_async<M, X: Argument<S, M> + 'static, R: CheckResult>(
+        mut self,
+        written: &'static str,
+        arguments: usize,
+        drawn: X,
+        take: impl AsyncFn(&mut S, X::Value) -> R + 'static,
+    ) -> Steps<S, Awaits> {
+        let said = built(written, arguments, self.pins);
+        self.push(unraw(written), drawn, said, awaiting(take));
+        self.awaited()
     }
 
     /// These steps, `#[step_builder]`'s: its steps pinned as calls of the functions in `module`,
@@ -375,12 +500,12 @@ impl<S: 'static> Steps<S> {
 
     /// Adds the step `name`, shown as `said` says, refused when there's one of its name already.
     #[track_caller]
-    fn push<M, X: Argument<S, M> + 'static, R: CheckResult>(
+    fn push<M, X: Argument<S, M> + 'static>(
         &mut self,
         name: &str,
         arguments: X,
         said: impl Fn(&X::Drawn) -> Said + 'static,
-        take: impl Fn(&mut S, X::Value) -> R + 'static,
+        act: Act<S, X::Value>,
     ) {
         if self.kinds.iter().any(|kind| kind.name == name) {
             panic!(
@@ -390,7 +515,29 @@ impl<S: 'static> Steps<S> {
         }
         let index = self.kinds.len();
         self.kinds
-            .push(Kind::new(name, arguments, said, take, index));
+            .push(Kind::new(name, arguments, said, act, index));
+    }
+
+    /// These steps, one of them async, so taken by awaiting each.
+    fn awaited(self) -> Steps<S, Awaits> {
+        Steps {
+            start: self.start,
+            kinds: self.kinds,
+            invariants: self.invariants,
+            records: self.records,
+            state: self.state,
+            watch: self.watch,
+            pins: self.pins,
+            stuck: self.stuck,
+            taken: PhantomData,
+        }
+    }
+
+    /// These steps, a step drawn as the run goes stuck once it has waited `wait` while it's drawn,
+    /// as a try started where the property's future was made may wait.
+    pub(crate) fn stuck_after(mut self, wait: Duration) -> Self {
+        self.stuck = wait;
+        self
     }
 
     /// The step before this is taken only when `holds` says the state allows it; otherwise the run
@@ -507,7 +654,7 @@ impl<S: 'static> Steps<S> {
     }
 }
 
-impl<S: Debug + 'static> Steps<S> {
+impl<S: Debug + 'static, W> Steps<S, W> {
     /// Failures print the state after the last step, by its `Debug` (R11): generic code can't ask
     /// whether a state is `Debug`, so the steps opt in.
     pub fn show(mut self) -> Self {
@@ -518,21 +665,46 @@ impl<S: Debug + 'static> Steps<S> {
 
 /// A step's run: steps drawn one after another until the flag says stop, or 50 of them, each in a
 /// span holding its flag, its pick and its arguments; drawn as the run takes them when a step
-/// draws from what the run has done.
-impl<S: 'static> Domain<Run<S>> for Steps<S> {
+/// draws from what the run has done, each step taken as it's drawn. A try's drawing may wait for
+/// an async step; elsewhere, as when a corpus entry is read again, a step that would wait ends the
+/// run there.
+impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     fn draw(&self, source: &mut Source) -> Run<S> {
+        now(self.drawn(source, Waiting::Never))
+    }
+
+    fn draw_waiting<'a>(
+        &'a self,
+        source: &'a mut Source,
+    ) -> Pin<Box<dyn Future<Output = Run<S>> + 'a>>
+    where
+        Run<S>: 'a,
+    {
+        Box::pin(self.drawn(source, Waiting::Until(self.stuck)))
+    }
+}
+
+/// How long drawing may wait for a step drawn as the run goes: not at all, or until it's stuck.
+#[derive(Debug, Clone, Copy)]
+enum Waiting {
+    Never,
+    Until(Duration),
+}
+
+impl<S: 'static, W> Steps<S, W> {
+    /// A run's steps, drawn in the span of the steps, waiting for each step taken while it's
+    /// drawn as `waiting` says.
+    async fn drawn(&self, source: &mut Source, waiting: Waiting) -> Run<S> {
         let span = source.open(Label::Steps);
         let steps = if self.kinds.iter().any(|kind| kind.as_it_goes) {
-            self.drawn_as_it_goes(source)
+            self.drawn_as_it_goes(source, waiting).await
         } else {
             self.drawn_ahead(source)
         };
         source.close(span);
         Run { steps }
     }
-}
 
-impl<S: 'static> Steps<S> {
     /// The steps drawn before any is taken.
     fn drawn_ahead(&self, source: &mut Source) -> Vec<Drawn<S>> {
         let mut steps = Vec::new();
@@ -554,7 +726,7 @@ impl<S: 'static> Steps<S> {
     /// same flag, pick and arguments as drawn ahead, but that a step whose precondition doesn't
     /// hold draws no arguments, and no step is drawn after the run ends, where a step fails or
     /// an invariant breaks. The try then takes the steps again on a new state, as drawn.
-    fn drawn_as_it_goes(&self, source: &mut Source) -> Vec<Drawn<S>> {
+    async fn drawn_as_it_goes(&self, source: &mut Source, waiting: Waiting) -> Vec<Drawn<S>> {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut going = self.all_hold(&state);
@@ -567,7 +739,10 @@ impl<S: 'static> Steps<S> {
             let step = source.open_at(Label::Step, flag);
             let (drawn, again) = self.drawn_on(source, &state, &pool);
             source.close(step);
-            going = again.is_none_or(|again| self.goes_on(again, &mut state, &pool));
+            going = match again {
+                Some(again) => self.goes_on(again, &mut state, &pool, waiting).await,
+                None => true,
+            };
             steps.push(drawn);
         }
         steps
@@ -596,9 +771,20 @@ impl<S: 'static> Steps<S> {
 
     /// Takes `drawn` on `state` while drawing, keeping its handles in `pool`: whether the run goes
     /// on after it, as it does after a step skipped, and not after one that fails or breaks an
-    /// invariant.
-    fn goes_on(&self, drawn: Drawn<S>, state: &mut S, pool: &Pool) -> bool {
-        let (taken, _) = pool.taking(|| caught(|| (drawn.take)(state, pool)));
+    /// invariant. A step that waits is awaited as `waiting` says: where drawing can't wait, the
+    /// run ends at it; once it has waited as long as a try may, the try fails as stuck.
+    async fn goes_on(&self, drawn: Drawn<S>, state: &mut S, pool: &Pool, waiting: Waiting) -> bool {
+        let taking = take_on(drawn.take, state, pool);
+        let (taken, _) = match waiting {
+            Waiting::Never => match polled_once(taking) {
+                Poll::Ready(taken) => taken,
+                Poll::Pending => return false,
+            },
+            Waiting::Until(wait) => match unless_stuck(wait, taking).await {
+                Some(taken) => taken,
+                None => unwind(Failure::stuck(wait)),
+            },
+        };
         match taken {
             Ok(Some(None)) => self.all_hold(state),
             Ok(None) | Err(Outcome::Discarded(_)) => true,
@@ -628,7 +814,7 @@ fn skipped<S>(kind: usize, name: &str) -> Drawn<S> {
             uses: None,
             plain: None,
         },
-        take: Box::new(|_, _| None),
+        take: take(|_, _| Box::pin(ready(None))),
     }
 }
 
@@ -690,6 +876,16 @@ pub(crate) fn built_said<A: SourceForm>(
         uses: Some(pins.module),
         plain: each.iter().map(|argument| argument.plain()).collect(),
     }
+}
+
+/// How a step `#[step_builder]` made, `written` and taking `arguments`, is shown and pinned, as
+/// [`built_said`] says, its handles as `pins` says.
+fn built<D: SourceForm>(
+    written: &'static str,
+    arguments: usize,
+    pins: Pins,
+) -> impl Fn(&D) -> Said + 'static {
+    move |drawn: &D| built_said(written, arguments, drawn, pins)
 }
 
 /// A name as a failure shows it: `type` of `r#type`.

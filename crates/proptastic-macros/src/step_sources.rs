@@ -9,16 +9,27 @@ use crate::step_builder::{Argument, StepMethod, StepTrait};
 
 /// `BankingSteps`, `banking_step` and `BankingStep`, and what makes the steps a domain of runs.
 pub(crate) fn sources(steps: &StepTrait) -> String {
-    let state = unused("S", &names_in(steps));
+    let names = names_in(steps);
+    let generics = Generics {
+        state: unused("S", &names),
+        taken: unused("W", &names),
+    };
     [
-        steps_type(steps, &state),
-        typed_steps(steps, &state),
-        hand_written(steps, &state),
-        domain(steps, &state),
+        steps_type(steps, &generics),
+        typed_steps(steps, &generics),
+        hand_written(steps, &generics),
+        domain(steps, &generics),
         pins(steps),
         module(steps),
     ]
     .concat()
+}
+
+/// The steps type's generics, each named as none of the trait's names: the state, and how the
+/// steps are taken, `::proptastic::Returns` until one is async.
+struct Generics {
+    state: String,
+    taken: String,
 }
 
 /// The trait's name, every name its steps' arguments are written with, and their types' words,
@@ -77,20 +88,24 @@ fn unused(base: &str, taken: &[String]) -> String {
 }
 
 /// `BankingSteps`, holding the steps, and how a run of them starts.
-fn steps_type(steps: &StepTrait, state: &str) -> String {
+fn steps_type(steps: &StepTrait, generics: &Generics) -> String {
     let StepTrait {
         visibility, name, ..
     } = steps;
+    let Generics { state, taken } = generics;
     format!(
         "/// The steps of [`{name}`], a typed method for each, made by `#[step_builder]`: \
          `{name}Steps::steps(start)`, then each step with a domain for each of its arguments, \
-         `.when(…)` and `.invariant(…)`, and `for_all(…)` to run them.\n\
+         `.when(…)` and `.invariant(…)`, and `for_all(…)` to run them; once a step is an \
+         `async fn`, `{name}Steps<{state}, ::proptastic::Awaits>`, run by \
+         `.check_async().await`.\n\
          #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
-         {visibility} struct {name}Steps<{state}> {{\n\
-         steps: ::proptastic::Steps<{state}>,\n\
+         {visibility} struct {name}Steps<{state}, {taken} = ::proptastic::Returns> {{\n\
+         steps: ::proptastic::Steps<{state}, {taken}>,\n\
          }}\n\
-         impl<{state}> ::core::convert::From<{name}Steps<{state}>> for ::proptastic::Steps<{state}> {{\n\
-         fn from(steps: {name}Steps<{state}>) -> Self {{\n\
+         impl<{state}, {taken}> ::core::convert::From<{name}Steps<{state}, {taken}>> for \
+         ::proptastic::Steps<{state}, {taken}> {{\n\
+         fn from(steps: {name}Steps<{state}, {taken}>) -> Self {{\n\
          steps.steps\n\
          }}\n\
          }}\n"
@@ -98,13 +113,14 @@ fn steps_type(steps: &StepTrait, state: &str) -> String {
 }
 
 /// The typed method of each step, and `steps(start)`.
-fn typed_steps(steps: &StepTrait, state: &str) -> String {
+fn typed_steps(steps: &StepTrait, generics: &Generics) -> String {
     let name = &steps.name;
-    let taken = names_in(steps);
+    let Generics { state, taken } = generics;
+    let names = names_in(steps);
     let methods: String = steps
         .steps
         .iter()
-        .map(|step| typed_step(name, step, state, &taken))
+        .map(|step| typed_step(name, step, state, &names))
         .collect();
     let handles: Vec<String> = handles(steps)
         .keys()
@@ -118,6 +134,9 @@ fn typed_steps(steps: &StepTrait, state: &str) -> String {
          Self {{ steps: ::proptastic::steps(start).built_by(\
          ::core::concat!(::core::module_path!(), \"::{module}\"), &[{handles}]) }}\n\
          }}\n\
+         }}\n\
+         #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
+         impl<{state}: {name} + 'static, {taken}> {name}Steps<{state}, {taken}> {{\n\
          {methods}}}\n",
         module = module_name(steps),
         handles = handles.join(", "),
@@ -152,9 +171,10 @@ fn typed_step(name: &str, step: &StepMethod, state: &str, taken: &[String]) -> S
         drawn.push(argument.name.clone());
     }
     let call = format!(
-        "<{state} as {name}>::{method}({binding}{each})",
+        "<{state} as {name}>::{method}({binding}{each}){awaited}",
         method = step.name,
         each = names.iter().map(|n| format!(", {n}")).collect::<String>(),
+        awaited = if step.awaits { ".await" } else { "" },
     );
     let body = match &step.keeps {
         Some(keeps) => format!(
@@ -164,13 +184,20 @@ fn typed_step(name: &str, step: &StepMethod, state: &str, taken: &[String]) -> S
         None if step.returns => call,
         None => format!("{{ {call}; }}"),
     };
+    let (returned, made, built, closure) = if step.awaits {
+        let steps = format!("{name}Steps");
+        let returned = format!("{steps}<{state}, ::proptastic::Awaits>");
+        (returned, steps, "built_async", "async move")
+    } else {
+        ("Self".to_string(), "Self".to_string(), "built", "move")
+    };
     format!(
         "/// The step [`{name}::{method}`], each argument drawn from its domain; a `.when(…)` after \
          it is its precondition.\n\
          #[track_caller]\n\
-         pub fn {method}{generics}(self{domains}) -> Self {{\n\
-         Self {{ steps: self.steps.built(\"{method}\", {count}, {drawn}, \
-         move |{binding}: &mut {state}, {pattern}: {types}| {body}) }}\n\
+         pub fn {method}{generics}(self{domains}) -> {returned} {{\n\
+         {made} {{ steps: self.steps.{built}(\"{method}\", {count}, {drawn}, \
+         {closure} |{binding}: &mut {state}, {pattern}: {types}| {body}) }}\n\
          }}\n",
         method = step.name,
         generics = angled(&generics),
@@ -190,19 +217,28 @@ fn angled(generics: &[String]) -> String {
     }
 }
 
-/// `.step`, `.when`, `.invariant` and `.show` as on any steps, returning these, so the typed steps
-/// follow them.
-fn hand_written(steps: &StepTrait, state: &str) -> String {
+/// `.step`, `.step_async`, `.when`, `.invariant` and `.show` as on any steps, returning these, so
+/// the typed steps follow them.
+fn hand_written(steps: &StepTrait, generics: &Generics) -> String {
     let name = &steps.name;
+    let Generics { state, taken } = generics;
     format!(
         "#[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
-         impl<{state}: {name} + 'static> {name}Steps<{state}> {{\n\
+         impl<{state}: {name} + 'static, {taken}> {name}Steps<{state}, {taken}> {{\n\
          /// A step written by hand among these, as `Steps::step` takes it, pinned by its name.\n\
          #[track_caller]\n\
          pub fn step<M, X: ::proptastic::Argument<{state}, M> + 'static, \
          R: ::proptastic::CheckResult>(self, name: &str, arguments: X, \
          take: impl Fn(&mut {state}, X::Value) -> R + 'static) -> Self {{\n\
          Self {{ steps: self.steps.step(name, arguments, take) }}\n\
+         }}\n\
+         /// An async step written by hand among these, as `Steps::step_async` takes it.\n\
+         #[track_caller]\n\
+         pub fn step_async<M, X: ::proptastic::Argument<{state}, M> + 'static, \
+         R: ::proptastic::CheckResult>(self, name: &str, arguments: X, \
+         take: impl AsyncFn(&mut {state}, X::Value) -> R + 'static) -> \
+         {name}Steps<{state}, ::proptastic::Awaits> {{\n\
+         {name}Steps {{ steps: self.steps.step_async(name, arguments, take) }}\n\
          }}\n\
          /// The step before this is taken only when `holds` says the state allows it.\n\
          #[track_caller]\n\
@@ -216,7 +252,8 @@ fn hand_written(steps: &StepTrait, state: &str) -> String {
          }}\n\
          }}\n\
          #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
-         impl<{state}: {name} + ::core::fmt::Debug + 'static> {name}Steps<{state}> {{\n\
+         impl<{state}: {name} + ::core::fmt::Debug + 'static, {taken}> \
+         {name}Steps<{state}, {taken}> {{\n\
          /// Failures print the state after the last step, by its `Debug`.\n\
          pub fn show(self) -> Self {{\n\
          Self {{ steps: self.steps.show() }}\n\
@@ -226,13 +263,14 @@ fn hand_written(steps: &StepTrait, state: &str) -> String {
 }
 
 /// What makes the steps a domain of runs, for `for_all(…)`.
-fn domain(steps: &StepTrait, state: &str) -> String {
+fn domain(steps: &StepTrait, generics: &Generics) -> String {
     let name = &steps.name;
+    let Generics { state, taken } = generics;
     format!(
-        "impl<{state}: 'static> ::proptastic::IntoDomain<::proptastic::Run<{state}>> for \
-         {name}Steps<{state}> {{\n\
-         type Domain = ::proptastic::Steps<{state}>;\n\
-         fn into_domain(self) -> ::proptastic::Steps<{state}> {{\n\
+        "impl<{state}: 'static, {taken}> ::proptastic::IntoDomain<::proptastic::Run<{state}>> for \
+         {name}Steps<{state}, {taken}> {{\n\
+         type Domain = ::proptastic::Steps<{state}, {taken}>;\n\
+         fn into_domain(self) -> ::proptastic::Steps<{state}, {taken}> {{\n\
          self.steps\n\
          }}\n\
          }}\n"

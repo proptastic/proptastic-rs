@@ -1,7 +1,9 @@
 //! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map`,
 //! `.edges`, `.written_as` and `.named`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
 
+use std::future::Future;
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
+use std::pin::Pin;
 
 use crate::Source;
 use crate::domains::{
@@ -210,6 +212,17 @@ pub trait Domain<T> {
     #[doc(hidden)]
     fn draw_apart(&self, apart: &mut Apart) -> T {
         self.draw(apart.source(0))
+    }
+
+    /// A value drawn as [`draw`](Domain::draw) draws it, by a future, where a try's drawing may
+    /// wait: steps drawn as the run goes take each step as it's drawn, and an async step's take
+    /// is awaited. Every other domain draws on the future's first poll.
+    #[doc(hidden)]
+    fn draw_waiting<'a>(&'a self, source: &'a mut Source) -> Pin<Box<dyn Future<Output = T> + 'a>>
+    where
+        T: 'a,
+    {
+        Box::pin(async move { self.draw(source) })
     }
 }
 

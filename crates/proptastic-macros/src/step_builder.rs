@@ -14,7 +14,7 @@ use crate::tree::{Delim, Tree, split_commas, unadorned, written};
 const MOST_ARGUMENTS: usize = 6;
 
 /// The names the steps type has methods of already: a step can't take one.
-const TAKEN: [&str; 5] = ["steps", "step", "when", "invariant", "show"];
+const TAKEN: [&str; 6] = ["steps", "step", "step_async", "when", "invariant", "show"];
 
 /// Why the attribute can't make steps of what it's on, and the token that's why: none when it's
 /// the whole item.
@@ -42,13 +42,15 @@ pub(crate) struct StepTrait {
 }
 
 /// A step: the method's name, its arguments, whether it returns something, which the step returns
-/// as its check does, and the handles it keeps what it returns as, with `#[handle("…")]`.
+/// as its check does, the handles it keeps what it returns as, with `#[handle("…")]`, and whether
+/// it's an `async fn`, which the step awaits.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct StepMethod {
     pub name: String,
     pub arguments: Vec<Argument>,
     pub returns: bool,
     pub keeps: Option<Keeps>,
+    pub awaits: bool,
 }
 
 /// The handles a step keeps what it returns as: their name, and the type returned.
@@ -175,7 +177,7 @@ fn items(body: &[Tree]) -> Vec<&[Tree]> {
 struct Method<'a> {
     /// Its attributes, `#[handle("account")]` among them.
     attributes: &'a [Tree],
-    /// What comes before `fn`: `async`, `unsafe`.
+    /// What comes before `fn`: `async`, `unsafe`, `extern "C"`.
     qualifiers: &'a [Tree],
     name: String,
     name_token: &'a Tree,
@@ -306,6 +308,7 @@ fn step<'a>(name: &str, method: &Method<'a>, taken: bool) -> Result<StepMethod, 
         arguments,
         returns: !method.returned.is_empty(),
         keeps: keeps(method)?,
+        awaits: method.qualifiers.iter().any(|tree| tree.is_ident("async")),
     })
 }
 
@@ -328,16 +331,14 @@ fn keeps<'a>(method: &Method<'a>) -> Result<Option<Keeps>, Refusal<'a>> {
     }))
 }
 
-/// Why a step can't be what `tree` makes it, if it's a qualifier that refuses it.
+/// Why a step can't be what `tree` makes it, if it's a qualifier that refuses it. An `async fn` is
+/// a step the run awaits (R37).
 fn qualifier(tree: &Tree) -> Option<Refusal<'_>> {
-    let why = if tree.is_ident("async") {
-        "a step can't be async: proptastic takes each step there and then"
-    } else if tree.is_ident("unsafe") {
-        "a step can't be unsafe: proptastic calls it as safe code"
-    } else {
-        return None;
-    };
-    Some(Refusal::at(tree, why))
+    if tree.is_ident("unsafe") {
+        let why = "a step can't be unsafe: proptastic calls it as safe code";
+        return Some(Refusal::at(tree, why));
+    }
+    None
 }
 
 /// Whether `receiver`, a parameter that names `self`, borrows it, `&mut self` or `&self`, however
@@ -440,7 +441,7 @@ mod tests {
                  type Error;
                  const LIMIT: u8;
                  #[doc = 2] fn deposit(&mut self, to: String, amount: i64);
-                 fn withdraw(&self, from: String, amount: i64) -> Result<(), Self::Error>;
+                 async fn withdraw(&self, from: String, amount: i64) -> Result<(), Self::Error>;
                  fn reset(self: &mut Self) where Self: Sized;
                  fn open(&mut self, _: Vec<u8>, _: HashMap<u8, u8>);
                  fn new() -> Self;
@@ -464,18 +465,21 @@ mod tests {
                     arguments: vec![argument("to", "String"), argument("amount", "i64")],
                     returns: false,
                     keeps: None,
+                    awaits: false,
                 },
                 StepMethod {
                     name: "withdraw".into(),
                     arguments: vec![argument("from", "String"), argument("amount", "i64")],
                     returns: true,
                     keeps: None,
+                    awaits: true,
                 },
                 StepMethod {
                     name: "reset".into(),
                     arguments: Vec::new(),
                     returns: false,
                     keeps: None,
+                    awaits: false,
                 },
                 StepMethod {
                     name: "open".into(),
@@ -485,6 +489,7 @@ mod tests {
                     ],
                     returns: false,
                     keeps: None,
+                    awaits: false,
                 },
             ]
         );
@@ -633,15 +638,20 @@ mod tests {
     }
 
     #[test]
-    fn an_async_or_unsafe_step_is_refused() {
+    fn an_unsafe_step_is_refused_and_an_async_one_awaited() {
         assert_eq!(
             refused(
-                "trait T { async fn a(&mut self); unsafe fn b(&mut self); extern \"C\" fn c(&mut self); }"
+                "trait T {
+                     async fn a(&mut self);
+                     unsafe fn b(&mut self);
+                     async unsafe fn c(&mut self);
+                     extern \"C\" fn d(&mut self);
+                 }"
             ),
             [
                 pair(
-                    "a step can't be async: proptastic takes each step there and then",
-                    "async"
+                    "a step can't be unsafe: proptastic calls it as safe code",
+                    "unsafe"
                 ),
                 pair(
                     "a step can't be unsafe: proptastic calls it as safe code",
@@ -649,6 +659,12 @@ mod tests {
                 ),
             ]
         );
+        let read = step_trait(&lexed(
+            "trait T { async fn a(&mut self); extern \"C\" fn b(&mut self); }",
+        ))
+        .unwrap();
+        let awaits: Vec<bool> = read.steps.iter().map(|step| step.awaits).collect();
+        assert_eq!(awaits, [true, false]);
     }
 
     #[test]

@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+use crate::checker::{Scope, within};
 use crate::coverage::fact;
 use crate::report::{Fact, block};
 use crate::shares::{grouped, one_place};
@@ -52,20 +53,30 @@ pub(crate) fn filtered(kept: bool) {
     });
 }
 
-/// `draw`, measured: what it returned, and what drawing took.
-pub(crate) fn measured<T>(draw: impl FnOnce() -> T) -> (T, Drawing) {
-    let outer = FILTERED.with(|filtered| filtered.replace(Some((0, 0))));
+/// `draw`, measured: what it returned, and what drawing took. Its filters are counted for each of
+/// its polls, as the steps a run draws as it goes may wait, and the runtime may run other tasks
+/// between them.
+pub(crate) async fn measured<T>(draw: impl Future<Output = T>) -> (T, Drawing) {
+    let mut counting = Counting(Some((0, 0)));
     let started = Instant::now();
-    let drawn = draw();
+    let drawn = within(&mut counting, draw).await;
     let took = started.elapsed();
-    let mine = FILTERED.with(|filtered| filtered.replace(outer));
-    let (filter_drew, filter_rejected) = mine.unwrap_or((0, 0));
+    let (filter_drew, filter_rejected) = counting.0.unwrap_or((0, 0));
     let drawing = Drawing {
         took,
         filter_drew,
         filter_rejected,
     };
     (drawn, drawing)
+}
+
+/// What one draw's filters drew and rejected, swapped into the thread for each of its polls.
+struct Counting(Option<(u64, u64)>);
+
+impl Scope for Counting {
+    fn swap(&mut self) {
+        self.0 = FILTERED.with(|filtered| filtered.replace(self.0));
+    }
 }
 
 /// The name `check` gives, if it's one of the checks; else what `.allow` says to it.

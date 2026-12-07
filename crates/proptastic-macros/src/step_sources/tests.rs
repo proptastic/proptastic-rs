@@ -16,7 +16,10 @@ fn each_step_is_a_typed_method_that_calls_the_trait_s() {
              fn reset(&mut self);
          }",
     );
-    assert!(code.contains("pub struct BankingSteps<S> {"), "{code}");
+    assert!(
+        code.contains("pub struct BankingSteps<S, W = ::proptastic::Returns> {"),
+        "{code}"
+    );
     assert!(
         code.contains(
             "pub fn deposit<M1, M2>(self, to: impl ::proptastic::Argument<S, M1, Value = String> \
@@ -109,6 +112,7 @@ fn each_step_has_a_pin_that_names_it() {
         arguments: Vec::new(),
         returns: false,
         keeps: None,
+        awaits: false,
     };
     assert_eq!(
         pin("Banking", &raw, ""),
@@ -183,7 +187,10 @@ fn a_step_keeps_and_draws_the_handles_its_trait_marks() {
 #[test]
 fn the_generated_names_shadow_none_of_the_trait_s() {
     let code = sources_of("trait S { fn pay(&mut self, state: S1, state1: Vec<S0>, s: S2); }");
-    assert!(code.contains("struct SSteps<S3> {"), "{code}");
+    assert!(
+        code.contains("struct SSteps<S3, W = ::proptastic::Returns> {"),
+        "{code}"
+    );
     assert!(
         code.contains("move |state2: &mut S3, (state, state1, s): (S1, Vec<S0>, S2)|"),
         "{code}"
@@ -204,7 +211,10 @@ fn the_generated_names_shadow_none_of_the_trait_s() {
 #[test]
 fn the_steps_take_hand_written_steps_and_become_a_domain() {
     let code = sources_of("pub(crate) trait Purse { fn pay(&mut self); }");
-    assert!(code.contains("pub(crate) struct PurseSteps<S> {"), "{code}");
+    assert!(
+        code.contains("pub(crate) struct PurseSteps<S, W = ::proptastic::Returns> {"),
+        "{code}"
+    );
     assert!(
         code.contains("pub fn step<M, X: ::proptastic::Argument<S, M> + 'static"),
         "{code}"
@@ -223,7 +233,7 @@ fn the_steps_take_hand_written_steps_and_become_a_domain() {
     );
     assert!(
         code.contains(
-            "impl<S: Purse + ::core::fmt::Debug + 'static> PurseSteps<S> {\n\
+            "impl<S: Purse + ::core::fmt::Debug + 'static, W> PurseSteps<S, W> {\n\
              /// Failures print the state after the last step, by its `Debug`.\n\
              pub fn show(self) -> Self {\n\
              Self { steps: self.steps.show() }"
@@ -232,13 +242,102 @@ fn the_steps_take_hand_written_steps_and_become_a_domain() {
     );
     assert!(
         code.contains(
-            "impl<S: 'static> ::proptastic::IntoDomain<::proptastic::Run<S>> for PurseSteps<S> {"
+            "impl<S: 'static, W> ::proptastic::IntoDomain<::proptastic::Run<S>> for \
+             PurseSteps<S, W> {\ntype Domain = ::proptastic::Steps<S, W>;"
         ),
         "{code}"
     );
     assert!(
-        code.contains("impl<S> ::core::convert::From<PurseSteps<S>> for ::proptastic::Steps<S>"),
+        code.contains(
+            "impl<S, W> ::core::convert::From<PurseSteps<S, W>> for ::proptastic::Steps<S, W>"
+        ),
         "{code}"
     );
     assert!(code.contains("pub(crate) enum PurseStep {}"), "{code}");
+}
+
+#[test]
+fn an_async_step_is_awaited_and_makes_the_steps_await() {
+    let code = sources_of(
+        "trait Store {
+             async fn put(&mut self, key: u8, value: u32);
+             async fn get(&self, key: u8) -> Result<(), String>;
+             #[handle(\"slot\")] async fn open(&mut self) -> u16;
+             fn len(&self);
+         }",
+    );
+    assert!(
+        code.contains(
+            "pub fn put<M1, M2>(self, key: impl ::proptastic::Argument<S, M1, Value = u8> + \
+             'static, value: impl ::proptastic::Argument<S, M2, Value = u32> + 'static) -> \
+             StoreSteps<S, ::proptastic::Awaits> {\nStoreSteps { steps: \
+             self.steps.built_async(\"put\", 2, (key, value), async move |state: &mut S, \
+             (key, value): (u8, u32)| { <S as Store>::put(state, key, value).await; }) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains("async move |state: &mut S, key: u8| <S as Store>::get(state, key).await) }"),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "async move |state: &mut S, (): ()| { ::proptastic::handles::<u16>(\"slot\")\
+             .keep(<S as Store>::open(state).await); }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "pub fn len(self) -> Self {\nSelf { steps: self.steps.built(\"len\", 0, (), \
+             move |state: &mut S, (): ()| { <S as Store>::len(state); }) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains("impl<S: Store + 'static> StoreSteps<S> {\n/// Steps on a state"),
+        "{code}"
+    );
+    assert!(
+        code.contains("impl<S: Store + 'static, W> StoreSteps<S, W> {\n/// The step"),
+        "{code}"
+    );
+    // The pins are the same as a step that returns has.
+    assert!(
+        code.contains(
+            "pub fn put(key: u8, value: u32) -> ::proptastic::Step {\n\
+             ::proptastic::step(\"put\", (key, value))\n}"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
+fn the_steps_take_an_async_step_written_by_hand() {
+    let code = sources_of("trait Store { fn len(&self); }");
+    assert!(
+        code.contains(
+            "take: impl AsyncFn(&mut S, X::Value) -> R + 'static) -> \
+             StoreSteps<S, ::proptastic::Awaits> {\n\
+             StoreSteps { steps: self.steps.step_async(name, arguments, take) }"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
+fn how_the_steps_are_taken_is_named_as_none_of_the_trait_s() {
+    let code = sources_of("trait T { async fn pay(&mut self, w: W, w1: Vec<W2>); }");
+    assert!(
+        code.contains("struct TSteps<S, W1 = ::proptastic::Returns> {"),
+        "{code}"
+    );
+    assert!(
+        code.contains("impl<S: T + 'static, W1> TSteps<S, W1> {"),
+        "{code}"
+    );
+    assert!(
+        code.contains("type Domain = ::proptastic::Steps<S, W1>;"),
+        "{code}"
+    );
 }

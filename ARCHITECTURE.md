@@ -14,7 +14,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, async steps, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` with its `#[handle("…")]`, and `#[property]`, the draws' names |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
@@ -257,7 +257,18 @@ rev here.
   arguments, and none drawn after the run ends; the try then takes the run again on a new state,
   as drawn. `#[step_builder]` pins its steps through `banking_step`'s functions,
   `deposit(account(1), 1_i64)`, and the pin line's `use` names the module from `crate` when the
-  test binary is the trait's crate.
+  test binary is the trait's crate. Every step is taken by a future that borrows the state
+  (`play::Taking`): one that returns is taken when it's called, its future ready; an async step,
+  `Steps::step_async` or a step builder's `async fn` (R37), as its future is polled, so `play`
+  awaits each. `play::take_on` takes one inside the pool's and `record`'s scopes, entered for each
+  poll (`handles::Taking`, `threads::Recording`). Steps with an async step are `Steps<S, Awaits>`,
+  `Steps<S>` being `Steps<S, Returns>`, and `.check()` and `.follows(…)` ask for
+  `EveryStepReturns`, whose diagnostic says to use `.check_async().await`, so the refusal is a
+  compile error. Steps drawn as the run goes are drawn by a future, `Domain::draw_waiting`, which
+  the run awaits in each try, so an async step is awaited while it's drawn, timed by the same
+  deadline as a try; `Domain::draw`, for the draws that can't wait (a corpus entry re-keyed,
+  `.exhaustively()`, the explain phase, a redraw to show), polls each step once, and one not ready
+  ends the run there.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
@@ -383,10 +394,12 @@ rev here.
   runtime to await (R36, decision 137). What a try sets on its thread, `classify`'s labels,
   `target`'s scores and a pin line's notes, is a `Scope` entered for each poll of the try and left
   after it (`within`), so a task the check spawned, run between the polls, isn't the try's
-  (decision 138). An async try still waiting after 10 seconds of the wall clock is dropped and fails
-  as stuck (R39): `deadline` keeps one thread for the process that wakes each try at its deadline,
-  so it needs no runtime, and a paused runtime's clock can't hide it. The test's identity and the
-  wait are read where `.check_async` is called, on libtest's thread, never in the future.
+  (decision 138). A try's draw is a future too (`Domain::draw_waiting`), measured and caught for
+  each poll, ready at once but for steps drawn as the run goes that await. An async try still
+  waiting after 10 seconds of the wall clock is dropped and fails as stuck (R39): `deadline` keeps
+  one thread for the process that wakes each try at its deadline, so it needs no runtime, and a
+  paused runtime's clock can't hide it. The test's identity and the wait are read where
+  `.check_async` is called, on libtest's thread, never in the future.
 - `stuck`: how long a thread of steps or an async try may wait before it's stuck, 10 seconds, or
   shorter in proptastic's own tests of a stuck one.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from

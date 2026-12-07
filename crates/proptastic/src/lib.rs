@@ -26,7 +26,9 @@
 //!
 //! A check that awaits is an async closure, given to `.check_async(async |x| …)` and awaited in the
 //! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
-//! ([`Property::check_async`]).
+//! ([`Property::check_async`]). A stateful test's step that awaits is `.step_async(…)`, or an
+//! `async fn` of a `#[step_builder]` trait, and its steps are awaited with
+//! `for_all(steps).check_async().await` ([`Steps::step_async`]).
 //!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
@@ -231,7 +233,12 @@ pub use proptastic_macros::property;
 /// Each method without a body that takes `&mut self` or `&self` is a step, its arguments drawn and
 /// shrunk exactly as the same step written by hand; one that returns `Result<(), E>` threw when it
 /// returns an `Err`, as a step by hand does. `BankingSteps` has `.when(…)`, `.invariant(…)`,
-/// `.show()` and `.step(…)` as [`Steps`] has, and `for_all(…)` takes it.
+/// `.show()`, `.step(…)` and `.step_async(…)` as [`Steps`] has, and `for_all(…)` takes it.
+///
+/// An `async fn` is a step the run awaits, as [`Steps::step_async`] is: the steps are then
+/// `BankingSteps<S, Awaits>`, run by `for_all(…).check_async().await`, and pinned as a step that
+/// returns is. Neither the state nor a step's future need be `Send`, so the trait needs no `Send`
+/// bound on its futures.
 ///
 /// `#[handle("account")]` marks [`handles`]: on a method, the step keeps what it returns; on an
 /// argument, the step draws one the run kept, and its method takes no domain for it. Then
@@ -321,10 +328,48 @@ pub use proptastic_macros::property;
 ///     .check();
 /// ```
 ///
+/// With async steps, over a service whose methods await:
+///
+/// ```
+/// use proptastic::{for_all, integers, step_builder};
+///
+/// #[step_builder]
+/// trait Counting {
+///     async fn add(&mut self, amount: u32);
+/// }
+///
+/// #[derive(Debug, Default)]
+/// struct Counter {
+///     total: u64,
+/// }
+///
+/// impl Counting for Counter {
+///     async fn add(&mut self, amount: u32) {
+///         std::future::ready(()).await;
+///         self.total += u64::from(amount);
+///     }
+/// }
+///
+/// use counting_step::*;
+///
+/// let counter = CountingSteps::steps(Counter::default)
+///     .add(integers::<u32>().at_most(9))
+///     .invariant("the total is small", |counter| counter.total < 1_000);
+/// # let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+/// # runtime.block_on(async {
+/// for_all(counter)
+///     .id("a_counter_adds_up")
+///     .example([add(5)])
+///     .check_async()
+///     .await;
+/// # });
+/// ```
+///
 /// A method that can't be a step is a compile error at its tokens, saying why: one that's generic,
 /// takes more than six arguments or borrows one (`&str`; a step's arguments are drawn, so each is
-/// owned), takes `self` by value, is `async` or `unsafe`, or is named as one of `BankingSteps`' own
-/// methods (`steps`, `step`, `when`, `invariant`, `show`); and a generic trait, or one with no step.
+/// owned), takes `self` by value, is `unsafe`, or is named as one of `BankingSteps`' own methods
+/// (`steps`, `step`, `step_async`, `when`, `invariant`, `show`); and a generic trait, or one with
+/// no step.
 ///
 /// ```compile_fail
 /// # use proptastic::step_builder;
@@ -364,7 +409,9 @@ pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
 pub use statistics::{classify, require};
-pub use steps::{Run, Step, Steps, step, steps, steps_of};
+#[doc(hidden)]
+pub use steps::EveryStepReturns;
+pub use steps::{Awaits, Returns, Run, Step, Steps, step, steps, steps_of};
 pub use sync::{lock, lock_of};
 pub use targeting::{Score, target};
 pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};

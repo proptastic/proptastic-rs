@@ -1,13 +1,18 @@
 //! `.check_async(async |x| …).await` inside the test attributes of tokio, which depend on no
 //! runtime of proptastic's (R36, decision 137): each awaits the property's future on libtest's own
-//! thread, so the check's timers, tasks and paused clock are the runtime's. What a failure says is
-//! held in `report.rs`, `asynchronous`'s cases.
+//! thread, so the check's timers, tasks and paused clock are the runtime's; and async steps, each
+//! awaited before the next (R37). What a failure says is held in `report.rs`, `asynchronous`'s
+//! cases.
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use proptastic::{Domain, classify, for_all, integers, lists, steps};
+use proptastic::{
+    Domain, classify, for_all, from_state, handles, integers, lists, step_builder, steps,
+};
 
 /// A total kept by a service the check reaches only by awaiting it.
 #[derive(Default)]
@@ -167,4 +172,182 @@ async fn a_property_in_a_task_on_a_worker_needs_its_own_id() {
             .check(|_| ())
     });
     named.await.unwrap();
+}
+
+/// What awaiting `run` on a runtime of one thread panicked with, as the stateful test it runs
+/// fails.
+// `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
+#[cfg(test)]
+fn failed_awaiting(run: impl Future<Output = ()>) -> String {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let payload = catch_unwind(AssertUnwindSafe(|| runtime.block_on(run))).unwrap_err();
+    payload.downcast_ref::<String>().unwrap().clone()
+}
+
+/// A store of values by key, behind tokio's locks, that counts what it holds, wrongly: a remove of
+/// a key it doesn't hold still counts one fewer.
+#[derive(Default)]
+struct Service {
+    entries: tokio::sync::Mutex<HashMap<u8, u32>>,
+    count: tokio::sync::Mutex<usize>,
+}
+
+impl Service {
+    async fn put(&self, key: u8, value: u32) {
+        let added = self.entries.lock().await.insert(key, value).is_none();
+        tokio::task::yield_now().await;
+        if added {
+            *self.count.lock().await += 1;
+        }
+    }
+
+    async fn remove(&self, key: u8) {
+        self.entries.lock().await.remove(&key);
+        tokio::task::yield_now().await;
+        let mut count = self.count.lock().await;
+        *count = count.saturating_sub(1);
+    }
+
+    async fn len(&self) -> usize {
+        *self.count.lock().await
+    }
+}
+
+/// The service's steps, each awaited.
+#[step_builder]
+trait Store {
+    async fn put(&mut self, key: u8, value: u32);
+    async fn remove(&mut self, key: u8);
+}
+
+/// The service beside a model of what it should hold. Its log is an `Rc`, held across an
+/// `.await`: neither the state nor a step's future need be `Send`.
+#[derive(Default)]
+struct Checked {
+    service: Service,
+    model: HashMap<u8, u32>,
+    log: Rc<Cell<u32>>,
+}
+
+impl Store for Checked {
+    async fn put(&mut self, key: u8, value: u32) {
+        let log = Rc::clone(&self.log);
+        self.service.put(key, value).await;
+        log.set(log.get() + 1);
+        self.model.insert(key, value);
+        assert_eq!(self.service.len().await, self.model.len());
+    }
+
+    async fn remove(&mut self, key: u8) {
+        self.service.remove(key).await;
+        self.model.remove(&key);
+        assert_eq!(self.service.len().await, self.model.len());
+    }
+}
+
+/// The service's steps over a few keys.
+fn stored() -> StoreSteps<Checked, proptastic::Awaits> {
+    StoreSteps::steps(Checked::default)
+        .put(integers::<u8>().at_most(3), integers::<u32>().at_most(9))
+        .remove(integers::<u8>().at_most(3))
+}
+
+#[test]
+fn a_tokio_service_s_miscount_is_found_through_async_steps_and_shrunk() {
+    let said = failed_awaiting(for_all(stored()).seed(0x5eed).check_async());
+    assert!(said.contains("\n  left: 0\n right: 1\n"), "{said}");
+    assert!(
+        said.contains("shrunk steps:\n    1. put(0, 0)\n    2. remove(1)\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains(".example([put(0_u8, 0_u32), remove(1_u8)])"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+#[should_panic(expected = "step 2 failed: remove(1)")]
+async fn an_async_step_s_pin_replays_it() {
+    for_all(stored())
+        .tries(0)
+        .example([store_step::put(0, 0), store_step::remove(1)])
+        .check_async()
+        .await;
+}
+
+#[test]
+fn steps_that_return_and_steps_that_wait_are_taken_in_one_run() {
+    // Spending asks only whether there's anything in the purse, so it can go into debt.
+    let purse = steps(|| 0_i64)
+        .step("pay", 1..=9_i64, |cents, paid| *cents += paid)
+        .step_async("spend", 1..=9_i64, async |cents, spent| {
+            let enough = *cents > 0;
+            tokio::task::yield_now().await;
+            if enough {
+                *cents -= spent;
+            }
+        })
+        .invariant("never in debt", |cents| *cents >= 0);
+    let said = failed_awaiting(for_all(purse).seed(0x5eed).check_async());
+    assert!(
+        said.starts_with("invariant \"never in debt\" broke after step 2: spend(2)\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains("shrunk steps:\n    1. pay(1)\n    2. spend(2)\n"),
+        "{said}"
+    );
+}
+
+/// A bank of accounts behind tokio's lock, which lets a withdrawal through for up to a cent more
+/// than the account holds.
+#[derive(Default)]
+struct Bank {
+    balances: tokio::sync::Mutex<Vec<i64>>,
+    shown: Vec<i64>,
+}
+
+#[test]
+fn an_async_step_drawn_as_the_run_goes_draws_what_the_steps_before_it_kept() {
+    let accounts = handles::<usize>("account");
+    let opened = accounts.clone();
+    let bank = steps(Bank::default)
+        .step_async("open", (), async move |bank: &mut Bank, ()| {
+            let mut balances = bank.balances.lock().await;
+            balances.push(1);
+            bank.shown = balances.clone();
+            opened.keep(balances.len() - 1);
+        })
+        .step_async(
+            "withdraw",
+            (
+                accounts,
+                from_state(|bank: &Bank| integers::<i64>().at_least(1).at_most(bank.shown[0] + 1)),
+            ),
+            async |bank: &mut Bank, (account, amount)| {
+                let mut balances = bank.balances.lock().await;
+                balances[account] -= amount;
+                bank.shown = balances.clone();
+            },
+        )
+        .when(|bank| !bank.shown.is_empty())
+        .invariant("no account below zero", |bank| {
+            bank.shown.iter().all(|balance| *balance >= 0)
+        });
+    let said = failed_awaiting(for_all(bank).seed(0x5eed).check_async());
+    assert!(
+        said.contains(
+            "shrunk steps:\n    1. let account1 = open()\n    2. withdraw(account1, 2)\n"
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "proptastic::step(\"withdraw\", (proptastic::handle(\"account\", 1), 2_i64))"
+        ),
+        "{said}"
+    );
 }
