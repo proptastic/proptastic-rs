@@ -1616,8 +1616,9 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// A stand-in workspace, called `name`, whose build builds a stand-in test binary for
 /// `bank::transfers` that records how it was run, and does as `FAKE_TEST` says for `keeps`: `pass`
 /// writes the event of a pass with 250 tries, for `adds` too, `fail` fails with no event, `hang`
-/// sleeps, `interrupt` sends proptastic a Ctrl-C, and `passed-interrupt` passes, writing its
-/// event, and sends one as it ends. Otherwise it passes, with no event.
+/// sleeps, `interrupt` sends proptastic a Ctrl-C, `passed-interrupt` passes, writing its event,
+/// and sends one as it ends, and `failed` fails, writing the event of a counterexample. Otherwise
+/// it passes, with no event.
 ///
 /// Armed, with `PROPTASTIC_FUZZ` set, it answers as `FAKE_ARMED` says instead: `searched` searches
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
@@ -1637,6 +1638,11 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
     std::fs::write(
         dir.join("passed.json"),
         r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-passed","property":"keeps","run":"0123456789abcdef","started":"2999-01-01T00:00:00.000Z","tries":250,"discarded":0,"seed":"0x1","corpus":0,"profile":"local","statistics":{},"durationMs":5}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("failed.json"),
+        r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"keeps","run":"0123456789abcdef","started":"2999-01-01T00:00:00.000Z","tries":40,"shrunk":true,"flaky":false,"counterexample":{"text":"amount = 1","values":[]},"assertion":"kept","rendered":"keeps failed"}"#,
     )
     .unwrap();
     let test = format!(
@@ -1663,6 +1669,7 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
          keeps:fail) echo 'thread main panicked' >&2; exit 101 ;;\n  \
          keeps:hang) exec /bin/sleep 60 ;;\n  \
          keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\n  \
+         keeps:failed) /bin/cp \"$here/failed.json\" '{keeps}'; exit 101 ;;\n  \
          keeps:passed-interrupt) /bin/cp \"$here/passed.json\" '{keeps}'; kill -INT $PPID ;;\n\
          esac\nexit 0\n",
         dir = dir.display(),
@@ -2191,6 +2198,19 @@ fn a_streamed_armed_search_says_nothing_else_and_searches_the_one_chosen() {
     assert_eq!(lines.last().unwrap()["reason"], "run-finished", "{lines:?}");
     assert_eq!(text(&streamed.stderr), "");
     assert_eq!(tested(&dir).len(), 1);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_counterexample_a_round_finds_ends_the_search_there() {
+    let (dir, path) = fuzzed("fuzz-found");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "failed")];
+    let found = proptastic(&dir, &["fuzz", "--for=5s", "--format=concise"], &env);
+    let said = answered(&found, 1);
+    assert!(last_line(&said).contains(" · found "), "{said}");
+    // `keeps` failed first, so no other test binary ran, nor another round.
+    let paths: Vec<String> = tested(&dir).iter().map(|line| line[1].clone()).collect();
+    assert_eq!(paths, ["keeps --exact"]);
     std::fs::remove_dir_all(dir).ok();
 }
 
