@@ -57,6 +57,19 @@ fn two_draws() {
 }
 
 #[test]
+fn bounds_both_ways() {
+    // snippet: cheatsheet-bounds
+    let named = integers::<i32>().at_least(1).at_most(10);
+    let ranged = 1..=10; // the same draws, as a range
+    let sized = lists(1..=99_u32).of_size(1..=5); // sizes too
+    // end snippet
+    for_all((named, ranged, sized)).check(|(named, ranged, sized)| {
+        assert!((1..=10).contains(&named) && (1..=10).contains(&ranged));
+        assert!((1..=5).contains(&sized.len()));
+    });
+}
+
+#[test]
 fn the_domains_draw_what_they_say() {
     #[derive(Debug, Clone, proptastic::Arbitrary, proptastic::SourceForm)]
     struct Trade {
@@ -146,16 +159,12 @@ fn by_set_keeps_size() {
 }
 // end snippet
 
-fn amounts() -> impl Domain<i64> {
-    integers::<i64>().at_least(1).at_most(100)
-}
-
 // snippet: cheatsheet-built-steps
 fn built() -> BankingSteps<Bank> {
     BankingSteps::steps(Bank::default)
         .open()
-        .deposit(amounts())
-        .withdraw(amounts())
+        .deposit(1..=100_i64) // a range, or any domain
+        .withdraw(1..=100_i64)
         .invariant("never below zero", Bank::none_below_zero)
         .show()
 }

@@ -11,6 +11,8 @@ use proptastic_files::escaping;
 
 use crate::form::Form;
 
+#[cfg(feature = "num-bigint")]
+mod big_int;
 pub(crate) mod by_domain;
 mod standard;
 pub(crate) mod written;
