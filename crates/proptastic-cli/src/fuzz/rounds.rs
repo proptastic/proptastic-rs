@@ -251,6 +251,9 @@ mod tests {
         assert!(counted_once(&plan(None, Some(5))));
         assert!(!counted_once(&plan(hour, Some(5))));
         assert!(!counted_once(&plan(None, None)));
+        let one_left = Duration::from_secs(3_599);
+        let last = Some(Some(second));
+        assert_eq!(next_round(&plan(hour, None), one_left, second), last);
         let late = Duration::from_millis(3_599_500);
         assert_eq!(next_round(&plan(hour, None), late, second), None);
         let half = Some(Some(Duration::from_millis(500)));

@@ -183,8 +183,10 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
 
 /// What a search from `seed`, of 200,000 tries at most, one worker, says on stdout, the time it
 /// took left out, on the build the test before it made, from nothing kept or saved before it and
-/// the manifest as `manifest` has it: what a run wrote there, as a property's budget, moves what
-/// the search reaches, as anything proptastic's own files hold may.
+/// the manifest as `manifest` has it. The search never reads the manifest, but the library parses
+/// it before the search, and an allocation more or less moves where the search's memory falls:
+/// code compiled into the test crate branches on an address's alignment, so the edges an input
+/// reaches can move with it.
 fn seeded_search(project: &Path, seed: &str, manifest: &str) -> String {
     let kept = ["fuzz", "properties.json", "properties.lock"];
     for entry in std::fs::read_dir(files()).into_iter().flatten().flatten() {

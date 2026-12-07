@@ -70,9 +70,9 @@ searched 1.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · no
 
 Every search's seed comes from one seed, `--seed`'s, or one drawn at random when it isn't given;
 the first line and the summary both say it. Each worker draws its own searches' seeds from it, in
-turn, so the same seed searches the same way again: on the same build, from the same files (the
-corpus, `.proptastic/fuzz/` and what the last run left in proptastic's directory), with the same
-`--workers`, and with `--tries` rather than `--for` as its limit. `--tries` alone searches each
+turn, so the same seed searches the same way again: on the same build, in the same place, from
+the same corpus and `.proptastic/fuzz/`, with the same `--workers`, and with `--tries` rather than
+`--for` as its limit. `--tries` alone searches each
 property once, for that many tries, and then fuzz ends.
 
 ```sh
@@ -80,7 +80,9 @@ proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 ```
 
 What can still change it: the branches a search reaches move with the machine, the compiler and
-any commit of your code or proptastic's, and what a search keeps is what it changes next. Each
+any commit of your code or proptastic's, and on a Cargo workspace with where the search's memory
+falls, which a path or a setting of another length can move; and what a search keeps is what it
+changes next. Each
 search writes `.proptastic/fuzz/`, so a second starts from what the first kept; time limits cut a
 search wherever it is; and with more than one worker, a counterexample one finds stops the others
 wherever they are. A find's `Next:` line says how to search the same way again, once it's fixed.

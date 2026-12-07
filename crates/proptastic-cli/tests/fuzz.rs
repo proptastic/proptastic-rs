@@ -19,6 +19,8 @@ use std::process::{Command, Output};
 const WRAPPER: &str = r#"#!/bin/sh
 case "$*" in
   *proptasticRuntime*)
+    # FAKE_VANISH: the build's wrapper is gone once it's said the runtime, so no round can start.
+    [ -n "$FAKE_VANISH" ] && mv "$0" "$0.gone"
     printf 'proptastic-runtime\ttest\t%s\t%s\n' "$PWD/jdk/bin/java" "$PWD/build/classes:$PWD/m2/proptastic-${FAKE_VERSION:-0.1.0}.jar"
     exit 0;;
   *-I*) exit 1;;
@@ -79,7 +81,7 @@ while IFS="$(printf '\t')" read -r command id test seed millis tries; do
              *) printf 'SEARCHED\t30327\t30327\t6\t11\t43\n';;
            esac;;
       esac;;
-    STOP) printf 'SEARCHED\t30123\t30123\t1\t3\t43\n';;
+    STOP) echo STOP >> stops.txt; printf 'SEARCHED\t30123\t30123\t1\t3\t43\n';;
     HALT) exit 0;;
   esac
 done
@@ -792,4 +794,121 @@ fn a_find_says_how_to_search_the_same_way_again() {
         "{}",
         stdout(&found)
     );
+}
+
+#[test]
+fn under_for_host_rounds_go_on_each_from_the_next_seed_and_share_the_round() {
+    let dir = project("rounds-on", "17");
+    let events = dir.join("passed");
+    std::fs::create_dir_all(&events).unwrap();
+    std::fs::copy(
+        fixture().join("files/events/codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+        events.join("codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+    )
+    .unwrap();
+    let rounds = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--for=2500ms", "--report=none"],
+        &[("FAKE_RUN", events.to_str().unwrap())],
+    );
+    assert_eq!(rounds.status.code(), Some(0), "{}", stderr(&rounds));
+    let said = lines(dir.join("host-env.txt"));
+    let each: Vec<Vec<&str>> = said.lines().map(|line| line.split(' ').collect()).collect();
+    assert!(each.len() >= 2, "round after round: {said}");
+    // Each round's seed the next of worker 0's stream.
+    assert_eq!(
+        (each[0][3], each[1][3]),
+        ("0x1282c5cd2debcee8", "0xbed30645e847c38c")
+    );
+    // The first round is all of --for, shared between the two properties.
+    let share: u64 = each[0][2].parse().unwrap();
+    assert!((1_000..=1_250).contains(&share), "{said}");
+}
+
+#[test]
+fn a_round_the_build_cant_start_is_said() {
+    let dir = project("vanished", "17");
+    let gone = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--for=2s",
+            "--only=aShortHeaderIsNone",
+        ],
+        &[("FAKE_VANISH", "1")],
+    );
+    assert_eq!(gone.status.code(), Some(2), "{}", stderr(&gone));
+    assert!(stderr(&gone).contains("couldn't run "), "{}", stderr(&gone));
+}
+
+#[test]
+fn ctrl_c_stops_host_rounds_with_no_end() {
+    let dir = project("rounds-ctrl-c", "17");
+    let stopped = interrupted(
+        &dir,
+        (
+            &[
+                "fuzz",
+                "--seed=0x5eed",
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
+            &[("FAKE_SLEEP", "2")],
+        ),
+        "host-args.txt",
+        std::time::Duration::from_millis(200),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    assert_eq!(lines(dir.join("host-env.txt")).lines().count(), 1);
+}
+
+#[test]
+fn without_an_end_a_worker_searches_round_and_round_each_from_the_next_seed() {
+    let dir = project("round-and-round", "25");
+    let stopped = interrupted(
+        &dir,
+        (
+            &["fuzz", "--seed=0x5eed", "--report=none"],
+            &[("FAKE_WORKER", "searched")],
+        ),
+        "fuzzed.txt",
+        std::time::Duration::from_millis(500),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    let seeds = lines(dir.join("seeds.txt"));
+    let first: Vec<&str> = seeds.lines().take(3).collect();
+    assert_eq!(
+        first,
+        [
+            "0x1282c5cd2debcee8 -",
+            "0xbed30645e847c38c -",
+            "0xa0d2bcf64a59b8c3 -"
+        ],
+        "{seeds}"
+    );
+}
+
+#[test]
+fn a_worker_that_doesnt_take_the_tries_is_stopped_once_its_progress_reaches_them() {
+    let dir = project("stop-at", "25");
+    let searched = |tries: &str, worker: &str| {
+        std::fs::remove_file(dir.join("stops.txt")).ok();
+        let fuzz = proptastic(
+            &dir,
+            &[
+                "fuzz",
+                "--for=2s",
+                &format!("--tries={tries}"),
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
+            &[("FAKE_WORKER", worker)],
+        );
+        assert_eq!(fuzz.status.code(), Some(0), "{}", stderr(&fuzz));
+        lines(dir.join("stops.txt"))
+    };
+    // Its PROGRESS says 25,087 tries: exactly the limit is stopped; short of it, it's let end.
+    assert_eq!(searched("25087", "stop"), "STOP\n");
+    assert_eq!(searched("30000", "searched"), "");
 }

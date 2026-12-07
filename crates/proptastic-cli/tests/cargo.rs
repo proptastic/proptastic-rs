@@ -1508,10 +1508,11 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
     )
     .unwrap();
     let test = format!(
-        "#!/bin/sh\nhere={dir}\nprintf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$*\" \
+        "#!/bin/sh\nhere={dir}\nprintf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$*\" \
          \"$CARGO_PKG_NAME\" \"$CARGO_MANIFEST_DIR\" \"$NEXTEST_BINARY_ID\" \
          \"$PROPTASTIC_CORPUS_RECORD\" \"$PROPTASTIC_TRIES\" \"${{PROPTASTIC_BUDGET%ms}}\" \
-         \"$PROPTASTIC_FUZZ\" \"$PROPTASTIC_FUZZ_SEED\" \"$PROPTASTIC_DIR\" >> \"$here/tested.txt\"\n\
+         \"$PROPTASTIC_FUZZ\" \"$PROPTASTIC_FUZZ_SEED\" \"$PROPTASTIC_DIR\" \"$PROPTASTIC_SEED\" \
+         >> \"$here/tested.txt\"\n\
          [ -n \"$PROPTASTIC_FUZZ\" ] && case \"$1:$FAKE_ARMED\" in\n  \
          *:searched) printf 'running 1 test\\nSTARTED\\t%s\\t40\\nPROGRESS\\t100\\t90\\t3\\t12\\t7\\t40\\n\
          SEARCHED\\t250\\t200\\t4\\t9\\t40\\n' \"$PROPTASTIC_FUZZ\"; exit 0 ;;\n  \
@@ -1597,6 +1598,35 @@ fn each_round_runs_each_test_binary_alone_as_cargo_would_and_counts_its_tries() 
     let tries = report["fuzz"]["tries"].as_u64().unwrap();
     assert_eq!(tries % 250, 0, "{report}");
     assert!(tries > 500, "more than one round: {report}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn under_tries_alone_rounds_of_the_test_binaries_are_one_round_untimed_from_the_seed() {
+    let (dir, path) = fuzzed("fuzz-counted");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "pass")];
+    let counted = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--tries=7", "--format=concise"],
+        &env,
+    );
+    let said = answered(&counted, 0);
+    assert!(
+        said.trim_end().ends_with(" · seed 0x5eed · nothing found"),
+        "{said}"
+    );
+    let tested = tested(&dir);
+    // One round: each property once, with the tries, no budget, and worker 0's first seed.
+    let paths: Vec<&str> = tested.iter().map(|line| line[1].as_str()).collect();
+    assert_eq!(paths, ["keeps --exact", "adds --exact"], "{tested:?}");
+    for line in &tested {
+        assert_eq!(
+            (line[6].as_str(), line[7].as_str()),
+            ("7", ""),
+            "{tested:?}"
+        );
+        assert_eq!(line[11], "0x1282c5cd2debcee8", "{tested:?}");
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 
