@@ -75,8 +75,11 @@ fn a_strict_bound_is_a_nanosecond_in_across_midnight_and_none_past_the_type() {
     let midnight = date(2026, 3, 2).at(0, 0, 0, 0);
     let last = date(2026, 3, 1).at(23, 59, 59, 999_999_999);
     assert_eq!(replayed(date_times().greater_than(last), "").0, midnight);
-    let before = date_times().less_than(midnight).at_least(last);
-    assert_eq!(replayed(before, "").0, last);
+    let before = date_times()
+        .less_than(midnight)
+        .at_least(date(2026, 3, 1).at(23, 0, 0, 0));
+    let latest = format!("0 0 {MAX} 1 {MAX}");
+    assert_eq!(replayed(before, &latest).0, last);
     let after = date_times().greater_than(date(2026, 3, 2).at(12, 0, 0, 0));
     assert_eq!(replayed(after, "").0, date(2026, 3, 2).at(12, 0, 0, 1));
     let sooner = date_times()
@@ -98,6 +101,8 @@ fn a_strict_bound_is_a_nanosecond_in_across_midnight_and_none_past_the_type() {
     );
     let first = date_times().at_most(DateTime::MIN);
     assert_eq!(replayed(first, "").0, DateTime::MIN);
+    let last = date_times().greater_than(date(9999, 12, 31).at(23, 59, 59, 999_999_998));
+    assert_eq!(replayed(last, "").0, DateTime::MAX);
 }
 
 #[test]

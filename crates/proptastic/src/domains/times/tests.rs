@@ -125,6 +125,11 @@ fn a_step_must_divide_a_day() {
     );
     let day = times::<Time>().every(Duration::from_secs(86_400));
     assert_eq!(replayed(&day, "").0, Time::MIN);
+    let half_seconds = times::<Time>().every(Duration::from_millis(1_500));
+    assert_eq!(
+        replayed(&half_seconds, "1").0,
+        Time::constant(0, 0, 1, 500_000_000)
+    );
 }
 
 #[test]
