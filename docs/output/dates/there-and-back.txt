@@ -6,6 +6,6 @@ stepping_there_and_back_returns failed after 1 try (seed 0x5eed)
   shrunk counterexample: 2025-01-04, 1
           fails for any: value 1, value 2
                  pin it: .example((Date::constant(2025, 1, 4), 1_i32))
-              failed at: docs/tests/dates.rs:148:9
+              failed at: docs/tests/dates.rs:152:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact stepping_there_and_back_returns
                   saved: target/proptastic/events/docs__dates_stepping_there_and_back_returns-a7c49536.json
