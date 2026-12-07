@@ -5,9 +5,9 @@
 # - A pull request, or a merge queue entry, mutates only the lines it changed, in every crate, and
 #   fails on a miss that isn't in that crate's baseline (`--since` with `--fail-on-new`). A change
 #   with no mutant on its lines builds nothing and passes.
-# - main, and every night, runs every mutant of each crate: no new miss, and the score at or above
-#   the crate's floor, the score it had when the floor was set. A floor is never lowered; raise it
-#   as tests catch more. Its report is kept as an artifact.
+# - Every night, and by hand, main runs every mutant of each crate: no new miss, and the score at
+#   or above the crate's floor, the score it had when the floor was set. A floor is never lowered;
+#   raise it as tests catch more. Its report is kept as an artifact.
 # - A crate whose whole run takes longer than a job may is run in shares (`--shard`), side by side,
 #   and one more job puts them back together as the whole run (`--from-shards`), which is judged
 #   as any other crate's: the same baseline, and the same floor, on the whole score.
@@ -23,9 +23,9 @@
 # pinned to a commit: a tag can be moved.
 name: Mutants
 
+# The whole runs are nightly and by hand, not on each push to main: in shares, one is about 16 jobs
+# and 8 runner-hours, and a push's merge queue entry has already held its changed lines.
 on:
-  push:
-    branches: [main]
   pull_request:
   # The merge queue: each pull request merged with main and those ahead of it, before it lands.
   merge_group:
@@ -43,10 +43,10 @@ env:
 
 # A pull request's new push cancels the run for its last one, which no one will read. A merge
 # queue entry has a group of its own, so it is never cancelled nor kept waiting. The whole runs of
-# a branch (main's pushes, the nightly run, a run by hand) share one group: one runs, and only the
-# newest waits behind it, as a newer one checks everything the older would have. Each push to
-# main starting its own whole run held a dozen hour-long jobs at once, and the organisation's
-# other runs queued behind them.
+# a branch (the nightly run, a run by hand) share one group: one runs, and only the newest waits
+# behind it, as a newer one checks everything the older would have. When each push to main started
+# its own whole run, a dozen hour-long jobs ran at once, and the organisation's other runs queued
+# behind them.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'merge_group' && format('queue-{0}', github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -94,7 +94,7 @@ jobs:
         env:
           BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 
-  # Every mutant of one crate, on main and every night.
+  # Every mutant of one crate, every night and by hand.
   whole:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     name: whole (${{ matrix.crate }})
