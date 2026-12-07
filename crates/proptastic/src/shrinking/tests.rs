@@ -42,6 +42,7 @@ fn shrinks<T, R: CheckResult>(
         shrunk: false,
         flaky: false,
         searched: false,
+        saved_under: None,
     };
     let found = now(shrunk(found, shrinking, domain, &mut Synchronous(check)));
     Seen {

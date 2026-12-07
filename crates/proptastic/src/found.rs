@@ -31,4 +31,7 @@ pub(crate) struct Found {
     pub flaky: bool,
     /// Whether a coverage-guided search found it, so its tries are a search's (decision 69).
     pub searched: bool,
+    /// The tz database's version the saved counterexample was saved under, when it's that
+    /// counterexample replayed and it drew a value in a region zone (decision 91).
+    pub saved_under: Option<String>,
 }

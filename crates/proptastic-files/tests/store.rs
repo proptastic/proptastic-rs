@@ -40,7 +40,7 @@ fn a_counterexample_saved_has_its_golden_id() {
     for each in ids {
         let property = text(&each, "property");
         let choices = Choices::parse(text(&each, "choices")).unwrap();
-        let saved = counterexamples::save(&dir, property, 0, &choices).unwrap();
+        let saved = counterexamples::save(&dir, property, 0, &choices, None).unwrap();
         assert_eq!(saved.id.as_deref(), Some(text(&each, "id")), "{each}");
         let read = counterexamples::read(&dir, property).unwrap().unwrap();
         assert_eq!(read.id.as_deref(), Some(text(&each, "id")), "{each}");

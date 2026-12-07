@@ -43,7 +43,7 @@ pub fn date_times<T: DateTime>() -> DateTimes<T> {
 #[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
 #[derive(Clone)]
 pub struct DateTimes<T> {
-    stamps: Stamps,
+    pub(super) stamps: Stamps,
     of: std::marker::PhantomData<fn() -> T>,
 }
 

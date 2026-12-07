@@ -171,14 +171,42 @@ impl Stamps {
         InSerials::new(Values::Stamps(Box::new(stamps)), system, range, true)
     }
 
+    /// The first date and time it draws and the last: its bounds, or its first day's midnight and
+    /// its last day's last nanosecond.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn walls(&self) -> (DateTime, DateTime) {
+        let (first, last) = self.drawn.days();
+        let earliest = self.low.unwrap_or(DateTime {
+            day: first,
+            time: Time(0),
+        });
+        let latest = self.high.unwrap_or(DateTime {
+            day: last,
+            time: Time(DAY - 1),
+        });
+        (earliest, latest)
+    }
+
+    /// Whether it keeps to a grid, `.every(…)`.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn on_grid(&self) -> bool {
+        self.step.is_some()
+    }
+
+    /// How the domain was written.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn said(&self) -> &str {
+        &self.said
+    }
+
     /// A day with its edges, then a time on it.
-    #[cfg(feature = "serials")]
+    #[cfg(any(feature = "serials", feature = "jiff"))]
     pub(crate) fn draw_at(&self, source: &mut Source) -> DateTime {
         self.drawn.draw(source)
     }
 
     /// The choices of `at`: its day's, then its time's.
-    #[cfg(feature = "serials")]
+    #[cfg(any(feature = "serials", feature = "jiff"))]
     pub(crate) fn plain_choices_at(&self, at: DateTime) -> Option<Vec<u64>> {
         self.drawn.plain_choices(&at)
     }

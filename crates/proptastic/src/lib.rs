@@ -85,6 +85,13 @@
 //! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
 //! by default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
 //!
+//! The `zones` feature adds the `zones` module, region zones as `jiff::tz::TimeZone`s from the
+//! contract's list, `proptastic::zones::zones()`, whose transitions are edges in
+//! `date_times::<DateTime>().in_zones(zones())`. It turns on `jiff`, and reads every zone's rules
+//! from jiff's bundled copy of the tz database, never the system's, so a failure in a region zone
+//! names that copy's version, which `Cargo.lock` pins (decisions 91 and 135). `in_zones` is
+//! provisional (decision 83); `.in_zones(offsets::<Offset>())` needs only `jiff`.
+//!
 //! The `paths` feature adds the `paths` module, path text with the names that broke real tools,
 //! `..`, `.Git`, `git~1`, `CON.txt`, trailing dots and NFD among them, under a named profile:
 //! `proptastic::paths::paths()` and `paths_under(PathProfile::Windows)`. It's a module's feature,
@@ -160,6 +167,9 @@ mod targeting;
 mod threads;
 mod tla;
 mod typed;
+#[cfg(feature = "zones")]
+#[cfg_attr(docsrs, doc(cfg(feature = "zones")))]
+pub mod zones;
 
 #[doc(hidden)]
 pub use arbitrary::Variant;

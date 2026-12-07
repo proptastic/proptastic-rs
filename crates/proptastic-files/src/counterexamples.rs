@@ -9,6 +9,10 @@
 //! choices=1/1 0/4294967295 0/1
 //! ```
 //!
+//! A counterexample that drew a value in a region zone has a `tzdb=` line after `choices=`, the
+//! version of the tz database the zone's rules came from, so a replay under another version can
+//! say so (decision 91).
+//!
 //! The seed is a 64-bit number written signed, as Java's `long` prints it. The id is the one the
 //! library made when it first saved the file, and is kept from then on: it's the one to trust
 //! ([`crate::id`]). A file with an `id=` that isn't one, choices that break their grammar
@@ -37,6 +41,9 @@ pub struct Counterexample {
     pub seed: u64,
     /// The shrunk choices, which replay it.
     pub choices: Choices,
+    /// The version of the tz database its region zones' rules came from, `2026f`; `None` when it
+    /// drew no value in a region zone.
+    pub tzdb: Option<String>,
 }
 
 impl Counterexample {
@@ -93,31 +100,35 @@ fn values(choices: &Choices) -> Vec<u64> {
         .collect()
 }
 
-/// A counterexample file's text: `id=`, `seed=` and `choices=`, each ended by a line feed. The seed
-/// is written signed, as Java's `long` prints it, and the choices as a writer writes them.
-pub fn text(id: &str, seed: u64, choices: &Choices) -> String {
+/// A counterexample file's text: `id=`, `seed=` and `choices=`, then `tzdb=` when it drew a value
+/// in a region zone, each ended by a line feed. The seed is written signed, as Java's `long`
+/// prints it, and the choices as a writer writes them.
+pub fn text(id: &str, seed: u64, choices: &Choices, tzdb: Option<&str>) -> String {
     // Its bits as a signed number (`cast_signed` is 1.87's, past the library's 1.85).
     let signed = seed as i64;
-    format!("id={id}\nseed={signed}\nchoices={choices}\n")
+    let tzdb = tzdb.map_or_else(String::new, |tzdb| format!("tzdb={tzdb}\n"));
+    format!("id={id}\nseed={signed}\nchoices={choices}\n{tzdb}")
 }
 
 /// Saves a counterexample of the property whose exact id is `property` in proptastic's directory
 /// `dir`, over the one saved before: with that one's id when it holds the same choices, else a new
-/// one ([`id_for`]).
+/// one ([`id_for`]). `tzdb` is the tz database's version when it drew a value in a region zone.
 pub fn save(
     dir: &Path,
     property: &str,
     seed: u64,
     choices: &Choices,
+    tzdb: Option<&str>,
 ) -> Result<Counterexample, Error> {
     let id = id_for(dir, property, choices);
     let file = file(dir, property);
-    crate::replace(&file, &text(&id, seed, choices))?;
+    crate::replace(&file, &text(&id, seed, choices, tzdb))?;
     Ok(Counterexample {
         file,
         id: Some(id),
         seed,
         choices: Choices::from(choices.choices().to_vec()),
+        tzdb: tzdb.map(String::from),
     })
 }
 
@@ -170,6 +181,7 @@ pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
     let mut id = None;
     let mut seed = None;
     let mut choices = None;
+    let mut tzdb = None;
     for line in text.lines() {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if let Some(said) = line.strip_prefix("id=") {
@@ -183,6 +195,8 @@ pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
             seed = Some(seed_of(said)?);
         } else if let Some(said) = line.strip_prefix("choices=") {
             choices = Some(Choices::parse(said)?);
+        } else if let Some(said) = line.strip_prefix("tzdb=") {
+            tzdb = Some(said.to_string());
         } else if let Some(said) = line.strip_prefix("format=") {
             return Err(format!(
                 "`format={said}` is a later form of a counterexample's file than this proptastic \
@@ -198,6 +212,7 @@ pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
         id,
         seed,
         choices,
+        tzdb,
     })
 }
 
@@ -235,6 +250,25 @@ mod tests {
         assert_eq!(saved.seed_text(), "0xffffffffffffffff");
         assert_eq!(saved.choices.text(), "199/4294967295");
         assert_eq!(saved.id_or_computed("renamed#since()"), "cd0f159a6");
+    }
+
+    #[test]
+    fn a_counterexample_in_a_region_zone_is_read_with_its_tzdb() {
+        let saved = parsed("id=cd0f159a6\nseed=1\nchoices=0/1\ntzdb=2026f\n").unwrap();
+        assert_eq!(saved.tzdb.as_deref(), Some("2026f"));
+        assert_eq!(parsed("seed=1\nchoices=0/1\n").unwrap().tzdb, None);
+    }
+
+    #[test]
+    fn a_counterexample_in_a_region_zone_is_saved_with_its_tzdb_after_its_choices() {
+        let dir = scratch("tzdb");
+        let saved = save(&dir, "a.B#c()", 5, &choices("1/1"), Some("2026f")).unwrap();
+        let text = std::fs::read_to_string(&saved.file).unwrap();
+        let id = compute("a.B#c()", "1/1");
+        assert_eq!(text, format!("id={id}\nseed=5\nchoices=1/1\ntzdb=2026f\n"));
+        assert_eq!(saved.tzdb.as_deref(), Some("2026f"));
+        assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap(), saved);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -309,7 +343,14 @@ mod tests {
     #[test]
     fn a_saved_counterexample_is_written_as_it_is_read() {
         let dir = scratch("written");
-        let saved = save(&dir, "a.B#c()", u64::MAX, &choices("199/4294967295 1")).unwrap();
+        let saved = save(
+            &dir,
+            "a.B#c()",
+            u64::MAX,
+            &choices("199/4294967295 1"),
+            None,
+        )
+        .unwrap();
         let text = std::fs::read_to_string(&saved.file).unwrap();
         let id = compute("a.B#c()", "199/4294967295 1/18446744073709551615");
         assert_eq!(
@@ -324,7 +365,7 @@ mod tests {
     }
 
     fn text_of(seed: u64) -> String {
-        text("c00000000", seed, &choices(""))
+        text("c00000000", seed, &choices(""), None)
             .lines()
             .nth(1)
             .unwrap()
@@ -338,10 +379,10 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "id=c12345678\nseed=1\nchoices=3/9 4/9\n").unwrap();
         assert_eq!(id_for(&dir, "a.B#c()", &choices("3/10 4/10")), "c12345678");
-        let again = save(&dir, "a.B#c()", 2, &choices("3/10 4/10")).unwrap();
+        let again = save(&dir, "a.B#c()", 2, &choices("3/10 4/10"), None).unwrap();
         assert_eq!(again.id.as_deref(), Some("c12345678"));
         assert_eq!(read(&dir, "a.B#c()").unwrap().unwrap().seed, 2);
-        let other = save(&dir, "a.B#c()", 2, &choices("3/10 5/10")).unwrap();
+        let other = save(&dir, "a.B#c()", 2, &choices("3/10 5/10"), None).unwrap();
         assert_eq!(other.id, Some(compute("a.B#c()", "3/10 5/10")));
         let fewer = id_for(&dir, "a.B#c()", &choices("3/10"));
         assert_eq!(fewer, compute("a.B#c()", "3/10"));
@@ -355,9 +396,9 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "seed=1\nchoices=3\n").unwrap();
         // the id hashes the text as that file wrote it, not as a writer writes it now
-        let kept = save(&dir, "a.B#c()", 1, &choices("3/1")).unwrap();
+        let kept = save(&dir, "a.B#c()", 1, &choices("3/1"), None).unwrap();
         assert_eq!(kept.id, Some(compute("a.B#c()", "3")));
-        let again = save(&dir, "a.B#c()", 1, &choices("3/1")).unwrap();
+        let again = save(&dir, "a.B#c()", 1, &choices("3/1"), None).unwrap();
         assert_eq!(again.id, kept.id);
         std::fs::write(&file, "id=bad\nseed=1\nchoices=3/1\n").unwrap();
         assert_eq!(
@@ -371,7 +412,7 @@ mod tests {
     fn a_passing_property_s_counterexample_is_deleted() {
         let dir = scratch("deleted");
         assert_eq!(delete(&dir, "a.B#c()"), Ok(()));
-        save(&dir, "a.B#c()", 1, &choices("1/1")).unwrap();
+        save(&dir, "a.B#c()", 1, &choices("1/1"), None).unwrap();
         assert_eq!(delete(&dir, "a.B#c()"), Ok(()));
         assert_eq!(read(&dir, "a.B#c()").unwrap(), None);
         std::fs::create_dir_all(file(&dir, "a.B#c()")).unwrap();
@@ -384,7 +425,7 @@ mod tests {
     fn a_counterexample_that_can_t_be_saved_is_an_error() {
         let dir = scratch("unsaved");
         std::fs::write(&dir, "a file where the directory should be").unwrap();
-        let error = save(&dir, "a.B#c()", 1, &choices("1/1")).unwrap_err();
+        let error = save(&dir, "a.B#c()", 1, &choices("1/1"), None).unwrap_err();
         assert_eq!(error.file, file(&dir, "a.B#c()"));
         std::fs::remove_file(&dir).unwrap();
     }

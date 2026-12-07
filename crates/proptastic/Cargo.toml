@@ -58,10 +58,18 @@ rust_decimal = { version = "1.36", optional = true, default-features = false }
 # `SourceForm` here. Each is only a conversion to and from proptastic's own calendar. No default
 # features: a conversion needs neither the system's time zones nor the tz database.
 jiff = { version = "1.1", optional = true, default-features = false }
+# The `zones` module's rules (decision 135): jiff's bundled copy of the tz database, read through
+# `TimeZoneDatabase::bundled()`, never the system's, so the version a failure names, this crate's
+# `VERSION`, is the copy the zones were drawn from, and `Cargo.lock` pins it. "Unlicense OR MIT".
+jiff-tzdb = { version = "1.0", optional = true }
 
 # Each feature is named after the crate whose types it draws (E24), and adds nothing else.
 [features]
 jiff = ["dep:jiff"]
+# Region zones (decisions 91 and 135): a module, `proptastic::zones`, as decision 86(6) asks of a
+# type that brings a dependency and data that goes stale. It turns on `jiff`, with its bundled tz
+# database always, whatever the system has.
+zones = ["jiff", "jiff/tzdb-bundle-always", "dep:jiff-tzdb"]
 # Spreadsheet serial dates (decision 85): a module with no dependency, drawing on the dates.
 serials = []
 rust_decimal = ["dep:rust_decimal"]

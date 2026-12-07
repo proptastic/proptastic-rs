@@ -443,3 +443,18 @@ fn the_choices_from_a_mark_read_back_draw_the_same_again() {
     assert!(again.checking);
     assert_eq!(source.again(source.mark()).choice(9), 0);
 }
+
+#[cfg(feature = "jiff")]
+#[test]
+fn the_values_since_a_mark_are_the_choices_drawn_after_it() {
+    let mut source = Source::replay(&parsed("4 7 2"));
+    source.choice(9);
+    let mark = source.mark();
+    assert_eq!(source.since(mark), Vec::<u64>::new());
+    source.choice(9);
+    source.flag(0.5);
+    assert_eq!(source.since(mark), [7, 1]);
+    assert!(!source.drew_region_zones());
+    source.drew_region_zone();
+    assert!(source.drew_region_zones());
+}

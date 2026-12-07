@@ -78,12 +78,13 @@ impl Files {
         counterexamples::read(&self.dir, &self.id).ok().flatten()
     }
 
-    /// Saves `choices`, found from `seed`, when replay is on; either way the counterexample's id:
-    /// the saved file's, kept when its choices are these, else a new one (decisions 52 and 67).
-    pub(crate) fn save(&self, seed: u64, choices: &Choices) -> String {
+    /// Saves `choices`, found from `seed`, when replay is on, with `tzdb`, the tz database's
+    /// version, when they draw a value in a region zone; either way the counterexample's id: the
+    /// saved file's, kept when its choices are these, else a new one (decisions 52, 67 and 91).
+    pub(crate) fn save(&self, seed: u64, choices: &Choices, tzdb: Option<&str>) -> String {
         let saved = self
             .replay
-            .then(|| counterexamples::save(&self.dir, &self.id, seed, choices).ok())
+            .then(|| counterexamples::save(&self.dir, &self.id, seed, choices, tzdb).ok())
             .flatten()
             .and_then(|saved| saved.id);
         saved.unwrap_or_else(|| counterexamples::id_for(&self.dir, &self.id, choices))

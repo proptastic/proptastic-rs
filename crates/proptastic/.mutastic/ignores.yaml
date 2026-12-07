@@ -389,3 +389,21 @@ ignores:
     code: 'self.skipped.partition_point(|&skipped| skipped < index) as u128'
     reason: 'Differs only when before() is asked about an index that is itself left out, counting it as below itself. Its callers ask only about indices kept: near_end() about the first kept one inward, choices_of() after returning none for a left-out index.'
     kind: equivalent
+  - id: m85c4207e
+    at: 'domains::zoned::InZones<D, Z>::within, line 164'
+    change: '`<` becomes `<=`'
+    code: '.take_while(|&at| at < to)'
+    reason: 'Differs only for a transition exactly at to, two days past the last wall time: its edge a day later is a wall time past the range at any offset, so it is never kept either way.'
+    kind: equivalent
+  - id: mb0247e62
+    at: 'domains::zoned::InZones<D, Z>::within, line 164'
+    change: '`at < to` is always true'
+    code: '.take_while(|&at| at < to)'
+    reason: 'Differs only in how far the search runs: transitions past to, two days after the last wall time, have an edge a day later past the range at any offset, so none is kept; the search only runs on to jiff''s last timestamp.'
+    kind: equivalent
+  - id: m4d95dec2
+    at: 'domains::zoned::InZones<D, Z>::within, line 169'
+    change: '`+` becomes `-`'
+    code: '.all(|&width| self.in_range(wall(zone, at + seconds(width))))'
+    reason: 'Differs only if WIDTHS weren''t symmetric: each width''s negation is in it too, so at minus each width is the same six instants as at plus each, and all() says the same.'
+    kind: equivalent
