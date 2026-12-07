@@ -103,6 +103,8 @@ fn the_modules_registered_are_those_with_a_manifest_under_target() {
     assert_eq!(maven.name(), "Maven");
     let paths: Vec<String> = maven.registered().into_iter().map(|m| m.path).collect();
     assert_eq!(paths, vec![".", "core"]);
+    // What its tests left is read where they're registered, whoever ran them.
+    assert_eq!(maven.ran(), maven.registered());
     assert_eq!(maven.homes(), [dir.clone(), dir.join("core")]);
     let core = &maven.registered()[1];
     let sorts = property("com.example.SortTest", "sorts");
