@@ -97,7 +97,8 @@ pub(crate) fn serial_of(at: DateTime, system: Serial) -> f64 {
 }
 
 /// The date and time whose serial in `system` is `serial`: none where none is, as for Excel
-/// 1900's 0 and 60.
+/// 1900's 0 and 60, and none before the system's first day, which it doesn't hold: Excel 1900's 0
+/// would be 31 December 1899, a day before its serial 1 (decision 85).
 pub(crate) fn at(serial: f64, system: Serial) -> Option<DateTime> {
     // Not a number falls through: its date's serial is never equal to it.
     if serial.abs() > 1e7 {
@@ -111,6 +112,9 @@ pub(crate) fn at(serial: f64, system: Serial) -> Option<DateTime> {
     let mut date = zero.plus(whole as i64);
     if system == Serial::Excel1900 && date < MARCH_1900 {
         date = date.plus(1);
+    }
+    if date < first(system) {
+        return None;
     }
     let nanos = ((serial - whole).abs() * DAY as f64).round() as u64;
     // A fraction that rounds to a whole day reads as the next day's midnight, which isn't it.
