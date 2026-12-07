@@ -170,13 +170,12 @@ impl<'a> Search<'a> {
     ) -> Option<(Choices, Failure)> {
         let probes = &self.armed.probes;
         probes.reset();
-        // The check's comparisons, taken when it returns; a check that panics leaves its own and
-        // its unwinding's to be taken after.
+        // The check's comparisons, taken when it returns, as arming forgets them; nothing is armed
+        // before it starts, so there's nothing to take then. A check that panics leaves its own
+        // and its unwinding's to be taken after.
         let checks = std::cell::RefCell::new(Vec::new());
         let watch = |checking: bool| {
-            if !checking {
-                checks.borrow_mut().extend(probes.take_compares());
-            }
+            checks.borrow_mut().extend(probes.take_compares());
             probes.arm_compares(checking);
         };
         let outcome = run(&mut source, &watch).await;

@@ -82,7 +82,9 @@ impl Probes for Fake {
         COUNTS.with_borrow(|now| counts.clone_from(now));
     }
 
+    /// As the probes' does: armed or not, the comparisons kept so far are forgotten.
     fn arm_compares(&self, armed: bool) {
+        COMPARES.take();
         ARMED.set(armed);
     }
 
