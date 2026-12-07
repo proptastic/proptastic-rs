@@ -19,7 +19,7 @@ use std::process::{Command, Output};
 const WRAPPER: &str = r#"#!/bin/sh
 case "$*" in
   *proptasticRuntime*)
-    printf 'proptastic-runtime\ttest\t%s\t%s\n' "$PWD/jdk/bin/java" "$PWD/build/classes:$PWD/m2/proptastic-0.1.0.jar"
+    printf 'proptastic-runtime\ttest\t%s\t%s\n' "$PWD/jdk/bin/java" "$PWD/build/classes:$PWD/m2/proptastic-${FAKE_VERSION:-0.1.0}.jar"
     exit 0;;
   *-I*) exit 1;;
 esac
@@ -84,6 +84,20 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
 done
 "#;
 
+/// curl, which fetches the worker's jars: no network, or a jar that isn't the one pinned, as
+/// `FAKE_CURL` says; either way the URL it was asked for is in `curl-args.txt`.
+const CURL: &str = r#"#!/bin/sh
+printf '%s\n' "$@" >> curl-args.txt
+while [ $# -gt 0 ]; do
+  case $1 in --output) output=$2; shift;; esac
+  shift
+done
+case "$FAKE_CURL" in
+  offline) echo 'curl: (6) Could not resolve host: repo1.maven.org' >&2; exit 6;;
+  *) echo 'not the agent' > "$output";;
+esac
+"#;
+
 const ANY: &str = "codec.HeaderTest#anyBytesReadAsAHeaderOrNone()";
 const SHORT: &str = "codec.HeaderTest#aShortHeaderIsNone()";
 
@@ -133,7 +147,14 @@ fn proptastic(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
         command.env_remove(name);
     }
-    for name in ["NO_COLOR", "FORCE_COLOR", "CI", "TERM", "JAVA_HOME"] {
+    for name in [
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CI",
+        "TERM",
+        "JAVA_HOME",
+        "XDG_CACHE_HOME",
+    ] {
         command.env_remove(name);
     }
     let files = fixture().join("files");
@@ -324,6 +345,86 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
         stderr(&no_jar).contains("proptastic-agent 0.1.0 isn't in"),
         "{}",
         stderr(&no_jar)
+    );
+}
+
+/// fuzz of a project on proptastic 1.0.0 and JDK 25, called `name`, with its jars not
+/// installed, so fetched from Maven Central by a stand-in curl that does as `curl` says; and the
+/// project's directory.
+fn unfetched(name: &str, curl: &str) -> (Output, PathBuf) {
+    let dir = project(name, "25");
+    let events = dir.join("passed");
+    std::fs::create_dir_all(&events).unwrap();
+    std::fs::copy(
+        fixture().join("files/events/codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+        events.join("codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+    )
+    .unwrap();
+    executable(&dir.join("bin/curl"), CURL);
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let fuzz = proptastic(
+        &dir,
+        &["fuzz", "--for=1s", "--only=aShortHeaderIsNone"],
+        &[
+            ("FAKE_RUN", events.to_str().unwrap()),
+            ("FAKE_VERSION", "1.0.0"),
+            ("FAKE_CURL", curl),
+            ("PATH", &path),
+        ],
+    );
+    assert_eq!(fuzz.status.code(), Some(0), "{}", stderr(&fuzz));
+    (fuzz, dir)
+}
+
+#[test]
+fn a_worker_it_cant_fetch_from_maven_central_runs_host_rounds_and_says_why() {
+    let (offline, dir) = unfetched("offline", "offline");
+    assert_eq!(
+        stderr(&offline),
+        format!(
+            "fuzz: host rounds, not coverage-guided: proptastic-agent 1.0.0 isn't in {}, and \
+             fetching it from Maven Central failed: curl: (6) Could not resolve host: \
+             repo1.maven.org\n",
+            dir.join("home/.m2/repository").display()
+        )
+    );
+    assert!(
+        lines(dir.join("curl-args.txt")).ends_with(
+            "https://repo1.maven.org/maven2/io/proptastic/proptastic-agent/1.0.0/\
+             proptastic-agent-1.0.0.jar\n"
+        ),
+        "{}",
+        lines(dir.join("curl-args.txt"))
+    );
+}
+
+#[test]
+fn a_worker_whose_checksum_isnt_the_pinned_one_is_refused() {
+    let (other, dir) = unfetched("other-jar", "other");
+    assert!(
+        stderr(&other).starts_with(&format!(
+            "fuzz: host rounds, not coverage-guided: proptastic-agent 1.0.0 isn't in {}, and \
+             https://repo1.maven.org/maven2/io/proptastic/proptastic-agent/1.0.0/\
+             proptastic-agent-1.0.0.jar isn't the jar this proptastic knows: its SHA-256 is ",
+            dir.join("home/.m2/repository").display()
+        )),
+        "{}",
+        stderr(&other)
+    );
+    assert!(
+        stderr(&other)
+            .ends_with(", not c84e0958da1179ae3eaf80f2d4278011a188d18773a87c228aea32f9ce4b0dcf\n"),
+        "{}",
+        stderr(&other)
+    );
+    assert!(
+        !dir.join("home/.cache/proptastic/jars/proptastic-agent-1.0.0.jar")
+            .exists(),
+        "refused, so not kept"
     );
 }
 

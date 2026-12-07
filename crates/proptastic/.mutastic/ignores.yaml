@@ -272,6 +272,18 @@ ignores:
     code: 'proptastic_probes::take_compares()'
     reason: 'Caught by tests/searched.rs alone, which builds the fixture with sanitizer coverage and runs its test binary in a process of its own, where mutastic''s coverage can''t see it: in this crate''s own test binaries, built without coverage, the probes are empty whatever this returns.'
     kind: accepted-risk
+  - id: mbbf37d2d
+    at: 'source::wide::at_random, line 32'
+    change: '`<` becomes `<=`'
+    code: 'if random.unit() < p {'
+    reason: 'Differs only when the unit drawn equals p exactly, 1/16 here: one value of 2^53, which no test can draw on purpose, as Source::flag''s ignore says.'
+    kind: equivalent
+  - id: m1059e862
+    at: 'source::wide::up_to, line 73'
+    change: '`<=` becomes `<`'
+    code: 'if bits.as_slice() <= rest {'
+    reason: 'Differs only when the masked limbs equal a bound of two or more limbs exactly, at most one draw in 2^64: it redraws one more pattern of bits, and only that one value goes undrawn, as SplitMix64::up_to''s ignore says.'
+    kind: equivalent
   - id: mb6b49e09
     at: 'models::built, line 101'
     change: '`?` becomes `.unwrap()`'
