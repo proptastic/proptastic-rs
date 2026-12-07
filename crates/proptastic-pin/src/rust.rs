@@ -1,17 +1,28 @@
 //! Rust's chains, as the Rust edition's `pin` binding (E20) has them: the pin goes in as in a
-//! Java chain, on a line of its own after the chain's last `.example(…)` or `.examples(…)`, else
-//! after the `for_all(…)` line; and in a chain of steps on threads, after its `.threads(…)` line
-//! too, as `.example([thread(…), …])` is a method of the property `.threads(n)` makes, not of the
-//! steps before it. Two more chains are refused, as a pin there wouldn't be the
-//! property's alone: one inside a macro, a `macro_rules!` or a macro's call, whose tokens aren't
-//! code until they're expanded, and one built outside the test function, in a helper every
-//! property that calls it shares.
+//! Java chain, after the chain's last `.example(…)` or `.examples(…)`, else after the `for_all(…)`
+//! line; and in a chain of steps on threads, after its `.threads(…)` line too, as
+//! `.example([proptastic::thread(…), …])` is a method of the property `.threads(n)` makes, not of
+//! the steps before it. Two more chains are refused, as a pin there wouldn't be the property's
+//! alone: one inside a macro, a `macro_rules!` or a macro's call, whose tokens aren't code until
+//! they're expanded, and one built outside the test function, in a helper every property that
+//! calls it shares.
+//!
+//! Rust's code is rustfmt's, so the pin goes in as rustfmt would have it (decision 126): a chain
+//! rustfmt kept on one line, `for_all(…).check(|x| {`, is broken first ([`one_line`]); the pin is
+//! laid out as rustfmt lays a call, `.via(…)` on a line of its own ([`layout`]); and [`remove`]
+//! finds it by its `.via(…)` and its tokens, wherever `cargo fmt` has moved it since ([`found`]).
 //!
 //! Where the chain is comes from reading the file up to its `for_all(`, as text: the brackets
 //! open there, which of them a macro opened and which a function's body, with comments, strings,
 //! raw strings, characters and lifetimes skipped. Never a parse.
 
-use crate::{Chain, Pinned, Refused, character, inserted};
+use crate::{Chain, Pinned, Refused, character, inserted, via};
+
+mod found;
+mod layout;
+mod one_line;
+
+pub use found::{find, remove};
 
 /// The call a Rust chain starts with.
 pub const CALL: &str = "for_all";
@@ -40,11 +51,15 @@ pub fn insert(
             });
         }
     }
+    let broken = one_line::broken(source, at);
     let chain = Chain {
         call: CALL,
         after: &[THREADS],
     };
-    inserted(source, at, pin, id, &chain)
+    let source = broken.as_deref().unwrap_or(source);
+    inserted(source, at, &chain, |indent| {
+        layout::laid_out(pin, &via(id), indent)
+    })
 }
 
 /// Where in `source` the `for_all(` on line `at` (from 1) starts, if that line has one.
@@ -285,6 +300,40 @@ fn raw_string(rest: &str) -> Option<usize> {
         .find(&closing)
         .map_or(opened.len(), |at| at + closing.len());
     Some(prefix.len() + hashes + 1 + length)
+}
+
+/// The pieces of `text` from `at` on, in order, each with where it starts: a comment, a string, a
+/// raw or byte string, a character, a word (a name or a number), or one other character. A `'`
+/// that starts no character is a piece of its own, and the lifetime's name a word after it.
+pub(crate) fn pieces(text: &str, at: usize) -> impl Iterator<Item = (usize, &str)> {
+    let mut at = at;
+    std::iter::from_fn(move || {
+        let rest = text.get(at..).filter(|rest| !rest.is_empty())?;
+        let length = piece_length(rest);
+        let piece = (at, &rest[..length]);
+        at += length;
+        Some(piece)
+    })
+}
+
+/// How long the piece `rest` starts with is, as [`pieces`] reads it.
+fn piece_length(rest: &str) -> usize {
+    if let Some(skipped) = skipped(rest) {
+        return skipped;
+    }
+    let first = rest.chars().next().map_or(1, char::len_utf8);
+    if !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+        return first;
+    }
+    raw_string(rest).unwrap_or_else(|| {
+        rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len())
+    })
+}
+
+/// Whether `piece` is a comment.
+pub(crate) fn comment(piece: &str) -> bool {
+    piece.starts_with("//") || piece.starts_with("/*")
 }
 
 #[cfg(test)]
