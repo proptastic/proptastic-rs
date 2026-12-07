@@ -65,6 +65,14 @@ fn a_public_trait_s_steps_and_pins_are_public() {
         "{code}"
     );
     assert!(code.contains("pub enum BankingStep {}"), "{code}");
+    assert!(
+        code.contains(
+            "#[allow(clippy::pedantic, clippy::nursery, clippy::restriction, reason = \"a \
+             namespace for the pins, never a value: a strict crate's lints would refuse an empty \
+             enum\")]\npub enum BankingStep {}"
+        ),
+        "{code}"
+    );
     assert!(code.contains("pub mod banking_step {"), "{code}");
 }
 

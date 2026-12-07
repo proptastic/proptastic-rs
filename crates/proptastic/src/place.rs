@@ -9,7 +9,10 @@
 //! - The test binary's path. Cargo marks its target directory with `CACHEDIR.TAG`, and a test
 //!   binary is under it: `target/<profile>/deps/…`, `target/<triple>/<profile>/deps/…`, or, as
 //!   newer cargo lays out its build directory, `target/<profile>/build/<package>/<hash>/out/…`. In
-//!   a target directory older than the mark, it's the directory two above `deps`.
+//!   a target directory older than the mark, it's the directory two above `deps`. Newer cargo
+//!   marks `target/<triple>` too, so a marked directory in a marked one is a part of it unless
+//!   it's a target directory of its own, as cargo-llvm-cov's `target/llvm-cov-target` is: one
+//!   with `.rustc_info.json`, where cargo keeps what it knows of rustc.
 //! - For a binary elsewhere, as rustdoc builds a doctest, the nearest directory above the one it
 //!   runs in that holds a marked `target`.
 //! - Else `target` in the directory it runs in.
@@ -18,6 +21,9 @@ use std::path::{Path, PathBuf};
 
 /// The file cargo marks its target directory with.
 const MARK: &str = "CACHEDIR.TAG";
+
+/// The file cargo keeps at a target directory's root, and not in `<triple>` inside it.
+const RUSTC_INFO: &str = ".rustc_info.json";
 
 /// proptastic's directory: `said`, `PROPTASTIC_DIR`, else `proptastic` in the target directory
 /// found from this process.
@@ -53,10 +59,15 @@ pub(crate) fn target_dir(found: &Found) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("target"))
 }
 
-/// The target directory a binary is in: the nearest marked one above it, else the one two above
+/// The target directory a binary is in: the nearest marked one above it, or the marked one that
+/// holds that when it's a part of it, as `target/<triple>` is of `target`; else the one two above
 /// its `deps`.
 fn above_binary(binary: &Path) -> Option<PathBuf> {
-    let marked = binary.ancestors().find(|dir| dir.join(MARK).is_file());
+    let is_marked = |dir: &Path| dir.join(MARK).is_file();
+    let is_a_part =
+        |dir: &Path| !dir.join(RUSTC_INFO).is_file() && dir.parent().is_some_and(&is_marked);
+    let nearest = binary.ancestors().find(|dir| is_marked(dir));
+    let marked = nearest.and_then(|dir| dir.ancestors().find(|dir| !is_a_part(dir)));
     let unmarked = || {
         let deps = binary
             .ancestors()
@@ -143,6 +154,42 @@ mod tests {
         assert_eq!(
             target_dir(&found(None, Some(&binary), None)),
             root.join("target")
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_marked_directory_in_the_target_directory_is_a_part_of_it() {
+        let root = workspace(
+            "nested",
+            &[
+                "target/CACHEDIR.TAG",
+                "target/x86_64-unknown-linux-gnu/CACHEDIR.TAG",
+                "target/x86_64-unknown-linux-gnu/debug/build/cart/0123/out",
+                "target/proptastic/fuzz/CACHEDIR.TAG",
+                "target/proptastic/fuzz/debug/deps",
+            ],
+        );
+        std::fs::create_dir_all(root.join("target/llvm-cov-target/debug/deps")).unwrap();
+        for of_its_own in ["target", "target/llvm-cov-target"] {
+            std::fs::write(root.join(of_its_own).join(MARK), "").unwrap();
+            std::fs::write(root.join(of_its_own).join(RUSTC_INFO), "{}").unwrap();
+        }
+        let in_a_triple =
+            root.join("target/x86_64-unknown-linux-gnu/debug/build/cart/0123/out/cart");
+        assert_eq!(
+            target_dir(&found(None, Some(&in_a_triple), None)),
+            root.join("target")
+        );
+        let in_one_of_its_own = root.join("target/llvm-cov-target/debug/deps/cart-0123");
+        assert_eq!(
+            target_dir(&found(None, Some(&in_one_of_its_own), None)),
+            root.join("target/llvm-cov-target")
+        );
+        let in_an_unmarked_one = root.join("target/proptastic/fuzz/debug/deps/cart-0123");
+        assert_eq!(
+            target_dir(&found(None, Some(&in_an_unmarked_one), None)),
+            root.join("target/proptastic/fuzz")
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

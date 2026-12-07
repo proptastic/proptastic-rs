@@ -145,8 +145,9 @@ pub trait Domain<T> {
     /// [`#[proptastic::property]`](crate::property) reads from the check's closure.
     ///
     /// It draws as this domain does, from the same choices, so no seed, id, corpus entry or
-    /// shrink changes. Say it last: [`edges`](Domain::edges) and [`written_as`](Domain::written_as)
-    /// keep the label, and the last label said wins, but a domain made from this one by
+    /// shrink changes. Say it last: [`edges`](Domain::edges), [`excluding`](Domain::excluding) and
+    /// [`written_as`](Domain::written_as) keep the label, and the last label said wins, but a
+    /// domain made from this one by
     /// [`map`](Domain::map), [`filter`](Domain::filter) or [`flat_map`](Domain::flat_map) draws
     /// something else and has no name. A step's arguments name nothing, as steps name their own.
     ///

@@ -1,0 +1,195 @@
+//! "Dates and times": the leap day found, what `dates()` draws, and a desk's business calendar
+//! checked on business days drawn by construction.
+
+mod support;
+
+use std::collections::HashSet;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use docs::business_calendar::BusinessCalendar;
+use docs::certificates::valid_to;
+use jiff::ToSpan;
+use jiff::civil::{Date, DateTime, Time, Weekday, date};
+use jiff::tz::Offset;
+use proptastic::domains::Dates;
+use proptastic::{date_times, dates, for_all, integers, offsets, times};
+use support::Failing;
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: a-year-on
+#[test]
+fn a_certificate_is_valid_for_a_year() {
+    for_all(dates::<Date>()).tries(1_000).check(|issued| {
+        let expires = valid_to(issued);
+        assert_eq!(issued + 1.year(), expires);
+    });
+}
+// end snippet
+
+/// The fix the page gives: jiff's own year on, which gives 28 February.
+#[test]
+fn a_year_on_by_the_calendar_is_valid() {
+    for_all(dates::<Date>()).tries(1_000).check(|issued| {
+        let expires = issued + 1.year();
+        assert_eq!(expires.year(), issued.year() + 1);
+    });
+}
+
+/// A year on from the leap day, by the calendar, is 28 February, as the page says.
+#[test]
+fn a_year_on_from_the_leap_day_is_the_28th() {
+    assert_eq!(date(2000, 2, 29) + 1.year(), date(2001, 2, 28));
+}
+
+/// The page's other words: a bounded date, jiff's other civil types, and a time on a grid.
+#[test]
+fn the_other_words_draw_as_the_page_says() {
+    for_all(dates::<Date>().at_least(date(2026, 1, 1)))
+        .check(|day| assert!(day >= date(2026, 1, 1)));
+    for_all(times::<Time>().every(Duration::from_secs(15 * 60)))
+        .check(|time| assert_eq!((time.minute() % 15, time.second()), (0, 0)));
+    for_all(date_times::<DateTime>()).check(|_| ());
+    for_all(offsets::<Offset>()).check(|_| ());
+}
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: plus-months
+#[test]
+fn a_month_on_and_back_is_the_same_day() {
+    for_all(dates::<Date>()).check(|day| {
+        let back = day + 1.month() - 1.month();
+        assert_eq!(day, back);
+    });
+}
+// end snippet
+
+// snippet: holidays
+/// The desk's holidays in 2025: a fixed past year, which can't go stale.
+const HOLIDAYS_2025: [Date; 11] = [
+    date(2025, 1, 1),
+    date(2025, 1, 20),
+    date(2025, 2, 17),
+    date(2025, 5, 26),
+    date(2025, 6, 19),
+    date(2025, 7, 4),
+    date(2025, 9, 1),
+    date(2025, 10, 13),
+    date(2025, 11, 11),
+    date(2025, 11, 27),
+    date(2025, 12, 25),
+];
+
+static DESK: LazyLock<BusinessCalendar> = LazyLock::new(|| BusinessCalendar {
+    weekend: HashSet::from([Weekday::Saturday, Weekday::Sunday]),
+    holidays: HashSet::from(HOLIDAYS_2025),
+});
+// end snippet
+
+// snippet: days-in-2025
+fn days_in_2025() -> Dates<Date> {
+    let first = date(2025, 1, 1);
+    let last = date(2025, 12, 31);
+    dates::<Date>().at_least(first).at_most(last)
+}
+
+fn business_days() -> Dates<Date> {
+    days_in_2025()
+        .excluding([Weekday::Saturday, Weekday::Sunday])
+        .excluding(HOLIDAYS_2025)
+}
+// end snippet
+
+// snippet: adjusting
+#[test]
+fn an_adjusted_day_is_a_business_day_in_its_month() {
+    for_all(days_in_2025()).check(|day| {
+        let adjusted = DESK.modified_following(day);
+
+        assert!(DESK.is_business_day(adjusted));
+        assert_eq!(day.month(), adjusted.month());
+        assert_eq!(adjusted, DESK.modified_following(adjusted));
+    });
+}
+// end snippet
+
+// snippet: counting
+#[test]
+fn counting_and_stepping_agree() {
+    let steps = integers::<i32>().at_least(-20).at_most(20);
+    for_all((business_days(), steps)).check(|(day, steps)| {
+        let later = DESK.plus_business_days(day, steps);
+
+        assert_eq!(steps, DESK.business_days_between(day, later));
+        assert_eq!(-steps, DESK.business_days_between(later, day));
+    });
+}
+
+#[test]
+fn stepping_further_never_lands_sooner() {
+    let steps = integers::<i32>().at_least(0).at_most(20);
+    for_all((business_days(), steps.clone(), steps)).check(|(day, some, more)| {
+        let sooner = DESK.plus_business_days(day, some);
+        let later = DESK.plus_business_days(day, some + more);
+
+        assert!(later >= sooner);
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: there-and-back
+#[test]
+fn stepping_there_and_back_returns() {
+    let weekends = days_in_2025().on([Weekday::Saturday, Weekday::Sunday]);
+    let steps = integers::<i32>().at_least(1).at_most(5);
+    for_all((weekends, steps)).check(|(day, steps)| {
+        let there = DESK.plus_business_days(day, steps);
+        assert_eq!(day, DESK.plus_business_days(there, -steps));
+    });
+}
+// end snippet
+
+// snippet: settlement
+fn settle(trade: Date) -> Date {
+    DESK.plus_business_days(trade, 1)
+}
+
+#[test]
+fn a_trade_settles_on_the_next_business_day() {
+    for_all(business_days().at_least(date(2025, 5, 28))).check(|trade| {
+        let settles = settle(trade);
+
+        assert!(DESK.is_business_day(settles));
+        assert_eq!(1, DESK.business_days_between(trade, settles));
+    });
+}
+// end snippet
+
+/// What the page's failures print.
+#[test]
+fn the_failures_are_the_pages() {
+    support::failures(
+        "dates",
+        &[
+            Failing {
+                name: "a-year-on",
+                test: "a_certificate_is_valid_for_a_year",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "plus-months",
+                test: "a_month_on_and_back_is_the_same_day",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "there-and-back",
+                test: "stepping_there_and_back_returns",
+                seed: "0x5eed",
+                under: &[],
+            },
+        ],
+    );
+}

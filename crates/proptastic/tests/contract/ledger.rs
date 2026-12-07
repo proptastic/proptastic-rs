@@ -5,13 +5,7 @@
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
-    ("instants", "the value types, PD7 (E24)"),
-    (
-        "paths",
-        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
-    ),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
@@ -23,15 +17,10 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "R10: the attribute `#[handle(\"account\")]` stands in its place",
     ),
     (
-        "PathProfile",
-        "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
-    ),
-    (
         "Points",
         "R13: `proptastic::sync`'s types call the crate's own points, as no rewriter outside it does",
     ),
     ("Probes", "coverage probes, RL19 (R14)"),
-    ("Serial", "the `serials` feature, PD7 (E24)"),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
@@ -100,6 +89,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
     (
+        "paths_under",
+        None,
+        "`proptastic::paths::paths_under(PathProfile::Windows)`, Java's `paths(profile)`: Rust has no overloads, so it takes a name of its own, as R28's forms do",
+    ),
+    (
         "property",
         Some("E8"),
         "the attribute on a test function that names its draws by its check closure's pattern",
@@ -138,6 +132,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "what `domains()` and `domains_under(…)` return, in `proptastic::internet`",
     ),
     (
+        "InSerials",
+        Some("R8"),
+        "what `.in_serials(…)` returns, in `proptastic::serials`",
+    ),
+    (
         "IpAddresses",
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
@@ -167,6 +166,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Parts",
         Some("E25"),
         "what `Arbitrary::holds` names the held types in",
+    ),
+    (
+        "Paths",
+        Some("R8"),
+        "what `paths()` and `paths_under(…)` return, in `proptastic::paths`",
     ),
     (
         "Returns",
@@ -218,6 +222,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "internet",
         Some("E24"),
         "`proptastic::internet`, the `internet` module (decision 94)",
+    ),
+    (
+        "serials",
+        Some("E24"),
+        "`proptastic::serials`, the `serials` module, behind the feature of that name (decision 85)",
     ),
 ];
 
@@ -341,6 +350,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E31",
         "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
+    ),
+    (
+        "E32",
+        "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (

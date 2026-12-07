@@ -48,6 +48,9 @@ impl Run {
             armed.searched(&progress);
             return Ok(0);
         };
+        // A search that finds inside its first second has said no `PROGRESS`, and `FOUND` carries
+        // no branches, so it says how far it got before it shrinks: fuzz's summary counts them.
+        armed.progress(&progress);
         let found = Found {
             choices,
             seed: armed.seed,

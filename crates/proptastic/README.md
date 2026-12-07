@@ -52,13 +52,14 @@ This is the Rust edition of proptastic, held to the same contract as the
 same `proptastic` command to run, search and explain your properties.
 
 Another crate's types are drawn behind a feature named after that crate, so you build only what
-you use:
+you use, and the `paths` module behind a feature of its own:
 
-| Feature        | Draws                                                             |
-| -------------- | ----------------------------------------------------------------- |
-| `num-bigint`   | `big_integers()` and `any::<BigInt>()`: integers of any size      |
-| `rust_decimal` | `decimals()` and `any::<Decimal>()`: exact decimals, `.places(n)` |
-| `uuid`         | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7           |
+| Feature        | Draws                                                                          |
+| -------------- | ------------------------------------------------------------------------------ |
+| `num-bigint`   | `big_integers()` and `any::<BigInt>()`: integers of any size                   |
+| `rust_decimal` | `decimals()` and `any::<Decimal>()`: exact decimals, `.places(n)`              |
+| `uuid`         | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7                        |
+| `paths`        | `paths::paths()`: path text with `..`, `.Git`, `CON.txt` and more; provisional |
 
 ```sh
 cargo add proptastic --dev --features uuid,rust_decimal

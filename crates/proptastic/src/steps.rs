@@ -27,7 +27,11 @@
 //! draws no arguments, and one whose handle isn't live is skipped, so shrinking that deletes the
 //! step that kept a handle makes the steps that drew it draw another, or skips them. Drawing takes
 //! each step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
-//! try. Steps that draw neither are drawn ahead as before, so a seed draws them as it did.
+//! try. Each time on a new state from `start`, so what a step changes must live in that state: a
+//! service, a server or a store `start` makes anew. One `start` shares, made once outside it, sees
+//! each such step twice, and the try's steps after the drawing's, so it can fail where the steps
+//! alone wouldn't. Steps that draw neither are drawn ahead as before, so a seed draws them as it
+//! did.
 //!
 //! A step that awaits is [`Steps::step_async`], or an `async fn` of a step builder's trait (R37):
 //! each awaited before the next, on the runtime that awaits `for_all(steps).check_async()`, and
@@ -421,7 +425,9 @@ impl<S: 'static, W> Steps<S, W> {
     /// (keys(), values()), async |store: &mut Store, (key, value)| …)`, each awaited before the
     /// next is taken, on the runtime that awaits the property. Neither the state, the arguments
     /// nor the step's future need be `Send`. The steps are then [`Awaits`]: run by
-    /// `for_all(steps).check_async().await`, and pinned as any step is (R37).
+    /// `for_all(steps).check_async().await`, and pinned as any step is (R37). Where the steps draw
+    /// as the run goes, each is taken twice a try, each time on a new state from `start`, so the
+    /// service a step drives belongs in that state, made anew by `start`, not shared outside it.
     ///
     /// ```
     /// use proptastic::{for_all, steps};

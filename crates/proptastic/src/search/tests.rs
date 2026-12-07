@@ -325,6 +325,12 @@ fn a_failure_a_search_finds_is_shrunk_and_saved_and_its_header_counts_a_search()
     let said = fake::said();
     let found: Vec<&str> = said.last().unwrap().split('\t').collect();
     assert_eq!(found[0], "FOUND");
+    // How far it got, said just before, as a find inside the first second says no other PROGRESS.
+    let reached: Vec<&str> = said[said.len() - 2].split('\t').collect();
+    assert_eq!((reached[0], reached[1]), ("PROGRESS", found[2]));
+    let started: Vec<&str> = said[0].split('\t').collect();
+    assert_eq!((started[0], reached[6]), ("STARTED", started[2]));
+    assert_eq!(said.len(), 3, "{said:?}");
     let saved = counterexamples::read(&dir.join("out"), &id())
         .unwrap()
         .unwrap();

@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 2001-01-29
+ right: 2001-01-28
+
+a_month_on_and_back_is_the_same_day failed after 70 tries (seed 0x5eed)
+  shrunk counterexample: 2001-01-29
+                 pin it: .example(Date::constant(2001, 1, 29))
+              failed at: docs/tests/dates.rs:62:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_month_on_and_back_is_the_same_day
+                  saved: target/proptastic/events/docs__dates_a_month_on_and_back_is_the_same_day-a95a7703.json
