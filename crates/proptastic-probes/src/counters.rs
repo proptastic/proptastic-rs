@@ -8,6 +8,8 @@
 
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
+use crate::features::Features;
+use crate::owned;
 use crate::regions::Regions;
 
 /// The regions of counters the compiler handed over: one byte for each edge.
@@ -30,14 +32,45 @@ pub fn counters() -> usize {
 
 /// The branches loaded, the denominator of the branches a search has reached: the counters, less
 /// the PC table's entries the linker dropped, whose code isn't in the binary and whose counters
-/// no input can reach.
+/// no input can reach, and less those of proptastic's own code (decision 165): its generic engine
+/// and std's code compiled for its types, which the crate under test holds but the person can't
+/// act on.
 ///
-/// They include std's code inlined into the workspace's crates: its generic and inline functions
-/// are compiled into the crates that call them, so they're instrumented with them, and the
-/// denominator is larger than the workspace's own code alone.
+/// They include std's code inlined into the workspace's crates for their own types: its generic
+/// and inline functions are compiled into the crates that call them, so they're instrumented with
+/// them, and the denominator is larger than the workspace's own code alone. Where the binary's
+/// symbols can't be read ([`attributable`](crate::attributable)), proptastic's own count too.
 pub fn loaded() -> usize {
-    let dropped = pc_table().iter().filter(|pc| pc.dropped()).count();
-    counters().saturating_sub(dropped)
+    loaded_of(owned::owned(), &pc_table(), counters())
+}
+
+/// The branches loaded of `counters` with the PC table `pcs`: those `owned` says count, else the
+/// counters less the entries the linker dropped.
+fn loaded_of(owned: Option<&[bool]>, pcs: &[Pc], counters: usize) -> usize {
+    match owned {
+        Some(owned) => owned.iter().filter(|counts| **counts).count(),
+        None => {
+            let dropped = pcs.iter().filter(|pc| pc.dropped()).count();
+            counters.saturating_sub(dropped)
+        }
+    }
+}
+
+/// The branches `features` has reached that count, the numerator over [`loaded`]: every edge
+/// reached, less those of proptastic's own code, where the binary's symbols can be read.
+pub fn edges(features: &Features) -> usize {
+    edges_of(owned::owned(), features)
+}
+
+/// The edges `features` has reached that `owned` says count; every one without it.
+fn edges_of(owned: Option<&[bool]>, features: &Features) -> usize {
+    match owned {
+        Some(owned) => features
+            .reached()
+            .filter(|&probe| owned.get(probe).copied().unwrap_or(true))
+            .count(),
+        None => features.edges(),
+    }
 }
 
 /// Every counter's count since the last [`reset`], the regions one after another: entry `i` is

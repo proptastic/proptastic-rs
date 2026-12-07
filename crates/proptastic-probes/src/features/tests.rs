@@ -75,3 +75,12 @@ fn a_count_that_wrapped_to_zero_reaches_nothing() {
     assert_eq!(features.count(), 0);
     assert_eq!(features.edges(), 0);
 }
+
+#[test]
+fn the_probes_reached_are_the_counters_seen_in_a_bucket() {
+    let mut features = Features::new();
+    features.add(&[0, 3, 0, 1]);
+    features.add(&[0, 0, 0, 200]);
+
+    assert_eq!(features.reached().collect::<Vec<_>>(), [1, 3]);
+}
