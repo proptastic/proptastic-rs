@@ -44,9 +44,15 @@ regex-syntax = { version = "0.8.12", default-features = false, features = ["std"
 # std has no UUID, and the orphan rule keeps its `Arbitrary` and `SourceForm` here. No default
 # features: drawing and writing one needs neither its generators nor `std`.
 uuid = { version = "1.11", optional = true, default-features = false }
+# `decimals()` draws the `rust_decimal` crate's `Decimal` (E24, decision 82, the scalars' `decimal`
+# row), behind the feature of that name: std has no exact decimal, and the orphan rule keeps its
+# `Arbitrary` and `SourceForm` here. No default features: drawing and writing one needs neither
+# serde nor `std`.
+rust_decimal = { version = "1.36", optional = true, default-features = false }
 
 # Each feature is named after the crate whose types it draws (E24), and adds nothing else.
 [features]
+rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
 
 # The end-to-end search builds a crate with sanitizer coverage and is that build's
@@ -66,7 +72,8 @@ serde_json = "1"
 sha2 = "0.10"
 
 # docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
-# systems or features have says which; with every feature, so each feature's items are there. `just docs-rs` builds the docs the same way, and CI holds it.
+# systems or features have says which; with every feature, so each feature's items are there.
+# `just docs-rs` builds the docs the same way, and CI holds it.
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
