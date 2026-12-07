@@ -7,8 +7,8 @@ use proptastic::{Domain, booleans, for_all, integers, lists, strings};
 /// This file, as the failures name it.
 pub const FILE: &str = file!();
 
-/// What the cases over cents check.
-fn too_dear(cents: u32) {
+/// What the cases over cents check, and the async one in `asynchronous`.
+pub fn too_dear(cents: u32) {
     assert!(cents < 100, "{cents} cents is too dear");
 }
 

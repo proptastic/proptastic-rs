@@ -3,9 +3,10 @@
 
 use std::fmt::Debug;
 
-use super::Chain;
+use super::{Chain, checked};
 use crate::Writes;
 use crate::attempt::CheckResult;
+use crate::checker::Asynchronous;
 use crate::report::ByDomain;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
@@ -25,6 +26,19 @@ impl<T: Debug, D: Writes<T>> Chain<T, D> {
         if let Err(failure) = self.run_written(settings, check) {
             panic!("{failure}");
         }
+    }
+
+    /// Runs the property as [`check_async`](super::Property::check_async) does, a failure
+    /// showing and pinning its input as the domain writes it.
+    #[track_caller]
+    pub fn check_async<R: CheckResult>(
+        &mut self,
+        check: impl AsyncFnMut(T) -> R,
+    ) -> impl Future<Output = ()> {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        let begun = self.begun(settings);
+        let check = Asynchronous::new(check);
+        checked(self.running::<ByDomain>(begun, Armed::taken, check, None))
     }
 
     /// The property run under `settings`, writing its input as its domain does: what it failed

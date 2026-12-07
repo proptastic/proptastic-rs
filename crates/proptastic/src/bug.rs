@@ -256,4 +256,16 @@ mod tests {
         assert!(returned.same(&Bug::of(&Failure::said("TooBig(40)"))));
         assert!(!returned.same(&Bug::of(&Failure::said("TooSmall"))));
     }
+
+    #[test]
+    fn a_stuck_try_is_its_own_bug() {
+        let stuck = Bug::of(&Failure::stuck(std::time::Duration::from_secs(10)));
+        assert!(
+            stuck.same(&Bug::of(&Failure::stuck(std::time::Duration::from_secs(
+                20
+            ))))
+        );
+        assert!(!stuck.same(&Bug::of(&Failure::said("TooBig(3)"))));
+        assert!(!stuck.same(&Bug::of(&panicked("left: 3", "a.rs:1"))));
+    }
 }
