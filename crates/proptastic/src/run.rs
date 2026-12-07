@@ -171,6 +171,8 @@ pub(crate) struct Run {
     /// The command that runs its test alone, without the seed, for the rerun line; none where
     /// it can't be told, or the chain fixes the seed ([`crate::rerun`]).
     rerun: Option<String>,
+    /// The settings that shaped the run, which the rerun line keeps (decision 142).
+    shaping: rerun::Shaping,
     /// Whether what it prints is painted ([`crate::colour`]).
     colours: bool,
     /// Whether a failure is for an agent to read: `PROPTASTIC_AGENT` ([`crate::agent`]).
@@ -215,6 +217,7 @@ impl Run {
             names: Vec::new(),
             following: None,
             rerun: None,
+            shaping: settings.shaping.clone(),
             colours: settings.colours,
             agent: settings.agent,
             log: settings.log.clone(),
@@ -322,7 +325,7 @@ impl Run {
     /// The rerun line for `seed`, where the test's command is known.
     pub(crate) fn rerun_line(&self, seed: u64) -> Option<String> {
         let command = self.rerun.as_deref()?;
-        Some(rerun::line(command, &hex(seed)))
+        Some(rerun::line(command, &hex(seed), &self.shaping))
     }
 
     /// The `rerun` fact for `seed`, where the test's command is known.

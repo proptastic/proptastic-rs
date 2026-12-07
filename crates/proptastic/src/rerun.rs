@@ -10,6 +10,12 @@
 //! With `PROPTASTIC_COMMANDS=proptastic`, which the CLI sets on every run it starts, the line is the
 //! CLI's on any host, `proptastic run --only='<id>' --seed=0x…`; and with a build plugin's command
 //! and option prefix, `./gradlew proptasticRun -Pproptastic.`, the plugin's (decision 102).
+//!
+//! The line keeps the settings that shaped the run (decision 142): a seed draws the same tries
+//! only under the same tries asked, so a failure at try 6,865 of `PROPTASTIC_TRIES=20000` comes
+//! back only with them. On cargo's line each is a variable after the seed's; the CLI and the
+//! plugins take the tries and the profile as options after the seed, and the rest as variables
+//! before the command.
 
 use crate::identity::Identity;
 
@@ -46,18 +52,80 @@ pub(crate) fn command(
     ))
 }
 
-/// The rerun line: `command` with `seed`, as an option of the CLI's or a plugin's, else before
-/// cargo's command in the seed's variable.
-pub(crate) fn line(command: &str, seed: &str) -> String {
-    if command.starts_with("proptastic ") {
-        return format!("{command} --seed={seed}");
+/// The settings a seed reproduces a failure only under, in the order a rerun line writes them,
+/// each with the option the CLI and the plugins take it as: the tries and the profile, then
+/// `require`'s two, which they take only as variables (decision 142). The budget, shrinking,
+/// redraws and the corpus's directory are left out, as the seed reproduces the failure without
+/// them.
+const SHAPING: [(&str, Option<&str>); 4] = [
+    ("PROPTASTIC_TRIES", Some("tries")),
+    ("PROPTASTIC_PROFILE", Some("profile")),
+    ("PROPTASTIC_CERTAINTY", None),
+    ("PROPTASTIC_INCOMPLETE", None),
+];
+
+/// The settings that shaped a run, as its environment set them: each of [`SHAPING`] that isn't
+/// blank, with its value as the shell reads it, the profile in lower case.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Shaping(Vec<(&'static str, Option<&'static str>, String)>);
+
+impl Shaping {
+    /// The shaping settings `lookup`, a variable's name to its value, gives.
+    pub(crate) fn read(lookup: &dyn Fn(&str) -> Option<String>) -> Self {
+        let said = SHAPING.into_iter().filter_map(|(variable, option)| {
+            let value = lookup(variable).filter(|value| !value.trim().is_empty())?;
+            let value = if variable == "PROPTASTIC_PROFILE" {
+                value.trim().to_lowercase()
+            } else {
+                value
+            };
+            Some((variable, option, shell(&value)))
+        });
+        Self(said.collect())
     }
-    let plugin = PLUGIN_PREFIXES
+}
+
+/// The rerun line: `command` with `seed`, as an option of the CLI's or a plugin's, else before
+/// cargo's command in the seed's variable; and the settings that `shaping` says shaped the run,
+/// an option where the command takes one, else a variable.
+pub(crate) fn line(command: &str, seed: &str, shaping: &Shaping) -> String {
+    let prefix = option_prefix(command);
+    let mut variables = String::new();
+    let mut options = String::new();
+    for (variable, option, value) in &shaping.0 {
+        match (prefix, option) {
+            (Some(prefix), Some(option)) => options.push_str(&format!(" {prefix}{option}={value}")),
+            _ => variables.push_str(&format!("{variable}={value} ")),
+        }
+    }
+    match prefix {
+        Some(prefix) => format!("{variables}{command} {prefix}seed={seed}{options}"),
+        None => format!("PROPTASTIC_SEED={seed} {variables}{command}"),
+    }
+}
+
+/// How `command` takes an option: `--` for the CLI's, `-Pproptastic.` or `-Dproptastic.` for a
+/// plugin's; none for cargo's, which takes settings as variables.
+fn option_prefix(command: &str) -> Option<&'static str> {
+    if command.starts_with("proptastic ") {
+        return Some("--");
+    }
+    PLUGIN_PREFIXES
         .into_iter()
-        .find(|prefix| command.contains(&format!(" {prefix}only=")));
-    match plugin {
-        Some(prefix) => format!("{command} {prefix}seed={seed}"),
-        None => format!("PROPTASTIC_SEED={seed} {command}"),
+        .find(|prefix| command.contains(&format!(" {prefix}only=")))
+}
+
+/// `value`, never blank, trimmed, as the shell reads it: as typed when it's only letters, digits
+/// and `._+-`, else in single quotes, each quote in it closed, escaped and opened again.
+fn shell(value: &str) -> String {
+    let trimmed = value.trim();
+    let plain = trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b));
+    if plain {
+        trimmed.to_string()
+    } else {
+        format!("'{}'", trimmed.replace('\'', "'\\''"))
     }
 }
 

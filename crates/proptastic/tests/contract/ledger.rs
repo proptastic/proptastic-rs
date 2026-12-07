@@ -281,6 +281,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/rerun/tests.rs#cargo_runs_the_one_test_in_its_own_test_binary",
     ),
     (
+        "E3",
+        "src/rerun/tests.rs#cargo_s_line_keeps_the_settings_that_shaped_the_run",
+    ),
+    (
         "E4",
         "tests/files.rs#the_files_go_to_the_target_directory_the_binary_is_in",
     ),
