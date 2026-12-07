@@ -157,8 +157,10 @@ jobs:
   # 6,932 mutants needed about 3 hours of a runner, and proptastic-cli's 2,281 well over one; each
   # was cut at 60 minutes on every run. Each mutant is dealt to one share by its id, so the shares
   # come out about the same size; each still builds the crate and runs every test once for
-  # coverage, about 10 minutes, before its mutants. Shares are sized so one takes about half an
-  # hour: add one when a share nears 45 minutes, never raise the limit.
+  # coverage, about 10 minutes, before its mutants. Measured on 7 Dec 2026, proptastic's 8 shares
+  # took 21 to 36 minutes each, and proptastic-cli's 5 took 42 to 56, as its tests then made
+  # mutastic run its mutants one at a time; it has 6. Add a share when one nears 45 minutes;
+  # never raise the limit.
   share:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     name: share (${{ matrix.crate }} ${{ matrix.share }}/${{ matrix.shares }})
@@ -173,10 +175,8 @@ jobs:
           - crate: proptastic
             shares: 8
           - crate: proptastic-cli
-            shares: 5
+            shares: 6
         exclude:
-          - crate: proptastic-cli
-            share: 6
           - crate: proptastic-cli
             share: 7
           - crate: proptastic-cli
@@ -215,7 +215,7 @@ jobs:
         with:
           # Named without the attempt, and replaced by a share run again, so a run's failed shares
           # can be run again alone and joined with the rest.
-          name: share-${{ matrix.crate }}-${{ matrix.share }}-of-${{ matrix.shares }}
+          name: share-${{ matrix.share }}-of-${{ matrix.shares }}-${{ matrix.crate }}
           path: target/mutastic/shares/${{ matrix.share }}-of-${{ matrix.shares }}/
           overwrite: true
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -254,7 +254,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: share-${{ matrix.crate }}-*-of-*
+          # The crate's name last, so proptastic's pattern doesn't take proptastic-cli's shares.
+          pattern: share-*-of-*-${{ matrix.crate }}
           path: shares
       # No new miss: it refuses shares that aren't every share of one finished run. --fail-on-new
       # sets the threshold aside, so the run's events, with its score, go to a file for the floor.
