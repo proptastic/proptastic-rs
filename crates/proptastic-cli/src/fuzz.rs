@@ -93,6 +93,9 @@ pub struct Searched {
     /// Branches reached, and loaded, in the covered packages; a worker's only.
     pub reached: Option<u64>,
     pub loaded: Option<u64>,
+    /// Whether the branches are every probe of the test binaries, proptastic's own among them, as
+    /// a binary's symbols couldn't be read to tell them apart (decision 165).
+    pub whole_binaries: bool,
     /// The property a counterexample was found for, by the manifest's id, and the counterexample's
     /// id, when it was.
     pub found: Option<(String, Option<String>)>,
@@ -228,6 +231,20 @@ pub fn crates(cover: &str) -> String {
         .filter(|package| !package.is_empty())
         .collect();
     each.join(", ")
+}
+
+/// Where the branches counted are, as a person reads it: `cover`'s crates or packages; or, where
+/// they're every probe of the test binaries (decision 165), `codec's test binary`, so the count
+/// never claims more than it measures.
+pub fn counted_in(cover: &str, whole_binaries: bool) -> String {
+    let crates = crates(cover);
+    if !whole_binaries {
+        crates
+    } else if crates.contains(", ") {
+        format!("the test binaries of {crates}")
+    } else {
+        format!("{crates}'s test binary")
+    }
 }
 
 /// `500ms`, `90s`, `30m`, `2h`, as the line has already checked it.
@@ -531,7 +548,7 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
             "{} of {} branches in {}",
             thousands(reached),
             thousands(loaded),
-            crates(&plan.cover)
+            counted_in(&plan.cover, searched.whole_binaries)
         ));
     }
     parts.push(match &searched.found {

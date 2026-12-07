@@ -328,6 +328,20 @@ fn taking_a_lock_again_on_its_own_thread_is_a_deadlock() {
     );
 }
 
+#[test]
+fn a_failure_on_threads_never_says_a_wake_may_have_been_deferred() {
+    crate::threads::tasks::alone::saw_unwoken();
+    let twice = shared_steps(|| lock("again")).step("twice", (), |again: &Mutex<()>, ()| {
+        let _first = again.lock().unwrap();
+        let _second = again.lock().unwrap();
+    });
+    let failure = played(twice, 1, pinned(vec![thread([step("twice", ())])])).unwrap_err();
+    assert!(
+        !failure.contains(crate::threads::tasks::alone::HEDGE),
+        "{failure}"
+    );
+}
+
 /// Withdrawals that fail on 50 or more.
 fn picky() -> SharedSteps<Account> {
     shared_steps(|| Account::new(100)).step("withdraw", amounts(), |account: &Account, amount| {

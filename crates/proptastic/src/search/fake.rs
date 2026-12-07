@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
-use proptastic_probes::Compare;
+use proptastic_probes::{Compare, Features};
 
 use super::armed::{Answers, Armed, Arming};
 use super::probes::Probes;
@@ -15,6 +15,10 @@ use crate::settings::Settings;
 
 /// How many counters the hand-made coverage has.
 pub(crate) const COUNTERS: usize = 64;
+
+/// How many of the last counters are proptastic's own, as its generic engine's are in an
+/// instrumented build: no count of branches has them.
+pub(crate) const OWN: usize = 4;
 
 thread_local! {
     static COUNTS: RefCell<Vec<u8>> = RefCell::new(vec![0; COUNTERS]);
@@ -70,7 +74,15 @@ impl Probes for Fake {
     }
 
     fn loaded(&self) -> usize {
-        self.counters - 4
+        self.counters - OWN
+    }
+
+    /// The edges reached but the last [`OWN`], which are proptastic's.
+    fn edges(&self, features: &Features) -> usize {
+        features
+            .reached()
+            .filter(|&probe| probe < self.counters - OWN)
+            .count()
     }
 
     fn reset(&self) {

@@ -13,7 +13,9 @@
 //! schedule: a pinned example plays every schedule too, and the same picks replay the same one.
 //!
 //! Under `.check()` the tasks are played alone, with no runtime: every wake is the tasks' own, so a
-//! point where none is ready and some haven't finished is a deadlock, named task by task (R40).
+//! point where none is ready and some haven't finished is a deadlock, named task by task (R40),
+//! once a second look, one more poll of each, finds none goes on. Inside a runtime, tokio defers
+//! some wakes past anything `.check()` sees, and [`alone`] says what it noticed of that.
 //! Under `.check_async().await` they're played within the runtime that awaits the property, so a
 //! task may wait on its timers, IO or actors: none ready means wait for the runtime, and a play
 //! still waiting after 10 seconds is dropped and fails as stuck (R39). A schedule replayed is
@@ -22,10 +24,13 @@
 //!
 //! Only the tasks proptastic plays are scheduled: a task the code under test starts with
 //! `tokio::spawn` runs on tokio's scheduler, in tokio's order, and a race between two operations
-//! that never wait has no point between them. `cfg(proptastic)` shims of `tokio::sync` and
-//! `spawn` (R41) are to come.
+//! that never wait has no point between them. Code that takes `proptastic::tokio`'s shims of
+//! `tokio::sync` and `spawn` under `cfg(proptastic)` (R41) has both: [`hooks`] is how a shim tells
+//! the executor of a point before what it does, and hands it a task to play beside the steps'.
 
-mod executor;
+pub(crate) mod alone;
+pub(crate) mod executor;
+pub(crate) mod hooks;
 mod play;
 
 use std::collections::HashSet;
@@ -45,6 +50,7 @@ use crate::checker::deadline::unless_stuck;
 use crate::report::WIDTH_BY_DEFAULT;
 use crate::steps::Step;
 use executor::Choosing;
+use hooks::Accompanied;
 
 /// How tasks are played, and a step taken one at a time: alone, every wake the tasks' own, under
 /// `.check()`; or within the runtime that awaits `.check_async()`, waiting for it, until stuck
@@ -61,24 +67,44 @@ pub(crate) enum Mode {
 pub(crate) async fn driven<F: Future>(future: F, mode: Mode) -> Option<F::Output> {
     match mode {
         Mode::Alone => on_its_own(future),
-        Mode::Within(wait) => unless_stuck(wait, future).await,
+        Mode::Within(wait) => unless_stuck(wait, Accompanied::new(future)).await,
     }
 }
 
 /// `future`, polled here and now under a waker that notes it was woken, again each time it was:
-/// none once a poll leaves it waiting with no wake.
+/// none once a poll, and a second look, leave it waiting with no wake, or once it has woken itself
+/// and waited [`alone::MOST_SPINS`] times in a row. A second look that goes on, and a spin, are
+/// what a runtime does to a wake, and [`alone`] hears of them.
 pub(crate) fn on_its_own<F: Future>(future: F) -> Option<F::Output> {
-    let mut future = pin!(future);
+    let mut future = pin!(Accompanied::new(future));
     let woken = Arc::new(Woken(AtomicBool::new(false)));
     let waker = Waker::from(Arc::clone(&woken));
     let mut cx = Context::from_waker(&waker);
+    let mut spins = 0;
+    let mut second_look = false;
     loop {
         woken.0.store(false, Ordering::SeqCst);
-        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+        let polled = future.as_mut().poll(&mut cx);
+        let went_on = polled.is_ready() || woken.0.load(Ordering::SeqCst);
+        if second_look && went_on {
+            alone::saw_late();
+        }
+        if let Poll::Ready(output) = polled {
             return Some(output);
         }
-        if !woken.0.load(Ordering::SeqCst) {
+        if went_on {
+            second_look = false;
+            spins += 1;
+            if spins >= alone::MOST_SPINS {
+                alone::saw_late();
+                return None;
+            }
+        } else if second_look {
+            alone::saw_unwoken();
             return None;
+        } else {
+            second_look = true;
+            spins = 0;
         }
     }
 }

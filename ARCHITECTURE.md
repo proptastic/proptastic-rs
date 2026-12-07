@@ -309,6 +309,17 @@ rev here.
   (decision 129, R32), an atomic's operation by its place. A guard let go as a panic unwinds
   poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's test kit is
   `tests/races.rs`: each race found the same way twice and held against its capture.
+- `tokio`, behind the feature of that name: `tokio::sync`'s `Mutex`, `RwLock`, `Notify`,
+  `Semaphore`, `mpsc`, `oneshot` and `watch`, and `spawn`, which the code under test takes by
+  `cfg(proptastic)` (R41). Each is tokio's inside, and derefs to it; an operation that awaits
+  first awaits a `Point`, which inside a task the executor polls waits once, woken at once, naming
+  itself to the executor through `threads::tasks::hooks`, a thread-local set for each poll, so
+  another task may go on there. `spawn` there hands the future to the executor, which plays it
+  beside the steps' tasks, a column of its own, until they're done; anywhere else it's
+  `tokio::spawn`. A step taken one at a time, first or by the linearizer, is polled by
+  `hooks::Accompanied`, which plays the tasks it spawns beside it and hears no points.
+  `threads::tasks::alone` is what a play under `.check()` noticed of a runtime around it: a wake
+  deferred, seen at a second look, or a task that spins, which refuse the check.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
@@ -460,13 +471,22 @@ itself, or each comparison callback would call itself.
   the binary's one region over once for each codegen unit. The comparison and switch callbacks
   keep what they see in `compares`, only while armed.
 - `counters`: the counters read safely, a word at a time where aligned: `counters()`, `snapshot()`,
-  `reached()` and `reset()`; the PC table; and `loaded()`, the counters less the PC table's
-  entries the linker dropped, which include std's code inlined into the workspace's crates. A
-  probe is its counter's index, valid for one build (R22).
+  `reached()` and `reset()`; the PC table; and `loaded()` and `edges()`, the branches loaded and
+  reached that count: the PC table's entries the linker kept, less those `owned` says are
+  proptastic's, and including std's code inlined into the workspace's crates for their own types.
+  A probe is its counter's index, valid for one build (R22).
+- `symbols` and `owned`: decision 165. proptastic's engine is generic, so it's compiled into the
+  crate under test and instrumented with it, as is std's code compiled for its types: 19,765 of
+  the 20,454 branches the fuzzing page's reader loaded. `symbols` reads the test binary's functions
+  by hand, from a 64-bit little-endian ELF file's `.symtab` or a 64-bit Mach-O file's
+  `LC_SYMTAB`, and `owned` leaves out each PC table entry whose function's v0 name names one of
+  proptastic's crates, as its path or in a type it was compiled for; the wrapper builds with v0
+  names, which 1.85's default isn't. Where the symbols can't be read, a Windows binary among
+  them, every probe counts, and `fuzz` says the count is the test binary's.
 - `features`: decision 66's buckets, read from a count that wraps at 256 (R22), and `Features`,
   each counter at a bucket, which says whether an input reached anything new.
 - `wrapper`: which crates the `RUSTC_WORKSPACE_WRAPPER` instruments, every one cargo hands it but
-  the probes, build scripts and proc macros, and the flags. `tests/instrumented.rs` is such a
+  proptastic's, build scripts and proc macros, and the flags. `tests/instrumented.rs` is such a
   wrapper for `tests/fixture`, and checks on Linux, macOS and Windows that its counters move.
 - `coff`: on Windows MSVC, the markers that bound the counters' and the PC table's sections,
   which link.exe doesn't make.

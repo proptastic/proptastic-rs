@@ -243,11 +243,13 @@ fn saved_id(files: &Path, property: &str) -> Option<String> {
     }
 }
 
-/// What one search from a fixed seed did: whether it found the bug, and in how many tries.
+/// What one search from a fixed seed did: whether it found the bug, in how many tries, and the
+/// branches loaded it said it started with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Search {
     found: bool,
     tries: u64,
+    loaded: u64,
 }
 
 /// The fuzzing page's reader, `tests/fixtures/cargo-reader`, built as fuzz builds it, with
@@ -333,7 +335,16 @@ fn searched(project: &Path, binary: &Path, property: &str, seed: u64, most: u64)
     let fields: Vec<&str> = ended.split('\t').collect();
     let found = fields[0] == "FOUND";
     let tries = fields[if found { 2 } else { 1 }].parse().unwrap();
-    Search { found, tries }
+    let started = said
+        .lines()
+        .find_map(|line| line.strip_prefix("STARTED\t"))
+        .unwrap_or_else(|| panic!("{said}"));
+    let loaded = started.rsplit('\t').next().unwrap().parse().unwrap();
+    Search {
+        found,
+        tries,
+        loaded,
+    }
 }
 
 /// The searches of `property` from the seeds 0x1 on, `seeds` of them, each at once.
@@ -358,6 +369,13 @@ fn a_search_climbs_the_readers_magic_bytes_in_as_few_tries_as_the_java_editions(
     // values the magic bytes are compared with takes tens or hundreds of thousands.
     let a_loop = searches(&project, &binary, "a_loop", 5, 1_000_000);
     eprintln!("a loop: {a_loop:?}");
+    // The branches loaded are the reader's, with std's code compiled for its types: 689 on
+    // Linux. proptastic's engine, compiled into the test crate for each property, and std's code
+    // compiled for its types, which made 20,454, are left out (decision 165).
+    assert!(
+        a_loop.iter().all(|search| search.loaded < 1_000),
+        "{a_loop:?}"
+    );
     assert!(
         a_loop
             .iter()

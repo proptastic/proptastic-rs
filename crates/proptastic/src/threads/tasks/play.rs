@@ -14,6 +14,7 @@ use super::super::script::Waiting;
 use super::super::script::{Drawn, SharedSteps, Took};
 use super::super::{Parts, Threaded, drawn_taking};
 use super::executor::{Choosing, Log, Playing, Task, named};
+use super::hooks::Accompanied;
 use super::{Mode, Tasks, on_its_own};
 use crate::argument::Drawing;
 use crate::checker::within;
@@ -34,8 +35,9 @@ struct First {
 /// tokio's budget does, would make a point of its own once the count runs out. Then a new state
 /// of `steps`, no handles kept, nothing logged, and no first step taken.
 async fn begun<S>(steps: &SharedSteps<S>, mode: Mode) -> (Arc<S>, Pool, RefCell<Log>, First) {
-    if let Mode::Within(_) = mode {
-        yielded().await;
+    match mode {
+        Mode::Alone => super::alone::scheduled(),
+        Mode::Within(_) => yielded().await,
     }
     let state = Arc::new((steps.start)());
     (state, Pool::default(), RefCell::default(), First::default())
@@ -126,7 +128,11 @@ async fn within_its_wait(
 /// How a play that was still waiting after `wait` ended: stuck, the tasks `choosing` says were
 /// waiting named.
 fn stuck_after(choosing: &Choosing, wait: Duration) -> Option<Ended> {
-    Some(Ended::Stuck(stuck(&choosing.waiting(), wait)))
+    Some(Ended::Stuck(stuck(
+        &choosing.waiting(),
+        choosing.steps,
+        wait,
+    )))
 }
 
 /// What a schedule did, as threads' schedules say it: the steps the tasks took and their events,
@@ -165,13 +171,13 @@ async fn yielded() {
 }
 
 /// `tasks 1 and 2 were still waiting after 10 seconds…`: a play within a runtime that was still
-/// waiting after `wait`, the tasks `waiting` not done, or none when it was still taking the first
-/// steps.
-pub(super) fn stuck(waiting: &[usize], wait: Duration) -> String {
+/// waiting after `wait`, the tasks `waiting` not done, the first `steps` the steps' own, or none
+/// when it was still taking the first steps.
+pub(super) fn stuck(waiting: &[usize], steps: usize, wait: Duration) -> String {
     let who = if waiting.is_empty() {
         "the first steps".to_string()
     } else {
-        named(waiting)
+        named(waiting, steps)
     };
     format!(
         "the tasks were still waiting after {}, so they're stuck: {who} waited for a wake that \
@@ -225,7 +231,7 @@ impl<'a, S: 'static> Play<'a, S> {
         let took = if alone {
             on_its_own(step)
         } else {
-            Some(step.await)
+            Some(Accompanied::new(step).await)
         };
         let kept = taking.kept();
         let number = first.taken.len() + 1;
