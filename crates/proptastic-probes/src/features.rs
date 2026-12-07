@@ -55,10 +55,19 @@ impl Features {
         self.count
     }
 
-    /// How many counters, the edges, have been reached: the numerator of the branches reached
-    /// over the branches [`loaded`](crate::loaded).
+    /// How many counters, the edges, have been reached, proptastic's own among them: what
+    /// [`edges`](crate::edges) counts of.
     pub fn edges(&self) -> usize {
         self.edges
+    }
+
+    /// The probes reached: the indexes of the counters that have been in a bucket.
+    pub fn reached(&self) -> impl Iterator<Item = usize> + '_ {
+        self.seen
+            .iter()
+            .enumerate()
+            .filter(|(_, seen)| **seen != 0)
+            .map(|(probe, _)| probe)
     }
 }
 

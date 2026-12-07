@@ -1,0 +1,157 @@
+//! Telling proptastic's functions from the person's by their mangled names, and the PC table's
+//! entries by the functions that hold them.
+
+use super::{attributable, counted, is_proptastics};
+use crate::counters::Pc;
+use crate::symbols::{Function, Symbols};
+
+#[test]
+fn a_function_in_one_of_proptastics_crates_is_proptastics() {
+    // proptastic::check, compiled into the crate under test.
+    assert!(is_proptastics("_RNvCsaBc12_10proptastic5check"));
+    // proptastic_probes::reset, its crate root with no disambiguator.
+    assert!(is_proptastics("_RNvC17proptastic_probes5reset"));
+    assert!(is_proptastics("_RNvCs1_16proptastic_files4read"));
+    assert!(is_proptastics("_RNvCs1_17proptastic_macros6expand"));
+}
+
+#[test]
+fn std_compiled_for_proptastics_types_is_proptastics() {
+    // core::ptr::drop_in_place::<proptastic::Source>, the drop glue of one of its types.
+    assert!(is_proptastics(
+        "_RINvNtCs8uu_4core3ptr13drop_in_placeNtCsaBc12_10proptastic6SourceEB4_"
+    ));
+    // The same, with the type's crate root backreferenced later, as v0 does after the first.
+    assert!(is_proptastics(
+        "_RINvNtCs8uu_4core3ptr13drop_in_placeINtCs1_10proptastic3GenNtB1a_6SourceEEB4_"
+    ));
+}
+
+#[test]
+fn the_persons_code_and_std_compiled_for_it_is_not() {
+    // codec::read.
+    assert!(!is_proptastics("_RNvCs1_5codec4read"));
+    // core::ptr::drop_in_place::<codec::Header>.
+    assert!(!is_proptastics(
+        "_RINvNtCs8uu_4core3ptr13drop_in_placeNtCs1_5codec6HeaderEB4_"
+    ));
+    // A crate whose name starts as one of proptastic's does, and one that holds its name.
+    assert!(!is_proptastics("_RNvCs1_16proptastic_extra1f"));
+    assert!(!is_proptastics("_RNvCs1_12proptasticky1f"));
+    assert!(!is_proptastics("_RNvCs1_13my_proptastic1f"));
+    // A `C` whose disambiguator never ends, and one that names nothing.
+    assert!(!is_proptastics("_RNvCs10proptastic"));
+    assert!(!is_proptastics("_RNvCx10proptastic"));
+    assert!(!is_proptastics("_RNvC"));
+}
+
+#[test]
+fn a_legacy_name_is_proptastics_when_its_path_starts_in_its_crates() {
+    assert!(is_proptastics("_ZN10proptastic5check17h0123456789abcdefE"));
+    assert!(!is_proptastics("_ZN5codec4read17h0123456789abcdefE"));
+    // A legacy name says no types, so std's code compiled for proptastic's isn't told apart.
+    assert!(!is_proptastics(
+        "_ZN4core3ptr13drop_in_place17h0123456789abcdefE"
+    ));
+}
+
+#[test]
+fn a_name_in_neither_mangling_is_not() {
+    assert!(!is_proptastics("main"));
+    assert!(!is_proptastics("__sanitizer_cov_pcs_init"));
+    assert!(!is_proptastics("C10proptastic"));
+}
+
+fn function(name: &str, start: u64, end: u64) -> Function {
+    Function {
+        start,
+        end,
+        name: name.to_string(),
+    }
+}
+
+fn pc(address: usize) -> Pc {
+    Pc {
+        address,
+        function_entry: false,
+    }
+}
+
+#[test]
+fn an_entry_counts_unless_the_linker_dropped_it_or_proptastic_holds_it() {
+    let symbols = Symbols::new(vec![
+        function("_RNvCs1_5codec4read", 0x1000, 0x1100),
+        function("_RNvCs1_10proptastic5check", 0x2000, 0x2100),
+    ]);
+    // Loaded 0x5000 past where its symbols say.
+    let pcs = [pc(0x6010), pc(0x7010), pc(0x9000), pc(0), pc(1)];
+
+    assert_eq!(
+        counted(&pcs, &symbols, 0x5000),
+        [true, false, true, false, false]
+    );
+}
+
+/// A file of its own for one test, removed when it ends.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn with(name: &str, bytes: &[u8]) -> Scratch {
+        let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        Scratch(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
+#[test]
+fn a_binary_without_the_probes_callbacks_isnt_attributable() {
+    let not_a_binary = Scratch::with("proptastic-probes-text", b"not a binary");
+    // An ELF file with a symbol table, `main` its only function.
+    let mut elf = vec![0; 64];
+    elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    let strings = b"\0main\0";
+    let mut symbol = vec![0; 24];
+    symbol[0] = 1;
+    symbol[4] = 0x12;
+    symbol[6] = 1;
+    let mut table = vec![0; 24];
+    table.extend(symbol);
+    let sections_at = 64 + strings.len() + table.len();
+    elf[0x28..0x30].copy_from_slice(&(sections_at as u64).to_le_bytes());
+    elf[0x3c] = 3;
+    elf.extend_from_slice(strings);
+    elf.extend_from_slice(&table);
+    elf.extend(vec![0; 64]);
+    for (kind, offset, size, link) in [(2u32, 64 + strings.len(), table.len(), 2u32), (3, 64, 6, 0)]
+    {
+        let mut header = vec![0; 64];
+        header[4..8].copy_from_slice(&kind.to_le_bytes());
+        header[0x18..0x20].copy_from_slice(&(offset as u64).to_le_bytes());
+        header[0x20..0x28].copy_from_slice(&(size as u64).to_le_bytes());
+        header[0x28..0x2c].copy_from_slice(&link.to_le_bytes());
+        elf.extend(header);
+    }
+    let without = Scratch::with("proptastic-probes-elf", &elf);
+
+    assert_eq!(Symbols::read(&without.0).unwrap().address("main"), Some(0));
+    assert!(!attributable(&without.0));
+    assert!(!attributable(&not_a_binary.0));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_test_binary_built_on_linux_or_macos_is_attributable() {
+    assert!(attributable(&std::env::current_exe().unwrap()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_test_binary_isnt() {
+    assert!(!attributable(&std::env::current_exe().unwrap()));
+}

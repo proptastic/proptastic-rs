@@ -131,13 +131,19 @@ fn first_line(
         return false;
     }
     if !talk.streams {
-        live.say(&said_first(plan, workers));
+        let whole_binaries = covered
+            .shared
+            .searched
+            .lock()
+            .is_ok_and(|searched| searched.whole_binaries);
+        live.say(&said_first(plan, workers, whole_binaries));
     }
     true
 }
 
-/// The first line: that the search is coverage-guided, in which crates, and how.
-fn said_first(plan: &Plan<'_>, workers: usize) -> String {
+/// The first line: that the search is coverage-guided, in which crates, or their test binaries
+/// where those can't tell proptastic's branches apart, and how.
+fn said_first(plan: &Plan<'_>, workers: usize, whole_binaries: bool) -> String {
     let (noun, each) = if workers == 1 {
         ("worker", "a test binary")
     } else {
@@ -146,7 +152,7 @@ fn said_first(plan: &Plan<'_>, workers: usize) -> String {
     format!(
         "fuzz: coverage-guided, counting branches in {}: {workers} {noun}, {each} built with \
          coverage counters",
-        crate::fuzz::crates(&plan.cover)
+        crate::fuzz::counted_in(&plan.cover, whole_binaries)
     )
 }
 

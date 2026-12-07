@@ -454,13 +454,22 @@ itself, or each comparison callback would call itself.
   the binary's one region over once for each codegen unit. The comparison and switch callbacks
   keep what they see in `compares`, only while armed.
 - `counters`: the counters read safely, a word at a time where aligned: `counters()`, `snapshot()`,
-  `reached()` and `reset()`; the PC table; and `loaded()`, the counters less the PC table's
-  entries the linker dropped, which include std's code inlined into the workspace's crates. A
-  probe is its counter's index, valid for one build (R22).
+  `reached()` and `reset()`; the PC table; and `loaded()` and `edges()`, the branches loaded and
+  reached that count: the PC table's entries the linker kept, less those `owned` says are
+  proptastic's, and including std's code inlined into the workspace's crates for their own types.
+  A probe is its counter's index, valid for one build (R22).
+- `symbols` and `owned`: decision 165. proptastic's engine is generic, so it's compiled into the
+  crate under test and instrumented with it, as is std's code compiled for its types: 19,765 of
+  the 20,454 branches the fuzzing page's reader loaded. `symbols` reads the test binary's functions
+  by hand, from a 64-bit little-endian ELF file's `.symtab` or a 64-bit Mach-O file's
+  `LC_SYMTAB`, and `owned` leaves out each PC table entry whose function's v0 name names one of
+  proptastic's crates, as its path or in a type it was compiled for; the wrapper builds with v0
+  names, which 1.85's default isn't. Where the symbols can't be read, a Windows binary among
+  them, every probe counts, and `fuzz` says the count is the test binary's.
 - `features`: decision 66's buckets, read from a count that wraps at 256 (R22), and `Features`,
   each counter at a bucket, which says whether an input reached anything new.
 - `wrapper`: which crates the `RUSTC_WORKSPACE_WRAPPER` instruments, every one cargo hands it but
-  the probes, build scripts and proc macros, and the flags. `tests/instrumented.rs` is such a
+  proptastic's, build scripts and proc macros, and the flags. `tests/instrumented.rs` is such a
   wrapper for `tests/fixture`, and checks on Linux, macOS and Windows that its counters move.
 - `coff`: on Windows MSVC, the markers that bound the counters' and the PC table's sections,
   which link.exe doesn't make.
