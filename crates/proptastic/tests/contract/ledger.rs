@@ -11,7 +11,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
-    ("decimals", "the value types, PD7 (E24)"),
     ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
@@ -27,7 +26,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
-    ("places", "the value types, PD7 (E24)"),
     ("times", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
@@ -325,6 +323,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E25",
         "src/arbitrary/tests.rs#with_gives_a_field_its_own_domain_at_any_depth",
+    ),
+    (
+        "E26",
+        "src/arbitrary/tests.rs#a_char_draws_as_a_string_draws_each_of_its_own",
     ),
     ("E27", "tests/contract.rs#the_alphabets_are_the_contracts"),
     (
