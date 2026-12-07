@@ -567,6 +567,36 @@ fn each_scalar_behind_a_feature_is_drawn_with_it() {
 /// The scalars this build draws by type behind a feature, each with its feature.
 fn drawn_behind_features() -> BTreeMap<String, String> {
     let drawn: Vec<(&str, &str)> = vec![
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::civil::Date = drawn(any(), "");
+            ("jiff::civil::Date", "jiff")
+        },
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::civil::Time = drawn(any(), "");
+            ("jiff::civil::Time", "jiff")
+        },
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::civil::DateTime = drawn(any(), "");
+            ("jiff::civil::DateTime", "jiff")
+        },
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::Timestamp = drawn(any(), "");
+            ("jiff::Timestamp", "jiff")
+        },
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::SignedDuration = drawn(any(), "");
+            ("jiff::SignedDuration", "jiff")
+        },
+        #[cfg(feature = "jiff")]
+        {
+            let _: jiff::tz::Offset = drawn(any(), "");
+            ("jiff::tz::Offset", "jiff")
+        },
         #[cfg(feature = "num-bigint")]
         {
             let _: num_bigint::BigInt = drawn(any(), "");
