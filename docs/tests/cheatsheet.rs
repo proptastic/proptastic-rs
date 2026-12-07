@@ -1,0 +1,224 @@
+//! The cheatsheet: a property, its settings, domains, inside the check, a failure, steps from a
+//! trait, and threads.
+
+mod support;
+
+use std::collections::BTreeSet;
+
+use docs::cheatsheet::{Bank, BankingSteps, Counter};
+use proptastic::alphabets::UPPERCASE;
+use proptastic::{
+    Domain, SharedSteps, any, assume, at_least, at_most, bytes, classify, domain_of, doubles,
+    elements, ibans, isbns, lock, luhn_numbers, maps, one_of, optionals, record, require, sets,
+    shared_steps, strings, uuids, weighted,
+};
+use support::Failing;
+
+fn sort(xs: &[i32]) -> Vec<i32> {
+    let mut sorted = xs.to_vec();
+    sorted.sort_unstable();
+    sorted
+}
+
+/// Sorts through a set, which drops what's repeated.
+fn by_set(xs: &[i32]) -> Vec<i32> {
+    let set: BTreeSet<i32> = xs.iter().copied().collect();
+    set.into_iter().collect()
+}
+
+// snippet: cheatsheet-property
+use proptastic::{for_all, integers, lists};
+
+#[test]
+fn sort_keeps_size() {
+    for_all(lists(integers::<i32>())) // which inputs
+        .check(|xs| assert_eq!(sort(&xs).len(), xs.len()));
+}
+// end snippet
+
+#[test]
+fn the_settings_chain() {
+    // snippet: cheatsheet-chain
+    for_all(lists(integers::<i32>()))
+        .example(vec![0, 0]) // runs first, every run
+        .tries(1_000) // random tries after the examples
+        .seed(0x5eed) // the same tries every run
+        .check(|xs| assert_eq!(sort(&xs).len(), xs.len()));
+    // end snippet
+}
+
+#[test]
+fn two_draws() {
+    // snippet: cheatsheet-two-draws
+    for_all((integers::<i32>(), integers::<i32>())) // two draws
+        .example((0, 1)) // a value for each
+        .check(|(one, two)| assert_eq!(one.max(two), two.max(one)));
+    // end snippet
+}
+
+#[test]
+fn the_domains_draw_what_they_say() {
+    #[derive(Debug, Clone, proptastic::Arbitrary, proptastic::SourceForm)]
+    struct Trade {
+        code: String,
+        quantity: i64,
+    }
+    impl Trade {
+        fn new(code: String, quantity: i64) -> Self {
+            Self { code, quantity }
+        }
+    }
+    // snippet: cheatsheet-domains
+    let counts = integers::<i64>().at_least(1).at_most(1_000);
+    let prices = doubles::<f64>().finite().at_least(0.0);
+    let codes = strings().of_length(3).from(UPPERCASE);
+    let sides = elements(["buy", "sell"]);
+    let baskets = lists(counts.clone()).of_size(at_least(1));
+    let tags = sets(codes.clone());
+    let stock = maps(codes.clone(), counts.clone());
+    let notes = optionals(strings());
+    let evens = integers::<i32>().map(|half| i64::from(half) * 2);
+    let small = integers::<i64>().filter(|number| *number < 100);
+    let mixed = one_of((weighted(3, evens), small));
+    let parts = (codes.clone(), counts.clone());
+    let trades = domain_of(parts, |(code, n)| Trade::new(code, n));
+    let typed = any::<Trade>().with(Trade::QUANTITY, counts);
+    let sizes = integers::<usize>().at_most(5);
+    let sized = sizes.flat_map(|n| lists(sides.clone()).of_size(n));
+    // end snippet
+    for_all((prices, baskets, tags, stock, notes, mixed))
+        .tries(50)
+        .check(|(price, basket, tag, held, _, mixed)| {
+            assert!(price >= 0.0 && price.is_finite() && !basket.is_empty());
+            assert!(tag.iter().chain(held.keys()).all(|code| code.len() == 3));
+            assert!(mixed % 2 == 0 || mixed < 100);
+        });
+    for_all((trades, typed, sized))
+        .tries(50)
+        .check(|(trade, typed, sized)| {
+            assert!((1..=1_000).contains(&trade.quantity) && trade.code.len() == 3);
+            assert!((1..=1_000).contains(&typed.quantity) && sized.len() <= 5);
+        });
+}
+
+#[test]
+fn the_formats_draw_what_they_say() {
+    // snippet: cheatsheet-formats
+    let ids = uuids();
+    let cards = luhn_numbers();
+    let accounts = ibans();
+    let typos = isbns().mistyped();
+    let skus = strings().matching("[A-Z]{3}-[0-9]{4}");
+    let payloads = bytes().of_size(at_most(64));
+    let encoded = bytes().in_base64();
+    // end snippet
+    for_all((ids, cards, accounts, typos))
+        .tries(50)
+        .check(|(_, card, _, _)| {
+            assert!(!card.is_empty());
+        });
+    for_all((skus, payloads, encoded))
+        .tries(50)
+        .check(|(sku, payload, _)| {
+            assert!(sku.len() == 8 && payload.len() <= 64);
+        });
+}
+
+#[test]
+fn inside_the_check() {
+    // snippet: cheatsheet-inside
+    let ints = || integers::<i32>().map(i64::from);
+    for_all((ints(), ints())).check(|(num, den)| {
+        assume(den != 0); // not a try: draw again
+        classify(num == 0, "zero"); // counted
+        require(10, num < 0, "negative"); // or fail
+        assert_eq!(num / den * den + num % den, num);
+    });
+    // end snippet
+}
+
+#[ignore = "fails on purpose: the cheatsheet shows the failure"]
+// snippet: cheatsheet-failing
+#[test]
+fn by_set_keeps_size() {
+    for_all(lists(integers::<i32>())) // sorts through a set
+        .check(|xs| assert_eq!(by_set(&xs).len(), xs.len()));
+}
+// end snippet
+
+fn amounts() -> impl Domain<i64> {
+    integers::<i64>().at_least(1).at_most(100)
+}
+
+// snippet: cheatsheet-built-steps
+fn built() -> BankingSteps<Bank> {
+    BankingSteps::steps(Bank::default)
+        .open()
+        .deposit(amounts())
+        .withdraw(amounts())
+        .invariant("never below zero", Bank::none_below_zero)
+        .show()
+}
+// end snippet
+
+#[ignore = "fails on purpose: the cheatsheet shows the failure"]
+// snippet: cheatsheet-built-check
+#[test]
+fn the_bank_keeps_its_books() {
+    for_all(built()).check();
+}
+// end snippet
+
+#[ignore = "fails on purpose: its pin is the bug"]
+#[test]
+fn the_bank_keeps_its_books_pinned() {
+    use docs::cheatsheet::banking_step::*;
+    // snippet: cheatsheet-built-pinned
+    for_all(built())
+        .example([open(), withdraw(account(1), 1_i64)]) // pasted
+        .check();
+    // end snippet
+}
+
+// snippet: cheatsheet-threads
+fn a_counter() -> SharedSteps<Counter> {
+    shared_steps(|| Counter::new(lock("counter")))
+        .step("next", (), |c: &Counter, ()| record(c.next()))
+}
+// end snippet
+
+#[ignore = "fails on purpose: the cheatsheet shows the failure"]
+// snippet: cheatsheet-threads-check
+#[test]
+fn each_next_is_new() {
+    for_all(a_counter()).threads(2).check();
+}
+// end snippet
+
+/// What the cheatsheet shows each failure print.
+#[test]
+fn the_failures_are_the_pages() {
+    support::failures(
+        "cheatsheet",
+        &[
+            Failing {
+                name: "by-set",
+                test: "by_set_keeps_size",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "steps",
+                test: "the_bank_keeps_its_books",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "threads",
+                test: "each_next_is_new",
+                seed: "0x5eed",
+                under: &[],
+            },
+        ],
+    );
+}

@@ -54,6 +54,13 @@ impl Whole {
         self.at(index)
     }
 
+    /// One number's key, each as likely as another at random, in the same order, so shrinking
+    /// still goes toward the origin: for a domain whose edges are its own, as a date's calendar,
+    /// where leaning to the origin would crowd the draws around it. Its span fits one choice.
+    pub(crate) fn evenly(&self, source: &mut Source) -> u128 {
+        self.at(u128::from(source.even(self.span as u64)))
+    }
+
     /// The one choice that draws the number whose bits a comparison `width` bytes wide saw, read
     /// as a signed number, else as an unsigned one: so 1,000 is choice 1,999 of an `i32`'s range
     /// and -54 a byte's 0xCA. None where neither reading is in the range, or it takes two choices.

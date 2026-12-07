@@ -1,0 +1,23 @@
+{
+  "schema": "proptastic.manifest/v1",
+  "edition": "rust",
+  "properties": [
+    {
+      "id": "docs::bank_account a_transfer_with_a_fee_keeps_the_total",
+      "class": "docs::bank_account",
+      "method": "a_transfer_with_a_fee_keeps_the_total",
+      "signature": "a_transfer_with_a_fee_keeps_the_total",
+      "key": "docs::bank_account a_transfer_with_a_fee_keeps_the_total",
+      "domains": "proptastic::domains::combinators::Tuple<(proptastic::domains::integers::Integers<i64>, proptastic::domains::integers::Integers<i64>, proptastic::domains::integers::Integers<i64>)>",
+      "seed": "0x4f1c2a9e7b3d5f60",
+      "seeded": "setting",
+      "tries": 100,
+      "budget": null,
+      "profile": "local",
+      "at": {
+        "path": "docs/tests/bank_account.rs",
+        "line": 38
+      }
+    }
+  ]
+}

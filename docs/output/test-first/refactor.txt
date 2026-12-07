@@ -1,0 +1,8 @@
+assertion failed: before_the_last < i64::from(items)
+
+the_last_page_is_never_empty failed after 13 tries (seed 0x5eed)
+  shrunk counterexample: 0, 2
+                 pin it: .example((0_i32, 2_i32))
+              failed at: docs/tests/test_first.rs:43:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test test_first -- --exact refactor::the_last_page_is_never_empty
+                  saved: target/proptastic/events/docs__test_first_refactor__the_last_page_is_never_empty-ba4ba370.json

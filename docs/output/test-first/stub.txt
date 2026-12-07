@@ -1,0 +1,9 @@
+assertion failed: places >= i64::from(items)
+
+every_item_has_a_place failed after 1 try (seed 0x5eed)
+  shrunk counterexample: 1, 1
+          fails for any: value 2
+                 pin it: .example((1_i32, 1_i32))
+              failed at: docs/tests/test_first.rs:17:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test test_first -- --exact every_item_has_a_place
+                  saved: target/proptastic/events/docs__test_first_every_item_has_a_place-70335a4b.json
