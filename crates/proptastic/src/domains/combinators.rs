@@ -187,6 +187,11 @@ impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
         let plain = self.domain.plain_choices(value)?;
         Some([0].into_iter().chain(plain).collect())
     }
+
+    /// The domain's label: its edges are its values.
+    fn labels(&self) -> Vec<Option<String>> {
+        self.domain.labels()
+    }
 }
 
 /// An edge is a value of the domain's, written as the domain writes it.
@@ -236,6 +241,10 @@ impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> 
     /// The domain's value, unnoted: drawn apart only to explain a failure, never for its pin.
     fn draw_apart(&self, apart: &mut Apart) -> T {
         self.domain.draw_apart(apart)
+    }
+
+    fn labels(&self) -> Vec<Option<String>> {
+        self.domain.labels()
     }
 }
 

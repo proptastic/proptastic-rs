@@ -21,6 +21,7 @@ mod identifiers;
 mod integers;
 #[cfg(feature = "jiff")]
 mod jiff_types;
+mod labelled;
 mod picks;
 mod sizes;
 mod strings;
@@ -43,6 +44,7 @@ pub use durations::{Durations, Length, durations};
 pub use excluding::{Excluding, IntoExcluding};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
+pub use labelled::Labelled;
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
 pub use strings::{Alphabets, Matching, Strings, strings};

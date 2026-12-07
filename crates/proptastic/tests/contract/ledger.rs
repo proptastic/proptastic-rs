@@ -8,10 +8,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("date_times", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
-    (
-        "named",
-        "a draw's label, with the attribute's names, RL33 (E8, decision 141)",
-    ),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
@@ -107,6 +103,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`SourceForm`'s literal for a value",
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
+    (
+        "property",
+        Some("E8"),
+        "the attribute on a test function that names its draws by its check closure's pattern",
+    ),
     (
         "step_builder",
         Some("R10"),
@@ -270,6 +271,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/source_form/tests.rs#a_string_is_quoted_and_owned_in_source",
     ),
     ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
+    (
+        "E8",
+        "tests/report.rs#the_attribute_names_each_draw_where_a_failure_names_one",
+    ),
     (
         "E9",
         "src/steps/tests.rs#shown_steps_print_the_state_after_the_last",

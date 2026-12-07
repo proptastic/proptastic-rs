@@ -12,8 +12,10 @@
 //! The `proptastic:` prefix in `.via` is reserved, as mutastic's is, so a reviewer finds what was
 //! pinned by its text, and [`remove`] takes out exactly the line it inserted, if unchanged.
 //!
-//! Rust's chains, which start with `for_all(…)`, are [`rust`]'s: the same edit, and two more
-//! refusals, a chain inside a macro and one built outside the test function.
+//! Rust's chains, which start with `for_all(…)`, are [`rust`]'s: the same edit, as rustfmt would
+//! lay it out, a chain on one line broken to take it, and two more refusals, a chain inside a
+//! macro and one built outside the test function; and its pins are found by their tokens, wherever
+//! `cargo fmt` moved them.
 
 pub mod rust;
 
@@ -27,7 +29,7 @@ pub fn pinned(pin: &str, id: &str) -> String {
     format!("{pin}.via(\"{}\")", via(id))
 }
 
-/// A pin inserted: the source with it, the line it's on (from 1) and the line as inserted.
+/// A pin inserted: the source with it, the line it starts on (from 1) and its lines as inserted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pinned {
     pub text: String,
@@ -96,7 +98,9 @@ pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Re
         call: JAVA,
         after: &[],
     };
-    inserted(source, at, pin, id, &chain)
+    inserted(source, at, &chain, |indent| {
+        vec![format!("{indent}{}", pinned(pin, id))]
+    })
 }
 
 /// A language's chains: the call one starts with, and the calls of it that a pin goes after, as
@@ -106,13 +110,13 @@ struct Chain<'a> {
     after: &'a [&'a str],
 }
 
-/// [`insert`], in a chain of `chain`'s language.
+/// `source` with the lines `pin` gives, from the indent of the chain's line after its call, put in
+/// the chain of `chain`'s language whose call is on line `at` (from 1).
 fn inserted(
     source: &str,
     at: usize,
-    pin: &str,
-    id: &str,
     chain: &Chain,
+    pin: impl FnOnce(&str) -> Vec<String>,
 ) -> Result<Pinned, Refused> {
     let ending = if source.contains("\r\n") {
         "\r\n"
@@ -121,9 +125,9 @@ fn inserted(
     };
     let mut lines: Vec<&str> = source.lines().collect();
     let place = chain_end(&lines, at, chain)?;
-    let indent = indent_of(lines[at]);
-    let inserted = format!("{indent}{}", pinned(pin, id));
-    lines.insert(place, &inserted);
+    let pin = pin(indent_of(lines[at]));
+    lines.splice(place..place, pin.iter().map(String::as_str));
+    let inserted = pin.join("\n");
     let mut text = lines.join(ending);
     if source.ends_with('\n') {
         text.push_str(ending);

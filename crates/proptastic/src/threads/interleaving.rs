@@ -131,15 +131,15 @@ impl Interleaving {
             .collect()
     }
 
-    /// The pin, `[first([…]), thread([…]), thread([…])]`, the `first` only when steps went first;
-    /// none when a step's arguments have no source form.
+    /// The pin, `[proptastic::first([…]), proptastic::thread([…]), proptastic::thread([…])]`, the
+    /// `first` only when steps went first; none when a step's arguments have no source form.
     pub(crate) fn source(&self) -> Option<Form> {
         let mut parts = Vec::new();
         if !self.first.is_empty() {
-            parts.push(part("first(", &self.first)?);
+            parts.push(part("proptastic::first(", &self.first)?);
         }
         for steps in &self.threads {
-            parts.push(part("thread(", steps)?);
+            parts.push(part("proptastic::thread(", steps)?);
         }
         Some(Form::call("[", parts, "]"))
     }
@@ -276,11 +276,11 @@ mod tests {
             threads: vec![
                 vec![said(
                     "move(\"London\", \"NewYork\", 1)",
-                    Some("step(\"move\", 1)"),
+                    Some("proptastic::step(\"move\", 1)"),
                 )],
                 vec![said(
                     "move(\"NewYork\", \"London\", 1)",
-                    Some("step(\"move\", 2)"),
+                    Some("proptastic::step(\"move\", 2)"),
                 )],
             ],
             locks: 2,
@@ -309,12 +309,12 @@ mod tests {
         let mut interleaving = deadlock();
         assert_eq!(
             interleaving.source().unwrap().flat(),
-            "[thread([step(\"move\", 1)]), thread([step(\"move\", 2)])]"
+            "[proptastic::thread([proptastic::step(\"move\", 1)]), proptastic::thread([proptastic::step(\"move\", 2)])]"
         );
-        interleaving.first = vec![said("open()", Some("step(\"open\", ())"))];
+        interleaving.first = vec![said("open()", Some("proptastic::step(\"open\", ())"))];
         assert_eq!(
             interleaving.source().unwrap().flat(),
-            "[first([step(\"open\", ())]), thread([step(\"move\", 1)]), thread([step(\"move\", 2)])]"
+            "[proptastic::first([proptastic::step(\"open\", ())]), proptastic::thread([proptastic::step(\"move\", 1)]), proptastic::thread([proptastic::step(\"move\", 2)])]"
         );
         let shown = interleaving.shown();
         assert_eq!(
