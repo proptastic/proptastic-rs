@@ -347,3 +347,9 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
     reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'
+  - id: m8499c780
+    at: 'domains::whole::Whole::before, line 84'
+    change: '`<` becomes `<=`'
+    code: 'self.skipped.partition_point(|&skipped| skipped < index) as u128'
+    reason: 'Differs only when before() is asked about an index that is itself left out, counting it as below itself. Its callers ask only about indices kept: near_end() about the first kept one inward, choices_of() after returning none for a left-out index.'
+    kind: equivalent
