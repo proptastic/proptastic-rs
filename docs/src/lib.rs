@@ -9,6 +9,7 @@ pub mod calendar;
 pub mod cells;
 pub mod certificates;
 pub mod cheatsheet;
+pub mod checkout;
 pub mod counter;
 pub mod deadlock;
 pub mod desk;
