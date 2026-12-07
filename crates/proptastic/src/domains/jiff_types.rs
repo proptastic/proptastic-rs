@@ -6,12 +6,16 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use jiff::civil::{Date, Weekday};
+use jiff::civil::{Date, DateTime, Time, Weekday};
+use jiff::tz::Offset;
 
+use super::date_times::sealed::Stamped;
 use super::dates::{self, sealed::Dated};
 use super::excluding::{Excluded, IntoExcluding};
+use super::offsets::sealed::East;
+use super::times::sealed::Clocked;
 use crate::arbitrary::{Arbitrary, ByType};
-use crate::calendar::Day;
+use crate::calendar::{Day, NANOS};
 use crate::form::Form;
 use crate::source_form::SourceForm;
 use crate::{Domain, Source};
@@ -84,6 +88,123 @@ impl SourceForm for Date {
         Some(Form::text(format!(
             "Date::constant({year}, {month}, {day})"
         )))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+impl super::TimeOfDay for Time {}
+
+impl Clocked for Time {
+    fn nanos_of_day(self) -> u64 {
+        let minutes = i64::from(self.hour()) * 60 + i64::from(self.minute());
+        let seconds = (minutes * 60 + i64::from(self.second())) as u64;
+        seconds * NANOS + self.subsec_nanosecond() as u64
+    }
+
+    fn of_nanos_of_day(nanos: u64) -> Self {
+        let seconds = nanos / NANOS;
+        let (hour, minute, second) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+        let subsec = (nanos % NANOS) as i32;
+        Time::constant(hour as i8, minute as i8, second as i8, subsec)
+    }
+}
+
+/// As [`times`](crate::times) draws them: any time of day.
+impl Arbitrary for Time {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::times::<Time>().draw(source)
+    }
+}
+
+/// `Time::constant(9, 30, 15, 500000000)`, shown as jiff writes it, `09:30:15.5`.
+impl SourceForm for Time {
+    fn source_form(&self) -> Option<Form> {
+        let (hour, minute, second) = (self.hour(), self.minute(), self.second());
+        let nanos = self.subsec_nanosecond();
+        Some(Form::text(format!(
+            "Time::constant({hour}, {minute}, {second}, {nanos})"
+        )))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+impl super::DateTime for DateTime {}
+
+impl Stamped for DateTime {
+    const DAYS: (i64, i64) = (Date::FIRST, Date::LAST);
+
+    fn day_and_nanos(self) -> (i64, u64) {
+        (self.date().epoch_day(), self.time().nanos_of_day())
+    }
+
+    fn of_day_and_nanos(day: i64, nanos: u64) -> Self {
+        DateTime::from_parts(Date::of_epoch_day(day), Time::of_nanos_of_day(nanos))
+    }
+}
+
+/// As [`date_times`](crate::date_times) draws them: from 1900 to 2100.
+impl Arbitrary for DateTime {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::date_times::<DateTime>().draw(source)
+    }
+}
+
+/// `DateTime::constant(2001, 1, 1, 9, 30, 0, 0)`, shown as jiff writes it, `2001-01-01T09:30:00`.
+impl SourceForm for DateTime {
+    fn source_form(&self) -> Option<Form> {
+        let (year, month, day) = (self.year(), self.month(), self.day());
+        let (hour, minute, second) = (self.hour(), self.minute(), self.second());
+        let nanos = self.subsec_nanosecond();
+        Some(Form::text(format!(
+            "DateTime::constant({year}, {month}, {day}, {hour}, {minute}, {second}, {nanos})"
+        )))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+impl super::Offset for Offset {}
+
+impl East for Offset {
+    fn seconds_east(self) -> i32 {
+        self.seconds()
+    }
+
+    fn of_seconds_east(seconds: i32) -> Self {
+        // jiff holds offsets to 25:59:59 either way, and one drawn is within 18 hours.
+        #[expect(
+            clippy::expect_used,
+            reason = "an offset drawn is within 18 hours of UTC"
+        )]
+        Offset::from_seconds(seconds).expect("within 18 hours")
+    }
+}
+
+/// As [`offsets`](crate::offsets) draws them: whole minutes from -18:00 to +18:00.
+impl Arbitrary for Offset {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::offsets::<Offset>().draw(source)
+    }
+}
+
+/// `Offset::constant(5)` for whole hours, else `Offset::from_seconds(19800).unwrap()`, shown as
+/// jiff writes it, `+05:30`.
+impl SourceForm for Offset {
+    fn source_form(&self) -> Option<Form> {
+        let seconds = self.seconds();
+        Some(Form::text(if seconds % 3_600 == 0 {
+            format!("Offset::constant({})", seconds / 3_600)
+        } else {
+            format!("Offset::from_seconds({seconds}).unwrap()")
+        }))
     }
 
     fn shown(&self) -> Form {

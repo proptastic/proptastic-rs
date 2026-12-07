@@ -148,8 +148,6 @@ pub use domain::{Domain, IntoDomain, Writes};
 pub use domains::IntoExcluding;
 #[cfg(feature = "num-bigint")]
 pub use domains::big_integers;
-#[cfg(feature = "jiff")]
-pub use domains::dates;
 #[cfg(feature = "rust_decimal")]
 pub use domains::decimals;
 #[cfg(feature = "uuid")]
@@ -159,6 +157,8 @@ pub use domains::{
     floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
     one_of, optionals, sets, strings, weighted,
 };
+#[cfg(feature = "jiff")]
+pub use domains::{date_times, dates, offsets, times};
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;
