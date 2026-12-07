@@ -1072,19 +1072,23 @@ fn a_check_after_one_that_was_late_starts_clean() {
     assert!(played(adding(), 1, |chain| chain.tries(3)).is_ok());
 }
 
+/// A future that wakes itself and waits `times` times, then is ready.
+fn woken_itself(times: usize) -> impl Future<Output = ()> {
+    let mut polls = 0;
+    std::future::poll_fn(move |cx| {
+        polls += 1;
+        if polls > times {
+            return Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+}
+
 #[tokio::test]
 async fn within_a_runtime_a_task_that_wakes_itself_often_isn_t_said_to_spin() {
     let busy = shared_steps(|| ()).step_async("busy", (), async |(): &(), ()| {
-        let mut polls = 0;
-        std::future::poll_fn(|cx| {
-            polls += 1;
-            if polls > alone::MOST_SPINS {
-                return Poll::Ready(());
-            }
-            cx.waker().wake_by_ref();
-            Poll::Pending
-        })
-        .await;
+        woken_itself(alone::MOST_SPINS).await;
     });
     let claim = awaited(busy, 1, pinned(named(&[&["busy"]]))).await;
     assert!(claim.is_ok(), "{claim:?}");
