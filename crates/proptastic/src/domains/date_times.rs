@@ -79,6 +79,19 @@ impl<T: DateTime> DateTimes<T> {
         Self::with(self.stamps.less_than(at))
     }
 
+    /// These dates and times as serial numbers in `system`, a day and its fraction:
+    /// `date_times::<DateTime>().in_serials(Serial::OleAutomation)`. As [`Dates::in_serials`]
+    /// draws them, with times whose fractions are edges too: 0, 0.5, a millisecond, and under half
+    /// a millisecond before 1.
+    ///
+    /// [`Dates::in_serials`]: crate::domains::Dates::in_serials
+    #[cfg(feature = "serials")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
+    #[track_caller]
+    pub fn in_serials(self, system: crate::serials::Serial) -> crate::serials::InSerials {
+        self.stamps.in_serials(system)
+    }
+
     /// Only times a whole number of `step`s from midnight: `.every(Duration::from_secs(3_600))`.
     /// The step must divide a day; a low bound off the grid moves to its next point.
     #[track_caller]

@@ -6,6 +6,8 @@ use super::Length;
 use crate::Source;
 use crate::calendar::{DAY, DateTime, DateTimes, Day, Time};
 use crate::domain::Domain;
+#[cfg(all(feature = "serials", feature = "jiff"))]
+use crate::serials::{self, InSerials, Serial, Values};
 
 pub(crate) mod sealed {
     use std::fmt::Debug;
@@ -148,6 +150,37 @@ impl Stamps {
                 day,
                 time: Time(nanos),
             })
+    }
+
+    /// These as serial numbers in `system` (decision 85), from the system's first day where the
+    /// low bound is unsaid.
+    #[cfg(all(feature = "serials", feature = "jiff"))]
+    #[track_caller]
+    pub(crate) fn in_serials(self, system: Serial) -> InSerials {
+        let days = self.drawn.days();
+        let range = serials::range(&self.said, days, self.low.is_some(), system);
+        let stamps = if range.0 == days.0 {
+            self
+        } else {
+            let from = DateTime {
+                day: range.0,
+                time: Time(0),
+            };
+            Self::between(self.said, (Some(from), self.high), self.step, self.limits)
+        };
+        InSerials::new(Values::Stamps(Box::new(stamps)), system, range, true)
+    }
+
+    /// A day with its edges, then a time on it.
+    #[cfg(feature = "serials")]
+    pub(crate) fn draw_at(&self, source: &mut Source) -> DateTime {
+        self.drawn.draw(source)
+    }
+
+    /// The choices of `at`: its day's, then its time's.
+    #[cfg(feature = "serials")]
+    pub(crate) fn plain_choices_at(&self, at: DateTime) -> Option<Vec<u64>> {
+        self.drawn.plain_choices(&at)
     }
 
     /// A value of `T`, a day with its edges, then a time on it.
