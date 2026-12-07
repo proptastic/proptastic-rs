@@ -12,7 +12,10 @@ a_lost_update_is_found failed after 2 tries (seed 0x1)
          paused before it stores at races.rs:33
                                                   1. increment()
   pin it:
-    .example([thread([step("increment", ())]), thread([step("increment", ())])])
+    .example([
+        proptastic::thread([proptastic::step("increment", ())]),
+        proptastic::thread([proptastic::step("increment", ())]),
+    ])
   rerun:
     PROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_lost_update_is_found
   saved:
