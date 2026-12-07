@@ -45,17 +45,39 @@ fn a_size_with_nothing_between_its_bounds_is_refused_as_written() {
                 .into()
         )
     );
-    let empty = range(0..0).unwrap_err();
-    assert!(
-        empty.starts_with("proptastic: of_size(0..0) has no sizes, because 0 is above -1."),
-        "{empty}"
+    assert_eq!(
+        range(0..0),
+        Err(
+            "proptastic: of_size(0..0) has no sizes, because it stops before 0, where it \
+             starts.\nTake its end in:\n  of_size(0..=0)"
+                .into()
+        )
     );
-    assert!(
-        range(..0)
-            .unwrap_err()
-            .contains("of_size(..0) has no sizes")
+    assert_eq!(
+        range(..0),
+        Err(
+            "proptastic: of_size(..0) has no sizes, because no size is below 0.\nTake its end \
+             in:\n  of_size(..=0)"
+                .into()
+        )
     );
-    assert!(range(5..=4).unwrap_err().contains("of_size(5..=4)"));
+    assert_eq!(
+        range(5..=4),
+        Err(
+            "proptastic: of_size(5..=4) has no sizes, because 5 is above 4.\nSwap the bounds, or \
+             drop one:\n  of_size(4..=5)"
+                .into()
+        )
+    );
+    assert_eq!(
+        range(5..3),
+        Err(
+            "proptastic: of_size(5..3) has no sizes, because 5 is above 3.\nSwap the bounds, or \
+             drop one:\n  of_size(3..5)"
+                .into()
+        )
+    );
+    assert_eq!(range(usize::MAX..), Ok((usize::MAX, usize::MAX)));
     assert!(
         range(less_than(0))
             .unwrap_err()

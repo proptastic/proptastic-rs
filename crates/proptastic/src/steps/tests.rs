@@ -129,7 +129,7 @@ fn a_broken_invariant_shrinks_to_the_fewest_steps_and_pins_them() {
     assert_eq!(lines[1], "  shrunk steps: 1. spend(1)");
     assert_eq!(
         lines[2],
-        "        pin it: .example([step(\"spend\", 1_i64)])  // typed pins come from \
+        "        pin it: .example([proptastic::step(\"spend\", 1_i64)])  // typed pins come from \
          #[step_builder]"
     );
     assert!(
@@ -318,7 +318,7 @@ fn a_failure_s_event_says_the_step_that_failed_and_pins_the_steps() {
     assert_eq!(failed.assertion.as_deref(), Some("step 1 failed: spend(1)"));
     assert_eq!(
         failed.pin.as_deref(),
-        Some(".example([step(\"spend\", 1_i64)])")
+        Some(".example([proptastic::step(\"spend\", 1_i64)])")
     );
     assert_eq!(failed.counterexample.text, "1. spend(1)");
     assert_eq!(failed.fails_for_any, Some(Vec::new()));

@@ -1,5 +1,5 @@
 //! The derives and attributes `proptastic` re-exports: `#[derive(SourceForm)]`,
-//! `#[derive(Arbitrary)]` and `#[step_builder]`. Users depend on `proptastic`, never on this crate.
+//! `#[derive(Arbitrary)]`, `#[step_builder]` and `#[property]`. Users depend on `proptastic`, never on this crate.
 //!
 //! The derive reads the item straight from its tokens, with no parser crate, so it costs almost
 //! nothing to compile. The tokens are copied into trees of its own first, and everything after
@@ -13,6 +13,7 @@ use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenSt
 
 mod arbitrary;
 mod handles;
+mod property;
 mod source_form;
 mod step_builder;
 mod step_sources;
@@ -72,6 +73,103 @@ pub fn step_builder(attribute: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
     out
+}
+
+/// Names a test function's draws by its check closures' patterns, read as it's compiled: each
+/// `.check(|sku| …)` names its one draw `sku`, and `.check(|(sku, quantity)| …)` each part of a
+/// tuple of draws. A part that isn't a plain name names nothing, and a `.named(…)` label on a
+/// draw's domain wins (decision 141). It goes beside `#[test]`, and changes nothing but the names:
+/// each `.check(…)` it reads is the same call, after `.draw_names(&[…])`.
+#[proc_macro_attribute]
+pub fn property(attribute: TokenStream, item: TokenStream) -> TokenStream {
+    if let Some(why) = property::refusal(&trees(attribute), &trees(item.clone())) {
+        let mut out = refused_at(Span::call_site(), why);
+        out.extend(item);
+        return out;
+    }
+    let mut tokens: Vec<TokenTree> = item.into_iter().collect();
+    if let Some(TokenTree::Group(body)) = tokens.pop() {
+        let (stream, named) = named_checks(body.stream());
+        let mut kept = Group::new(body.delimiter(), with_fallback(stream, named));
+        kept.set_span(body.span());
+        tokens.push(TokenTree::Group(kept));
+    }
+    tokens.into_iter().collect()
+}
+
+/// `stream` with `.draw_names(&[…])` before each `.check(…)` whose closure's pattern names its
+/// draws, at any depth, and whether there was one. Every other token keeps its span.
+fn named_checks(stream: TokenStream) -> (TokenStream, bool) {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let mut out = Vec::new();
+    let mut named = false;
+    for (at, token) in tokens.iter().enumerate() {
+        if let Some(names) = check_names(&tokens[at..]) {
+            out.extend(parsed(&property::draw_names(&names)));
+            named = true;
+        }
+        out.push(match token {
+            TokenTree::Group(group) => {
+                let (inner, inside) = named_checks(group.stream());
+                named |= inside;
+                let mut kept = Group::new(group.delimiter(), inner);
+                kept.set_span(group.span());
+                TokenTree::Group(kept)
+            }
+            other => other.clone(),
+        });
+    }
+    (out.into_iter().collect(), named)
+}
+
+/// The names a `.check(…)` at the start of `tokens` gives its draws, if it starts one whose
+/// argument is a closure.
+fn check_names(tokens: &[TokenTree]) -> Option<Vec<Option<String>>> {
+    let [
+        TokenTree::Punct(dot),
+        TokenTree::Ident(method),
+        TokenTree::Group(arguments),
+        ..,
+    ] = tokens
+    else {
+        return None;
+    };
+    let checks = property::CHECKS.contains(&method.to_string().as_str());
+    if dot.as_char() != '.' || !checks || arguments.delimiter() != Delimiter::Parenthesis {
+        return None;
+    }
+    property::names(&trees(arguments.stream()))
+}
+
+/// A body that names a draw, starting with the fallback for receivers that aren't properties,
+/// after its inner attributes; one that names none, as it was.
+fn with_fallback(body: TokenStream, named: bool) -> TokenStream {
+    if !named {
+        return body;
+    }
+    let tokens: Vec<TokenTree> = body.into_iter().collect();
+    let mut inner = 0;
+    while let [
+        TokenTree::Punct(hash),
+        TokenTree::Punct(bang),
+        TokenTree::Group(_),
+        ..,
+    ] = &tokens[inner..]
+    {
+        if hash.as_char() != '#' || bang.as_char() != '!' {
+            break;
+        }
+        inner += 3;
+    }
+    let mut out: Vec<TokenTree> = tokens[..inner].to_vec();
+    out.extend(parsed(property::FALLBACK));
+    out.extend(tokens[inner..].iter().cloned());
+    out.into_iter().collect()
+}
+
+/// `code` as tokens: always Rust, as this crate writes it.
+fn parsed(code: &str) -> TokenStream {
+    code.parse().unwrap_or_default()
 }
 
 /// `stream` without its `#[handle(…)]` attributes, at any depth: the step builder reads them, and

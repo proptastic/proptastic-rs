@@ -4,6 +4,8 @@
 use std::fmt;
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
+use super::written_range::WrittenRange;
+
 /// The longest a collection is unless sized.
 pub(crate) const MAX: usize = 100;
 
@@ -59,6 +61,8 @@ pub struct Size {
     upper: Option<i128>,
     /// As it was written, for an error to quote.
     written: String,
+    /// The range it was written as, if it was one: `1..=50`.
+    range: Option<WrittenRange<usize>>,
 }
 
 impl Size {
@@ -67,6 +71,7 @@ impl Size {
             lower: None,
             upper: None,
             written,
+            range: None,
         };
         for bound in bounds {
             if bound.lower {
@@ -78,22 +83,27 @@ impl Size {
         size
     }
 
-    fn between(lower: Option<i128>, upper: Option<i128>, written: String) -> Self {
+    /// The sizes in `range`, from `lower` to `upper`.
+    fn in_range(range: WrittenRange<usize>, lower: Option<i128>, upper: Option<i128>) -> Self {
         Self {
             lower,
             upper,
-            written,
+            written: range.to_string(),
+            range: Some(range),
         }
     }
 
     /// The least and the most, or the error for a size with nothing between its bounds.
     pub(crate) fn range(&self) -> Result<(usize, usize), String> {
-        self.range_of("of_size", "sizes")
+        self.range_of("of_size", "size")
     }
 
     /// The least and the most, or the error for nothing between its bounds, naming the `word`
-    /// that took it and what it has none of, `lengths` for `of_length`.
-    pub(crate) fn range_of(&self, word: &str, what: &str) -> Result<(usize, usize), String> {
+    /// that took it and what it has none of, `length` for `of_length`.
+    pub(crate) fn range_of(&self, word: &str, one: &str) -> Result<(usize, usize), String> {
+        if let Some(error) = self.range_refused(word, one) {
+            return Err(error);
+        }
         let least = self.lower.unwrap_or(0);
         let most = self
             .upper
@@ -101,12 +111,28 @@ impl Size {
             .min(usize::MAX as i128);
         if least > most {
             return Err(format!(
-                "proptastic: {word}({}) has no {what}, because {least} is above {most}.\nSwap the \
+                "proptastic: {word}({}) has no {one}s, because {least} is above {most}.\nSwap the \
                  bounds, or drop one:\n  {word}((at_least({most}), at_most({least})))",
                 self.written
             ));
         }
         Ok((least as usize, most as usize))
+    }
+
+    /// The error for a range that holds no sizes, naming it and the range to write as Rust does:
+    /// `of_size(10..=1)`, and `of_size(1..=10)` in its place.
+    fn range_refused(&self, word: &str, one: &str) -> Option<String> {
+        let range = self.range.as_ref()?;
+        let holds =
+            |range: &WrittenRange<usize>| range.holds(0, usize::MAX, |end| end.checked_sub(1));
+        let refusal = range.refusal(holds, one)?;
+        let fix = refusal.fix.map_or_else(String::new, |(what, range)| {
+            format!("\n{what}:\n  {word}({range})")
+        });
+        Some(format!(
+            "proptastic: {word}({range}) has no {one}s, because {}.{fix}",
+            refusal.reason
+        ))
     }
 }
 
@@ -131,32 +157,36 @@ impl From<(Bound, Bound)> for Size {
 impl From<RangeInclusive<usize>> for Size {
     fn from(range: RangeInclusive<usize>) -> Self {
         let (start, end) = (*range.start() as i128, *range.end() as i128);
-        Self::between(Some(start), Some(end), format!("{range:?}"))
+        Self::in_range(WrittenRange::from(&range), Some(start), Some(end))
     }
 }
 
 impl From<Range<usize>> for Size {
     fn from(range: Range<usize>) -> Self {
         let (start, end) = (range.start as i128, range.end as i128);
-        Self::between(Some(start), Some(end - 1), format!("{range:?}"))
+        Self::in_range(WrittenRange::from(&range), Some(start), Some(end - 1))
     }
 }
 
 impl From<RangeFrom<usize>> for Size {
     fn from(range: RangeFrom<usize>) -> Self {
-        Self::between(Some(range.start as i128), None, format!("{range:?}"))
+        Self::in_range(WrittenRange::from(&range), Some(range.start as i128), None)
     }
 }
 
 impl From<RangeTo<usize>> for Size {
     fn from(range: RangeTo<usize>) -> Self {
-        Self::between(None, Some(range.end as i128 - 1), format!("{range:?}"))
+        Self::in_range(
+            WrittenRange::from(&range),
+            None,
+            Some(range.end as i128 - 1),
+        )
     }
 }
 
 impl From<RangeToInclusive<usize>> for Size {
     fn from(range: RangeToInclusive<usize>) -> Self {
-        Self::between(None, Some(range.end as i128), format!("{range:?}"))
+        Self::in_range(WrittenRange::from(&range), None, Some(range.end as i128))
     }
 }
 
@@ -218,7 +248,7 @@ impl Sizing {
     /// Long as `length` says, its average kept, panicking where nothing is between its bounds.
     #[track_caller]
     pub(crate) fn of_length(self, length: impl Into<Size>) -> Self {
-        match length.into().range_of("of_length", "lengths") {
+        match length.into().range_of("of_length", "length") {
             Ok((least, most)) => Self {
                 least,
                 most,

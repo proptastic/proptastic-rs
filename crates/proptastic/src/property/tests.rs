@@ -572,4 +572,5 @@ fn a_written_domain_s_other_arguments_are_dropped_however_they_nest() {
     assert_eq!(unwritten("Lists<u8>"), "Lists<u8>");
 }
 
+mod named;
 mod written;

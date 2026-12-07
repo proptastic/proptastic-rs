@@ -10,7 +10,10 @@ the_inherited_desk_doesnt_follow_the_design failed after 7 tries (seed 0x5eed)
     1. reserve("A")
     2. reserve("B")
   pin it:
-    .example([step("reserve", "A".to_string()), step("reserve", "B".to_string())])
+    .example([
+        proptastic::step("reserve", "A".to_string()),
+        proptastic::step("reserve", "B".to_string()),
+    ])
     // typed pins come from #[step_builder]
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test inherited -- --exact the_inherited_desk_doesnt_follow_the_design

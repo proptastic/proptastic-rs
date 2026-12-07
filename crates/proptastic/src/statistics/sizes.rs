@@ -126,6 +126,8 @@ pub(crate) struct Percentiles {
 pub(crate) struct Sizes {
     counts: Vec<(Key, BTreeMap<usize, u64>)>,
     draws: usize,
+    /// Each draw's name, where it has one.
+    names: Vec<Option<String>>,
 }
 
 impl Sizes {
@@ -148,6 +150,11 @@ impl Sizes {
         }
     }
 
+    /// With the draws' names, which name their rows.
+    pub(crate) fn named(&mut self, names: Vec<Option<String>>) {
+        self.names = names;
+    }
+
     /// Whether no sized value was drawn.
     pub(crate) fn is_empty(&self) -> bool {
         self.counts.is_empty()
@@ -164,9 +171,10 @@ impl Sizes {
             .collect()
     }
 
-    /// A row's label: its draw's name, `value 2` or `the value`, after the kind inside it, if any.
+    /// A row's label: its draw's name, `amount`, `value 2` or `the value`, after the kind inside
+    /// it, if any.
     fn label(&self, key: &Key) -> String {
-        let draw = named(&[key.draw], self.draws).concat();
+        let draw = named(&[key.draw], &self.names, self.draws).concat();
         match key.inside {
             Some(kind) => format!("{} in {draw}", kind.plural()),
             None => draw,

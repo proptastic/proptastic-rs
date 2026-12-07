@@ -14,9 +14,9 @@ handles_on_threads failed after 88 tries (seed 0x5eed)
          locks and unlocks
   pin it:
     .example([
-        first([step("open", ())]),
-        thread([step("withdraw", (handle("account", 1), 49_i64))]),
-        thread([step("withdraw", (handle("account", 1), 52_i64))]),
+        proptastic::first([proptastic::step("open", ())]),
+        proptastic::thread([proptastic::step("withdraw", (proptastic::handle("account", 1), 49_i64))]),
+        proptastic::thread([proptastic::step("withdraw", (proptastic::handle("account", 1), 52_i64))]),
     ])
   failed at:
     crates/proptastic/tests/report/threads.rs:232:10

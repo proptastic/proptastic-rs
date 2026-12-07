@@ -3,6 +3,6 @@ step 1 failed: withdraw("alice", 1)
 
 step_failed failed after 1 try (seed 0x5eed)
   shrunk steps: 1. withdraw("alice", 1)
-        pin it: .example([step("withdraw", ("alice".to_string(), 1_i64))])  // typed pins come from #[step_builder]
+        pin it: .example([proptastic::step("withdraw", ("alice".to_string(), 1_i64))])  // typed pins come from #[step_builder]
      failed at: crates/proptastic/tests/report/stateful.rs:123:13
          saved: $DIR/events/proptastic__report_stateful__step_failed-db818e77.json

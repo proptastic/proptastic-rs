@@ -1,0 +1,8 @@
+100 cents is too dear
+
+labelled_over_the_attribute failed after 3 tries (seed 0x5eed)
+  shrunk counterexample: amount in cents = 100, flags \u{202e} = []
+          fails for any: flags \u{202e}
+                 pin it: .example((/* amount in cents */ 100_u32, /* flags \u{202e} */ vec![]))
+              failed at: crates/proptastic/tests/report/named.rs:12:5
+                  saved: $DIR/events/proptastic__report_named__labelled_over_the_attribute-2417dff2.json

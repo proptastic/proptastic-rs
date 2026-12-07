@@ -221,8 +221,8 @@ fn the_pin_a_named_lock_s_race_prints_replays_it() {
     let pinned = found("wallet::split_hold_pinned");
     assert!(
         raced.contains(
-            ".example([thread([step(\"deposit\", 1_i64)]), \
-             thread([step(\"deposit_in_two\", 1_i64)])])"
+            ".example([\n        proptastic::thread([proptastic::step(\"deposit\", 1_i64)]),\n        \
+             proptastic::thread([proptastic::step(\"deposit_in_two\", 1_i64)]),\n    ])"
         ),
         "{raced}"
     );
