@@ -105,3 +105,20 @@ fn a_step_that_never_wakes_while_it_s_drawn_fails_the_try_as_stuck() {
     assert!(failure.contains("counterexample: 1 steps\n"), "{failure}");
     assert!(start.elapsed() >= wait);
 }
+
+#[test]
+fn an_enum_s_steps_take_no_async_step() {
+    let values = steps_of(
+        || 0_u8,
+        integers::<u8>(),
+        |state: &mut u8, value| *state = value,
+    );
+    let refused = refused(|| {
+        let _ = values.step_async("wait", (), async |_: &mut u8, ()| ());
+    });
+    assert_eq!(
+        refused,
+        "proptastic: a step of steps_of(…) is the enum's own: add a variant, and skip it with \
+         assume(…) in the function that takes it"
+    );
+}
