@@ -22,3 +22,6 @@ run
 setup
 start-here
 test
+test-e2e
+test-unit
+tiers

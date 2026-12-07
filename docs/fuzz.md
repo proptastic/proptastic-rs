@@ -29,7 +29,7 @@ plain test binaries instead, and its first line says why.
 Each output below was captured from a real search of a header reader (Gradle, JDK 25) that
 divides by a count of blocks only the magic bytes `CA FE BA BE` reach: proptastic's own
 [`codec.HeaderReader`](https://github.com/proptastic/proptastic/tree/main/agent/src/test/java/codec),
-which its docs' fuzzing page searches too. `tests/fuzz.rs` holds the command to it, replaying what
+which its docs' fuzzing page searches too. `tests/e2e/fuzz.rs` holds the command to it, replaying what
 that search's worker said and left.
 
 ## A counterexample

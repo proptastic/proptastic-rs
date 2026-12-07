@@ -36,7 +36,10 @@ family: `just --list` shows them.
 | `lint` | The format and every lint, as errors |
 | `clippy` | Clippy alone, warnings as errors |
 | `test` | The tests, or those the arguments pick: `just test --test contract` |
-| `check` | `lint` and `test`: everything a pull request needs |
+| `test-unit` | The unit tier: every test that starts no process, opens no connection and never waits on the clock |
+| `test-e2e` | The end-to-end tier: every other test |
+| `tiers` | Each test held to its tier: `cargo xtask tiers` ([ARCHITECTURE.md](ARCHITECTURE.md#test-tiers)) |
+| `check` | `lint`, `tiers` and `test`: everything a pull request needs |
 | `ci` | What CI runs |
 | `audit` | The dependencies' advisories, licences and sources, with cargo-deny |
 | `contract` | The CLI and the library checked against proptastic's contract at its pin |

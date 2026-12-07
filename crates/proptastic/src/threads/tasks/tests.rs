@@ -586,33 +586,6 @@ fn hanging() -> SharedSteps<()> {
         .step_async("done", (), async |(): &(), ()| {})
 }
 
-#[tokio::test]
-async fn within_a_runtime_a_play_still_waiting_after_its_wait_fails_as_stuck() {
-    let pin = pinned(named(&[&["done"], &["hang"]]));
-    let started = std::time::Instant::now();
-    let ended =
-        crate::stuck::stuck_after(Duration::from_millis(300), || awaited(hanging(), 2, pin));
-    let failure = ended.await.unwrap_err();
-    assert!(started.elapsed() >= Duration::from_millis(300));
-    assert!(
-        failure.starts_with(
-            "the tasks were still waiting after 300 ms, so they're stuck: task 2 waited for a \
-             wake that never came"
-        ),
-        "{failure}"
-    );
-    assert!(failure.contains("          waits\n"), "{failure}");
-    let first = super::super::first([step("hang", ())]);
-    let pin = pinned(vec![first, task([step("done", ())])]);
-    let ended =
-        crate::stuck::stuck_after(Duration::from_millis(300), || awaited(hanging(), 1, pin));
-    let failure = ended.await.unwrap_err();
-    assert!(
-        failure.contains("so they're stuck: the first steps waited"),
-        "{failure}"
-    );
-}
-
 #[test]
 fn played_alone_the_same_steps_deadlock_at_once() {
     let failure = played(hanging(), 2, pinned(named(&[&["done"], &["hang"]]))).unwrap_err();
@@ -1207,3 +1180,6 @@ async fn within_a_runtime_a_first_step_drawn_as_it_goes_may_await_its_timers() {
     let claim = awaited(timed, 2, |chain| chain.tries(10)).await.unwrap();
     assert!(claim.starts_with("passed on 2 tasks, 10 runs ("), "{claim}");
 }
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+mod e2e;

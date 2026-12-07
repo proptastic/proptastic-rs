@@ -17,14 +17,15 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the `paths` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, async steps, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` with its `#[handle("…")]`, and `#[property]`, the draws' names |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
+| `xtask` | The repository's own tasks, `cargo xtask <task>`: `tiers` reads every test and the functions it calls, and holds each to its tier (see [Test tiers](#test-tiers)). Never published | Now: `tiers` |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
-The order holds: the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
+The order holds: `xtask` reads the code and uses none of it; the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
 library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
 the library and uses nothing: the library's search reads coverage through it, and so every test
 binary links its callbacks, and the CLI's `fuzz` builds by its wrapper rules.
-`crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
+`crates/proptastic-cli/tests/e2e/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
 which `just msrv` and CI's MSRV job build on, and are tested on macOS and Windows as well as Linux. The name `proptastic` belongs to the Rust library, which users
@@ -569,3 +570,28 @@ child processes, their reports masked and compared with the contract's, and thei
 against the schemas, whose copies are held to the pinned hashes. The settings and the golden ids,
 corpus names and file names go through the library's own reader and store, in the unit tests of
 `settings` and `files`.
+
+## Test tiers
+
+Every test is in one of two tiers. A **unit** test starts no process (cargo, the CLI, a build
+tool, a model, TLC, git), opens no connection, never sleeps or waits on the clock, and writes only
+under a temporary directory or the build directory; it may read the checked-in fixtures. Every
+other test is an **end-to-end** test. Size decides, not intent: a test that calls a helper that
+starts a process is an end-to-end test.
+
+- The end-to-end tests are each crate's one test crate, `tests/e2e/main.rs`, whose modules are
+  inside `mod e2e`; or, where a test needs a crate's private items, or runs its own test binary
+  again for a test beside it, a `mod e2e` beside them. Either way each one's name has `e2e::` in it.
+- `just test-unit` runs the unit tier, `cargo test -- --skip e2e::`, and `just test-e2e` the
+  end-to-end tier, `cargo test -- e2e::`. Plain `cargo test` runs both, as mutation does.
+- `cargo xtask tiers` (`xtask/`, `just tiers`, in `just check` and CI) holds each test to its
+  tier: it reads every test, and the functions it calls in the workspace's own crates, and fails
+  on a unit test that can reach a banned call, saying the way there, and on an end-to-end test
+  that can't. Its rules, and the closed list of exceptions with the reason for each, are in
+  `xtask/src/tiers/rules.rs`: the binaries that are their build's `rustc` (`searched`,
+  `instrumented`), and the `docs` crate, whose pages show its tests' names, so its tests that run
+  a model keep their names and places and the tiers run them by name
+  (`cargo xtask tiers --skips`). A write inside an `if` that reads an environment variable is a
+  bless mode's, which no tier's recipe may set; and an `#[ignore]`d test is in neither tier, so it
+  says why, or an end-to-end test runs it again.
+
