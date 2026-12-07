@@ -3,9 +3,9 @@ assertion `left == right` failed
  right: Some("AAA-0000")
 
 a_sku_reads_back_as_written failed after 1 try (seed 0x5eed)
-  shrunk counterexample: "AAA-0000"
-          fails for any: the value
+  shrunk counterexample: sku = "AAA-0000"
+          fails for any: sku
                  pin it: .example("AAA-0000".to_string())
-              failed at: docs/tests/drawing.rs:94:9
+              failed at: docs/tests/drawing.rs:95:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test drawing -- --exact a_sku_reads_back_as_written
                   saved: target/proptastic/events/docs__drawing_a_sku_reads_back_as_written-f3590cae.json

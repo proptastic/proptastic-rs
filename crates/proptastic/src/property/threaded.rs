@@ -32,6 +32,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
             stateful: true,
             threaded: true,
             unreachable: chain.unreachable,
+            names: Vec::new(),
             at: chain.at,
         })
     }
@@ -102,6 +103,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
             stateful: self.stateful,
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
+            names: Vec::new(),
             at: self.at,
         })
     }
