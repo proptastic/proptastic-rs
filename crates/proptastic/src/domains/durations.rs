@@ -80,6 +80,12 @@ impl Parts {
         }
     }
 
+    /// The whole length in nanoseconds: a grid's step.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn nanos_in(self) -> i128 {
+        self.seconds * i128::from(NANOS) + i128::from(self.nanos)
+    }
+
     /// The same length the other way.
     fn negated(self) -> Self {
         match self.nanos {
@@ -96,7 +102,7 @@ impl Parts {
 /// crate's. Sealed: proptastic draws its own.
 pub trait Length: Copy + Debug + PartialEq + sealed::Parted {}
 
-mod sealed {
+pub(crate) mod sealed {
     use super::Parts;
 
     /// A length by its parts.
@@ -172,7 +178,7 @@ fn edges_within(low: Parts, high: Parts) -> Vec<Parts> {
 }
 
 /// The type's name without its path, as a turbofish names it: `Duration`.
-fn short_name<T>() -> &'static str {
+pub(crate) fn short_name<T>() -> &'static str {
     let name = std::any::type_name::<T>();
     name.rsplit("::").next().unwrap_or(name)
 }

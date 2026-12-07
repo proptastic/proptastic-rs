@@ -1,47 +1,84 @@
 //! `.excluding(…)` on every domain, by value (decision 92), and [`IntoExcluding`], the shapes it
-//! takes (R3): Rust has no variadic functions, so an array, a slice, a `Vec` or a set of values.
+//! takes (R3): Rust has no variadic functions, so an array, a slice, a `Vec` or a set of values,
+//! and for dates, the days of the week or a closure that names the days left out (decision 79).
 
 use std::collections::{BTreeSet, HashSet};
+use std::rc::Rc;
 
 use super::combinators::filtered;
 use crate::domain::writes_through;
 use crate::{Domain, Source, Writes};
 
 /// What `.excluding(…)` takes: the values to leave out, as an array, `[0, 7]`, a slice, a `Vec`, a
-/// `HashSet` or a `BTreeSet`.
+/// `HashSet` or a `BTreeSet`; for a date, also its crate's days of the week,
+/// `[Weekday::Saturday, Weekday::Sunday]`, or a closure that's true for each date left out.
 pub trait IntoExcluding<T> {
-    /// The values it leaves out.
+    /// What it leaves out.
     #[doc(hidden)]
-    fn into_excluded(self) -> Vec<T>;
+    fn into_excluded(self) -> Excluded<T>;
+}
+
+/// What `.excluding(…)` leaves out: values, told apart by `PartialEq`, or those a rule names.
+#[doc(hidden)]
+#[derive(Clone)]
+pub enum Excluded<T> {
+    Values(Vec<T>),
+    Named(Rc<dyn Fn(&T) -> bool>),
+}
+
+impl<T> Excluded<T> {
+    /// The values, for a domain that steps over each by its index: refused for a rule, which
+    /// such a domain can't step over without drawing every value.
+    #[track_caller]
+    pub(crate) fn values(self, said: &str) -> Vec<T> {
+        match self {
+            Self::Values(values) => values,
+            Self::Named(_) => panic!(
+                "proptastic: {said} steps over the values it leaves out, so it takes them as \
+                 values, not a rule: an array, a slice, a `Vec` or a set"
+            ),
+        }
+    }
+
+    /// Whether it leaves `value` out.
+    pub(crate) fn leaves(&self, value: &T) -> bool
+    where
+        T: PartialEq,
+    {
+        match self {
+            Self::Values(values) => values.contains(value),
+            Self::Named(rule) => rule(value),
+        }
+    }
 }
 
 impl<T, const N: usize> IntoExcluding<T> for [T; N] {
-    fn into_excluded(self) -> Vec<T> {
-        self.into()
+    fn into_excluded(self) -> Excluded<T> {
+        Excluded::Values(self.into())
     }
 }
 
 impl<T: Clone> IntoExcluding<T> for &[T] {
-    fn into_excluded(self) -> Vec<T> {
-        self.to_vec()
+    fn into_excluded(self) -> Excluded<T> {
+        Excluded::Values(self.to_vec())
     }
 }
 
 impl<T> IntoExcluding<T> for Vec<T> {
-    fn into_excluded(self) -> Vec<T> {
-        self
+    fn into_excluded(self) -> Excluded<T> {
+        Excluded::Values(self)
     }
 }
 
 impl<T> IntoExcluding<T> for HashSet<T> {
-    fn into_excluded(self) -> Vec<T> {
-        self.into_iter().collect()
+    fn into_excluded(self) -> Excluded<T> {
+        Excluded::Values(self.into_iter().collect())
     }
 }
 
 impl<T> IntoExcluding<T> for BTreeSet<T> {
-    fn into_excluded(self) -> Vec<T> {
-        self.into_iter().collect()
+    fn into_excluded(self) -> Excluded<T> {
+        Excluded::Values(self.into_iter().collect())
     }
 }
 
@@ -51,11 +88,11 @@ impl<T> IntoExcluding<T> for BTreeSet<T> {
 #[derive(Clone)]
 pub struct Excluding<D, T> {
     domain: D,
-    out: Vec<T>,
+    out: Excluded<T>,
 }
 
 impl<D, T> Excluding<D, T> {
-    pub(crate) fn new(domain: D, out: Vec<T>) -> Self {
+    pub(crate) fn new(domain: D, out: Excluded<T>) -> Self {
         Self { domain, out }
     }
 }
@@ -63,7 +100,7 @@ impl<D, T> Excluding<D, T> {
 impl<T: PartialEq, D: Domain<T>> Domain<T> for Excluding<D, T> {
     /// As a filter draws, a value left out rejected.
     fn draw(&self, source: &mut Source) -> T {
-        let keep = |value: &T| !self.out.contains(value);
+        let keep = |value: &T| !self.out.leaves(value);
         filtered(source, &self.domain, &keep, "`.excluding(…)`")
     }
 }

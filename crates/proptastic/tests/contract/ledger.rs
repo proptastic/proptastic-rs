@@ -5,15 +5,9 @@
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    ("date_times", "the value types, PD7 (E24)"),
-    ("dates", "the value types, PD7 (E24)"),
-    ("every", "the value types, PD7 (E24)"),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
-    ("offsets", "the value types, PD7 (E24)"),
-    ("on", "the value types, PD7 (E24)"),
-    ("times", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
