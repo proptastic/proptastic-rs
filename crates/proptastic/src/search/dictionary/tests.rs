@@ -64,13 +64,29 @@ fn an_input_counts_the_constants_it_compared_with_once_and_both_sides_of_the_res
 }
 
 #[test]
+fn a_comparison_of_a_value_with_itself_counts_nothing() {
+    let mut dictionary = Dictionary::default();
+    dictionary.add(&[
+        constant(8, 6, 6),
+        Compare {
+            width: 8,
+            constant: false,
+            left: 0x5eed,
+            right: 0x5eed,
+        },
+        constant(1, 0xCA, 3),
+    ]);
+    assert_eq!(dictionary.counts, BTreeMap::from([(compared(0xCA, 1), 1)]));
+}
+
+#[test]
 fn past_the_most_the_least_compared_go_and_a_change_picks_among_the_top() {
     let mut dictionary = Dictionary::default();
     for value in 0..MOST as u64 {
-        dictionary.add(&[constant(8, value, 0)]);
+        dictionary.add(&[constant(8, value, u64::MAX)]);
     }
-    dictionary.add(&[constant(8, 7, 0)]);
-    dictionary.add(&[constant(8, 1 << 40, 0)]);
+    dictionary.add(&[constant(8, 7, u64::MAX)]);
+    dictionary.add(&[constant(8, 1 << 40, u64::MAX)]);
     assert_eq!(dictionary.counts.len(), MOST);
     // The least compared, the lowest of them, went: 0, then the one just added was the next.
     assert!(!dictionary.counts.contains_key(&compared(0, 8)));

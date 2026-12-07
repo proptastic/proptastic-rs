@@ -10,7 +10,7 @@
 //! - **coverage-guided in the test binaries** ([`armed`]) on a Rust project: cargo builds the
 //!   properties' test targets with coverage counters, with proptastic as its wrapper, and each
 //!   property is searched in a process of its own, armed through its environment, counting
-//!   branches reached over branches loaded in the workspace's crates;
+//!   branches reached over branches loaded in the workspace's crates, proptastic's own left out;
 //! - **rounds of the test binaries** ([`binaries`]) on a Rust project where that can't run: cargo
 //!   builds them once, plainly, and each round runs each property in a process of its own, with
 //!   its share of the round, and the first line says why it isn't coverage-guided.
@@ -206,13 +206,15 @@ fn plan<'a>(asked: &Asked<'_>, known: &'a [Known]) -> Result<Plan<'a>, Failure> 
     })
 }
 
-/// The names of the workspace's crates, a comma between, as `cover` holds them on Rust.
+/// The names of the workspace's crates the wrapper instruments, all but proptastic's own, a comma
+/// between, as `cover` holds them on Rust.
 fn crate_names(cargo: &proptastic_hosts::cargo::Cargo) -> String {
     let names: Vec<&str> = cargo
         .workspace
         .packages
         .iter()
         .map(|package| package.name.as_str())
+        .filter(|name| !proptastic_probes::wrapper::is_proptastic(name))
         .collect();
     names.join(",")
 }
