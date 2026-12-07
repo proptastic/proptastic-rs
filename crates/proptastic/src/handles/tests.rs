@@ -71,12 +71,21 @@ fn a_pool_is_the_current_one_only_while_a_step_is_taken() {
 fn a_handle_shows_as_its_name_and_number_and_pins_as_its_call_or_reference() {
     let kept = handle("account", 2);
     assert_eq!(kept.shown().flat(), "account2");
-    assert_eq!(kept.pinned().unwrap().flat(), "handle(\"account\", 2)");
+    assert_eq!(
+        kept.pinned().unwrap().flat(),
+        "proptastic::handle(\"account\", 2)"
+    );
     let (written, used) = referencing(&["account"], || kept.pinned().unwrap().flat());
     assert_eq!((written.as_str(), used), ("account(2)", true));
     let (written, used) = referencing(&["branch"], || kept.pinned().unwrap().flat());
-    assert_eq!((written.as_str(), used), ("handle(\"account\", 2)", false));
-    assert_eq!(kept.pinned().unwrap().flat(), "handle(\"account\", 2)");
+    assert_eq!(
+        (written.as_str(), used),
+        ("proptastic::handle(\"account\", 2)", false)
+    );
+    assert_eq!(
+        kept.pinned().unwrap().flat(),
+        "proptastic::handle(\"account\", 2)"
+    );
 }
 
 #[test]

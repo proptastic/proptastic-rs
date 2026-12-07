@@ -11,7 +11,10 @@ a_deadlock_through_two_mutexes_is_found failed after 1 try (seed 0x1)
                                                                  waits for Mutex made at races.rs:63
          waits for Mutex made at races.rs:62
   pin it:
-    .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
+    .example([
+        proptastic::thread([proptastic::step("move_one", false)]),
+        proptastic::thread([proptastic::step("move_one", true)]),
+    ])
   rerun:
     PROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_deadlock_through_two_mutexes_is_found
   saved:
