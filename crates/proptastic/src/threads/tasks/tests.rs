@@ -797,6 +797,18 @@ fn each_point_offers_each_ready_task_once() {
 }
 
 #[test]
+fn a_try_stops_at_its_cap_of_schedules_and_says_it_searched_only_those() {
+    // Seven tasks of one step each finish in 5,040 orders, with no preemption at all: more than a
+    // try plays, so it stops at the cap, short of a whole bound, and says how many it played.
+    let one = &["add"][..];
+    let claim = played(adding(), 7, pinned(named(&[one; 7]))).unwrap();
+    assert!(
+        claim.starts_with("passed on 7 tasks, 1 run (the first 1,000 schedules: 1,000) · "),
+        "{claim}"
+    );
+}
+
+#[test]
 fn a_task_woken_after_it_finished_is_no_option() {
     // A step that wakes itself as it ends leaves its task woken, and done.
     let eager = shared_steps(|| ()).step_async("eager", (), async |(): &(), ()| {

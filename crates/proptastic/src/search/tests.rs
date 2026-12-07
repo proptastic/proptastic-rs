@@ -227,6 +227,18 @@ fn an_input_a_filter_rejected_is_kept_for_what_it_reached_but_isnt_valid() {
 }
 
 #[test]
+fn a_search_leaves_comparisons_disarmed_after_a_check_that_was_discarded() {
+    // A discard ends its check with a panic while comparisons are still armed: the search
+    // disarms them once each try is over, so nothing after it is kept as a check's.
+    let dir = scratch();
+    let armed = armed(&dir, 0x5eed, 10, fake::COUNTERS);
+    let ended = searched(&armed, &[], |_| crate::assume(false));
+    assert_eq!(ended.progress.tries, 10, "{:?}", ended.progress);
+    fake::compared(0xC7, 0);
+    assert!(armed.probes.take_compares().is_empty());
+}
+
+#[test]
 fn the_inputs_before_run_first_and_one_that_fails_ends_the_search() {
     let dir = scratch();
     let armed = armed(&dir, 3, 1_000, fake::COUNTERS);

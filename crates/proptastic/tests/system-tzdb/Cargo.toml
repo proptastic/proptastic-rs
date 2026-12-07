@@ -1,0 +1,21 @@
+# A crate under test for `tests/e2e/zones.rs`: a person's own tests, whose jiff reads the system's
+# tz database, `TZDIR` first, as jiff's default features have it, so a test can show a pin reads the
+# bundled copy whatever that one says (decision 168). A workspace of its own, so only its test turns
+# on `tzdb-zoneinfo`: as a dev-dependency of proptastic it would turn it on for every test there,
+# and each would read whatever database the machine has.
+[package]
+name = "system-tzdb-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Only `tests/pins.rs` is built.
+[lib]
+test = false
+doctest = false
+
+[dev-dependencies]
+proptastic = { path = "../..", features = ["zones"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+
+[workspace]
