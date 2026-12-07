@@ -1,8 +1,9 @@
 //! `integers::<T>()`, every integer type from `i8` to `u128`, bounded by the words of decision 8.
 
-use std::fmt::Display;
+use std::fmt::{Debug, Display};
 
 use super::whole::Whole;
+use super::written_range::WrittenRange;
 use crate::{Domain, Source};
 
 /// An integer type `integers::<T>()` draws: `i8` to `i128`, `u8` to `u128`, `isize` and `usize`.
@@ -185,6 +186,18 @@ impl<T: Integer> Integers<T> {
             panic!("{}", empty(&written, &base, min, max));
         }
         Self::between(min, max, written)
+    }
+
+    /// Refuses `range` if it holds no integer, naming it as written: `10..=1`.
+    #[track_caller]
+    pub(crate) fn refuse_empty(range: &WrittenRange<T>)
+    where
+        T: PartialOrd + Debug,
+    {
+        let holds = |range: &WrittenRange<T>| range.holds(T::LEAST, T::MOST, below);
+        if let Some(refusal) = range.refusal(holds, std::any::type_name::<T>()) {
+            panic!("{}", refusal.of_domain(range));
+        }
     }
 
     /// The error for a bound past the type's end: `greater_than(i8::MAX)`.

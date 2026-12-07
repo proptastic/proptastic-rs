@@ -57,6 +57,23 @@ fn each_range_draws_as_the_domain_it_becomes() {
     assert_eq!(resolved, Some(3));
 }
 
+#[test]
+#[expect(
+    clippy::reversed_empty_ranges,
+    reason = "an empty range is what's refused"
+)]
+fn a_backward_range_is_refused_as_written() {
+    let refused = std::panic::catch_unwind(|| {
+        (10..=1_i64).drawn(&mut Source::random(1), None::<&Drawing<'_, ()>>)
+    })
+    .unwrap_err();
+    assert_eq!(
+        refused.downcast_ref::<String>().unwrap(),
+        "proptastic: 10..=1 has no values, because 10 is above 1.\nSwap the bounds, or drop \
+         one:\n  1..=10"
+    );
+}
+
 /// The domain of `i64`s.
 type Integers = crate::domains::Integers<i64>;
 
