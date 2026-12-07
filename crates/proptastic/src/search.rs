@@ -105,24 +105,25 @@ impl<'a> Search<'a> {
     }
 
     /// Searches from `seeds`, the inputs kept before and the corpus's entries, running each input
-    /// through `run`, until the search ends. `run` draws the input, then calls the hook it's
-    /// handed just before the check: the comparisons are the check's, not those of the draw's
-    /// generic code, which is compiled into the user's crate and instrumented with it.
-    pub(crate) fn run(
+    /// through `run`, until the search ends. `run` draws the input, then tells the watch it's
+    /// handed `true` just before the check itself runs and `false` once it returns: the comparisons
+    /// are the check's, not those of the draw's generic code or the try's own futures, which are
+    /// compiled into the user's crate and instrumented with it.
+    pub(crate) async fn run(
         mut self,
         seeds: &[Choices],
-        mut run: impl FnMut(&mut Source, &dyn Fn()) -> Outcome,
+        mut run: impl AsyncFnMut(&mut Source, &dyn Fn(bool)) -> Outcome,
     ) -> Ended {
         let started = Instant::now();
         let mut said = started;
         for seed in seeds {
-            if let Some(failed) = self.one(Source::replay(seed), &mut run) {
+            if let Some(failed) = self.one(Source::replay(seed), &mut run).await {
                 return self.ended(Some(failed));
             }
         }
         while !self.over(started) {
             let next = self.next();
-            if let Some(failed) = self.one(next, &mut run) {
+            if let Some(failed) = self.one(next, &mut run).await {
                 return self.ended(Some(failed));
             }
             if said.elapsed() >= PROGRESS {
@@ -162,16 +163,25 @@ impl<'a> Search<'a> {
     /// Runs one input; what it failed with, if it did, else none, keeping it if it reached a
     /// feature none before it did: its draw's and its check's, as a filter's rejection is kept for
     /// what it reached too.
-    fn one(
+    async fn one(
         &mut self,
         mut source: Source,
-        run: &mut impl FnMut(&mut Source, &dyn Fn()) -> Outcome,
+        run: &mut impl AsyncFnMut(&mut Source, &dyn Fn(bool)) -> Outcome,
     ) -> Option<(Choices, Failure)> {
         let probes = &self.armed.probes;
         probes.reset();
-        let outcome = run(&mut source, &|| probes.arm_compares(true));
+        // The check's comparisons, taken when it returns, as arming forgets them; nothing is armed
+        // before it starts, so there's nothing to take then. A check that panics leaves its own
+        // and its unwinding's to be taken after.
+        let checks = std::cell::RefCell::new(Vec::new());
+        let watch = |checking: bool| {
+            checks.borrow_mut().extend(probes.take_compares());
+            probes.arm_compares(checking);
+        };
+        let outcome = run(&mut source, &watch).await;
         probes.snapshot_into(&mut self.counts);
-        let compares = probes.take_compares();
+        let mut compares = checks.take();
+        compares.extend(probes.take_compares());
         probes.arm_compares(false);
         self.dictionary.add(&compares);
         self.tries += 1;

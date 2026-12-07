@@ -1,7 +1,7 @@
 //! Gathering: a choice's value spread over the others of its bound, and the item that held it
 //! deleted, so a sum of items up to a bound shrinks to the fewest full ones.
 
-use super::{Shrinker, without};
+use super::{Shrinker, Test, without};
 use crate::spans::Label;
 
 /// What a gathered item is: an element, an entry or a step, as the spans say.
@@ -20,12 +20,12 @@ impl Item {
     }
 }
 
-impl Shrinker<'_, '_> {
+impl<T: Test> Shrinker<'_, T> {
     /// Empties each choice into the room the others of its bound have, up to their bound, and
     /// deletes the item that holds it: a sum of 5,000 of items up to 1,000 shrinks to five 1,000s,
     /// where lowering or deleting any one item alone drops the sum below and passes. An item drawn
     /// from 1, whose choice is one less than its value, is spread as one more than its choice too.
-    pub(super) fn gather_each(&mut self) -> bool {
+    pub(super) async fn gather_each(&mut self) -> bool {
         let mut progress = false;
         let mut from = self.len().saturating_sub(1);
         while from > 0 && !self.spent() {
@@ -33,8 +33,8 @@ impl Shrinker<'_, '_> {
                 .then(|| self.item_of(from))
                 .flatten();
             if let Some(item) = item {
-                progress |= (self.value(from) > 0 && self.spread(from, item, 0))
-                    || self.spread(from, item, 1);
+                progress |= (self.value(from) > 0 && self.spread(from, item, 0).await)
+                    || self.spread(from, item, 1).await;
             }
             from -= 1;
         }
@@ -66,7 +66,7 @@ impl Shrinker<'_, '_> {
     /// The choice at `from`'s value and `extra` spread over the room the choices of its bound
     /// outside its `item` have, first come first filled, then the item deleted; nothing if they
     /// haven't room for it.
-    fn spread(&mut self, from: usize, item: Item, extra: u64) -> bool {
+    async fn spread(&mut self, from: usize, item: Item, extra: u64) -> bool {
         let bound = self.bound(from);
         // Java's sums are signed, so no choice of a bound past the largest signed one takes any.
         if bound > i64::MAX as u64 {
@@ -81,6 +81,6 @@ impl Shrinker<'_, '_> {
                 left -= moved;
             }
         }
-        left == 0 && self.try_it(without(&choices, item.from, item.length))
+        left == 0 && self.try_it(without(&choices, item.from, item.length)).await
     }
 }

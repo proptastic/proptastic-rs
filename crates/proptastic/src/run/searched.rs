@@ -9,7 +9,8 @@ use proptastic_files::corpus::Entry;
 use proptastic_files::fuzz::{self, Searched};
 
 use super::{Run, checked};
-use crate::attempt::CheckResult;
+use crate::Source;
+use crate::checker::Checker;
 use crate::found::Found;
 use crate::report::Showing;
 use crate::search::armed::Armed;
@@ -19,19 +20,20 @@ impl Run {
     /// Searches for `armed`'s plan, the property's corpus `entries` first after what the last
     /// search kept: what it failed with, if it did, else 0 random tries passed, as a search claims
     /// none.
-    pub(crate) fn search<T, R: CheckResult>(
+    pub(crate) async fn search<T>(
         &self,
         armed: &Armed,
         domain: &impl Showing<T>,
         entries: &[Entry],
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<u32, String> {
         let dir = fuzz::dir(&armed.root, &self.identity.id);
         let mut seeds: Vec<Choices> = fuzz::read(&dir).unwrap_or_default();
         seeds.extend(entries.iter().map(|entry| entry.choices.clone()));
-        let ended = Search::new(armed).run(&seeds, |source, before| {
-            checked(source, domain, check, before)
-        });
+        let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
+            checked(source, domain, check, watch).await
+        };
+        let ended = Search::new(armed).run(&seeds, each).await;
         let searched = Searched {
             kept: &ended.kept,
             reached: &ended.reached,
@@ -60,7 +62,7 @@ impl Run {
             flaky: false,
             searched: true,
         };
-        let (id, message) = self.saved_found(domain, check, found);
+        let (id, message) = self.saved_found(domain, check, found).await;
         armed.found(&id, progress.tries);
         Err(message)
     }
