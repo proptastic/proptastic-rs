@@ -45,6 +45,8 @@ where
 fn a_range_draws_as_its_bounds_draw() {
     let fluent = integers::<i32>().at_least(1).at_most(10_000);
     assert_eq!(drawn(1..=10_000_i32), drawn(fluent));
+    let fluent = integers::<u32>().at_least(1).at_most(10_000);
+    assert_eq!(drawn(1..=10_000_u32), drawn(fluent));
     let fluent = integers::<i32>().greater_than(0).less_than(1_000_000);
     assert_eq!(drawn(1..1_000_000_i32), drawn(fluent));
     assert_eq!(drawn(1_u64..), drawn(integers::<u64>().at_least(1)));
