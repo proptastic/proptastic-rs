@@ -13,6 +13,7 @@ use super::super::explorer::Explorer;
 use super::super::interleaving::Event;
 use super::super::schedule::{Call, Ended};
 use super::super::script::Took;
+use super::alone::{self, Spins};
 
 /// A task: its steps, one after another, as a future that borrows the state.
 pub(super) type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
@@ -187,6 +188,17 @@ pub(super) fn deadlock(waiting: &[usize]) -> String {
     )
 }
 
+/// `task 1 woke itself and waited 10,000 times in a row…`: task `task`, played alone, spinning.
+pub(super) fn spins(task: usize) -> String {
+    format!(
+        "task {} woke itself and waited {} times in a row, starting and ending no step: it spins, \
+         waiting for what no poll of its own changes, as a task whose budget ran out does inside a \
+         runtime",
+        task + 1,
+        crate::run::grouped(alone::MOST_SPINS as u64)
+    )
+}
+
 /// `task 1, task 2`.
 pub(super) fn named(tasks: &[usize]) -> String {
     let names: Vec<String> = tasks
@@ -249,6 +261,7 @@ pub(super) struct Playing<'a, 'c> {
     alone: bool,
     log: &'a RefCell<Log>,
     choosing: &'c mut Choosing,
+    spins: Spins,
 }
 
 impl<'a, 'c> Playing<'a, 'c> {
@@ -276,6 +289,7 @@ impl<'a, 'c> Playing<'a, 'c> {
             alone,
             log,
             choosing,
+            spins: Spins::default(),
         }
     }
 
@@ -305,7 +319,59 @@ impl<'a, 'c> Playing<'a, 'c> {
             self.choosing.done[task] = true;
         } else if !self.wakes.locked().ready.contains(&task) {
             self.log.borrow_mut().detail(task, WAITS);
+        } else if self.alone {
+            self.spun(task);
         }
+    }
+
+    /// Task `task` woke itself and waited, played alone: when it has done so too many times in a
+    /// row, it spins, and the schedule ends there.
+    fn spun(&mut self, task: usize) {
+        let mut log = self.log.borrow_mut();
+        if self.spins.spun(task, log.clock) {
+            alone::saw_late();
+            log.failed = Some(Ended::Stuck(spins(task)));
+        }
+    }
+
+    /// Where no task is ready: every task done; waiting, within a runtime, for its wakes; or, played
+    /// alone, a deadlock, unless a second look finds a task went on, and the play goes on (none).
+    fn none_ready(&mut self) -> Option<Poll<Option<Ended>>> {
+        let waiting = self.choosing.waiting();
+        if waiting.is_empty() {
+            return Some(Poll::Ready(None));
+        }
+        if !self.alone {
+            return Some(Poll::Pending);
+        }
+        if self.looked_again(&waiting) {
+            return None;
+        }
+        Some(Poll::Ready(Some(Ended::Deadlock(deadlock(&waiting)))))
+    }
+
+    /// Polls each of the tasks `waiting` once more, played alone where none is ready: whether one
+    /// went on, done or woken, as one whose wake a runtime deferred does, which [`alone`] hears.
+    fn looked_again(&mut self, waiting: &[usize]) -> bool {
+        let mut done = false;
+        for &task in waiting {
+            let Some(future) = self.tasks[task].as_mut() else {
+                continue;
+            };
+            let mut cx = Context::from_waker(&self.wakers[task]);
+            if future.as_mut().poll(&mut cx).is_ready() {
+                self.tasks[task] = None;
+                self.choosing.done[task] = true;
+                done = true;
+            }
+        }
+        let went_on = done || !self.wakes.locked().ready.is_empty();
+        if went_on {
+            alone::saw_late();
+        } else {
+            alone::saw_unwoken();
+        }
+        went_on
     }
 }
 
@@ -320,12 +386,10 @@ impl Future for Playing<'_, '_> {
             }
             let ready = this.ready(cx);
             if ready.is_empty() {
-                let waiting = this.choosing.waiting();
-                return match (waiting.is_empty(), this.alone) {
-                    (true, _) => Poll::Ready(None),
-                    (false, true) => Poll::Ready(Some(Ended::Deadlock(deadlock(&waiting)))),
-                    (false, false) => Poll::Pending,
-                };
+                match this.none_ready() {
+                    Some(ended) => return ended,
+                    None => continue,
+                }
             }
             match this.choosing.chosen(&ready, this.log) {
                 Ok(task) => this.polled(task),

@@ -36,8 +36,9 @@ pub(super) async fn played<S: 'static>(
     mut choosing: Choosing,
     mode: Mode,
 ) -> (Scheduled<S>, Choosing) {
-    if let Mode::Within(_) = mode {
-        yielded().await;
+    match mode {
+        Mode::Alone => super::alone::scheduled(),
+        Mode::Within(_) => yielded().await,
     }
     let state = Arc::new((steps.start)());
     let pool = Pool::default();

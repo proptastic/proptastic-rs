@@ -267,7 +267,8 @@ fn a_lost_wakeup_from_notify_waiters_is_a_deadlock_naming_the_task_left_waiting(
     let failure = played(signalled(true), 2, pin()).unwrap_err();
     assert_eq!(
         unsaved(&failure),
-        "every task left waits for a wake no task will give: task 1\n\n\
+        format!(
+            "every task left waits for a wake no task will give: task 1\n{}\n\n\
          a_lost_wakeup_from_notify_waiters_is_a_deadlock_naming_the_task_left_waiting failed on \
          example 1 of 1\n  \
          steps:\n    \
@@ -275,7 +276,9 @@ fn a_lost_wakeup_from_notify_waiters_is_a_deadlock_naming_the_task_left_waiting(
          1. wait()\n         \
          paused at an .await\n                               \
          1. signal()\n         \
-         waits"
+         waits",
+            alone::HEDGE
+        )
     );
     let claim = played(signalled(false), 2, pin()).unwrap();
     assert!(claim.starts_with("passed on 2 tasks, 1 run ("), "{claim}");
@@ -846,6 +849,179 @@ fn on_its_own_a_future_woken_once_then_left_waiting_ends() {
         }
         Poll::<()>::Pending
     });
+    // Its first poll, the one its wake asked for, and a second look.
     assert_eq!(on_its_own(once), None);
-    assert_eq!(polls, 2);
+    assert_eq!(polls, 3);
+}
+
+/// A future that waits with no wake at its first poll and is ready at the next, as one whose wake
+/// a runtime deferred is.
+fn deferred() -> impl Future<Output = u8> {
+    let mut polls = 0;
+    std::future::poll_fn(move |_| {
+        polls += 1;
+        if polls == 1 {
+            Poll::Pending
+        } else {
+            Poll::Ready(7)
+        }
+    })
+}
+
+/// A future that wakes itself and waits, every poll.
+fn spinning() -> impl Future<Output = ()> {
+    std::future::poll_fn(|cx| {
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+}
+
+#[test]
+fn on_its_own_a_future_that_goes_on_at_a_second_look_was_late() {
+    alone::begun();
+    alone::scheduled();
+    assert_eq!(on_its_own(deferred()), Some(7));
+    assert!(alone::late());
+    assert!(!alone::unwoken());
+    alone::begun();
+    assert!(!alone::late());
+}
+
+#[test]
+fn on_its_own_a_future_left_waiting_at_a_second_look_is_unwoken() {
+    alone::begun();
+    alone::scheduled();
+    assert_eq!(on_its_own(std::future::pending::<()>()), None);
+    assert!(alone::unwoken());
+    assert!(!alone::late());
+    alone::scheduled();
+    assert!(!alone::unwoken());
+}
+
+#[test]
+fn on_its_own_a_future_that_wakes_itself_with_no_end_spins() {
+    alone::begun();
+    let mut polls = 0;
+    let counted = std::future::poll_fn(|cx| {
+        polls += 1;
+        cx.waker().wake_by_ref();
+        Poll::<()>::Pending
+    });
+    assert_eq!(on_its_own(counted), None);
+    assert_eq!(polls, alone::MOST_SPINS);
+    assert!(alone::late());
+}
+
+#[test]
+fn on_its_own_a_wait_between_self_wakes_starts_the_count_again() {
+    alone::begun();
+    let mut polls = 0;
+    let counted = std::future::poll_fn(|cx| {
+        polls += 1;
+        // Every so often, a wait with no wake, which the second look finds over.
+        if polls % 1_000 != 0 {
+            cx.waker().wake_by_ref();
+        }
+        if polls == 3 * alone::MOST_SPINS {
+            return Poll::Ready(polls);
+        }
+        Poll::Pending
+    });
+    assert_eq!(on_its_own(counted), Some(3 * alone::MOST_SPINS));
+}
+
+#[test]
+fn spins_count_one_task_s_self_wakes_with_no_step_between() {
+    let mut spins = alone::Spins::default();
+    let most = alone::MOST_SPINS;
+    assert!((1..most).all(|_| !spins.spun(1, 4)));
+    assert!(spins.spun(1, 4));
+    let mut spins = alone::Spins::default();
+    assert!((1..most).all(|_| !spins.spun(1, 4)));
+    assert!(
+        !spins.spun(2, 4),
+        "another task's spin starts the count again"
+    );
+    assert!(!spins.spun(1, 4));
+    let mut spins = alone::Spins::default();
+    assert!((1..most).all(|_| !spins.spun(1, 4)));
+    assert!(!spins.spun(1, 5), "a step between starts the count again");
+}
+
+#[test]
+fn a_spinning_task_is_said_to_spin() {
+    assert_eq!(
+        executor::spins(1),
+        "task 2 woke itself and waited 10,000 times in a row, starting and ending no step: it \
+         spins, waiting for what no poll of its own changes, as a task whose budget ran out does \
+         inside a runtime"
+    );
+}
+
+/// A step that waits once with no wake, as one whose wake a runtime deferred does, beside one that
+/// never ends.
+fn late() -> SharedSteps<()> {
+    shared_steps(|| ())
+        .step_async("deferred", (), async |(): &(), ()| {
+            deferred().await;
+        })
+        .step_async("spin", (), async |(): &(), ()| spinning().await)
+}
+
+#[test]
+fn played_alone_a_task_that_goes_on_at_a_second_look_refuses_the_check() {
+    let refused = played(late(), 2, pinned(named(&[&["deferred"], &["deferred"]])));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+    let refused = played(late(), 1, pinned(named(&[&["deferred"]])));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+}
+
+#[test]
+fn played_alone_a_spinning_task_refuses_the_check() {
+    let refused = played(late(), 2, pinned(named(&[&["spin"], &[]])));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+}
+
+#[test]
+fn played_alone_a_first_step_that_goes_on_at_a_second_look_refuses_the_check() {
+    let parts = vec![crate::first([step("deferred", ())]), task([]), task([])];
+    let refused = played(late(), 2, pinned(parts));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+}
+
+/// Adds to a count after a `yield_now`, whose wake tokio defers inside a runtime.
+fn yielding() -> SharedSteps<Counter> {
+    shared_steps(Counter::new).step_async("add", (), async |count: &Counter, ()| {
+        yield_now().await;
+        count.add().await;
+    })
+}
+
+#[test]
+fn with_no_runtime_steps_that_yield_and_lock_pass_alone() {
+    let claim = played(yielding(), 2, |chain| chain.tries(20)).unwrap();
+    assert!(claim.starts_with("passed on 2 tasks, 20 runs ("), "{claim}");
+    let claim = played(adding(), 2, |chain| chain.tries(100)).unwrap();
+    assert!(
+        claim.starts_with("passed on 2 tasks, 100 runs ("),
+        "{claim}"
+    );
+}
+
+#[tokio::test]
+async fn inside_a_runtime_a_yield_it_deferred_refuses_the_check() {
+    let refused = played(yielding(), 2, |chain| chain.tries(20));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inside_a_multi_thread_runtime_a_budget_run_out_refuses_the_check() {
+    let refused = played(adding(), 2, |chain| chain.tries(100));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+}
+
+#[tokio::test]
+async fn inside_a_current_thread_runtime_a_budget_run_out_says_the_wake_may_be_deferred() {
+    let failure = played(adding(), 2, |chain| chain.tries(100)).unwrap_err();
+    assert!(failure.contains(alone::HEDGE), "{failure}");
 }

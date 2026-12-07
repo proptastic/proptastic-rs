@@ -14,6 +14,7 @@ use crate::run::Example;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
 use crate::stuck;
+use crate::threads::tasks::alone;
 use crate::threads::{Mode, Part, Searched, SharedSteps, Tasks, Threaded, Threads};
 
 impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
@@ -162,9 +163,12 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     /// within the bound, the tasks played alone, so every wake is their own and a point where none
     /// can go on is a deadlock. A step may await what needs no runtime, as `tokio::sync`'s locks,
     /// channels and `Notify` do; one awaiting a runtime's timers or IO, or a test already inside a
-    /// runtime, as a `#[tokio::test]` is, takes [`check_async`](Self::check_async). It panics with
-    /// the shrunk steps and their interleaving if a schedule goes wrong; a pass prints what it
-    /// searched and checked, and how sure it is.
+    /// runtime, as a `#[tokio::test]` is, takes [`check_async`](Self::check_async): there tokio
+    /// defers wakes past anything `.check()` sees, so it refuses the check when it notices one, a
+    /// task left waiting that goes on when polled again, or one waking itself with no end, and a
+    /// deadlock it can't tell from one says so. It panics with the shrunk steps and their
+    /// interleaving if a schedule goes wrong; a pass prints what it searched and checked, and how
+    /// sure it is.
     #[track_caller]
     pub fn check(&mut self) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
@@ -216,11 +220,15 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
         let said = Said::of(&settings);
         let tasks = self.domain.ready()?.wide(said.width);
         let searched = RefCell::new(Searched::default());
+        alone::begun();
         let random = self.ran(settings, |run| {
             let bound = now(tasks.play(run, Mode::Alone));
             searched.borrow_mut().add(bound);
-        })?;
-        Ok(said.claimed(tasks.claim(&searched.borrow()), random, pointed))
+        });
+        if alone::late() {
+            return Err(alone::REFUSED.to_string());
+        }
+        Ok(said.claimed(tasks.claim(&searched.borrow()), random?, pointed))
     }
 
     /// The steps on tasks run under `settings` as a future, begun here, played within the runtime
