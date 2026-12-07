@@ -1,9 +1,0 @@
-# Ignores proposed and waiting for a person, written by `mutastic ignore --propose`: until
-# one is accepted (`mutastic ignore --accept ID`), its mutant still counts as missed.
-proposals:
-  - id: mda54a640
-    at: 'search::probes::<Sancov as Probes>::leave_out_unguiding, line 55'
-    change: '`proptastic_probes::leave_out_unguiding(counts);` is removed'
-    code: 'proptastic_probes::leave_out_unguiding(counts);'
-    reason: 'Differs only in a test binary built with coverage counters. That can''t happen in this crate''s tests because they run uninstrumented, with an empty PC table, so there is nothing to leave out; the CLI''s real-build test of the reader, from 0x5 at 16 path lengths and with manifests of other sizes, holds it and fails without it.'
-    kind: unreachable
