@@ -4,6 +4,7 @@
 //! recognised here by rules written apart from the module's.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
 
 use proptastic_files::escaping::escaped;
 use regex::Regex;
@@ -37,9 +38,11 @@ enum Kind {
     Long,
 }
 
-/// A Windows device name, in capitals.
-fn device_name() -> Regex {
-    Regex::new("^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$").unwrap()
+/// A Windows device name, in capitals, compiled once: a test reads every name it draws with it.
+fn device_name() -> &'static Regex {
+    static DEVICE_NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$").unwrap());
+    &DEVICE_NAME
 }
 
 /// `name` without its format characters: what HFS+ compares.
