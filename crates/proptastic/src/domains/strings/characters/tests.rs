@@ -125,7 +125,7 @@ fn a_first_character_drawn_as_an_edge_leans_to_the_formula_triggers() {
     let without = all.without(&['\r']);
     assert_eq!(without.triggers.len(), 6);
     assert_eq!(
-        replayed(&First(&Letters::All(all)), "5"),
+        replayed(First(&Letters::All(all)), "5"),
         ('f', "5/1112063".into())
     );
 }

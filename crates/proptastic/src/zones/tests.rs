@@ -525,7 +525,7 @@ fn the_same_instant_in_two_zones_is_equal_by_jiff_s_eq() {
 #[test]
 fn sao_paulo_had_days_with_no_midnight() {
     assert_eq!(ZONES[12], "America/Sao_Paulo");
-    let sao_paulo = bundled("America/Sao_Paulo");
+    let sao_paulo = zone("America/Sao_Paulo");
     let midnight = date(2000, 10, 8).at(0, 0, 0, 0);
     let placed = sao_paulo.to_ambiguous_zoned_datetime(midnight);
     assert!(
