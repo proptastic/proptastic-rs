@@ -1,7 +1,7 @@
 gave up
 
 foreign_in_a_list_and_a_tuple failed after 1 try (seed 0x5eed)
-  shrunk counterexample: [500ms], 2
+  shrunk counterexample: [PT0.5S], 2
                  pin it: .example((vec![Duration::from_millis(500)], 2_u8))
-              failed at: crates/proptastic/tests/report/foreign.rs:36:13
+              failed at: crates/proptastic/tests/report/foreign.rs:35:13
                   saved: $DIR/events/proptastic__report_foreign__foreign_in_a_list_and_a_tuple-34cac7a3.json

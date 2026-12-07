@@ -16,7 +16,7 @@ pub(crate) use allowed::AllowedDays;
 pub(crate) use date_times::{DateTime, DateTimes};
 pub(crate) use dates::Days;
 #[cfg(feature = "jiff")]
-pub(crate) use offsets::Offsets;
+pub(crate) use offsets::{Offsets, offset_text};
 #[cfg(feature = "jiff")]
 pub(crate) use times::Clock;
 pub(crate) use times::{DAY, NANOS, Time};
@@ -106,11 +106,18 @@ impl Day {
     }
 }
 
-/// As ISO 8601 writes it, `2001-01-01`, the year with at least four digits.
+/// As Java's `LocalDate` writes it (decision 117), `2001-01-01`: the year in at least four digits,
+/// after `-` when it's before year 0, `-0001`, and `+` when it's past 9999, `+10000`.
 impl fmt::Display for Day {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Civil { year, month, day } = self.civil();
-        write!(f, "{year:04}-{month:02}-{day:02}")
+        let sign = match year {
+            ..0 => "-",
+            10_000.. => "+",
+            _ => "",
+        };
+        let digits = year.unsigned_abs();
+        write!(f, "{sign}{digits:04}-{month:02}-{day:02}")
     }
 }
 

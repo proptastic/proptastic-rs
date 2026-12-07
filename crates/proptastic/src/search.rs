@@ -116,7 +116,9 @@ impl<'a> Search<'a> {
     ) -> Ended {
         let started = Instant::now();
         let mut said = started;
-        for seed in seeds {
+        // What was kept before runs even once the search is stopped, but counts toward its tries,
+        // as `PROGRESS` counts it, so a search of so many tries makes exactly that many.
+        for seed in seeds.iter().take(self.tries_left()) {
             if let Some(failed) = self.one(Source::replay(seed), &mut run).await {
                 return self.ended(Some(failed));
             }
@@ -141,7 +143,14 @@ impl<'a> Search<'a> {
                 .armed
                 .budget
                 .is_some_and(|budget| started.elapsed() >= budget)
-            || self.armed.most.is_some_and(|most| self.tries >= most)
+            || self.tries_left() == 0
+    }
+
+    /// How many more tries `PROPTASTIC_TRIES` lets it make.
+    fn tries_left(&self) -> usize {
+        self.armed.most.map_or(usize::MAX, |most| {
+            usize::try_from(most.saturating_sub(self.tries)).unwrap_or(usize::MAX)
+        })
     }
 
     /// A kept input changed, or every so often, or before any is kept, a fresh one.

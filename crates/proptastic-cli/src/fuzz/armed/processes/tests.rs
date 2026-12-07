@@ -72,11 +72,11 @@ fn an_armed_binary_runs_its_property_alone_with_a_fresh_seed_and_its_share() {
             .iter()
             .any(|variable| *variable == Variable::Removed(name.to_string()))
     };
-    let shared = variables(&target, Duration::from_millis(1_500), None);
+    let shared = variables(&target, Some(Duration::from_millis(1_500)), None, 0x5eed);
     let fuzz = set(&shared, "PROPTASTIC_FUZZ");
     assert_eq!(fuzz.as_deref(), Some("bank::transfers keeps"));
-    let seed = set(&shared, "PROPTASTIC_FUZZ_SEED").unwrap_or_default();
-    assert!(seed.starts_with("0x"), "{seed}");
+    let seed = set(&shared, "PROPTASTIC_FUZZ_SEED");
+    assert_eq!(seed.as_deref(), Some("0x5eed"));
     let budget = set(&shared, "PROPTASTIC_BUDGET");
     assert_eq!(budget.as_deref(), Some("1500ms"));
     let files = set(&shared, "PROPTASTIC_DIR");
@@ -85,7 +85,7 @@ fn an_armed_binary_runs_its_property_alone_with_a_fresh_seed_and_its_share() {
     assert_eq!(binary.as_deref(), Some("bank::transfers"));
     assert!(removed(&shared, "PROPTASTIC_TRIES"));
     assert!(removed(&shared, "PROPTASTIC_EVENTS"));
-    let short = variables(&target, Duration::from_millis(5), Some(u64::MAX));
+    let short = variables(&target, Some(Duration::from_millis(5)), Some(u64::MAX), 1);
     assert_eq!(set(&short, "PROPTASTIC_BUDGET").as_deref(), Some("100ms"));
     let tries = set(&short, "PROPTASTIC_TRIES");
     assert_eq!(tries.as_deref(), Some("4294967295"));
@@ -104,6 +104,7 @@ fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
         budget: Some(Duration::from_secs(4)),
         tries: Some(9),
         workers: 2,
+        seed: 0x5eed,
         cover: String::new(),
         live: crate::fuzz::live::Style::None,
         tab: false,
@@ -140,6 +141,8 @@ fn not_ready_before_any_search_ends_them_all_and_after_one_is_said() {
         jobs: Vec::new(),
         share: None,
         tries: None,
+        once: false,
+        seeds: Mutex::new(Stream::of(1, 0)),
         timing: QUICK,
     };
     let first = covered(1);

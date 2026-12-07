@@ -26,6 +26,8 @@ fn slot(share: Option<Duration>, timing: Timing) -> Slot<'static> {
         jobs: Vec::new(),
         share,
         tries: None,
+        once: share.is_some(),
+        seeds: Mutex::new(Stream::of(0x5eed, 0)),
         timing,
     }
 }
@@ -60,7 +62,7 @@ fn started(script: &str) -> Running {
     let target = scripted(&module, &property, script);
     Running::start(
         &armed(&target),
-        &variables(&target, Duration::from_secs(2), None),
+        &variables(&target, Some(Duration::from_secs(2)), None, 0x5eed),
     )
     .unwrap()
 }
@@ -74,7 +76,7 @@ fn heard_out(running: &mut Running, covered: &Covered, share: Duration) -> Heard
         &job(&target, 0),
         &slot(Some(share), QUICK),
         covered,
-        share,
+        Some(share),
     )
 }
 
@@ -316,6 +318,7 @@ fn plan(workers: usize, budget: Option<Duration>) -> Plan<'static> {
         budget,
         tries: None,
         workers,
+        seed: 0x5eed,
         cover: "bank".to_string(),
         live: crate::fuzz::live::Style::None,
         tab: false,
@@ -390,11 +393,12 @@ fn the_first_line_says_the_crates_and_the_workers() {
     assert_eq!(
         said_first(&plan(1, None), 1, false),
         "fuzz: coverage-guided, counting branches in bank: 1 worker, a test binary built with \
-         coverage counters"
+         coverage counters · seed 0x5eed"
     );
     assert!(
-        said_first(&plan(2, None), 2, false)
-            .ends_with(": 2 workers, each a test binary built with coverage counters")
+        said_first(&plan(2, None), 2, false).ends_with(
+            ": 2 workers, each a test binary built with coverage counters · seed 0x5eed"
+        )
     );
     // Where the binaries can't tell proptastic's branches apart, the count is theirs.
     assert!(
@@ -570,6 +574,101 @@ fn a_binary_that_finds_inside_its_first_second_has_its_branches_counted() {
     };
     assert_eq!((searched.reached, searched.loaded), (Some(9), Some(40)));
     let said = crate::fuzz::said(&searched, &plan);
-    let counted = " · 9 of 40 branches in bank · found c0123abcd";
+    let counted = " · 9 of 40 branches in bank · seed 0x5eed · found c0123abcd";
     assert!(said.contains(counted), "{said}");
+}
+
+/// A binary that says what it was armed with in `log`, then searches as many tries as the last
+/// three hex digits of its seed say, plus one: a search the seed decides, as the library's is.
+fn seeded(log: &Path) -> String {
+    format!(
+        "s=${{PROPTASTIC_FUZZ_SEED#0x}}; t=$((0x$(printf %s \"$s\" | tail -c 3) + 1)); \
+         echo \"$PROPTASTIC_FUZZ $PROPTASTIC_FUZZ_SEED ${{PROPTASTIC_BUDGET:-untimed}} \
+         $PROPTASTIC_TRIES\" >> '{}'; \
+         printf 'STARTED\\tx\\t40\\nSEARCHED\\t%d\\t%d\\t1\\t3\\t40\\n' $t $t",
+        log.display()
+    )
+}
+
+/// `plan`'s search of three properties, each a [`seeded`] binary: the tries it counted, and what
+/// each binary was armed with, in order.
+fn searched_seeded(plan: &Plan<'_>, log: &Path) -> (u64, Vec<String>) {
+    std::fs::remove_file(log).ok();
+    let module = module();
+    let properties = ["a", "b", "c"].map(|path| property(&format!("bank::transfers {path}")));
+    let script = seeded(log);
+    let targets: Vec<Target<'_>> = properties
+        .iter()
+        .map(|property| scripted(&module, property, &script))
+        .collect();
+    let Guided::Searched(searched) =
+        searching(plan, &targets, Searched::default(), &talk(), quiet())
+    else {
+        panic!("rounds")
+    };
+    let mut armed: Vec<String> = std::fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    armed.sort();
+    (searched.tries, armed)
+}
+
+#[test]
+fn with_tries_each_target_is_searched_once_untimed_its_seed_its_workers_next() {
+    let dir = scratch("seeded");
+    let log = dir.join("armed");
+    let mut plan = plan(2, None);
+    plan.tries = Some(500);
+    let (tries, armed) = searched_seeded(&plan, &log);
+    // Worker 0 has a and c, worker 1 has b, each search's seed the next of its worker's stream.
+    let mut first = Stream::of(0x5eed, 0);
+    let (a, c) = (first.next_seed(), first.next_seed());
+    let b = Stream::of(0x5eed, 1).next_seed();
+    let said = |path: &str, seed: u64| format!("bank::transfers {path} {seed:#x} untimed 500");
+    assert_eq!(armed, [said("a", a), said("b", b), said("c", c)]);
+    let counted = |seed: u64| (seed & 0xfff) + 1;
+    assert_eq!(tries, counted(a) + counted(b) + counted(c));
+    assert_eq!(
+        searched_seeded(&plan, &log),
+        (tries, armed.clone()),
+        "again"
+    );
+    plan.seed = 0x5eee;
+    let (_, other) = searched_seeded(&plan, &log);
+    assert!(
+        other.iter().zip(&armed).all(|(one, two)| one != two),
+        "{other:?}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_seeded_search_finds_the_same_input_again() {
+    let dir = scratch("found-again");
+    let module = module();
+    let property = property("bank::transfers keeps");
+    // It finds an input named by its seed, as a search from that seed finds the same one.
+    let script = "printf 'STARTED\\tx\\t40\\nFOUND\\tc%s\\t7\\n' \
+                  \"$(printf %s \"${PROPTASTIC_FUZZ_SEED#0x}\" | head -c 8)\"; exit 101";
+    let targets = [scripted(&module, &property, script)];
+    let mut plan = plan(1, None);
+    plan.tries = Some(10);
+    let found = |plan: &Plan<'_>| {
+        let Guided::Searched(searched) =
+            searching(plan, &targets, Searched::default(), &talk(), quiet())
+        else {
+            panic!("rounds")
+        };
+        searched.found
+    };
+    let first = found(&plan);
+    let seed = Stream::of(0x5eed, 0).next_seed();
+    let id = format!("c{}", &format!("{seed:x}")[..8]);
+    assert_eq!(first, Some(("bank::transfers keeps".into(), Some(id))));
+    assert_eq!(found(&plan), first);
+    plan.seed = 1;
+    assert_ne!(found(&plan), first);
+    std::fs::remove_dir_all(dir).ok();
 }

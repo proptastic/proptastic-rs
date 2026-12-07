@@ -70,9 +70,11 @@ const COMMANDS: &[Command] = &[
         detail: "Coverage-guided, its worker runs on the tests' own class path with the agent \
                  counting the branches --cover's packages reach, and says how many of those \
                  loaded were reached; without a worker it can start, it runs the build in \
-                 rounds, a fresh seed each, and says why on its first line. It stops when the \
-                 time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. \
-                 It never says a property passed.",
+                 rounds, and says why on its first line. Every search's seed comes from \
+                 --seed, or one drawn at random, which the first line and the summary say. It \
+                 stops when the time runs out, after --tries searches each property once, at the \
+                 first counterexample, or on Ctrl-C, keeping the corpus. It never says a \
+                 property passed.",
         exits: "0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a \
                 mistake in the command, the environment or a file, or a build proptastic couldn't \
                 read; 3 when a pinned example or saved counterexample failed before the search \
@@ -82,6 +84,7 @@ const COMMANDS: &[Command] = &[
         examples: &[
             "proptastic fuzz --for=30m",
             "proptastic fuzz --for=2h --only=sortKeepsSize",
+            "proptastic fuzz --seed=0x5eed --tries=100000 --workers=1",
         ],
     },
     Command {
@@ -204,9 +207,9 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Value,
         group: "Settings",
         choices: &[],
-        help: "Start from this seed, 0x and hex digits, as a failure prints it. Sets \
-               PROPTASTIC_SEED",
-        commands: &["run"],
+        help: "Start from this seed, 0x and hex digits, as a failure prints it; for fuzz, the \
+               seed every search's seed is drawn from. Sets PROPTASTIC_SEED",
+        commands: &["run", "fuzz"],
         environment: "",
         example: "proptastic run --seed=0x5eed",
     },
@@ -216,8 +219,8 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Value,
         group: "Settings",
         choices: &[],
-        help: "Tries per property, in place of the profile's; fuzz stops searching a property \
-               after that many. Sets PROPTASTIC_TRIES",
+        help: "Tries per property, in place of the profile's; fuzz searches each property once, \
+               for that many. Sets PROPTASTIC_TRIES",
         commands: &["run", "fuzz"],
         environment: "",
         example: "--tries=10000",
