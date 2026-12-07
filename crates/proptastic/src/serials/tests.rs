@@ -44,11 +44,12 @@ fn each_serial_is_the_contract_s() {
 }
 
 /// A serial no date gives has none: Excel 1900's 60, a fraction past a day, and one that's not a
-/// number. Excel 1900's 0 reads back as 31 December 1899, as Java's edition reads it, a day before
-/// the system's first, which no domain draws.
+/// number; and Excel 1900's 0, a day before its first, 1 January 1900 (decision 85).
 #[test]
 fn a_serial_no_date_gives_has_none() {
-    assert_eq!(at(0.0, Serial::Excel1900), Some(parsed("1899-12-31T00:00")));
+    assert_eq!(at(0.0, Serial::Excel1900), None);
+    assert_eq!(at(0.5, Serial::Excel1900), None);
+    assert_eq!(at(1.0, Serial::Excel1900), Some(parsed("1900-01-01T00:00")));
     assert_eq!(at(60.0, Serial::Excel1900), None);
     assert_eq!(
         at(61.0, Serial::Excel1900),
@@ -59,6 +60,13 @@ fn a_serial_no_date_gives_has_none() {
         Some(parsed("1900-02-28T00:00"))
     );
     assert_eq!(at(0.0, Serial::Excel1904), Some(parsed("1904-01-01T00:00")));
+    // Nor does any other system's serial before its first day.
+    assert_eq!(at(-1.0, Serial::Excel1904), None);
+    assert_eq!(
+        at(-657_434.0, Serial::OleAutomation),
+        Some(parsed("0100-01-01T00:00"))
+    );
+    assert_eq!(at(-657_435.0, Serial::OleAutomation), None);
     assert_eq!(at(f64::NAN, Serial::OleAutomation), None);
     assert_eq!(
         at(1e7, Serial::OleAutomation).map(|at| at.day),
@@ -267,6 +275,7 @@ mod drawn {
         let excel = dates::<Date>().in_serials(Serial::Excel1900);
         assert_eq!(excel.plain_choices(&36_893.0), Some(vec![0, 1, 0]));
         assert_eq!(excel.plain_choices(&60.0), None);
+        assert_eq!(excel.plain_choices(&0.0), None);
         assert_eq!(excel.plain_choices(&36_893.5), None);
         let ole = dates::<Date>().in_serials(Serial::OleAutomation);
         assert_eq!(ole.plain_choices(&36_893.0), Some(vec![0, 1]));
