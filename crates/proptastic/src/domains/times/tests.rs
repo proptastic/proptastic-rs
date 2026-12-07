@@ -147,7 +147,8 @@ fn a_time_by_type_is_drawn_as_times_draws_it_and_says_its_plain_choices() {
     );
 }
 
-/// A time is pinned as source that compiles and makes it again, and shown as jiff writes it.
+/// A time is pinned as source that compiles and makes it again, and shown as Java's `LocalTime`
+/// writes it (decision 117).
 #[test]
 fn a_time_is_pinned_as_the_constant_that_makes_it() {
     let time = Time::constant(9, 30, 15, 500_000_000);
@@ -155,5 +156,5 @@ fn a_time_is_pinned_as_the_constant_that_makes_it() {
         times::<Time>().source(&time).unwrap().flat(),
         "Time::constant(9, 30, 15, 500000000)"
     );
-    assert_eq!(times::<Time>().shown(&time).flat(), "09:30:15.5");
+    assert_eq!(times::<Time>().shown(&time).flat(), "09:30:15.500");
 }

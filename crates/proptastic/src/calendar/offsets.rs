@@ -27,6 +27,24 @@ const EDGES: [i32; 10] = [
     -18 * 3_600,
 ];
 
+/// An offset `seconds` east of UTC as Java's `ZoneOffset` writes it (decision 117): UTC's `Z`,
+/// another its sign, hours and minutes, `+05:30` or `-03:00`, and its seconds where it has any, as a
+/// zone's local mean time does, `+05:41:16`. Only a date type's feature draws an offset to show.
+#[cfg(feature = "jiff")]
+pub(crate) fn offset_text(seconds: i32) -> String {
+    if seconds == 0 {
+        return "Z".to_string();
+    }
+    let sign = if seconds < 0 { '-' } else { '+' };
+    let east = seconds.unsigned_abs();
+    let (hours, minutes, rest) = (east / 3_600, east / 60 % 60, east % 60);
+    let text = format!("{sign}{hours:02}:{minutes:02}");
+    match rest {
+        0 => text,
+        _ => format!("{text}:{rest:02}"),
+    }
+}
+
 /// Fixed offsets from UTC, as seconds east of it, each a whole number of minutes.
 #[derive(Debug, Clone)]
 pub(crate) struct Offsets {

@@ -920,7 +920,7 @@ fn a_failure_in_a_region_zone_names_the_tzdb_and_a_replay_under_another_says_so(
     let failure = run().unwrap_err();
     // The pin line is wide, so the facts stack: the tzdb between the counterexample and the pin.
     let facts = format!(
-        "  shrunk counterexample:\n    2001-01-01T00:00:00+00:00[Europe/London]\n  tzdb:\n    \
+        "  shrunk counterexample:\n    2001-01-01T00:00Z[Europe/London]\n  tzdb:\n    \
          {}\n  pin it:\n",
         tzdb()
     );

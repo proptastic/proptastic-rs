@@ -62,6 +62,47 @@ impl Parts {
         Self { seconds, nanos }
     }
 
+    /// As Java's `Duration` writes it (decision 117): `PT0S`; the hours, minutes and seconds there
+    /// are, `PT25H` or `PT1M30.5S`, the seconds' fraction without its trailing zeros; and each part
+    /// of a negative length negative, `PT-1M-30S` or `PT-0.5S`.
+    pub(crate) fn shown(self) -> String {
+        let (seconds, nanos) = (self.seconds, self.nanos);
+        if seconds == 0 && nanos == 0 {
+            return "PT0S".to_string();
+        }
+        // Toward zero, as the parts are written: -1.5 seconds is -1 and half a second.
+        let toward_zero = if seconds < 0 && nanos > 0 {
+            seconds + 1
+        } else {
+            seconds
+        };
+        let (hours, minutes, rest) = (
+            toward_zero / 3_600,
+            toward_zero % 3_600 / 60,
+            toward_zero % 60,
+        );
+        let mut out = String::from("PT");
+        if hours != 0 {
+            out.push_str(&format!("{hours}H"));
+        }
+        if minutes != 0 {
+            out.push_str(&format!("{minutes}M"));
+        }
+        if rest == 0 && nanos == 0 {
+            return out;
+        }
+        if seconds < 0 && rest == 0 {
+            out.push('-');
+        }
+        out.push_str(&rest.to_string());
+        if nanos > 0 {
+            let fraction = if seconds < 0 { NANOS - nanos } else { nanos };
+            out.push_str(format!(".{fraction:09}").trim_end_matches('0'));
+        }
+        out.push('S');
+        out
+    }
+
     /// A whole number of seconds.
     const fn whole(seconds: i128) -> Self {
         Self { seconds, nanos: 0 }
@@ -341,10 +382,14 @@ impl Arbitrary for Duration {
 }
 
 /// `Duration::from_secs(5)`, `Duration::from_nanos(1)` or `Duration::new(5, 300)`, the shortest
-/// that says it; shown by its `Debug`, `5.0000003s`.
+/// that says it; shown as Java's `Duration` writes it, `PT5.0000003S`.
 impl SourceForm for Duration {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(written(*self)))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(sealed::Parted::parts(*self).shown())
     }
 }
 

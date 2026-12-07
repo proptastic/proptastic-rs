@@ -1,7 +1,6 @@
 //! The cases `report.rs` runs in child processes for a property over another crate's type
-//! (decision 127): `std`'s `Duration`, which the orphan rule keeps this crate from making a
-//! `SourceForm`, written as its domain says, alone, in a list and in a tuple, and pinned from the
-//! line the first printed.
+//! (decision 127): `std`'s `Duration`, written as its domain says, alone, in a list and in a
+//! tuple, and pinned from the line the first printed.
 
 use std::time::Duration;
 
