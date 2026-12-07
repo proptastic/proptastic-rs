@@ -873,21 +873,22 @@ pub(crate) async fn tried<T>(
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
 ) -> Outcome {
-    checked(source, domain, check, &|| ()).await
+    match caught(|| source.draw_in(Label::Draw, domain)) {
+        Ok(value) => check.attempt(value).await,
+        Err(outcome) => outcome,
+    }
 }
 
-/// One try, as [`tried`] makes it, calling `before` once the value is drawn, just before `check`.
+/// One try, as [`tried`] makes it, `watch` told when the check itself starts and returns, as
+/// [`Checker::watched`] tells it.
 pub(crate) async fn checked<T>(
     source: &mut Source,
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
-    before: &dyn Fn(),
+    watch: &dyn Fn(bool),
 ) -> Outcome {
     match caught(|| source.draw_in(Label::Draw, domain)) {
-        Ok(value) => {
-            before();
-            check.attempt(value).await
-        }
+        Ok(value) => check.watched(value, watch).await,
         Err(outcome) => outcome,
     }
 }

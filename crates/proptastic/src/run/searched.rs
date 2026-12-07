@@ -30,8 +30,8 @@ impl Run {
         let dir = fuzz::dir(&armed.root, &self.identity.id);
         let mut seeds: Vec<Choices> = fuzz::read(&dir).unwrap_or_default();
         seeds.extend(entries.iter().map(|entry| entry.choices.clone()));
-        let each = async |source: &mut Source, before: &dyn Fn()| {
-            checked(source, domain, check, before).await
+        let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
+            checked(source, domain, check, watch).await
         };
         let ended = Search::new(armed).run(&seeds, each).await;
         let searched = Searched {
