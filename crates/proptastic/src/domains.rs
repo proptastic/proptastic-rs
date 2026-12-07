@@ -31,7 +31,7 @@ pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
 pub use strings::{Alphabets, Matching, Strings, strings};
-pub(crate) use strings::{BOUND as CHARACTER_BOUND, EVERYDAY, char_at};
+pub(crate) use strings::{BOUND as CHARACTER_BOUND, Characters, EVERYDAY, char_at};
 #[cfg(feature = "uuid")]
 pub use uuids::{Uuids, uuids};
 

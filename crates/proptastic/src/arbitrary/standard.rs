@@ -1,7 +1,7 @@
 //! The standard types by type, each drawn as its word draws it: numbers as `integers` and
 //! `doubles`, `bool` as `booleans`, `String` as `strings`, `Option` as `optionals`, tuples as a
 //! tuple of domains, a `Result` as `one_of` its two, `Ok` first; and those with no word of their
-//! own, arrays, the pointers and the `NonZero` integers.
+//! own, `char`, arrays, the pointers and the `NonZero` integers.
 
 use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::{Arbitrary, ByType, Parts};
 use crate::attempt::reject;
+use crate::domains::Characters;
 use crate::spans::Label;
 use crate::{Domain, Source, booleans, doubles, integers, strings};
 
@@ -39,6 +40,16 @@ impl Arbitrary for bool {
 impl Arbitrary for String {
     fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
         strings().draw(source)
+    }
+}
+
+/// One character, a Unicode scalar value, as `strings()` draws each of its own (E26): one choice,
+/// its place in strings' order, so `a` is the simplest, then the rest of the letters, the digits,
+/// printable ASCII, the controls and the rest of Unicode; at random, an edge character one time in
+/// four. No word draws a character alone: a `char` comes by its type.
+impl Arbitrary for char {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        Characters::all().draw(source)
     }
 }
 
