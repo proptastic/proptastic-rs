@@ -1,9 +1,14 @@
 //! Formats: base64 drawn as text, which the base64 crate's standard engine decodes strictly,
 //! and a hex colour built from the general words.
 
+mod support;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use docs::checkout;
+use proptastic::paths::paths;
 use proptastic::{Domain, bytes, for_all, strings};
+use support::Failing;
 
 // snippet: base64-round-trip
 #[test]
@@ -44,3 +49,32 @@ fn a_colour_parses_to_its_rgb() {
     });
 }
 // end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: paths-checkout
+#[test]
+fn a_checkout_never_writes_into_dot_git() {
+    for_all(paths()).check(|path| {
+        if checkout::accepts(&path) {
+            for name in path.split('/') {
+                assert_ne!(name.to_lowercase(), ".git");
+            }
+        }
+    });
+}
+// end snippet
+
+/// What the page's failure prints: from the seed 0x1, as from 0x5eed this search's shrink
+/// doesn't yet get down to the one name.
+#[test]
+fn the_failure_is_the_pages() {
+    support::failures(
+        "formats",
+        &[Failing {
+            name: "paths-checkout",
+            test: "a_checkout_never_writes_into_dot_git",
+            seed: "0x1",
+            under: &[],
+        }],
+    );
+}

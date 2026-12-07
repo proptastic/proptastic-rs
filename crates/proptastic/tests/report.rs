@@ -758,6 +758,41 @@ fn an_async_check_fails_as_a_sync_one_does_from_the_same_seed() {
     assert_eq!(as_returning("workers"), returning);
 }
 
+/// What the stateful test in `module` of `stepping` says from seed 0x5eed, the module's name as
+/// `returning`, and without the lines naming the file its event is saved in, whose name is keyed
+/// on the test's path.
+#[cfg(test)]
+fn steps_as_returning(module: &str) -> String {
+    let dir = scratch(&format!("stepping-{module}"));
+    let case = format!("asynchronous::stepping::{module}::ledger");
+    let message = failed(&case, &dir, &[("PROPTASTIC_SEED", "0x5eed")]);
+    let _ = std::fs::remove_dir_all(&dir);
+    // Laid out in a column, the file is on the line under `saved:`.
+    let lines = message
+        .lines()
+        .filter(|line| !line.contains("saved:") && !line.contains("$DIR/events/"));
+    lines
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(&case, "asynchronous::stepping::returning::ledger")
+}
+
+#[test]
+fn steps_awaited_fail_as_steps_checked_do_from_the_same_seed() {
+    let returning = steps_as_returning("returning");
+    held("async_steps_returning", &returning);
+    assert_eq!(steps_as_returning("one_thread"), returning);
+    assert_eq!(steps_as_returning("workers"), returning);
+}
+
+#[test]
+fn async_steps_shrink_and_pin_as_steps_that_return_do() {
+    golden(
+        "asynchronous::stepping::awaiting::async_ledger",
+        &[("PROPTASTIC_SEED", "0x5eed")],
+    );
+}
+
 #[test]
 fn a_property_in_a_task_on_a_worker_is_known_by_its_id() {
     golden(

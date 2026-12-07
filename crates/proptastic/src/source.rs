@@ -200,6 +200,15 @@ impl Source {
         self.draw_in_at(label, self.mark(), domain)
     }
 
+    /// A value from `domain` in a span labelled `label`, as [`draw_in`](Self::draw_in) draws it,
+    /// where the try's drawing may wait ([`Domain::draw_waiting`]).
+    pub(crate) async fn draw_waiting_in<T>(&mut self, label: Label, domain: &impl Domain<T>) -> T {
+        let span = self.open(label);
+        let value = domain.draw_waiting(self).await;
+        self.close(span);
+        value
+    }
+
     /// A value from `domain` in a span labelled `label` from `from`, a choice already drawn.
     pub(crate) fn draw_in_at<T>(
         &mut self,

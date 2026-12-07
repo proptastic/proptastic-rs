@@ -325,6 +325,17 @@ fn a_string_s_span_ends_where_it_does_inside_a_domain_of_your_own() {
 }
 
 #[test]
+fn a_draw_that_may_wait_keeps_its_span_as_one_that_can_t_does() {
+    let digits = crate::integers::<u8>().at_most(9);
+    let mut source = Source::spanned(parsed("4 5").choices());
+    let first = crate::checker::now(source.draw_waiting_in(Label::Draw, &digits));
+    let second = crate::checker::now(source.draw_waiting_in(Label::Draw, &digits));
+    assert_eq!((first, second), (4, 5));
+    // Each closed where its draw ends, so the next is beside it, not inside it.
+    assert_eq!(source.drawn().spans.text(), "draw[0,1) draw[1,2)");
+}
+
+#[test]
 fn a_random_try_and_a_plain_replay_keep_no_spans() {
     let list = crate::lists(crate::booleans());
     let mut random = Source::random(3);

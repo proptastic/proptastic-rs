@@ -6,7 +6,7 @@
 use proptastic_files::events::Incomplete;
 
 use super::{Count, Run, Tries, counted, grouped, said};
-use crate::attempt::{Outcome, caught};
+use crate::attempt::{Outcome, caught_polls};
 use crate::checker::{Checker, within};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
 use crate::exhaustive;
@@ -71,7 +71,7 @@ impl Run {
         let mut marking = self.labels.borrow_mut().marking();
         let mut scoring = Scoring::new();
         let tried = async {
-            let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
+            let (drawn, drawing) = measured(caught_polls(domain.draw_waiting(source))).await;
             let outcome = match drawn {
                 Ok(_) if ran(source) => None,
                 Ok(value) => Some(check.attempt(value).await),

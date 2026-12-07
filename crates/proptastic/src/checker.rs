@@ -21,7 +21,7 @@ use std::time::Duration;
 use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught_polls, judged};
 use crate::stuck;
 
-mod deadline;
+pub(crate) mod deadline;
 
 /// How the run makes one try of a property's check: the only place a check that returns and one
 /// that waits differ.
@@ -145,8 +145,8 @@ pub(crate) fn now<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// `future`, pinned where it is and polled once: a test's look at whether it's ready yet.
-#[cfg(test)]
+/// `future`, pinned where it is and polled once under a waker that does nothing: whether it's ready
+/// yet, as a test looks, or as a step drawn where drawing can't wait is taken.
 pub(crate) fn polled_once<F: Future>(future: F) -> Poll<F::Output> {
     let mut future = std::pin::pin!(future);
     future

@@ -107,6 +107,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     // Types beside the domains'.
     (
+        "Awaits",
+        Some("R37"),
+        "steps one of which is async, `Steps<S, Awaits>`, which `.check_async().await` runs",
+    ),
+    (
         "ByType",
         Some("E25"),
         "what `Arbitrary::arbitrary` draws a type's fields through",
@@ -163,6 +168,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Paths",
         Some("R8"),
         "what `paths()` and `paths_under(…)` return, in `proptastic::paths`",
+    ),
+    (
+        "Returns",
+        Some("R37"),
+        "steps every one of which returns, `Steps<S>`, which `.check()` runs",
     ),
     (
         "Score",
@@ -431,6 +441,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R36",
         "tests/report.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
+    ),
+    (
+        "R37",
+        "tests/report.rs#async_steps_shrink_and_pin_as_steps_that_return_do",
     ),
     // The try's half: a play of tasks still waiting is AS3's.
     (

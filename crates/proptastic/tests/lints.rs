@@ -50,6 +50,15 @@ trait Accounts {
     fn deposit(&mut self, #[handle("account")] to: u64, amount: i64);
 }
 
+/// A service's steps: a trait of `async fn`s, its steps awaited, with a handle.
+#[step_builder]
+trait Service {
+    #[handle("session")]
+    async fn connect(&mut self) -> u64;
+
+    async fn send(&mut self, #[handle("session")] to: u64, bytes: Vec<u8>);
+}
+
 #[test]
 fn the_derives_draw_under_strict_lints() {
     for_all((any::<Trade>(), any::<Order>())).check(|(trade, order)| {
@@ -63,6 +72,15 @@ fn the_steps_pin_under_strict_lints() {
     let pinned = [
         AccountsStep::open(),
         AccountsStep::deposit(accounts_step::account(1), 5),
+    ];
+    assert_eq!(pinned.len(), 2);
+}
+
+#[test]
+fn async_steps_pin_under_strict_lints() {
+    let pinned = [
+        ServiceStep::connect(),
+        ServiceStep::send(service_step::session(1), vec![1]),
     ];
     assert_eq!(pinned.len(), 2);
 }
