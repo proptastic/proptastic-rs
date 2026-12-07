@@ -40,6 +40,7 @@ pub(crate) fn run(
     let mut command = Command::new(java);
     command
         .arg("-XX:+UseParallelGC")
+        .arg(temporary(&work.path))
         .arg(format!("-DTLA-Library={}", absolute(library).display()))
         .arg("-cp")
         .arg(tlc)
@@ -83,6 +84,13 @@ pub(crate) fn printed(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The JVM's temporary directory, `directory`: TLC copies each standard module it reads from its
+/// jar, `TLC.tla` and the rest, into the temporary directory under the module's own name, so two
+/// runs sharing `/tmp` can each read a module the other is writing, cut off.
+pub(crate) fn temporary(directory: &Path) -> String {
+    format!("-Djava.io.tmpdir={}", absolute(directory).display())
 }
 
 /// `path` from the root, as TLC, run in a directory of its own, needs it.
