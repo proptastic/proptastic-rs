@@ -46,7 +46,7 @@ fn an_input_counts_the_constants_it_compared_with_once_and_both_sides_of_the_res
             left: 5,
             right: 6,
         },
-        constant(0, 9, 9),
+        constant(0, 9, 8),
     ]);
     dictionary.add(&[constant(1, 0xCA, 7)]);
     assert_eq!(
