@@ -572,6 +572,11 @@ fn drawn_behind_features() -> BTreeMap<String, String> {
             let _: num_bigint::BigInt = drawn(any(), "");
             ("num_bigint::BigInt", "num-bigint")
         },
+        #[cfg(feature = "rust_decimal")]
+        {
+            let _: rust_decimal::Decimal = drawn(any(), "");
+            ("rust_decimal::Decimal", "rust_decimal")
+        },
     ];
     drawn
         .into_iter()

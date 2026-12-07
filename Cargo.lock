@@ -733,6 +733,7 @@ dependencies = [
  "proptastic-probes",
  "regex",
  "regex-syntax",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2",

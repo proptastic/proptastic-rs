@@ -36,13 +36,14 @@ same `proptastic` command to run, search and explain your properties.
 Another crate's types are drawn behind a feature named after that crate, so you build only what
 you use:
 
-| Feature      | Draws                                                                  |
-| ------------ | ---------------------------------------------------------------------- |
-| `uuid`       | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7                |
-| `num-bigint` | `big_integers()` and `any::<BigInt>()`: integers of any size           |
+| Feature        | Draws                                                             |
+| -------------- | ----------------------------------------------------------------- |
+| `num-bigint`   | `big_integers()` and `any::<BigInt>()`: integers of any size      |
+| `rust_decimal` | `decimals()` and `any::<Decimal>()`: exact decimals, `.places(n)` |
+| `uuid`         | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7           |
 
 ```sh
-cargo add proptastic --dev --features uuid
+cargo add proptastic --dev --features uuid,rust_decimal
 ```
 
 - [Documentation](https://docs.proptastic.io/)
