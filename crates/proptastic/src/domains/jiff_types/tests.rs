@@ -150,6 +150,8 @@ fn a_timestamp_is_its_day_and_time_in_utc() {
         assert_eq!(drawn.day_and_nanos(), system.day_and_nanos());
         assert_eq!(replayed(crate::any::<Timestamp>(), choices).0, drawn);
     }
+    let fraction = replayed(crate::instants::<Timestamp>(), "0 2 7 1 9").0;
+    assert_eq!(fraction.to_string(), "2000-12-31T00:00:07.000000009Z");
     let first = Timestamp::of_day_and_nanos(Timestamp::DAYS.0, 0);
     let last = Timestamp::of_day_and_nanos(Timestamp::DAYS.1, 86_399_999_999_999);
     assert!(Timestamp::MIN < first && last < Timestamp::MAX);
