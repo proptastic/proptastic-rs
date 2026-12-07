@@ -726,6 +726,7 @@ dependencies = [
 name = "proptastic"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "jsonschema",
  "num-bigint",
  "proptastic-files",

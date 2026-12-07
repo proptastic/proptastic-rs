@@ -87,7 +87,12 @@ fn a_length_with_nothing_between_its_bounds_is_refused_as_written() {
         "proptastic: of_length((at_least(9), at_most(3))) has no lengths, because 9 is above \
          3.\nSwap the bounds, or drop one:\n  of_length((at_least(3), at_most(9)))"
     );
-    assert!(refusal(|| strings().of_length(3..1)).starts_with("proptastic: of_length(3..1) "));
+    assert_eq!(
+        refusal(|| strings().of_length(..0)),
+        "proptastic: of_length(..0) has no lengths, because no length is below 0.\nTake its end \
+         in:\n  of_length(..=0)"
+    );
+    assert!(refusal(|| strings().of_length(3..1)).ends_with("\n  of_length(1..3)"));
 }
 
 #[test]

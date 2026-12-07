@@ -46,7 +46,7 @@ impl<T: PartialEq> Elements<T> {
         let rest: Vec<T> = self
             .0
             .into_iter()
-            .filter(|value| !out.contains(value))
+            .filter(|value| !out.leaves(value))
             .collect();
         if rest.is_empty() {
             panic!("proptastic: elements(…).excluding(…) leaves no value to draw");

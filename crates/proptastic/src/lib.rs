@@ -73,9 +73,9 @@
 //! committed.
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
-//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `rust_decimal` for
-//! `decimals()` and `any::<Decimal>()`, and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
-//! by default.
+//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
+//! `dates::<Date>()` and `any::<Date>()`, `rust_decimal` for `decimals()` and `any::<Decimal>()`,
+//! and `uuid` for `uuids()` and `any::<Uuid>()`. None is on by default.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -162,6 +162,8 @@ pub use domains::{
     floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
     one_of, optionals, sets, strings, weighted,
 };
+#[cfg(feature = "jiff")]
+pub use domains::{date_times, dates, offsets, times};
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;
