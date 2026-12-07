@@ -226,14 +226,23 @@ impl SourceForm for Offset {
     }
 }
 
-/// `"2026-10-25T01:30:00+00:00[Europe/London]".parse::<ZonedDateTime>().unwrap()`: RFC 9557's
-/// text, its offset and its zone, so a wall time the zone repeats keeps the offset it was drawn
-/// at, the later in that one (decision 135); shown as jiff writes it.
+/// `proptastic::zones::zoned("2026-10-25T01:30:00+00:00[Europe/London]")`: RFC 9557's text, its
+/// offset and its zone, so a wall time the zone repeats keeps the offset it was drawn at, the
+/// later in that one (decision 135), read through the bundled tz database the zone was drawn from
+/// (decision 168). A zoned value in a fixed offset, which no database holds, and any without the
+/// `zones` feature, is written as before:
+/// `"2026-01-01T00:00:00+05:30[+05:30]".parse::<ZonedDateTime>().unwrap()`. Shown as jiff writes
+/// it.
 impl SourceForm for ZonedDateTime {
     fn source_form(&self) -> Option<Form> {
-        Some(Form::text(format!(
-            "\"{self}\".parse::<ZonedDateTime>().unwrap()"
-        )))
+        let text = crate::source_form::quoted(&self.to_string());
+        Some(Form::text(
+            if pinned_through_the_bundled_copy(self.time_zone()) {
+                format!("proptastic::zones::zoned({text})")
+            } else {
+                format!("{text}.parse::<ZonedDateTime>().unwrap()")
+            },
+        ))
     }
 
     /// As Java's `ZonedDateTime` writes it (decision 117): its date and time, its offset, and its
@@ -254,6 +263,19 @@ impl SourceForm for ZonedDateTime {
             (None, Err(_)) => self.to_string(),
         })
     }
+}
+
+/// Whether a zoned value in `zone` is pinned through the bundled tz database: one in a named zone,
+/// with the `zones` feature, which brings it (decision 168).
+#[cfg(feature = "zones")]
+fn pinned_through_the_bundled_copy(zone: &jiff::tz::TimeZone) -> bool {
+    zone.iana_name().is_some()
+}
+
+/// Without the `zones` feature there's no bundled copy to pin through.
+#[cfg(not(feature = "zones"))]
+fn pinned_through_the_bundled_copy(_zone: &jiff::tz::TimeZone) -> bool {
+    false
 }
 
 impl super::Instant for Timestamp {}
