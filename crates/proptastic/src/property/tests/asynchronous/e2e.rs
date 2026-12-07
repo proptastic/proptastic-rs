@@ -6,14 +6,21 @@ use super::*;
 #[test]
 fn an_async_check_awaits_the_runtime_s_own_timers_and_tasks() {
     let tries = Cell::new(0);
-    let passed = ran_async(&one_thread(), for_all(Numbers).tries(20), &[], async |n| {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-        let doubled = tokio::spawn(async move { n.wrapping_mul(2) })
-            .await
-            .unwrap();
-        tries.set(tries.get() + 1);
-        assert_eq!(doubled, n.wrapping_mul(2));
-    });
+    let passed = ran_async(
+        &one_thread(),
+        for_all(Numbers)
+            .tries(20)
+            .allow("nondeterministic", "counts its checks"),
+        &[],
+        async |n| {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let doubled = tokio::spawn(async move { n.wrapping_mul(2) })
+                .await
+                .unwrap();
+            tries.set(tries.get() + 1);
+            assert_eq!(doubled, n.wrapping_mul(2));
+        },
+    );
     assert_eq!(passed, Ok(20));
     assert_eq!(tries.get(), 20);
 }

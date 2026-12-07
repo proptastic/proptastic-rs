@@ -49,6 +49,7 @@ fn drawn(
     variables: &[(&str, &str)],
 ) -> (Vec<u64>, Result<(), String>) {
     let mut values = Vec::new();
+    let property = property.allow("nondeterministic", "counts its checks");
     let ended = property.run(settings(variables), |value| values.push(value));
     (values, ended)
 }
@@ -252,11 +253,14 @@ fn an_example_the_property_isn_t_about_is_skipped() {
 fn a_discarded_try_isn_t_counted() {
     let mut calls = 0;
     let mut passed = 0;
-    let ended = for_all(Numbers).tries(10).run(settings(&[]), |_| {
-        calls += 1;
-        assume(calls % 2 == 0);
-        passed += 1;
-    });
+    let ended = for_all(Numbers)
+        .tries(10)
+        .allow("nondeterministic", "counts its checks")
+        .run(settings(&[]), |_| {
+            calls += 1;
+            assume(calls % 2 == 0);
+            passed += 1;
+        });
     assert_eq!(ended, Ok(()));
     assert_eq!((calls, passed), (20, 10));
 }

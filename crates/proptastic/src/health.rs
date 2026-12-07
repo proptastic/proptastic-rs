@@ -37,6 +37,10 @@ const LARGE: usize = 10_000;
 const SLOW: Duration = Duration::from_secs(1);
 
 thread_local! {
+    /// Whether the check running on this thread is a try run again for `nondeterministic`, which
+    /// what counts the run's tries leaves out (decision 160).
+    static RUNNING_AGAIN: Cell<bool> = const { Cell::new(false) };
+
     /// The values filters drew in the draw being measured, and those they rejected.
     static FILTERED: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
 }
@@ -211,6 +215,20 @@ pub(crate) fn nondeterministic(what: &str, first: &str, then: &str) -> String {
          threads proptastic doesn't run, or state an earlier try left behind\n  ! or say why it's \
          fine: .allow(\"nondeterministic\", \"…\")"
     )
+}
+
+/// `run`, a try run again for `nondeterministic`: what counts the run's tries, a model's outcomes
+/// among them, leaves it out.
+pub(crate) async fn again<T>(run: impl Future<Output = T>) -> T {
+    RUNNING_AGAIN.with(|again| again.set(true));
+    let ran = run.await;
+    RUNNING_AGAIN.with(|again| again.set(false));
+    ran
+}
+
+/// Whether the check running on this thread is a try run again for `nondeterministic`.
+pub(crate) fn running_again() -> bool {
+    RUNNING_AGAIN.with(Cell::get)
 }
 
 /// `count` places spread evenly over `among`, the first first, at most [`AGAIN`] of them.

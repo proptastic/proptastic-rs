@@ -467,7 +467,6 @@ impl Run {
         if tries.health.waiting() {
             self.healthy(&mut tries.health)?;
         }
-        self.again(&tries.passed, domain, check).await;
         let incomplete = self.covered(&mut tries, domain, entries, check).await?;
         let followed = self.followed()?;
         let outcome = if tries.ran_out { "budget" } else { "passed" };
@@ -475,19 +474,27 @@ impl Run {
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete, followed));
+        // After the pass is counted, said and written, so the runs again change none of it.
+        self.again(&tries.passed, domain, check).await;
         Ok(random(&tries))
     }
 
     /// `nondeterministic`: up to 10 of the random tries that passed, spread evenly over them, run
     /// again from their own choices; the first that fails then is warned of, on stderr, and the run
     /// passes as it did. None once the budget has run out, or where it's allowed (decision 160).
-    async fn again<T>(&self, passed: &[(u32, Choices)], domain: &impl Domain<T>, check: &mut impl Checker<T>) {
+    async fn again<T>(
+        &self,
+        passed: &[(u32, Choices)],
+        domain: &impl Domain<T>,
+        check: &mut impl Checker<T>,
+    ) {
         if self.allows("nondeterministic") || spent(self.budget, self.clock.elapsed()) {
             return;
         }
         for at in health::spread(passed.len()) {
             let (number, choices) = &passed[at];
-            let outcome = tried(&mut Source::replay(choices), domain, check).await;
+            let mut source = Source::replay(choices);
+            let outcome = health::again(tried(&mut source, domain, check)).await;
             if matches!(outcome, Outcome::Failed(_)) {
                 let what = format!("try {}", grouped(u64::from(*number)));
                 eprintln!("{}", health::nondeterministic(&what, "passed", "failed"));
@@ -541,9 +548,9 @@ impl Run {
             };
             if by == By::Random {
                 self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
-                if outcome == Outcome::Passed {
-                    tries.passed.push((tries.count.tried + 1, source.choices()));
-                }
+            }
+            if by == By::Random && outcome == Outcome::Passed {
+                tries.passed.push((tries.count.tried + 1, source.choices()));
             }
             tries.count.from_corpus += u32::from(by == By::Corpus);
             tries.targeted += u32::from(by == By::Targeted && outcome == Outcome::Passed);

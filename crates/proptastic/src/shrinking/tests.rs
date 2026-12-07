@@ -44,7 +44,12 @@ fn shrinks<T, R: CheckResult>(
         searched: false,
         saved_under: None,
     };
-    let found = now(shrunk(found, (shrinking, true), domain, &mut Synchronous(check)));
+    let found = now(shrunk(
+        found,
+        (shrinking, true),
+        domain,
+        &mut Synchronous(check),
+    ));
     Seen {
         value: crate::attempt::caught(|| Source::replay(&found.choices).draw(domain)).ok(),
         choices: found.choices,

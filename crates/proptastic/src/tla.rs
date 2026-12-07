@@ -456,8 +456,13 @@ impl Step {
     }
 }
 
+// A try run again for `nondeterministic` is no run of the spec's: it's neither counted nor
+// watched, so what the run followed stays as its tries left it (decision 160).
 impl<S> Watch<S> for Following<S> {
     fn start(&self, state: &S) -> Result<(), Left> {
+        if crate::health::running_again() {
+            return Ok(());
+        }
         let mut progress = self.progress.borrow_mut();
         progress.runs += 1;
         progress.out = !(self.within)(state);
@@ -478,6 +483,9 @@ impl<S> Watch<S> for Following<S> {
     }
 
     fn step(&self, state: &S, taken: &[Said]) -> Result<(), Left> {
+        if crate::health::running_again() {
+            return Ok(());
+        }
         let mut progress = self.progress.borrow_mut();
         if progress.out || !(self.within)(state) {
             progress.out = true;
