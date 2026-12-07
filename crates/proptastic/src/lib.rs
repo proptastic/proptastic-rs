@@ -75,6 +75,15 @@ mod argument;
 mod attempt;
 mod binary;
 mod bug;
+// The engine the date and time domains draw by; its words come with the date types' features.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the date domains, which draw by it, come in the next slice"
+    )
+)]
+mod calendar;
 mod colour;
 mod coverage;
 mod domain;

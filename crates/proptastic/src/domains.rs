@@ -50,6 +50,27 @@ pub(crate) fn replayed<T>(domain: impl crate::IntoDomain<T>, text: &str) -> (T, 
     (value, source.choices().text().to_string())
 }
 
+/// A share the catalogue measures: whether a value is one of its, and Java's figure.
+#[cfg(test)]
+pub(crate) type Measure<'a, T> = (&'a dyn Fn(&T) -> bool, f64);
+
+/// How `drawn` falls into `measures`, each a test and Java's share of the domains catalogue
+/// (Java's `docs/src/data/drawing.json`, 40,000 draws from `0x5eed`), each value counted by the
+/// first that holds for it: each share within a point of Java's, the noise of 40,000 draws being
+/// under a quarter of one.
+#[cfg(test)]
+pub(crate) fn shares_held<T>(drawn: &[T], measures: &[Measure<'_, T>]) {
+    let mut counts = vec![0_u32; measures.len()];
+    for value in drawn {
+        let first = measures.iter().position(|(holds, _)| holds(value));
+        counts[first.unwrap()] += 1;
+    }
+    for (count, (_, java)) in counts.into_iter().zip(measures) {
+        let measured = 100.0 * f64::from(count) / drawn.len() as f64;
+        assert!((measured - java).abs() < 1.0, "{measured} against {java}");
+    }
+}
+
 /// `count` values `domain` draws at random from `seed`.
 #[cfg(test)]
 pub(crate) fn sampled<T>(domain: impl crate::IntoDomain<T>, seed: u64, count: usize) -> Vec<T> {
