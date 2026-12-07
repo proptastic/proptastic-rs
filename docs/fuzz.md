@@ -35,7 +35,7 @@ that search's worker said and left.
 ## A counterexample
 
 ```sh
-proptastic fuzz --seed=0x5eed --tries=100000 --only=anyBytesReadAsAHeaderOrNone
+proptastic fuzz --seed=0x5eed --for=20s --only=anyBytesReadAsAHeaderOrNone
 ```
 
 <!-- output: found -->
@@ -48,7 +48,7 @@ proptastic fuzz --seed=0x5eed --tries=100000 --only=anyBytesReadAsAHeaderOrNone
                      pin it: .example(HexFormat.of().parseHex("cafebabe0000"))
                       rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4
 
- Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --tries=100000 --only=anyBytesReadAsAHeaderOrNone
+ Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --for=20s --only=anyBytesReadAsAHeaderOrNone
 
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
@@ -58,7 +58,7 @@ searched 1.0s · 3,112 tries · seed 0x5eed · found c657fb13a
 ## Nothing found
 
 ```sh
-proptastic fuzz --seed=0x5eed --tries=100000
+proptastic fuzz --seed=0x5eed --for=4s
 ```
 
 <!-- output: nothing -->
@@ -70,9 +70,10 @@ searched 1.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · no
 
 Every search's seed comes from one seed, `--seed`'s, or one drawn at random when it isn't given;
 the first line and the summary both say it. Each worker draws its own searches' seeds from it, in
-turn, so the same seed searches the same way again: on the same build, from the same corpus and
-`.proptastic/fuzz/`, with the same `--workers`, and with `--tries` rather than `--for` as its
-limit. `--tries` alone searches each property once, for that many tries, and then fuzz ends.
+turn, so the same seed searches the same way again: on the same build, from the same files (the
+corpus, `.proptastic/fuzz/` and what the last run left in proptastic's directory), with the same
+`--workers`, and with `--tries` rather than `--for` as its limit. `--tries` alone searches each
+property once, for that many tries, and then fuzz ends.
 
 ```sh
 proptastic fuzz --seed=0x5eed --tries=100000 --workers=1

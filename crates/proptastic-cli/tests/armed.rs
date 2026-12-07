@@ -182,8 +182,10 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
 }
 
 /// What a search from `seed`, of 200,000 tries at most, one worker, says on stdout, the time it
-/// took left out, from nothing kept or saved before it, on the build the test before it made.
-fn seeded_search(project: &Path, seed: &str) -> String {
+/// took left out, on the build the test before it made, from nothing kept or saved before it and
+/// the manifest as `manifest` has it: what a run wrote there, as a property's budget, moves what
+/// the search reaches, as anything proptastic's own files hold may.
+fn seeded_search(project: &Path, seed: &str, manifest: &str) -> String {
     let kept = ["fuzz", "properties.json", "properties.lock"];
     for entry in std::fs::read_dir(files()).into_iter().flatten().flatten() {
         if !kept.iter().any(|name| entry.file_name() == *name) {
@@ -194,6 +196,7 @@ fn seeded_search(project: &Path, seed: &str) -> String {
     }
     std::fs::remove_dir_all(target().join("corpus")).ok();
     std::fs::remove_dir_all(project.join(".proptastic")).ok();
+    std::fs::write(files().join("properties.json"), manifest).unwrap();
     let args = [
         "fuzz",
         seed,
@@ -209,10 +212,11 @@ fn seeded_search(project: &Path, seed: &str) -> String {
         .into_owned()
 }
 
-/// Searched twice from one seed, on one build, from nothing kept, it's the same search: the same
+/// Searched twice from one seed, on one build, from the same files, it's the same search: the same
 /// tries, the same counterexample, the same branches; another seed's is another.
 fn the_same_seed_searches_the_same_way(project: &Path) {
-    let first = seeded_search(project, "--seed=0x5eed");
+    let manifest = std::fs::read_to_string(files().join("properties.json")).unwrap();
+    let first = seeded_search(project, "--seed=0x5eed", &manifest);
     // Worker 0's first search's seed, as Java's SplittableRandom splits it.
     assert!(
         first.contains(" tries of a search (seed 0x1282c5cd2debcee8)"),
@@ -222,9 +226,8 @@ fn the_same_seed_searches_the_same_way(project: &Path) {
         first.contains(" · search again: proptastic fuzz --seed=0x5eed --tries=200000"),
         "{first}"
     );
-    eprintln!("first seeded search: {}", last_line(&first));
-    assert_eq!(seeded_search(project, "--seed=0x5eed"), first);
-    let other = seeded_search(project, "--seed=0x5eee");
+    assert_eq!(seeded_search(project, "--seed=0x5eed", &manifest), first);
+    let other = seeded_search(project, "--seed=0x5eee", &manifest);
     let searched = |said: &str| {
         let line = last_line(said).to_string();
         line.split(" · seed ")

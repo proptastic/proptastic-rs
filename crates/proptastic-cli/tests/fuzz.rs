@@ -212,7 +212,7 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
         &[
             "fuzz",
             "--seed=0x5eed",
-            "--tries=100000",
+            "--for=20s",
             "--only=anyBytesReadAsAHeaderOrNone",
         ],
         &[("FAKE_WORKER", "found")],
@@ -224,8 +224,8 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
         "fuzz: coverage-guided, counting branches in codec/: 1 worker, proptastic-fuzz 0.1.0 on \
          JDK 25 · seed 0x5eed\n"
     );
-    // Its one search's seed is the first of worker 0's stream; a 0.1.0 worker isn't sent the
-    // tries, and no time limits the search but protocol 1's longest.
+    // Its one search's seed is the first of worker 0's stream, and a worker that doesn't say it
+    // takes the tries isn't sent them.
     assert_eq!(lines(dir.join("seeds.txt")), "0x1282c5cd2debcee8 -\n");
     let args = lines(dir.join("worker-args.txt"));
     assert!(args.starts_with("-javaagent:"), "{args}");
@@ -233,7 +233,7 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
     assert!(args.contains("proptastic-fuzz-0.1.0.jar\nio.proptastic.fuzz.Worker\n--dir="));
     assert_eq!(
         lines(dir.join("fuzzed.txt")),
-        format!("{ANY} codec.HeaderTest#anyBytesReadAsAHeaderOrNone 4294967295\n")
+        format!("{ANY} codec.HeaderTest#anyBytesReadAsAHeaderOrNone 20000\n")
     );
     let report: serde_json::Value =
         serde_json::from_str(&lines(dir.join("build/proptastic/report/report.json"))).unwrap();
@@ -251,7 +251,7 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
     let dir = project("nothing", "25");
     let nothing = proptastic(
         &dir,
-        &["fuzz", "--seed=0x5eed", "--tries=100000", "--report=none"],
+        &["fuzz", "--seed=0x5eed", "--for=4s", "--report=none"],
         &[("FAKE_WORKER", "searched")],
     );
     assert_eq!(nothing.status.code(), Some(0), "{}", stderr(&nothing));
@@ -259,26 +259,27 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
     assert_eq!(
         lines(dir.join("fuzzed.txt")),
         format!(
-            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 4294967295\n{ANY} \
-             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 4294967295\n"
+            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 2000\n{ANY} \
+             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 2000\n"
         )
     );
     assert_eq!(
         lines(dir.join("seeds.txt")),
         "0x1282c5cd2debcee8 -\n0xbed30645e847c38c -\n"
     );
+    // Under --tries alone, a worker that doesn't take the tries is given protocol 1's longest.
     std::fs::remove_file(dir.join("fuzzed.txt")).unwrap();
-    let timed = proptastic(
+    let counted = proptastic(
         &dir,
-        &["fuzz", "--for=4s", "--report=none"],
+        &["fuzz", "--tries=100000", "--report=none"],
         &[("FAKE_WORKER", "searched")],
     );
-    assert_eq!(timed.status.code(), Some(0), "{}", stderr(&timed));
+    assert_eq!(counted.status.code(), Some(0), "{}", stderr(&counted));
     assert_eq!(
         lines(dir.join("fuzzed.txt")),
         format!(
-            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 2000\n{ANY} \
-             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 2000\n"
+            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 4294967295\n{ANY} \
+             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 4294967295\n"
         )
     );
     let two = proptastic(
