@@ -71,6 +71,7 @@
         "guided": { "type": "boolean", "description": "Whether the search was coverage-guided, by a worker with the agent, rather than rounds of the host." },
         "why": { "type": ["string", "null"], "description": "Why it ran host rounds, when it did." },
         "cover": { "type": ["string", "null"], "description": "The packages coverage was added to, as the agent was given them." },
+        "seed": { "type": "string", "pattern": "^0x[0-9a-f]{1,16}$", "description": "The seed every search's seed was drawn from, `--seed` or the one fuzz drew, as its first line and summary print it (decision 169)." },
         "durationMs": { "type": "integer", "minimum": 0, "description": "How long it searched." },
         "tries": { "type": "integer", "minimum": 0, "description": "Inputs tried, across every property." },
         "valid": { "type": ["integer", "null"], "minimum": 0, "description": "Tries no filter or assumption rejected; `null` in host rounds." },

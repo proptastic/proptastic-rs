@@ -416,6 +416,15 @@ pub const HELD: &[(&str, &str)] = &[
         "R42",
         "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
     ),
+    // R50 and R51: decision 165's branch count, the probes' and the CLI's.
+    (
+        "R50",
+        "../proptastic-probes/src/owned/tests.rs#the_crates_own_generic_code_compiled_for_proptastics_types_is_proptastics",
+    ),
+    (
+        "R51",
+        "../proptastic-cli/src/fuzz/armed/processes/tests/fakes.rs#a_binary_that_cant_tell_proptastics_branches_apart_has_its_count_said_to_be_its_own",
+    ),
     (
         "R9",
         "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
