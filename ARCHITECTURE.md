@@ -15,7 +15,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
-| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` with its `#[handle("…")]` |
+| `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` with its `#[handle("…")]`, and `#[property]`, the draws' names |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
@@ -328,7 +328,11 @@ rev here.
 - `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
   header, then the counterexample, the pin line, `failed at`, `rerun` and `saved` (R6), keys
   right-aligned on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A
-  closure's parameters can't be named, so values have no draw names (E8).
+  closure's parameters can't be named when it runs, so a draw is named by its `.named(…)` label
+  (`domains::labelled`) or by `#[proptastic::property]`, which reads the check's pattern as the
+  test compiles and passes the names in a hidden `.draw_names(&[…])`; else it's bare (E8,
+  decision 141). The run resolves each draw's name once, and `Shown`, `fails for any` and the
+  sizes table say it.
 - `rerun`: the command that runs the one test again (decisions 14, 16 and 63, E3), from the test
   binary's id: `cargo test -p <package> --lib -- --exact <path>`, `--test <stem>` and the rest, or
   nextest's `-E 'binary_id(…) & test(=…)'`, after `PROPTASTIC_SEED=0x…`; the CLI's

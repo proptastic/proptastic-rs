@@ -1,0 +1,8 @@
+100 cents is too dear
+
+labelled_alone failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: amount = 100, []
+          fails for any: value 2
+                 pin it: .example((/* amount */ 100_u32, vec![]))
+              failed at: crates/proptastic/tests/report/named.rs:12:5
+                  saved: $DIR/events/proptastic__report_named__labelled_alone-064258ab.json

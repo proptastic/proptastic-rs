@@ -44,6 +44,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         stateful: false,
         threaded: false,
         unreachable: Vec::new(),
+        names: Vec::new(),
         at: Location::caller(),
     })
 }
@@ -72,6 +73,9 @@ pub struct Chain<T, D> {
     /// The outcomes of the model it follows that `.unreachable` says its draws can't reach, and
     /// why.
     unreachable: Vec<(String, String)>,
+    /// The draws' names `#[proptastic::property]` read from the check's closure, one for each
+    /// part of its pattern; none without the attribute.
+    names: Vec<Option<&'static str>>,
     at: &'static Location<'static>,
 }
 
@@ -182,6 +186,32 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
         async move { checked(chain.running::<ByValue>(begun, Armed::taken, check, None)).await }
     }
 }
+
+impl<T, D> Property<T, D> {
+    /// The draws named as `#[proptastic::property]` read them from the check's closure, one for
+    /// each part of its pattern, none where a part isn't a name: what the attribute puts before
+    /// `.check(…)`. A `.named(…)` label wins over each.
+    #[doc(hidden)]
+    pub fn draw_names(mut self, names: &[Option<&'static str>]) -> Self {
+        self.names = names.to_vec();
+        self
+    }
+}
+
+/// What `#[proptastic::property]` calls before a `.check(…)` whose receiver isn't a [`Property`]:
+/// nothing, so a test's other `.check(…)` calls compile as they did. A property's own
+/// `draw_names`, an inherent method, is found first.
+#[doc(hidden)]
+pub trait DrawNames: Sized {
+    /// This, unchanged.
+    #[doc(hidden)]
+    fn draw_names(self, names: &[Option<&'static str>]) -> Self {
+        let _ = names;
+        self
+    }
+}
+
+impl<X> DrawNames for X {}
 
 impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
@@ -395,7 +425,26 @@ impl<T, D: Domain<T>> Chain<T, D> {
         .exhaustively(self.exhaustively)
         .stateful(self.stateful)
         .threaded(self.threaded)
-        .rerunning(rerun))
+        .rerunning(rerun)
+        .named(self.named_draws()))
+    }
+
+    /// Each draw's name: its `.named(…)` label, else the name the attribute read for it, else
+    /// none (decision 141). The attribute's names count only when there's one for each draw, as
+    /// a closure taking a tuple of draws whole names none of them.
+    fn named_draws(&self) -> Vec<Option<String>> {
+        let labels = self.domain.labels();
+        let draws = self.domain.draws();
+        let read = |place: usize| {
+            let names = &self.names;
+            (names.len() == draws).then(|| names[place].map(String::from))?
+        };
+        (0..draws)
+            .map(|place| {
+                let label = labels.get(place).cloned().flatten();
+                label.or_else(|| read(place))
+            })
+            .collect()
     }
 }
 

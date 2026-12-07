@@ -89,3 +89,23 @@ async fn a_task_on_a_worker() {
         std::panic::resume_unwind(failed.into_panic());
     }
 }
+
+/// `named::named_by_the_attribute`, awaited: `#[proptastic::property]` names the draws of an
+/// async check as it does a sync one's. The same name, as the stream is keyed on it.
+pub mod named {
+    use proptastic::{booleans, for_all, integers, lists};
+
+    #[proptastic::property]
+    #[tokio::test]
+    #[ignore = "a golden's case, run by its test in a child process"]
+    async fn named_by_the_attribute() {
+        for_all((integers::<u32>().at_most(1_000), lists(booleans())))
+            .seed(0x5eed)
+            .check_async(async |(cents, flags)| {
+                tokio::task::yield_now().await;
+                let _ = flags;
+                crate::named::too_dear(cents);
+            })
+            .await;
+    }
+}

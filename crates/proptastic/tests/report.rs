@@ -5,7 +5,9 @@
 //! and the health checks say (decisions 23, 45, 46 and 107), on a failure and on a pass, and those
 //! in `report/explored.rs` for what `.exhaustively()` and the explain phase say (decisions 47 and
 //! 60), and those in `report/threads.rs` for what steps on threads say (decisions 39, 40 and 109), and those in
-//! `report/follows.rs` for what following a model says (decisions 33, 37 and 77). The proptastic
+//! `report/follows.rs` for what following a model says (decisions 33, 37 and 77), and those in
+//! `report/named.rs` for draws named by `#[proptastic::property]` and `.named(…)` (E8, decision
+//! 141). The proptastic
 //! directory, a fresh one in the system's temporary directory, reads `$DIR` there.
 //!
 //! `BLESS=1 cargo test -p proptastic --test report` writes the goldens again from what the cases
@@ -32,6 +34,9 @@ mod follows;
 
 #[path = "report/foreign.rs"]
 mod foreign;
+
+#[path = "report/named.rs"]
+mod named;
 
 #[path = "report/rerun.rs"]
 mod rerun;
@@ -112,6 +117,7 @@ fn message_of(printed: &str, dir: &Path) -> String {
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
         .replace(foreign::FILE, &foreign::FILE.replace('\\', "/"))
+        .replace(named::FILE, &named::FILE.replace('\\', "/"))
         .replace(rerun::FILE, &rerun::FILE.replace('\\', "/"))
         .replace(stateful::FILE, &stateful::FILE.replace('\\', "/"))
         .replace(threads::FILE, &threads::FILE.replace('\\', "/"))
@@ -758,4 +764,119 @@ fn a_property_in_a_task_on_a_worker_is_known_by_its_id() {
         "asynchronous::a_task_on_a_worker",
         &[("PROPTASTIC_SEED", "0x5eed")],
     );
+}
+
+/// The events' files a run in `dir` wrote, as JSON.
+#[cfg(test)]
+fn events(dir: &Path) -> Vec<serde_json::Value> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("events"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .map(|file| serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap())
+        .collect()
+}
+
+/// What a named case says and the event it wrote: the event's counterexample, by name.
+#[cfg(test)]
+fn named_case(case: &str) -> (String, serde_json::Value) {
+    let name = case.rsplit("::").next().unwrap();
+    let dir = scratch(name);
+    let message = failed(case, &dir, &[]);
+    held(name, &message);
+    let event = events(&dir).pop().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (message, event)
+}
+
+#[test]
+fn the_attribute_names_each_draw_where_a_failure_names_one() {
+    let (message, event) = named_case("named::named_by_the_attribute");
+    assert!(
+        message.contains("counterexample: cents = 100, flags = []\n"),
+        "{message}"
+    );
+    assert!(message.contains("fails for any: flags\n"), "{message}");
+    assert!(
+        message.contains(".example((/* cents */ 100_u32, /* flags */ vec![]))"),
+        "{message}"
+    );
+    let values = &event["counterexample"]["values"];
+    assert_eq!(values[0]["name"], "cents", "{event}");
+    assert_eq!(values[1]["name"], "flags", "{event}");
+    assert_eq!(event["failsForAny"][0], "flags", "{event}");
+}
+
+#[test]
+fn a_label_wins_over_the_attribute_and_the_last_label_said_wins() {
+    let (message, event) = named_case("named::labelled_over_the_attribute");
+    assert!(
+        message.contains("amount in cents = 100, flags \\u{202e} = []"),
+        "{message}"
+    );
+    assert_eq!(
+        event["counterexample"]["values"][1]["name"],
+        "flags \\u{202e}"
+    );
+}
+
+#[test]
+fn a_label_names_its_draw_through_the_wrappers_without_the_attribute() {
+    let (message, event) = named_case("named::labelled_alone");
+    assert!(
+        message.contains("counterexample: amount = 100, []\n"),
+        "{message}"
+    );
+    assert!(message.contains("fails for any: value 2\n"), "{message}");
+    assert!(
+        message.contains(".example((/* amount */ 100_u32, vec![]))"),
+        "{message}"
+    );
+    assert!(
+        event["counterexample"]["values"][1]["name"].is_null(),
+        "{event}"
+    );
+}
+
+#[test]
+fn one_named_draw_is_named_but_its_pin_has_no_comment() {
+    let (message, _) = named_case("named::one_draw_named");
+    assert!(message.contains("counterexample: sku = \""), "{message}");
+    assert!(message.contains("pin it: .example(\""), "{message}");
+}
+
+#[test]
+fn a_part_of_the_pattern_that_isn_t_a_name_names_nothing() {
+    let (message, _) = named_case("named::a_part_with_no_name");
+    assert!(
+        message.contains("counterexample: cents = 100, []\n"),
+        "{message}"
+    );
+    assert!(
+        message.contains(".example((/* cents */ 100_u32, vec![]))"),
+        "{message}"
+    );
+}
+
+#[test]
+fn the_sizes_table_names_a_named_draw() {
+    let on = [("PROPTASTIC_STATISTICS", "on")];
+    printed_golden("named::sizes_named", "sizes_named", &on);
+}
+
+#[test]
+fn an_async_check_s_draws_are_named_by_the_attribute_as_a_sync_one_s() {
+    let unsaved = |case: &str| {
+        let dir = scratch(case.rsplit("::").nth(1).unwrap());
+        let message = failed(case, &dir, &[]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = message.lines().filter(|line| !line.contains("saved:"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let awaited = unsaved("asynchronous::named::named_by_the_attribute");
+    assert!(awaited.contains("cents = 100, flags = []"), "{awaited}");
+    assert_eq!(awaited, unsaved("named::named_by_the_attribute"));
 }
