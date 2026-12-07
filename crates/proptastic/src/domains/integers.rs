@@ -182,8 +182,9 @@ impl<T: Integer> Integers<T> {
     /// left out passes its edge to the next number in on its side. Refused if none is left.
     #[track_caller]
     pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
-        let keys = values.into_excluded().into_iter().map(|value| value.key());
         let said = format!("{}.excluding(…)", self.said);
+        let values = values.into_excluded().values(&said);
+        let keys = values.into_iter().map(|value| value.key());
         let Some(whole) = self.whole.without(keys) else {
             panic!("proptastic: {said} leaves no value to draw");
         };

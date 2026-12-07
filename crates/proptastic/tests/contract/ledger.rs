@@ -6,13 +6,11 @@
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("date_times", "the value types, PD7 (E24)"),
-    ("dates", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
-    ("on", "the value types, PD7 (E24)"),
     (
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",

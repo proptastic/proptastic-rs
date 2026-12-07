@@ -53,9 +53,15 @@ num-bigint = { version = "0.4.6", optional = true, default-features = false, fea
 # `Arbitrary` and `SourceForm` here. No default features: drawing and writing one needs neither
 # serde nor `std`.
 rust_decimal = { version = "1.36", optional = true, default-features = false }
+# `dates()` and the other date and time words draw `jiff`'s types (E24, decision 134), behind the
+# feature of that name: std has no calendar, and the orphan rule keeps their `Arbitrary` and
+# `SourceForm` here. Each is only a conversion to and from proptastic's own calendar. No default
+# features: a conversion needs neither the system's time zones nor the tz database.
+jiff = { version = "1.1", optional = true, default-features = false }
 
 # Each feature is named after the crate whose types it draws (E24), and adds nothing else.
 [features]
+jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
 num-bigint = ["dep:num-bigint"]

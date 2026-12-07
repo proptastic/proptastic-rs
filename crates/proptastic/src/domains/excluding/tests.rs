@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use super::*;
 use crate::attempt::{Outcome, caught};
@@ -146,14 +147,16 @@ fn a_domain_left_with_no_value_is_refused_when_it_s_built() {
 #[test]
 fn each_shape_leaves_out_its_values() {
     let out = [1, 2];
-    let shapes: [Vec<i32>; 5] = [
+    let shapes: [Excluded<i32>; 5] = [
         out.into_excluded(),
         out.as_slice().into_excluded(),
         out.to_vec().into_excluded(),
         HashSet::from(out).into_excluded(),
         BTreeSet::from(out).into_excluded(),
     ];
-    for mut shape in shapes {
+    for shape in shapes {
+        assert!(shape.leaves(&1) && shape.leaves(&2) && !shape.leaves(&3));
+        let mut shape = shape.values("");
         shape.sort_unstable();
         assert_eq!(shape, [1, 2]);
     }
@@ -168,4 +171,34 @@ fn a_value_left_after_another_is_written_as_its_domain_writes_it() {
         strings().source(&"a".to_string())
     );
     assert_eq!(domain.shown(&"a".to_string()).flat(), "\"a\"");
+}
+
+/// Odd numbers, as a rule: the shape a date's closure takes, here on numbers.
+struct Odd;
+
+impl IntoExcluding<i32> for Odd {
+    fn into_excluded(self) -> Excluded<i32> {
+        Excluded::Named(Rc::new(|n: &i32| n % 2 != 0))
+    }
+}
+
+/// A rule leaves out what it names wherever values are told apart by drawing them, and a domain
+/// that steps over values by their index refuses one.
+#[test]
+fn a_rule_leaves_out_what_it_names_and_integers_take_values_only() {
+    let kept = elements([1, 2, 3, 4]).excluding(Odd);
+    assert_eq!(
+        sampled(kept, 0x5eed, 50)
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
+        [2, 4].into()
+    );
+    let filtered = sampled(integers::<i32>().map(|n| n).excluding(Odd), 0x5eed, 200);
+    assert!(filtered.iter().all(|n| n % 2 == 0));
+    let refused = std::panic::catch_unwind(|| integers::<i32>().excluding(Odd)).unwrap_err();
+    assert_eq!(
+        refused.downcast_ref::<String>().unwrap(),
+        "proptastic: integers::<i32>().excluding(…) steps over the values it leaves out, so it \
+         takes them as values, not a rule: an array, a slice, a `Vec` or a set"
+    );
 }
