@@ -21,6 +21,10 @@
 //!     .check(|at| assert_eq!(at.time_zone().to_datetime(at.timestamp()), at.datetime()));
 //! ```
 //!
+//! A pin names a zone, and a zoned value's zone, through the same bundled copy, [`zone`] and
+//! [`zoned`], as jiff's `TimeZone::get` and `.parse()` read its global database, which is the
+//! system's copy first where jiff's default features are on (decision 168).
+//!
 //! `in_zones` is provisional (decision 83): how a wall time a region zone skips or repeats is
 //! drawn may change in a minor release.
 
@@ -28,6 +32,7 @@ use std::rc::Rc;
 
 use jiff::ZonedDateTime;
 use jiff::civil::DateTime;
+use jiff::fmt::temporal::DateTimeParser;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 
 use crate::arbitrary::{Arbitrary, ByType};
@@ -64,15 +69,59 @@ pub(crate) fn tzdb() -> &'static str {
     jiff_tzdb::VERSION
 }
 
-/// The zone `name` from the bundled tz database.
-pub(crate) fn bundled(name: &str) -> TimeZone {
-    #[expect(
-        clippy::expect_used,
-        reason = "the bundled database holds every zone in the contract's list, as a test checks"
-    )]
+/// The zone `name`, case aside, from the bundled copy of the tz database the zones are drawn from,
+/// never the system's: how a pin names a region zone, so it gives the same rules wherever it runs
+/// (decision 168).
+///
+/// ```
+/// use jiff::Timestamp;
+/// use proptastic::zones::zone;
+///
+/// let summer: Timestamp = "2026-07-01T12:00:00Z".parse().unwrap();
+/// assert_eq!(zone("Europe/London").to_offset(summer).seconds(), 3_600);
+/// ```
+///
+/// # Panics
+///
+/// When the bundled copy has no zone of that name, saying which, as `unwrap()` would.
+pub fn zone(name: &str) -> TimeZone {
     TimeZoneDatabase::bundled()
         .get(name)
-        .expect("a zone in the bundled tz database")
+        .unwrap_or_else(|error| {
+            panic!(
+                "the bundled tz database, {}, has no zone {name:?}: {error}",
+                tzdb()
+            )
+        })
+}
+
+/// The zoned value `text`, RFC 9557's, read through the bundled copy of the tz database the zones
+/// are drawn from, never the system's: how a pin writes a zoned value, so it gives the same instant
+/// and zone wherever it runs (decision 168). Its offset is kept, so a wall time the zone repeats is
+/// read at the offset it says, the later where it says the later; one the zone doesn't have there
+/// is refused, as `.parse()` refuses it.
+///
+/// ```
+/// use jiff::tz::Offset;
+/// use proptastic::zones::zoned;
+///
+/// let later = zoned("2026-10-25T01:30:00+00:00[Europe/London]");
+/// assert_eq!(later.offset(), Offset::UTC);
+/// ```
+///
+/// # Panics
+///
+/// When the bundled copy can't read `text` as a zoned value, saying which and why, as `unwrap()`
+/// would.
+pub fn zoned(text: &str) -> ZonedDateTime {
+    DateTimeParser::new()
+        .parse_zoned_datetime_with(&TimeZoneDatabase::bundled(), text)
+        .unwrap_or_else(|error| {
+            panic!(
+                "the bundled tz database, {}, can't read {text:?}: {error}",
+                tzdb()
+            )
+        })
 }
 
 /// Region zones from the contract's list, `calendar.zones`, UTC first, so a counterexample shrinks
@@ -92,7 +141,7 @@ pub(crate) fn bundled(name: &str) -> TimeZone {
 /// ```
 pub fn zones() -> Zones {
     Zones {
-        zones: ZONES.iter().map(|name| bundled(name)).collect(),
+        zones: ZONES.iter().map(|name| zone(name)).collect(),
     }
 }
 
@@ -138,8 +187,9 @@ impl Arbitrary for TimeZone {
     }
 }
 
-/// `TimeZone::get("Europe/London").unwrap()`, `TimeZone::UTC`, or a fixed offset,
-/// `TimeZone::fixed(Offset::constant(5))`; shown by its name, `Europe/London`, or its offset.
+/// `proptastic::zones::zone("Europe/London")`, read through the bundled copy it was drawn from
+/// (decision 168), `TimeZone::UTC`, or a fixed offset, `TimeZone::fixed(Offset::constant(5))`;
+/// shown by its name, `Europe/London`, or its offset.
 impl SourceForm for TimeZone {
     fn source_form(&self) -> Option<Form> {
         if *self == TimeZone::UTC {
@@ -147,7 +197,7 @@ impl SourceForm for TimeZone {
         }
         if let Some(name) = self.iana_name() {
             return Some(Form::text(format!(
-                "TimeZone::get({}).unwrap()",
+                "proptastic::zones::zone({})",
                 crate::source_form::quoted(name)
             )));
         }

@@ -81,7 +81,7 @@ mod region {
     use super::super::*;
     use crate::date_times;
     use crate::domains::replayed;
-    use crate::zones::{ZONES, Zones, bundled, zones};
+    use crate::zones::{ZONES, Zones, zone as bundled, zones};
 
     /// The date-times from `from` to `to`, placed in the contract's zones.
     fn between(from: DateTime, to: DateTime) -> InZones<Zones, TimeZone> {
@@ -230,14 +230,10 @@ mod region {
     #[test]
     fn an_edge_says_the_plain_choices_that_draw_it() {
         let window = date_times::<DateTime>().in_zones(zones());
-        let earlier = "2000-10-29T01:59:59+01:00[Europe/London]"
-            .parse::<ZonedDateTime>()
-            .unwrap();
+        let earlier = crate::zones::zoned("2000-10-29T01:59:59+01:00[Europe/London]");
         let plain = window.plain_choices_of(&earlier, vec![1]).unwrap();
         assert_eq!(plain, [0, 128, 7_199, 0, 1, 0]);
-        let later = "2000-10-29T01:00:01+00:00[Europe/London]"
-            .parse::<ZonedDateTime>()
-            .unwrap();
+        let later = crate::zones::zoned("2000-10-29T01:00:01+00:00[Europe/London]");
         let plain = window.plain_choices_of(&later, vec![1]).unwrap();
         assert_eq!(plain, [0, 128, 3_601, 0, 1, 0, 1]);
         let text: Vec<String> = plain.iter().map(u64::to_string).collect();

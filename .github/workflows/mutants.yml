@@ -52,11 +52,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The lines a pull request or a merge queue entry changed, in every crate.
-  mutants:
+  # The crates the jobs below run on: every crate but the proc-macro one, which mutastic can't
+  # mutate yet, and says so; its derives are tested through the library's tests, whose crate it
+  # does mutate. Read from the tree, so a new crate is run without a change here.
+  crates:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      crates: ${{ steps.crates.outputs.crates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: crates
+        run: |
+          crates=$(ls -d crates/*/ | sed 's|^crates/||; s|/$||' | grep -vx proptastic-macros \
+            | jq -R . | jq -sc .)
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+
+  # The lines a pull request or a merge queue entry changed, one job a crate, side by side, each
+  # judged on its own baseline, so one crate's new miss doesn't hide another's. In one job, one
+  # after another, the crates shared its 30 minutes: on 7 Dec 2026 #182's took 29.
+  mutants:
+    needs: crates
+    name: mutants (${{ matrix.crate }})
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(needs.crates.outputs.crates) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,25 +96,16 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # TLC, pinned by its checksum, so the tests that follow a TLA+ spec run and catch its mutants.
       - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
-      # main's newest build of the CLI's crate, which builds the others too; a pull request may
-      # read main's cache, and only main's runs save one.
+      # main's newest build of the crate, which the whole runs save; a pull request may read main's
+      # cache, and only the whole runs save one.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/mutastic/
-          key: mutastic-proptastic-cli-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
-            mutastic-proptastic-cli-${{ hashFiles('Cargo.lock') }}-
-            mutastic-proptastic-cli-
-      # Every crate, each judged on its own baseline, so one crate's new miss doesn't hide another's.
-      - run: |
-          failed=0
-          for crate in crates/*/; do
-            # mutastic can't mutate a proc-macro crate yet, and says so; its derives are tested
-            # through the library's tests, whose crate it does mutate.
-            [ "$crate" = crates/proptastic-macros/ ] && continue
-            mutastic run "$crate" --since="$BASE" --fail-on-new || failed=1
-          done
-          exit "$failed"
+            mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-
+            mutastic-${{ matrix.crate }}-
+      - run: mutastic run "crates/${{ matrix.crate }}" --since="$BASE" --fail-on-new
         env:
           BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 

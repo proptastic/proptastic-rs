@@ -321,6 +321,22 @@ fn source_is_tokens_its_comments_blanked() {
 }
 
 #[test]
+#[should_panic(
+    expected = "the spec can't be read past byte 0, `a`: no token there takes a character"
+)]
+fn a_token_of_no_characters_stops_the_read_naming_where() {
+    tokens::read("ab\n  cd", |_| 0);
+}
+
+#[test]
+#[should_panic(
+    expected = "the spec can't be read past byte 5, `c`: no token there takes a character"
+)]
+fn a_token_of_no_characters_part_way_stops_the_read_there() {
+    tokens::read("ab\n  cd", |rest| usize::from(!rest.starts_with('c')));
+}
+
+#[test]
 fn an_item_goes_on_over_lines_indented_past_its_bullet() {
     let spec = "---- MODULE S ----\nNext ==\n  \\/ A\n     \\/ B\n  \\/ C\n====\n";
     let followed = of(spec, CONFIG).unwrap();

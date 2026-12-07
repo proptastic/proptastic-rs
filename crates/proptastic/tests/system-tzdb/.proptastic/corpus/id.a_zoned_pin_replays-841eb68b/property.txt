@@ -1,0 +1,3 @@
+key=id.a_zoned_pin_replays
+domain=2d6ef012380cd737
+shape=proptastic::domains::zoned::InZones<proptastic::zones::Zones, jiff::tz::timezone::TimeZone>

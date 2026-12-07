@@ -1,14 +1,14 @@
 assertion `left == right` failed
-  left: 45m
+  left: 2h
  right: 1h
 
 a_reminder_comes_an_hour_after_the_start failed after 13 tries (seed 0x5eed)
   shrunk counterexample:
-    1985-12-31T23:15+05:30[Asia/Kathmandu]
+    2000-10-29T01:00+01:00[Europe/London]
   tzdb:
     2026f
   pin it:
-    .example("1985-12-31T23:15:00+05:30[Asia/Kathmandu]".parse::<ZonedDateTime>().unwrap())
+    .example(proptastic::zones::zoned("2000-10-29T01:00:00+01:00[Europe/London]"))
   failed at:
     docs/tests/dates.rs:320:9
   rerun:

@@ -57,6 +57,24 @@ fn drawn_without_spans<T, D: IntoDomain<T>>(
 }
 
 #[test]
+fn a_try_past_the_end_of_the_best_is_no_try() {
+    // A pass that took a place from a longer best can name one the best no longer has: that try
+    // isn't run, and isn't progress.
+    let mut test = async |candidate: &[Choice]| Some(Typed::bare(candidate.to_vec()));
+    let mut shrinker = Shrinker {
+        test: &mut test,
+        budget: 10,
+        current: Typed::bare(under(10, &[3])),
+        nested: false,
+        runs: 0,
+        steps: 0,
+    };
+    assert!(!crate::checker::now(shrinker.try_at(1, 0)));
+    assert_eq!((shrinker.runs, shrinker.steps), (0, 0));
+    assert!(crate::checker::now(shrinker.try_at(0, 0)));
+}
+
+#[test]
 fn shrinking_stops_when_its_budget_is_spent() {
     let runs = Cell::new(0);
     // No candidate fails, so every pass tries every place.
