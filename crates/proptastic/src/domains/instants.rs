@@ -139,10 +139,9 @@ impl Stamped for SystemTime {
                 (nanos % u128::from(NANOS)) as u32,
             )
         };
-        if from_1970 < 0 {
-            SystemTime::UNIX_EPOCH - length(from_1970.unsigned_abs())
-        } else {
-            SystemTime::UNIX_EPOCH + length(from_1970 as u128)
+        match u128::try_from(from_1970) {
+            Ok(after) => SystemTime::UNIX_EPOCH + length(after),
+            Err(_) => SystemTime::UNIX_EPOCH - length(from_1970.unsigned_abs()),
         }
     }
 
@@ -176,7 +175,7 @@ impl SourceForm for SystemTime {
             Ok(after) => ('+', after),
             Err(before) => ('-', before.duration()),
         };
-        let length = length.source_form()?.flat();
+        let length = super::durations::written(length);
         Some(Form::text(format!(
             "SystemTime::UNIX_EPOCH {sign} {length}"
         )))

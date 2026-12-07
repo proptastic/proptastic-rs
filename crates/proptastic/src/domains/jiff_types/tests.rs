@@ -84,9 +84,10 @@ fn a_signed_length_s_parts_count_toward_negative_infinity() {
         assert_eq!(SignedDuration::from_parts(length.parts()), length);
     }
     assert_eq!(
-        SignedDuration::new(-1, -5).parts().split(),
-        (-2, 999_999_995)
+        SignedDuration::new(-1, -5).parts(),
+        Parts::of(-2, 999_999_995)
     );
+    assert_eq!(SignedDuration::from_secs(-1).parts(), Parts::of(-1, 0));
     assert_eq!(SignedDuration::MIN.parts(), SignedDuration::LEAST);
     assert_eq!(SignedDuration::MAX.parts(), SignedDuration::MOST);
 }

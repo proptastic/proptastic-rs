@@ -62,12 +62,6 @@ impl Parts {
         Self { seconds, nanos }
     }
 
-    /// Its seconds, toward negative infinity, and the nanoseconds after them.
-    #[cfg(feature = "jiff")]
-    pub(crate) fn split(self) -> (i128, u32) {
-        (self.seconds, self.nanos)
-    }
-
     /// A whole number of seconds.
     const fn whole(seconds: i128) -> Self {
         Self { seconds, nanos: 0 }
@@ -350,12 +344,16 @@ impl Arbitrary for Duration {
 /// that says it; shown by its `Debug`, `5.0000003s`.
 impl SourceForm for Duration {
     fn source_form(&self) -> Option<Form> {
-        let (seconds, nanos) = (self.as_secs(), self.subsec_nanos());
-        Some(Form::text(match (seconds, nanos) {
-            (seconds, 0) => format!("Duration::from_secs({seconds})"),
-            (0, nanos) => format!("Duration::from_nanos({nanos})"),
-            (seconds, nanos) => format!("Duration::new({seconds}, {nanos})"),
-        }))
+        Some(Form::text(written(*self)))
+    }
+}
+
+/// `length` as the shortest constructor that says it: `Duration::from_secs(5)`.
+pub(crate) fn written(length: Duration) -> String {
+    match (length.as_secs(), length.subsec_nanos()) {
+        (seconds, 0) => format!("Duration::from_secs({seconds})"),
+        (0, nanos) => format!("Duration::from_nanos({nanos})"),
+        (seconds, nanos) => format!("Duration::new({seconds}, {nanos})"),
     }
 }
 
