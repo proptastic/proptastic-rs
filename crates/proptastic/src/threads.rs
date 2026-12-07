@@ -592,7 +592,6 @@ impl<S: 'static> FirstDrawing<S> {
         let mut taking = self.pool.taking_polls();
         let job = steps.waiting(drawn, &self.pool);
         let took = tasks::on_its_own(within(&mut taking, job(&self.state)));
-        taking.kept();
         self.failed = !matches!(took, Some(took) if !matches!(took, Took::Failed(_)));
     }
 }

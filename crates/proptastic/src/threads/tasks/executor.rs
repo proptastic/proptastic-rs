@@ -45,16 +45,16 @@ impl Log {
         self.tick()
     }
 
-    /// Task `task`'s `number`th step, started at `start`, went as `took`: whether the task goes
-    /// on, as it doesn't after its step's own failure, which ends the schedule.
-    pub(super) fn took(&mut self, task: usize, number: usize, start: u32, took: Took) -> bool {
+    /// Task `task`'s `number`th step, started at `start`, went as `took`: its own failure ends
+    /// the schedule, at the executor's next turn.
+    pub(super) fn took(&mut self, task: usize, number: usize, start: u32, took: Took) {
         if let Took::Failed(failure) = took {
             self.failed = Some(Ended::Failed {
                 thread: task,
                 number,
                 failure,
             });
-            return false;
+            return;
         }
         if let Some(text) = took.shown() {
             self.events.push(Event::Ended { thread: task, text });
@@ -67,7 +67,6 @@ impl Log {
             end,
             took,
         });
-        true
     }
 
     /// Task `task` pauses between two of its steps.
@@ -280,20 +279,17 @@ impl<'a, 'c> Playing<'a, 'c> {
         }
     }
 
-    /// The ready tasks not done, taken from the wakes; when there are none, the runtime's waker is
-    /// left there under the same lock, so a wake between the two isn't lost.
+    /// The ready tasks not done, taken from the wakes, the runtime's waker left there under the
+    /// same lock, so a wake after it, while the executor waits, isn't lost.
     fn ready(&self, cx: &Context<'_>) -> Vec<usize> {
         let mut woken = self.wakes.locked();
-        let ready: Vec<usize> = woken
+        woken.outer = Some(cx.waker().clone());
+        woken
             .ready
             .iter()
             .copied()
             .filter(|&task| self.tasks[task].is_some())
-            .collect();
-        if ready.is_empty() {
-            woken.outer = Some(cx.waker().clone());
-        }
-        ready
+            .collect()
     }
 
     /// Polls `task` once: done, or waiting, which its column says when nothing has woken it.

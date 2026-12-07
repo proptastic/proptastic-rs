@@ -192,7 +192,7 @@ impl<'a, S: 'static> Play<'a, S> {
 }
 
 /// Task `index`, taking `jobs` on `state` one after another, a point between each two, noting what
-/// it does in `log`; a step's own failure ends it.
+/// it does in `log`, where a step's own failure ends the schedule.
 fn task<'a, S: 'static>(
     index: usize,
     jobs: Vec<Waiting<S>>,
@@ -207,9 +207,7 @@ fn task<'a, S: 'static>(
             let number = at + 1;
             let start = log.borrow_mut().started(index, number);
             let took = job(state).await;
-            if !log.borrow_mut().took(index, number, start, took) {
-                return;
-            }
+            log.borrow_mut().took(index, number, start, took);
         }
     })
 }

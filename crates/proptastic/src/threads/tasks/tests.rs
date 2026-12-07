@@ -4,6 +4,7 @@ use std::fmt::{self, Debug};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use tokio::sync::{Mutex, Notify, mpsc};
@@ -744,4 +745,105 @@ async fn within_a_runtime_a_future_is_awaited_until_its_wait_is_up() {
     let wait = Mode::Within(Duration::from_millis(50));
     assert_eq!(driven(async { 4 }, wait).await, Some(4));
     assert_eq!(driven(std::future::pending::<()>(), wait).await, None);
+}
+
+/// Two flags a task sets one step at a time, and a look that fails when it sees one without the
+/// other: only another task's step between two of the first's sees that.
+fn halves() -> SharedSteps<(Cell<bool>, Cell<bool>)> {
+    shared_steps(|| (Cell::new(false), Cell::new(false)))
+        .step("open", (), |halves: &(Cell<bool>, Cell<bool>), ()| {
+            halves.0.set(true);
+        })
+        .step("close", (), |halves: &(Cell<bool>, Cell<bool>), ()| {
+            halves.1.set(true);
+        })
+        .step_async("skip", (), async |_: &(Cell<bool>, Cell<bool>), ()| {
+            crate::assume(false);
+        })
+        .step_async("look", (), async |halves: &(Cell<bool>, Cell<bool>), ()| {
+            yield_now().await;
+            assert!(!halves.0.get() || halves.1.get(), "half done");
+        })
+}
+
+#[test]
+fn between_two_of_a_task_s_steps_is_a_point_that_says_nothing() {
+    let pin = pinned(named(&[&["open", "close"], &["skip", "look"]]));
+    let failure = played(halves(), 2, pin).unwrap_err();
+    assert_eq!(
+        unsaved(&failure).split_once("\n  failed at:").unwrap().0,
+        "half done\nstep 2 of task 2 failed: look()\n\n\
+         between_two_of_a_task_s_steps_is_a_point_that_says_nothing failed on example 1 of 1\n  \
+         steps:\n    \
+         task 1      task 2\n    \
+         1. open()\n                \
+         1. skip()\n                   \
+         → skipped\n                \
+         2. look()"
+    );
+}
+
+#[test]
+fn each_point_offers_each_ready_task_once() {
+    // Two tasks of one step each, one waiting once, then two of two: as many schedules as threads'
+    // explorer gives for as many points.
+    let claim = played(adding(), 2, pinned(named(&[&["add"], &["add"]]))).unwrap();
+    assert!(
+        claim.starts_with("passed on 2 tasks, 1 run (every schedule with up to 2 preemptions: 2)"),
+        "{claim}"
+    );
+    let claim = played(
+        adding(),
+        2,
+        pinned(named(&[&["add", "add"], &["add", "add"]])),
+    )
+    .unwrap();
+    assert!(
+        claim.starts_with("passed on 2 tasks, 1 run (every schedule with up to 2 preemptions: 6)"),
+        "{claim}"
+    );
+}
+
+#[test]
+fn a_task_woken_after_it_finished_is_no_option() {
+    // A step that wakes itself as it ends leaves its task woken, and done.
+    let eager = shared_steps(|| ()).step_async("eager", (), async |(): &(), ()| {
+        std::future::poll_fn(|cx| {
+            cx.waker().wake_by_ref();
+            Poll::Ready(())
+        })
+        .await;
+    });
+    let claim = played(eager, 2, pinned(named(&[&["eager"], &["eager"]]))).unwrap();
+    assert!(
+        claim.starts_with("passed on 2 tasks, 1 run (every schedule with up to 2 preemptions: 2)"),
+        "{claim}"
+    );
+}
+
+#[test]
+fn steps_with_none_to_take_are_refused_on_tasks_alone_or_awaited() {
+    let refused = "proptastic: shared_steps(…) needs at least one .step(…) to take";
+    assert_eq!(
+        played(shared_steps(|| ()), 1, |chain| chain),
+        Err(refused.into())
+    );
+    let awaited = crate::checker::now(awaited(shared_steps(|| ()), 1, |chain| chain));
+    assert_eq!(awaited, Err(refused.into()));
+}
+
+#[test]
+fn on_its_own_a_future_woken_once_then_left_waiting_ends() {
+    let mut polls = 0;
+    let once = std::future::poll_fn(|cx| {
+        polls += 1;
+        if polls == 1 {
+            // Woken by value, as a waker given away is.
+            let given = cx.waker().clone();
+            given.wake();
+        }
+        Poll::<()>::Pending
+    });
+    assert_eq!(on_its_own(once), None);
+    assert_eq!(polls, 2);
 }
