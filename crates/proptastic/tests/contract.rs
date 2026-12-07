@@ -489,7 +489,7 @@ fn drawn<T>(domain: impl Domain<T>, text: &str) -> T {
 
 /// The types the `types` binding names are the ones the domains draw (E28): this compiles only
 /// if they are. And each of the contract's scalars with a Rust type and no feature is drawn by
-/// type, but `char`, which the `character` binding brings (E26).
+/// type, `char` as the `character` binding has it (E26).
 #[test]
 fn each_type_the_types_binding_names_is_drawn() {
     let _: f64 = drawn(doubles::<f64>(), "");
@@ -509,12 +509,12 @@ fn each_type_the_types_binding_names_is_drawn() {
         )*};
     }
     scalars!(
-        i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, isize, usize, f32, f64
+        i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, isize, usize, f32, f64, char
     );
     let contract = contract();
     let native: BTreeSet<String> = array(&contract["scalars"]["rows"])
         .iter()
-        .filter(|row| row[EDITION]["feature"].is_null() && row[EDITION]["type"] != "char")
+        .filter(|row| row[EDITION]["feature"].is_null())
         .map(|row| text(&row[EDITION]["type"]).to_string())
         .collect();
     assert_eq!(by_type, native);

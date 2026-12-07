@@ -269,6 +269,46 @@ fn a_result_is_ok_first_then_err() {
 }
 
 #[test]
+fn a_char_is_one_character_in_strings_order_a_the_simplest() {
+    let bound = crate::domains::CHARACTER_BOUND;
+    for (choice, expected) in [
+        (0, 'a'),
+        (26, 'A'),
+        (52, '0'),
+        (62, ' '),
+        (95, '\0'),
+        (127, '\u{7f}'),
+        (128, '\u{80}'),
+        (bound, '\u{10ffff}'),
+    ] {
+        let text = format!("{choice}/{bound}");
+        assert_eq!(replayed(any::<char>(), &text), (expected, text.clone()));
+    }
+}
+
+#[test]
+fn a_char_draws_as_a_string_draws_each_of_its_own() {
+    let bound = crate::domains::CHARACTER_BOUND;
+    for (c, text) in sampled_with_choices::<char>(0..200) {
+        let (choice, drawn_under) = text.split_once('/').unwrap();
+        assert_eq!(drawn_under, bound.to_string());
+        let (string, _) = replayed(strings(), &format!("1/1 {choice}/{bound} 0/1"));
+        assert_eq!(string, c.to_string(), "{text}");
+    }
+}
+
+/// One value of `T` by type from each seed, with the choices it took.
+fn sampled_with_choices<T: Arbitrary>(seeds: std::ops::Range<u64>) -> Vec<(T, String)> {
+    seeds
+        .map(|seed| {
+            let mut source = Source::random(seed);
+            let value = source.draw(any::<T>());
+            (value, source.choices().text().to_string())
+        })
+        .collect()
+}
+
+#[test]
 fn a_pointer_draws_as_what_it_points_to() {
     assert_eq!(
         replayed(any::<Box<u8>>(), "3/255"),
