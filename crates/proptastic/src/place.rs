@@ -9,7 +9,9 @@
 //! - The test binary's path. Cargo marks its target directory with `CACHEDIR.TAG`, and a test
 //!   binary is under it: `target/<profile>/deps/…`, `target/<triple>/<profile>/deps/…`, or, as
 //!   newer cargo lays out its build directory, `target/<profile>/build/<package>/<hash>/out/…`. In
-//!   a target directory older than the mark, it's the directory two above `deps`.
+//!   a target directory older than the mark, it's the directory two above `deps`. Newer cargo
+//!   marks `target/<triple>` too: a marked directory in a marked one is a part of it, so the
+//!   target directory is the outermost of those, the one the CLI reads.
 //! - For a binary elsewhere, as rustdoc builds a doctest, the nearest directory above the one it
 //!   runs in that holds a marked `target`.
 //! - Else `target` in the directory it runs in.
@@ -53,10 +55,12 @@ pub(crate) fn target_dir(found: &Found) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("target"))
 }
 
-/// The target directory a binary is in: the nearest marked one above it, else the one two above
-/// its `deps`.
+/// The target directory a binary is in: the nearest marked one above it, or the marked one that
+/// holds that, as `target` holds `target/<triple>`; else the one two above its `deps`.
 fn above_binary(binary: &Path) -> Option<PathBuf> {
-    let marked = binary.ancestors().find(|dir| dir.join(MARK).is_file());
+    let is_marked = |dir: &Path| dir.join(MARK).is_file();
+    let nearest = binary.ancestors().find(|dir| is_marked(dir));
+    let marked = nearest.and_then(|dir| dir.ancestors().take_while(|dir| is_marked(dir)).last());
     let unmarked = || {
         let deps = binary
             .ancestors()
@@ -143,6 +147,30 @@ mod tests {
         assert_eq!(
             target_dir(&found(None, Some(&binary), None)),
             root.join("target")
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_marked_directory_in_the_target_directory_is_a_part_of_it() {
+        let root = workspace(
+            "nested",
+            &[
+                "target/CACHEDIR.TAG",
+                "target/x86_64-unknown-linux-gnu/CACHEDIR.TAG",
+                "target/x86_64-unknown-linux-gnu/debug/build/cart/0123/out",
+                "target/proptastic/fuzz/CACHEDIR.TAG",
+                "target/proptastic/fuzz/debug/deps",
+            ],
+        );
+        let target = root.join("target");
+        let in_a_triple =
+            root.join("target/x86_64-unknown-linux-gnu/debug/build/cart/0123/out/cart");
+        assert_eq!(target_dir(&found(None, Some(&in_a_triple), None)), target);
+        let in_an_unmarked_one = root.join("target/proptastic/fuzz/debug/deps/cart-0123");
+        assert_eq!(
+            target_dir(&found(None, Some(&in_an_unmarked_one), None)),
+            root.join("target/proptastic/fuzz")
         );
         std::fs::remove_dir_all(&root).unwrap();
     }
