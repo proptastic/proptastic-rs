@@ -109,6 +109,11 @@ pub fn search(plan: &Plan<'_>, cargo: &Cargo, asked: &Asked<'_>) -> Result<Guide
         Err(Unbuilt::Stopped) => return Ok(Guided::Searched(Box::new(searched))),
     };
     let targets = binaries::targets(plan, cargo, &binaries, asked, &mut searched)?;
+    let executables = targets
+        .iter()
+        .filter_map(|target| target.invocation.program.first())
+        .map(Path::new);
+    searched.whole_binaries = whole_binaries(executables);
     let talk = Talk {
         streams: streams(asked),
         cwd: asked.environment.cwd.clone(),
@@ -117,6 +122,14 @@ pub fn search(plan: &Plan<'_>, cargo: &Cargo, asked: &Asked<'_>) -> Result<Guide
     let live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let shown = (live, Timing::ACTUAL);
     Ok(processes::searching(plan, &targets, searched, &talk, shown))
+}
+
+/// Whether any of the test binaries `executables` can't tell its branches from proptastic's, as its
+/// symbols can't be read, so the branches counted are every probe of the binaries (decision 165).
+/// Each is read once, however many properties it holds.
+fn whole_binaries<'a>(executables: impl Iterator<Item = &'a Path>) -> bool {
+    let each: std::collections::BTreeSet<&Path> = executables.collect();
+    !each.into_iter().all(proptastic_probes::attributable)
 }
 
 /// Why the binaries with counters weren't built.

@@ -1591,7 +1591,9 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
 /// no counters and runs on, `stopped` starts, sends proptastic a Ctrl-C and waits for `STOP`,
 /// `found` finds a counterexample, `before` fails before its search, `fail` fails with no
-/// answer, and `die` sends proptastic a Ctrl-C and fails. Otherwise it says nothing.
+/// answer, and `die` sends proptastic a Ctrl-C and fails. Otherwise it says nothing. A script has
+/// no symbol table to tell proptastic's branches apart by, so its branches are said to be the test
+/// binary's (decision 165).
 fn fuzzed(name: &str) -> (PathBuf, String) {
     let (dir, path) = stand_in(name, "");
     let binary = dir.join("bin/transfers-0123");
@@ -1829,7 +1831,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
     );
     let said = answered(&armed, 0);
     let searched = regex::Regex::new(
-        r"^searched [0-9.]+s · 500 tries · 9 of 40 branches in bank · nothing found$",
+        r"^searched [0-9.]+s · 500 tries · 9 of 40 branches in bank's test binary · nothing found$",
     )
     .unwrap();
     assert!(searched.is_match(last_line(&said)), "{said}");
@@ -1845,7 +1847,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
         format!(
             "proptastic: building cargo test --no-run --no-fail-fast \
              --message-format=json-render-diagnostics -p bank --test transfers --test ledger \
-             --target-dir {target}\nfuzz: coverage-guided, counting branches in bank: 2 workers, each a test \
+             --target-dir {target}\nfuzz: coverage-guided, counting branches in bank's test binary: 2 workers, each a test \
              binary built with coverage counters\n"
         )
     );
@@ -1959,7 +1961,8 @@ fn what_an_armed_test_binary_finds_fails_on_or_never_says_is_said() {
     let found = armed("found", 1);
     let said = text(&found.stdout);
     assert!(
-        last_line(&said).ends_with(" · 70 tries · 6 of 40 branches in bank · found c0123abcd"),
+        last_line(&said)
+            .ends_with(" · 70 tries · 6 of 40 branches in bank's test binary · found c0123abcd"),
         "{said}"
     );
     let before = armed("before", 3);
@@ -2012,7 +2015,7 @@ fn ctrl_c_sends_the_armed_test_binary_stop_and_says_what_it_searched() {
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     assert!(
         last_line(&said).ends_with(
-            " · 30 tries · 5 of 40 branches in bank · stopped with Ctrl-C, nothing found"
+            " · 30 tries · 5 of 40 branches in bank's test binary · stopped with Ctrl-C, nothing found"
         ),
         "{said}"
     );

@@ -227,6 +227,7 @@ pub(crate) fn dump(
     let dot = work.join(format!("{spec}.dot"));
     let mut command = Command::new(&place.java);
     command
+        .arg(tlc::temporary(work))
         .arg(format!("-DTLA-Library={}", absolute(&tla).display()))
         .arg("-cp")
         .arg(absolute(jar))

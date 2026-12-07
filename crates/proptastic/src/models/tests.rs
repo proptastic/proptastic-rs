@@ -159,8 +159,9 @@ fn what_tlc_is_given_is_the_module_followed_writes_and_the_spec_s_directory() {
     let tla = absolute(&models.path.join("tla"));
     let jar = absolute(Path::new("tla2tools.jar"));
     let given = format!(
-        "-DTLA-Library={} -cp {} tlc2.TLC -deadlock -workers 1 -fp 1 -metadir {} -config \
-         CounterGraph.cfg -dump dot,actionlabels {} CounterGraph",
+        "-Djava.io.tmpdir={} -DTLA-Library={} -cp {} tlc2.TLC -deadlock -workers 1 -fp 1 -metadir \
+         {} -config CounterGraph.cfg -dump dot,actionlabels {} CounterGraph",
+        absolute(&work.path).display(),
         tla.display(),
         jar.display(),
         work.path.join("states").display(),

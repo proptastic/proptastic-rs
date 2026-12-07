@@ -49,3 +49,16 @@ fn proptastic_wraps_rustc_only_when_fuzz_says() {
     assert_eq!(wrapping(Some(OsString::new()), &rustc), Some(5));
     assert_eq!(wrapping(None, &rustc), None);
 }
+
+#[test]
+fn the_branches_are_the_whole_binaries_when_any_cant_tell_proptastics_apart() {
+    // This test binary links no coverage callbacks to place it by, and the manifest is no binary.
+    let this = std::env::current_exe().unwrap();
+    let not_a_binary = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+
+    assert!(whole_binaries([this.as_path()].into_iter()));
+    assert!(whole_binaries(
+        [not_a_binary.as_path(), not_a_binary.as_path()].into_iter()
+    ));
+    assert!(!whole_binaries(std::iter::empty()));
+}
