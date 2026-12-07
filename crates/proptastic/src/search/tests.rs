@@ -517,6 +517,10 @@ fn a_binary_built_without_coverage_has_no_counters_and_no_comparisons() {
     probes.arm_compares(true);
     assert_eq!(probes.take_compares(), Vec::new());
     probes.arm_compares(false);
+    // Its PC table is empty, so nothing reached is known to be proptastic's: every edge counts.
+    let mut features = proptastic_probes::Features::new();
+    features.add(&[1, 0, 3]);
+    assert_eq!(probes.edges(&features), 2);
 }
 
 #[test]
