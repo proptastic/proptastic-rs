@@ -9,13 +9,16 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 
+use super::super::On;
 use super::super::explorer::Explorer;
-use super::super::interleaving::Event;
+use super::super::interleaving::{Event, header};
 use super::super::schedule::{Call, Ended};
 use super::super::script::Took;
+use super::alone::{self, Spins};
+use super::hooks;
 
 /// A task: its steps, one after another, as a future that borrows the state.
-pub(super) type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
+pub(crate) type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 /// What a preempted task's column says, where it was ready to go on.
 const PAUSED: &str = "paused at an .await";
@@ -33,6 +36,8 @@ pub(super) struct Log {
     clock: u32,
     failed: Option<Ended>,
     between: Option<usize>,
+    /// What the shim's point the task polled last waited at is before, if it waited at one.
+    before: Option<String>,
 }
 
 impl Log {
@@ -99,8 +104,11 @@ pub(super) struct Choosing {
     replayed: usize,
     now: Vec<Vec<usize>>,
     last: Option<usize>,
-    /// Which tasks are done, one for each once they start.
+    /// Which tasks are done, one for each once they start, those the steps' tasks spawned after
+    /// the steps' own.
     pub done: Vec<bool>,
+    /// How many of the tasks take the steps: the rest were spawned.
+    pub steps: usize,
 }
 
 impl Choosing {
@@ -113,6 +121,7 @@ impl Choosing {
             now: Vec::new(),
             last: None,
             done: Vec::new(),
+            steps: 0,
         }
     }
 
@@ -134,7 +143,7 @@ impl Choosing {
     fn chosen(&mut self, ready: &[usize], log: &RefCell<Log>) -> Result<usize, String> {
         let at = self.now.len();
         if at < self.replayed {
-            if let Some(unlike) = diverged(&self.before[at], ready) {
+            if let Some(unlike) = diverged(&self.before[at], ready, self.steps) {
                 return Err(unlike);
             }
         }
@@ -150,16 +159,22 @@ impl Choosing {
         let next = options[pick];
         let mut log = log.borrow_mut();
         let between = log.between.take();
+        let before = log.before.take();
         if let Some(from) = from.filter(|&from| from != next && between != Some(from)) {
-            log.detail(from, PAUSED);
+            // A point's task is ready, so it's the one polled last, `from`.
+            let paused = before.map_or_else(
+                || PAUSED.to_string(),
+                |before| format!("paused before it {before}"),
+            );
+            log.detail(from, &paused);
         }
         Ok(next)
     }
 }
 
 /// Why a schedule can't be replayed, where a point it replays had the tasks `before` ready, and
-/// has `now`: none when they're the same.
-pub(super) fn diverged(before: &[usize], now: &[usize]) -> Option<String> {
+/// has `now`, the first `steps` of them the steps' own: none when they're the same.
+pub(super) fn diverged(before: &[usize], now: &[usize], steps: usize) -> Option<String> {
     let gone = before
         .iter()
         .find(|task| !now.contains(task))
@@ -170,30 +185,43 @@ pub(super) fn diverged(before: &[usize], now: &[usize]) -> Option<String> {
         .map(|task| (task, "is ready there now, and wasn't the first time"));
     let (task, how) = gone.or(came)?;
     Some(format!(
-        "a schedule of the tasks couldn't be replayed: task {} {how}. A task waits on something \
+        "a schedule of the tasks couldn't be replayed: {} {how}. A task waits on something \
          outside the tasks, whose wakes come in their own order, such as a timer, IO, a task \
          started with tokio::spawn or an actor; or a step decides by something besides its state \
          and arguments, such as the time or a count kept outside the state",
-        task + 1
+        name(*task, steps)
     ))
 }
 
-/// `every task left waits for a wake no task will give: task 1, task 2`: a deadlock of the tasks
-/// `waiting`, played alone.
-pub(super) fn deadlock(waiting: &[usize]) -> String {
+/// `every task left waits for a wake no task will give: task 1, spawned 1`: a deadlock of the
+/// tasks `waiting`, played alone, the first `steps` the steps' own.
+pub(super) fn deadlock(waiting: &[usize], steps: usize) -> String {
     format!(
         "every task left waits for a wake no task will give: {}",
-        named(waiting)
+        named(waiting, steps)
     )
 }
 
-/// `task 1, task 2`.
-pub(super) fn named(tasks: &[usize]) -> String {
-    let names: Vec<String> = tasks
-        .iter()
-        .map(|task| format!("task {}", task + 1))
-        .collect();
+/// `task 1 woke itself and waited 10,000 times in a row…`: the task `named`, played alone,
+/// spinning.
+pub(super) fn spins(named: String) -> String {
+    format!(
+        "{named} woke itself and waited {} times in a row, starting and ending no step: it spins, \
+         waiting for what no poll of its own changes, as a task whose budget ran out does inside a \
+         runtime",
+        crate::run::grouped(alone::MOST_SPINS as u64)
+    )
+}
+
+/// `task 1, spawned 1`: the `tasks`, the first `steps` the steps' own, the rest spawned.
+pub(super) fn named(tasks: &[usize], steps: usize) -> String {
+    let names: Vec<String> = tasks.iter().map(|&task| name(task, steps)).collect();
     names.join(", ")
+}
+
+/// `task 2`, or `spawned 1`: task `task`, where the first `steps` are the steps' own.
+pub(crate) fn name(task: usize, steps: usize) -> String {
+    header(On::Tasks, task, steps)
 }
 
 /// The tasks woken since they were last polled, and the waker of the executor itself while it
@@ -249,6 +277,7 @@ pub(super) struct Playing<'a, 'c> {
     alone: bool,
     log: &'a RefCell<Log>,
     choosing: &'c mut Choosing,
+    spins: Spins,
 }
 
 impl<'a, 'c> Playing<'a, 'c> {
@@ -269,6 +298,7 @@ impl<'a, 'c> Playing<'a, 'c> {
             })
             .collect();
         choosing.done = vec![false; tasks.len()];
+        choosing.steps = tasks.len();
         Self {
             tasks: tasks.into_iter().map(Some).collect(),
             wakers,
@@ -276,6 +306,7 @@ impl<'a, 'c> Playing<'a, 'c> {
             alone,
             log,
             choosing,
+            spins: Spins::default(),
         }
     }
 
@@ -292,20 +323,104 @@ impl<'a, 'c> Playing<'a, 'c> {
             .collect()
     }
 
-    /// Polls `task` once: done, or waiting, which its column says when nothing has woken it.
+    /// Polls `task` once: done, or waiting, which its column says when nothing has woken it, or at
+    /// a point, a shim's, which its column says if another task goes on there.
     fn polled(&mut self, task: usize) {
         self.wakes.locked().ready.remove(&task);
         self.choosing.last = Some(task);
-        let Some(future) = self.tasks[task].as_mut() else {
+        let Some((false, before)) = self.once(task) else {
             return;
         };
+        if !self.wakes.locked().ready.contains(&task) {
+            self.log.borrow_mut().detail(task, WAITS);
+        } else if let Some(before) = before {
+            self.log.borrow_mut().before = Some(before);
+        } else if self.alone {
+            self.spun(task);
+        }
+    }
+
+    /// Polls `task` once, if it isn't done, hearing what it says: whether it's done now, and the
+    /// point a shim named before it, if it waits at one. A task it spawned joins the others.
+    fn once(&mut self, task: usize) -> Option<(bool, Option<String>)> {
+        let future = self.tasks[task].as_mut()?;
         let mut cx = Context::from_waker(&self.wakers[task]);
-        if future.as_mut().poll(&mut cx).is_ready() {
+        let (polled, heard) = hooks::heard(|| future.as_mut().poll(&mut cx));
+        let done = polled.is_ready();
+        if done {
             self.tasks[task] = None;
             self.choosing.done[task] = true;
-        } else if !self.wakes.locked().ready.contains(&task) {
-            self.log.borrow_mut().detail(task, WAITS);
         }
+        for spawned in heard.spawned {
+            self.joined(spawned, task);
+        }
+        Some((done, heard.before))
+    }
+
+    /// `spawned`, a task the task `by` spawned, played beside the others from now on, ready, its
+    /// column saying who spawned it.
+    fn joined(&mut self, spawned: Task<'a>, by: usize) {
+        let task = self.tasks.len();
+        let spawner = name(by, self.choosing.steps);
+        self.log
+            .borrow_mut()
+            .detail(task, &format!("spawned by {spawner}"));
+        self.tasks.push(Some(spawned));
+        let wakes = Arc::clone(&self.wakes);
+        self.wakers
+            .push(Waker::from(Arc::new(TaskWaker { task, wakes })));
+        self.choosing.done.push(false);
+        self.wakes.locked().ready.insert(task);
+    }
+
+    /// Whether every task that takes the steps is done, so the play is, and a task they spawned is
+    /// cut off where it is.
+    fn over(&self) -> bool {
+        self.choosing.done[..self.choosing.steps]
+            .iter()
+            .all(|&done| done)
+    }
+
+    /// Task `task` woke itself and waited, played alone: when it has done so too many times in a
+    /// row, it spins, and the schedule ends there.
+    fn spun(&mut self, task: usize) {
+        let mut log = self.log.borrow_mut();
+        if self.spins.spun(task, log.clock) {
+            alone::saw_late();
+            log.failed = Some(Ended::Stuck(spins(name(task, self.choosing.steps))));
+        }
+    }
+
+    /// Where no task is ready: every task done; waiting, within a runtime, for its wakes; or, played
+    /// alone, a deadlock, unless a second look finds a task went on, and the play goes on (none).
+    fn none_ready(&mut self) -> Option<Poll<Option<Ended>>> {
+        let waiting = self.choosing.waiting();
+        if !self.alone {
+            return Some(Poll::Pending);
+        }
+        if self.looked_again(&waiting) {
+            return None;
+        }
+        let steps = self.choosing.steps;
+        Some(Poll::Ready(Some(Ended::Deadlock(deadlock(
+            &waiting, steps,
+        )))))
+    }
+
+    /// Polls each of the tasks `waiting` once more, played alone where none is ready: whether one
+    /// went on, done or woken, as one whose wake a runtime deferred does, which [`alone`] hears.
+    fn looked_again(&mut self, waiting: &[usize]) -> bool {
+        let mut done = false;
+        for &task in waiting {
+            done |= self.once(task).is_some_and(|(done, _)| done);
+        }
+        let went_on = done || !self.wakes.locked().ready.is_empty();
+        if went_on {
+            alone::saw_late();
+        } else {
+            alone::saw_unwoken();
+        }
+        went_on
     }
 }
 
@@ -318,14 +433,15 @@ impl Future for Playing<'_, '_> {
             if let Some(failed) = this.log.borrow_mut().failed.take() {
                 return Poll::Ready(Some(failed));
             }
+            if this.over() {
+                return Poll::Ready(None);
+            }
             let ready = this.ready(cx);
             if ready.is_empty() {
-                let waiting = this.choosing.waiting();
-                return match (waiting.is_empty(), this.alone) {
-                    (true, _) => Poll::Ready(None),
-                    (false, true) => Poll::Ready(Some(Ended::Deadlock(deadlock(&waiting)))),
-                    (false, false) => Poll::Pending,
-                };
+                match this.none_ready() {
+                    Some(ended) => return ended,
+                    None => continue,
+                }
             }
             match this.choosing.chosen(&ready, this.log) {
                 Ok(task) => this.polled(task),

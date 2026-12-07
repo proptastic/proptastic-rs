@@ -17,8 +17,14 @@
 //!   link.exe doesn't make.
 //!
 //! Everything a caller sees is safe: [`counters`], [`loaded`], [`snapshot`], [`reached`],
-//! [`reset`], [`pc_table`], [`arm_compares`] and [`take_compares`], and [`Features`] for what a
-//! search has reached. A build without the passes has no counters: [`counters`] is 0, and a search
+//! [`reset`], [`pc_table`], [`arm_compares`] and [`take_compares`], [`Features`] for what a
+//! search has reached, and [`edges`] for how many of the branches loaded it has.
+//!
+//! **Only the person's code counts** (decision 165). The branches loaded and reached leave out
+//! proptastic's own, its generic engine compiled into the crate under test and std's code
+//! compiled for its types, told apart by the binary's symbol table, read by hand ([`Symbols`],
+//! [`is_proptastics`]). Where it can't be read, a Windows binary among them, every probe counts,
+//! and [`attributable`] says so. A build without the passes has no counters: [`counters`] is 0, and a search
 //! runs rounds.
 //!
 //! This crate must never be instrumented itself, or each comparison callback would call itself:
@@ -45,10 +51,14 @@ mod coff;
 mod compares;
 mod counters;
 mod features;
+mod owned;
 mod regions;
+mod symbols;
 pub mod wrapper;
 
 pub use compares::{Compare, arm_compares, take_compares};
-pub use counters::{Pc, counters, init_calls, loaded, pc_table, reached, reset};
+pub use counters::{Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
 pub use counters::{snapshot, snapshot_into};
 pub use features::{Features, bucket};
+pub use owned::{attributable, is_proptastics};
+pub use symbols::Symbols;

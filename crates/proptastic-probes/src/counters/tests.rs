@@ -2,11 +2,12 @@
 //! the tests' own. The process has one set, so the tests take turns.
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use super::{WORD, split};
+use super::{WORD, edges_of, loaded_of, split};
 use crate::callbacks::{__sanitizer_cov_8bit_counters_init, __sanitizer_cov_pcs_init};
-use crate::{Pc, counters, init_calls, loaded, pc_table, reached, reset, snapshot, snapshot_into};
+use crate::{Features, Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
+use crate::{snapshot, snapshot_into};
 
 /// Where the counters handed over start in [`COUNTS`], past a word's bound.
 const FIRST: usize = 3;
@@ -20,24 +21,24 @@ struct Aligned([AtomicU8; 48]);
 
 static COUNTS: Aligned = Aligned([const { AtomicU8::new(0) }; 48]);
 
-/// The PC table: an address for each counter, every tenth a function's entry, and the last two
+/// The PC table: an address for each counter, every tenth a function's entry; the third from
+/// last a function of this crate's, which is proptastic's and never counts; and the last two
 /// dropped by the linker, at 0 and 1.
-static TABLE: [usize; 2 * LEN] = table();
-
-const fn table() -> [usize; 2 * LEN] {
+static TABLE: LazyLock<[usize; 2 * LEN]> = LazyLock::new(|| {
     let mut table = [0; 2 * LEN];
-    let mut entry = 0;
-    while entry < LEN {
-        table[2 * entry] = if entry < LEN - 2 {
-            0x10000 + 16 * entry
-        } else {
-            entry - (LEN - 2)
+    for entry in 0..LEN {
+        table[2 * entry] = match entry {
+            PROPTASTICS => crate::counters::reset as *const () as usize,
+            _ if entry > PROPTASTICS => entry - (LEN - 2),
+            _ => 0x10000 + 16 * entry,
         };
-        table[2 * entry + 1] = (entry % 10 == 0) as usize;
-        entry += 1;
+        table[2 * entry + 1] = usize::from(entry % 10 == 0);
     }
     table
-}
+});
+
+/// The entry in a function of proptastic's.
+const PROPTASTICS: usize = LEN - 3;
 
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -154,10 +155,47 @@ fn the_pc_table_pairs_each_address_with_whether_it_starts_a_function() {
 }
 
 #[test]
-fn the_branches_loaded_leave_out_what_the_linker_dropped() {
+fn the_branches_loaded_leave_out_what_the_linker_dropped_and_proptastics_own() {
     let _turn = installed();
 
-    assert_eq!(loaded(), LEN - 2);
+    // Where the binary's symbols can be read, the entry in proptastic's function is left out.
+    let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
+    assert_eq!(loaded(), LEN - 2 - usize::from(attributable));
+}
+
+#[test]
+fn the_edges_reached_leave_out_proptastics_own() {
+    let _turn = installed();
+    let mut features = Features::new();
+    let mut counts = vec![0; LEN];
+    counts[0] = 1;
+    counts[PROPTASTICS] = 1;
+    features.add(&counts);
+
+    let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
+    assert_eq!(edges(&features), 2 - usize::from(attributable));
+}
+
+#[test]
+fn without_symbols_every_entry_the_linker_kept_counts() {
+    let pcs = [0x10000, 0, 0x10010, 1].map(|address| Pc {
+        address,
+        function_entry: false,
+    });
+
+    assert_eq!(loaded_of(None, &pcs, 4), 2);
+    assert_eq!(loaded_of(None, &pcs, 1), 0, "never fewer than none");
+    assert_eq!(loaded_of(Some(&[true, false, true, true]), &pcs, 4), 3);
+}
+
+#[test]
+fn the_edges_counted_are_those_owned_and_any_past_the_table() {
+    let mut features = Features::new();
+    features.add(&[1, 1, 0, 1]);
+
+    assert_eq!(edges_of(None, &features), 3);
+    assert_eq!(edges_of(Some(&[true, false, false, false]), &features), 1);
+    assert_eq!(edges_of(Some(&[false, true]), &features), 2);
 }
 
 #[test]

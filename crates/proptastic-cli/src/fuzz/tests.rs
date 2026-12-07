@@ -46,6 +46,43 @@ fn what_was_searched_is_said_never_a_pass() {
 }
 
 #[test]
+fn branches_counted_in_the_whole_test_binary_say_so() {
+    let plan = Plan {
+        chosen: Vec::new(),
+        budget: None,
+        tries: None,
+        workers: 1,
+        cover: "codec".to_string(),
+        live: live::Style::None,
+        tab: false,
+    };
+    let searched = Searched {
+        tries: 18_921,
+        reached: Some(219),
+        loaded: Some(20_219),
+        elapsed: Duration::from_secs(4),
+        whole_binaries: true,
+        ..Searched::default()
+    };
+    assert_eq!(
+        said(&searched, &plan),
+        "searched 4.0s · 18,921 tries · 219 of 20,219 branches in codec's test binary · nothing \
+         found"
+    );
+}
+
+#[test]
+fn where_the_branches_are_is_the_crates_or_their_test_binaries() {
+    assert_eq!(counted_in("codec", false), "codec");
+    assert_eq!(counted_in("codec", true), "codec's test binary");
+    assert_eq!(counted_in("bank,teller", false), "bank, teller");
+    assert_eq!(
+        counted_in("bank,teller", true),
+        "the test binaries of bank, teller"
+    );
+}
+
+#[test]
 fn the_covered_packages_or_crates_read_as_a_person_reads_them() {
     assert_eq!(crates("com/example/,org/x/"), "com/example, org/x");
     assert_eq!(crates("bank,teller"), "bank, teller");

@@ -388,13 +388,18 @@ fn a_first_binary_that_cant_search_has_fuzz_run_rounds_unless_one_found() {
 #[test]
 fn the_first_line_says_the_crates_and_the_workers() {
     assert_eq!(
-        said_first(&plan(1, None), 1),
+        said_first(&plan(1, None), 1, false),
         "fuzz: coverage-guided, counting branches in bank: 1 worker, a test binary built with \
          coverage counters"
     );
     assert!(
-        said_first(&plan(2, None), 2)
+        said_first(&plan(2, None), 2, false)
             .ends_with(": 2 workers, each a test binary built with coverage counters")
+    );
+    // Where the binaries can't tell proptastic's branches apart, the count is theirs.
+    assert!(
+        said_first(&plan(1, None), 1, true)
+            .starts_with("fuzz: coverage-guided, counting branches in bank's test binary: ")
     );
 }
 
@@ -438,6 +443,40 @@ fn the_first_line_is_said_once_as_the_search_goes_and_the_line_says_what_it_sear
         (streamed, QUICK),
     );
     assert_eq!(drawn.text().matches(first).count(), before);
+}
+
+#[test]
+fn a_binary_that_cant_tell_proptastics_branches_apart_has_its_count_said_to_be_its_own() {
+    let (module, property) = (module(), property("bank::transfers keeps"));
+    let targets = [scripted(&module, &property, SEARCHED)];
+    let drawn = crate::fuzz::live::Captured::default();
+    let beat = crate::fuzz::live::Style::Heartbeat(Duration::ZERO);
+    let live = Live::new(beat, None).drawn_to(Box::new(drawn.clone()));
+    let aloud = Talk {
+        streams: false,
+        ..talk()
+    };
+    let whole = Searched {
+        whole_binaries: true,
+        ..Searched::default()
+    };
+    let guided = searching(
+        &plan(1, Some(Duration::from_millis(500))),
+        &targets,
+        whole,
+        &aloud,
+        (live, QUICK),
+    );
+
+    let text = drawn.text();
+    assert!(
+        text.contains("fuzz: coverage-guided, counting branches in bank's test binary: 1 worker"),
+        "{text}"
+    );
+    let Guided::Searched(searched) = guided else {
+        panic!("it searched");
+    };
+    assert!(searched.whole_binaries);
 }
 
 #[test]
