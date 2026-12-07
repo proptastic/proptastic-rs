@@ -356,6 +356,18 @@ fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
     assert_eq!(finished["failed"], 1);
     assert_eq!(finished["exitCode"], 1);
     assert_eq!(finished["overridden"], serde_json::json!([]));
+    // Failing again on its saved counterexample, the property keeps its last line in the
+    // manifest, so the line's settings differ from the run's; on Rust only a chain's own seed
+    // beats an option, so none of them is said to have been overridden.
+    let again = proptastic(
+        &fixture(),
+        &["run", "--only", FEE, "--tries=5", "--format=jsonl"],
+        &broken,
+    );
+    let events = run_events(answered(&again, 1).as_bytes());
+    let finished = events.last().unwrap();
+    assert_eq!(finished["reason"], "run-finished");
+    assert_eq!(finished["overridden"], serde_json::json!([]));
 
     let fixed = proptastic(&fixture(), &["run", "--replay", "--only", FEE], &[]);
     let said = answered(&fixed, 0);
@@ -1604,7 +1616,9 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// A stand-in workspace, called `name`, whose build builds a stand-in test binary for
 /// `bank::transfers` that records how it was run, and does as `FAKE_TEST` says for `keeps`: `pass`
 /// writes the event of a pass with 250 tries, for `adds` too, `fail` fails with no event, `hang`
-/// sleeps, and `interrupt` sends proptastic a Ctrl-C. Otherwise it passes, with no event.
+/// sleeps, `interrupt` sends proptastic a Ctrl-C, `passed-interrupt` passes, writing its event,
+/// and sends one as it ends, and `failed` fails, writing the event of a counterexample. Otherwise
+/// it passes, with no event.
 ///
 /// Armed, with `PROPTASTIC_FUZZ` set, it answers as `FAKE_ARMED` says instead: `searched` searches
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
@@ -1624,6 +1638,11 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
     std::fs::write(
         dir.join("passed.json"),
         r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-passed","property":"keeps","run":"0123456789abcdef","started":"2999-01-01T00:00:00.000Z","tries":250,"discarded":0,"seed":"0x1","corpus":0,"profile":"local","statistics":{},"durationMs":5}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("failed.json"),
+        r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"keeps","run":"0123456789abcdef","started":"2999-01-01T00:00:00.000Z","tries":40,"shrunk":true,"flaky":false,"counterexample":{"text":"amount = 1","values":[]},"assertion":"kept","rendered":"keeps failed"}"#,
     )
     .unwrap();
     let test = format!(
@@ -1649,7 +1668,10 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
          adds:pass) /bin/cp \"$here/passed.json\" '{adds}' ;;\n  \
          keeps:fail) echo 'thread main panicked' >&2; exit 101 ;;\n  \
          keeps:hang) exec /bin/sleep 60 ;;\n  \
-         keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\nesac\nexit 0\n",
+         keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\n  \
+         keeps:failed) /bin/cp \"$here/failed.json\" '{keeps}'; exit 101 ;;\n  \
+         keeps:passed-interrupt) /bin/cp \"$here/passed.json\" '{keeps}'; kill -INT $PPID ;;\n\
+         esac\nexit 0\n",
         dir = dir.display(),
         keeps = event("bank::transfers keeps").display(),
         adds = event("bank::transfers adds").display(),
@@ -1746,6 +1768,14 @@ fn under_tries_alone_rounds_of_the_test_binaries_are_one_round_untimed_from_the_
         );
         assert_eq!(line[11], "0x1282c5cd2debcee8", "{tested:?}");
     }
+    // Every property chosen has its test binary, so nothing is said of one cargo didn't build.
+    let built = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--tries=7", "--only=keeps"],
+        &env,
+    );
+    let said = answered(&built, 0);
+    assert!(!said.contains("cargo built no test binary"), "{said}");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -2172,6 +2202,19 @@ fn a_streamed_armed_search_says_nothing_else_and_searches_the_one_chosen() {
 }
 
 #[test]
+fn a_counterexample_a_round_finds_ends_the_search_there() {
+    let (dir, path) = fuzzed("fuzz-found");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "failed")];
+    let found = proptastic(&dir, &["fuzz", "--for=5s", "--format=concise"], &env);
+    let said = answered(&found, 1);
+    assert!(last_line(&said).contains(" · found "), "{said}");
+    // `keeps` failed first, so no other test binary ran, nor another round.
+    let paths: Vec<String> = tested(&dir).iter().map(|line| line[1].clone()).collect();
+    assert_eq!(paths, ["keeps --exact"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn ctrl_c_stops_the_test_binary_running_or_the_build_and_the_search() {
     let (dir, path) = fuzzed("fuzz-interrupt");
     let env = [("PATH", path.as_str()), ("FAKE_TEST", "interrupt")];
@@ -2181,6 +2224,16 @@ fn ctrl_c_stops_the_test_binary_running_or_the_build_and_the_search() {
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     assert!(
         last_line(&said).ends_with(" 0 tries · stopped with Ctrl-C, nothing found"),
+        "{said}"
+    );
+    assert_eq!(tested(&dir).len(), 1);
+    std::fs::remove_file(dir.join("tested.txt")).unwrap();
+    // A Ctrl-C as a test binary passes ends the search there too, the round not gone on with.
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "passed-interrupt")];
+    let stopped = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    let said = answered(&stopped, 130);
+    assert!(
+        last_line(&said).ends_with(" · stopped with Ctrl-C, nothing found"),
         "{said}"
     );
     assert_eq!(tested(&dir).len(), 1);
