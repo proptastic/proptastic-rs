@@ -1,6 +1,7 @@
 //! `Vec`, `HashSet`, `HashMap`, `BTreeSet` and `BTreeMap` by type: drawn as `lists`, `sets` and
 //! `maps` draw them, shortest first, and fewer the deeper they are in a type that holds itself.
 
+use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
@@ -24,6 +25,12 @@ trait Gathered: Default {
     /// Adds one element, its span from `flag`, the choice that said it follows.
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>);
 
+    /// Where the random draw leans this collection to an edge, writes the edge's plain choices
+    /// ahead: only a list of `u16`s has one.
+    fn leaned(source: &mut Source) {
+        let _ = source;
+    }
+
     fn size(&self) -> usize;
 }
 
@@ -34,6 +41,7 @@ fn gathered<C: Gathered>(source: &mut Source, by_type: &ByType<'_>) -> C {
     let more = by_type.more::<C::Element>();
     let depth = source.sizing();
     let span = source.open(C::LABEL);
+    C::leaned(source);
     let mut out = C::default();
     while out.size() < MAX {
         let flag = source.mark();
@@ -42,9 +50,32 @@ fn gathered<C: Gathered>(source: &mut Source, by_type: &ByType<'_>) -> C {
         }
         out.add(source, flag, by_type);
     }
+    source.unwrite();
     source.close(span);
     source.sized(depth, C::KIND, out.size());
     out
+}
+
+/// How often a list of `u16`s is UTF-16 with a surrogate unpaired, at random.
+const UNPAIRED: f64 = 1.0 / 8.0;
+
+/// UTF-16 that `String::from_utf16` refuses, a surrogate unpaired: a high half alone, a low half
+/// alone, a high half cut from its low one at the end, and a low half left at the start. A `String`
+/// can't hold one, so a list of code units is where Rust code meets it (R53, Java's lone
+/// surrogates).
+pub(super) const UNPAIRED_UNITS: [&[u16]; 4] =
+    [&[0xD800], &[0xDFFF], &[0x61, 0xD83D], &[0xDE00, 0x61]];
+
+/// Writes ahead, one list in 8 at random, a list of `UNPAIRED_UNITS` as the plain path draws it:
+/// each unit after a flag of 1, its choice the number itself, then the end's flag of 0. So it
+/// replays, shrinks and reads in another edition as any list of `u16`s (decision 136).
+fn unpaired(source: &mut Source) {
+    if let Some(at) = source.lean(UNPAIRED, UNPAIRED_UNITS.len()) {
+        let units = UNPAIRED_UNITS[at]
+            .iter()
+            .flat_map(|&unit| [1, u64::from(unit)]);
+        source.write(&units.chain([0]).collect::<Vec<u64>>());
+    }
 }
 
 impl<T: Arbitrary> Gathered for Vec<T> {
@@ -54,6 +85,12 @@ impl<T: Arbitrary> Gathered for Vec<T> {
 
     fn add(&mut self, source: &mut Source, flag: usize, by_type: &ByType<'_>) {
         self.push(source.draw_in_at(Label::Element, flag, &Drawn::new(by_type)));
+    }
+
+    fn leaned(source: &mut Source) {
+        if TypeId::of::<T>() == TypeId::of::<u16>() {
+            unpaired(source);
+        }
     }
 
     fn size(&self) -> usize {

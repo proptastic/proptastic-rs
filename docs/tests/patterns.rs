@@ -149,7 +149,15 @@ fn the_failures_are_the_patterns() {
             failing("commutativity", "combining_baskets_in_either_order_agrees"),
             failing("conservation", "splitting_a_bill_keeps_every_cent"),
             failing("reference", "binary_search_agrees_with_a_scan"),
-            failing("metamorphic", "a_heavier_parcel_never_costs_less"),
+            // The page's own seed, as Java's page has one: a run that finds a parcel over 1 kg and
+            // extra weight that tips it past 5 kg, and shrinks to the least of each, 1,001 and
+            // 4,000 grams.
+            Failing {
+                name: "metamorphic",
+                test: "a_heavier_parcel_never_costs_less",
+                seed: "0x1",
+                under: &[],
+            },
         ],
     );
 }

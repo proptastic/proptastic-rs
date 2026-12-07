@@ -17,10 +17,23 @@ const SECONDS_TURN: [Day; 4] = [
     Day::of(2038, 1, 20),
 ];
 
+/// Where counters rolled over, or will, after [`SECONDS_TURN`] in class 7 (decision 161): either
+/// side of GPS's week number rolling over from 1023 to 0, in 1999 and 2019; the day NTP's 32-bit
+/// seconds since 1900 run out; and either side of GPS's third rollover.
+const ROLLOVERS: [Day; 7] = [
+    Day::of(1999, 8, 21),
+    Day::of(1999, 8, 22),
+    Day::of(2019, 4, 6),
+    Day::of(2019, 4, 7),
+    Day::of(2036, 2, 7),
+    Day::of(2038, 11, 20),
+    Day::of(2038, 11, 21),
+];
+
 /// Each class that has a member among `days`, in the contract's order, its members nearest
 /// `anchor` first: the range's ends; the days around 29 February; a leap year's 366th day; the
-/// 29th to the 31st of a month; the ISO week-year's seam; quarter ends; where 32-bit seconds turn;
-/// and for listed days, each month's first and last allowed days, the days either side of a run of
+/// 29th to the 31st of a month; the ISO week-year's seam; quarter ends; where 32-bit seconds turn,
+/// then where other counters rolled over, each part nearest the anchor first; and for listed days, each month's first and last allowed days, the days either side of a run of
 /// left-out days, and those whose next day or the day after is left out or in the next month.
 pub(crate) fn of(days: &AllowedDays, anchor: Day) -> Vec<Vec<Day>> {
     let near = days.at(days.nearest(anchor)).civil().year;
@@ -34,15 +47,22 @@ pub(crate) fn of(days: &AllowedDays, anchor: Day) -> Vec<Vec<Day>> {
         kept(days, years.clone().flat_map(month_ends)),
         seams(days, first..=last),
         kept(days, years.flat_map(quarter_ends)),
-        kept(days, SECONDS_TURN),
     ];
     if let AllowedDays::Listed(listed) = days {
         classes.extend(business(listed));
     }
-    classes
+    let mut ordered: Vec<Vec<Day>> = classes
+        .into_iter()
+        .map(|members| leap_days_first(nearest_first(members, anchor)))
+        .collect();
+    // The rollovers come after the four days 32-bit seconds turn on, not among them, so a saved
+    // choice in class 7 still decodes to the day it did.
+    let mut counters = nearest_first(kept(days, SECONDS_TURN), anchor);
+    counters.extend(nearest_first(kept(days, ROLLOVERS), anchor));
+    ordered.insert(6, counters);
+    ordered
         .into_iter()
         .filter(|members| !members.is_empty())
-        .map(|members| leap_days_first(nearest_first(members, anchor)))
         .collect()
 }
 

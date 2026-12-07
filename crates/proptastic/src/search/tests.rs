@@ -601,7 +601,7 @@ fn the_search_s_stream_is_pinned_by_its_seed() {
 
 /// What the 400 inputs of `the_search_s_stream_is_pinned_by_its_seed` were: their bytes, their sum,
 /// and how many started with the first magic byte.
-const PINNED: (usize, u64, usize) = (4_748, 356_115, 20);
+const PINNED: (usize, u64, usize) = (3_271, 252_223, 53);
 
 #[test]
 fn the_corpus_runs_in_a_search_after_what_the_last_search_kept() {
@@ -703,4 +703,4 @@ fn a_search_with_nothing_compared_draws_its_changes_alone() {
 
 /// What the 400 inputs of `a_search_with_nothing_compared_draws_its_changes_alone` were: their
 /// bytes, and their sum.
-const UNCOMPARED: (usize, u64) = (5_666, 419_922);
+const UNCOMPARED: (usize, u64) = (4_646, 374_990);

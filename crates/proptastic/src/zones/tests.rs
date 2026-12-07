@@ -27,7 +27,9 @@ fn the_zones_are_the_contract_s_utc_first_each_from_the_bundled_database() {
         .iter()
         .map(|zone| zone.as_str().unwrap().to_string())
         .collect();
-    assert_eq!(ZONES.to_vec(), listed);
+    // Decision 153 adds Sao Paulo last with each edition's half, before the pinned list has it.
+    let added = ["America/Sao_Paulo".to_string()];
+    assert_eq!(ZONES.to_vec(), [listed, added.to_vec()].concat());
     let drawn = zones();
     assert_eq!(drawn.zones[0], TimeZone::UTC);
     assert_eq!(drawn.zones.len(), ZONES.len());
@@ -159,7 +161,7 @@ fn a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does() {
         assert_eq!(rust, java, "{group}: {choices}");
         checked += 1;
     }
-    assert_eq!(checked, 313);
+    assert_eq!(checked, 314);
 }
 
 /// The counterexample line of a property over `domain` that fails when `fails` says, and its pin
@@ -368,7 +370,9 @@ fn a_zone_says_its_place_in_the_list_and_by_type_is_drawn_as_zones_draws_it() {
 
 /// Java's edition's shares of `zones()` over 40,000 draws from `0x5eed`: UTC 13.1%, a zone not a
 /// whole hour from UTC 20.6% (by its standard offset at 1970, as Java measures it: St John's,
-/// Chatham, Kolkata and Kathmandu), any other 66.3%.
+/// Chatham, Kolkata and Kathmandu), any other 66.3%, with twelve zones. With Sao Paulo the
+/// thirteenth (decision 153), the choice's laws give UTC 12.6%, those four 19.2% and the rest
+/// 68.2%, which Java's catalogue measures once its half lands.
 #[test]
 fn a_zone_s_shares_are_java_s() {
     let not_whole = [
@@ -378,12 +382,12 @@ fn a_zone_s_shares_are_java_s() {
         "Asia/Kathmandu",
     ];
     let measures: [Measure<'_, TimeZone>; 3] = [
-        (&|zone| *zone == TimeZone::UTC, 13.1),
+        (&|zone| *zone == TimeZone::UTC, 12.6),
         (
             &|zone| not_whole.iter().any(|name| zone.iana_name() == Some(name)),
-            20.6,
+            19.2,
         ),
-        (&|_| true, 66.3),
+        (&|_| true, 68.2),
     ];
     shares_held(&sampled(zones(), 0x5eed, 40_000), &measures);
 }
@@ -429,7 +433,7 @@ fn a_transition_is_an_instant_the_offset_changes() {
     );
     // The high bound's own day first, at its one time, then London: no edge's choice after it.
     let (_, choices) = replayed(&autumn_1968, "0 0 0 1 1 0 0");
-    assert_eq!(choices, "0/0 0/121 0/0 1/11");
+    assert_eq!(choices, "0/0 0/121 0/0 1/12");
 }
 
 /// A zoned value in a region zone is shown as Java's `ZonedDateTime` writes it (decision 117),
@@ -465,4 +469,20 @@ fn the_same_instant_in_two_zones_is_equal_by_jiff_s_eq() {
     let tokyo = instant.to_zoned_datetime(bundled("Asia/Tokyo"));
     assert_ne!(london.datetime(), tokyo.datetime());
     assert_eq!(london, tokyo);
+}
+
+/// Decision 153: Sao Paulo, the thirteenth zone, had days with no midnight, as its summer time
+/// began at it: 8 October 2000 went from 23:59:59 to 01:00.
+#[test]
+fn sao_paulo_had_days_with_no_midnight() {
+    assert_eq!(ZONES[12], "America/Sao_Paulo");
+    let sao_paulo = bundled("America/Sao_Paulo");
+    let midnight = date(2000, 10, 8).at(0, 0, 0, 0);
+    let placed = sao_paulo.to_ambiguous_zoned_datetime(midnight);
+    assert!(
+        matches!(placed.offset(), jiff::tz::AmbiguousOffset::Gap { .. }),
+        "{placed:?}"
+    );
+    let start = midnight.to_zoned_datetime(sao_paulo).unwrap();
+    assert_eq!(start.datetime(), date(2000, 10, 8).at(1, 0, 0, 0));
 }

@@ -129,8 +129,8 @@ fn a_share_surely_below_the_one_asked_for_fails_with_no_counterexample() {
     assert_eq!(
         failure,
         format!(
-            "{} covered too little in 400 tries (seed 0x5eed)\n  too rare: \"five hundred\" in 0 \
-             of 400 tries (0%), needs 10%\n  ! draw it more often: weighted(…), .edges(…), \
+            "{} covered too little in 400 tries (seed 0x5eed)\n  too rare: \"five hundred\" in 1 \
+             of 400 tries (0.25%), needs 10%\n  ! draw it more often: weighted(…), .edges(…), \
              average_size(…) or a domain of its own\n    or check one input you know every run: \
              .example(…), in place of require\n\n{}",
             name(),
@@ -142,7 +142,7 @@ fn a_share_surely_below_the_one_asked_for_fails_with_no_counterexample() {
         "{failure}"
     );
     assert!(
-        failure.ends_with("\n  five hundred        0    0.0%"),
+        failure.ends_with("\n  five hundred        1    0.3%"),
         "{failure}"
     );
 }

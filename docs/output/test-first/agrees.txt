@@ -2,7 +2,7 @@ assertion `left == right` failed
   left: 1
  right: 0
 
-agrees_with_the_code_it_replaces failed after 6 tries (seed 0x5eed)
+agrees_with_the_code_it_replaces failed after 4 tries (seed 0x5eed)
   shrunk counterexample: 0, 2
                  pin it: .example((0_i32, 2_i32))
               failed at: docs/tests/test_first.rs:191:13

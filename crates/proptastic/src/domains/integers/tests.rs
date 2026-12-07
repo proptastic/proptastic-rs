@@ -220,3 +220,93 @@ fn an_integer_s_plain_choices_draw_it() {
     assert_eq!(digits.plain_choices(&4), None);
     assert_eq!(integers::<i128>().plain_choices(&0), Some(vec![0, 0]));
 }
+
+/// The widths a domain draws, in the contract's order: each in range that isn't an end and wasn't
+/// left out (decision 149).
+fn widths<T: Integer>(domain: &Integers<T>) -> Vec<T> {
+    domain
+        .whole
+        .widths()
+        .into_iter()
+        .map(|index| replayed(domain, &index_text(index)).0)
+        .collect()
+}
+
+/// The choices that draw `index`, one 64-bit choice or two.
+fn index_text(index: u128) -> String {
+    if index >> 64 == 0 {
+        index.to_string()
+    } else {
+        format!("{} {}", index >> 64, index as u64)
+    }
+}
+
+/// Decision 149: `integers::<i32>()` the first twelve, `i64` all of them, `u8` 127 and 128, and a
+/// bound or `.excluding` only those it leaves in.
+#[test]
+fn a_domain_s_widths_are_those_in_its_range_that_aren_t_its_ends() {
+    assert_eq!(
+        widths(&integers::<i32>()),
+        [
+            127, 128, -128, -129, 255, 256, 32_767, 32_768, -32_768, -32_769, 65_535, 65_536
+        ]
+    );
+    assert_eq!(widths(&integers::<i64>()).len(), 24);
+    assert_eq!(
+        widths(&integers::<i64>())[18..],
+        [
+            9_007_199_254_740_991,
+            -9_007_199_254_740_991,
+            9_007_199_254_740_992,
+            -9_007_199_254_740_992,
+            9_007_199_254_740_993,
+            -9_007_199_254_740_993
+        ]
+    );
+    assert_eq!(widths(&integers::<u8>()), [127, 128]);
+    assert_eq!(widths(&integers::<i8>()), Vec::<i8>::new());
+    assert_eq!(
+        widths(&integers::<u16>()),
+        [127, 128, 255, 256, 32_767, 32_768]
+    );
+    assert_eq!(
+        widths(&integers::<i32>().at_least(0).at_most(256)),
+        [127, 128, 255]
+    );
+    assert_eq!(
+        widths(
+            &integers::<i32>()
+                .at_least(0)
+                .at_most(300)
+                .excluding([128, 255])
+        ),
+        [127, 256]
+    );
+    assert_eq!(widths(&integers::<u128>()).len(), 15);
+    assert_eq!(widths(&integers::<u8>().without_widths()), Vec::<u8>::new());
+}
+
+/// A width is only where the random draw lands: one try in 16, each as likely, and the near end
+/// keeps its own one in 16.
+#[test]
+fn at_random_a_width_comes_up_one_try_in_16_and_the_near_end_keeps_its_share() {
+    let drawn = sampled(integers::<i32>(), 0x5eed, 32_000);
+    let count = |wanted: i32| drawn.iter().filter(|&&value| value == wanted).count();
+    // One in 16 for the twelve, about 167 each, and 65,536 nothing else draws.
+    assert!((110..230).contains(&count(65_536)), "{}", count(65_536));
+    assert!(
+        (1_800..2_200).contains(&count(i32::MAX)),
+        "{}",
+        count(i32::MAX)
+    );
+    let plain = sampled(integers::<i32>().without_widths(), 0x5eed, 2_000);
+    assert!(!plain.contains(&65_536));
+}
+
+/// A width is the plain choice its number always takes, so it replays and shrinks as any.
+#[test]
+fn a_width_is_the_plain_choice_its_number_takes() {
+    let i32s = integers::<i32>();
+    assert_eq!(i32s.plain_choices(&128), Some(vec![255]));
+    assert_eq!(replayed(&i32s, "255"), (128, "255/4294967295".into()));
+}

@@ -1,4 +1,4 @@
 sizes_named passed 20 tries
   sizes                 p50   p90   p99
-  lines                   9    17    21
-  strings in lines        4    15    32
+  lines                   8    20    41
+  strings in lines        4    14    31

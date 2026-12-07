@@ -11,4 +11,4 @@ classified failed after 1 try (seed 0x5eed)
   long            1  100.0%  ████████████████████
 
   sizes          p50   p90   p99
-  the value       16    16    16
+  the value       20    20    20

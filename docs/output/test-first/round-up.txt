@@ -1,9 +1,8 @@
 attempt to add with overflow
 
-every_item_has_a_place failed after 3 tries (seed 0x5eed)
-  shrunk counterexample: 2147483647, 1
-          fails for any: value 2
-                 pin it: .example((2147483647_i32, 1_i32))
+every_item_has_a_place failed after 8 tries (seed 0x5eed)
+  shrunk counterexample: 1, 2147483647
+                 pin it: .example((1_i32, 2147483647_i32))
               failed at: docs/src/paging.rs:45:10
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test test_first -- --exact round_up::every_item_has_a_place
                   saved: target/proptastic/events/docs__test_first_round_up__every_item_has_a_place-9d9f1f45.json

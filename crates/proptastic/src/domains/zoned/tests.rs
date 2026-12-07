@@ -94,7 +94,7 @@ mod region {
     /// Java's `ZonedDomain.within` for each zone and range, by reflection: how many transitions
     /// have every edge in the range, the nearest the anchor, the next, and the farthest. These
     /// zones' transitions are the same in Java's tzdb 2026e and jiff's 2026f.
-    const JAVA: [&str; 15] = [
+    const JAVA: [&str; 16] = [
         "Europe/London 366 2000-10-29T01:00:00Z 2001-03-25T01:00:00Z 2100-10-31T01:00:00Z",
         "America/New_York 360 2000-10-29T06:00:00Z 2001-04-01T07:00:00Z 2100-11-07T06:00:00Z",
         "Europe/Dublin 352 2000-10-29T01:00:00Z 2001-03-25T01:00:00Z 2100-10-31T01:00:00Z",
@@ -106,6 +106,9 @@ mod region {
         "America/Mexico_City 68 2000-10-29T07:00:00Z 2001-05-06T08:00:00Z 1922-01-01T07:00:00Z",
         "Pacific/Apia 25 2010-09-26T11:00:00Z 2011-04-02T14:00:00Z 1911-01-01T11:26:56Z",
         "Africa/Casablanca 71 2008-06-01T00:00:00Z 2008-08-31T23:00:00Z 1913-10-26T00:30:20Z",
+        // Sao Paulo's summer time began at midnight, so its nearest are February 2001's end of it
+        // and October 2000's start (decision 153): jiff's, until Java's half prints its own.
+        "America/Sao_Paulo 91 2001-02-18T02:00:00Z 2000-10-08T03:00:00Z 1914-01-01T03:06:28Z",
         // Apia skips 30 December 2011, from -10:00 to +14:00.
         "2011-12 Pacific/Apia 1 2011-12-30T10:00:00Z",
         // London's 27 October 1968 changes the summer-time flag, not the offset: no transition.
@@ -148,7 +151,7 @@ mod region {
             ("1968", &autumn_1968, "America/New_York"),
             ("1968", &autumn_1968, "America/St_Johns"),
         ];
-        for ((range, domain, zone), java) in ranged.into_iter().zip(&JAVA[11..]) {
+        for ((range, domain, zone), java) in ranged.into_iter().zip(&JAVA[12..]) {
             let edges = domain.edges_of(&bundled(zone));
             assert_eq!(format!("{range} {zone} {}", summary(&edges)), *java);
         }
@@ -219,7 +222,7 @@ mod region {
         assert!(grid.edges_of(&bundled("Europe/London")).is_empty());
         let (at, choices) = replayed(&grid, "0 0 1 1 1 0 0");
         assert_eq!(at.to_string(), "2001-01-01T01:00:00+00:00[Europe/London]");
-        assert_eq!(choices, "0/0 0/73413 1/23 1/11");
+        assert_eq!(choices, "0/0 0/73413 1/23 1/12");
     }
 
     /// An edge's plain choices draw it by the plain path: its wall time, the zone, no edge, and

@@ -164,18 +164,51 @@ fn the_edges_are_ties_zero_at_the_most_places_and_one_value_at_two_scales() {
             .any(|amount| amount.scale() > 0 && !amount.is_zero() && last_digit(amount) == 0)
     );
     let domain = decimals().places(2);
-    assert_eq!(domain.edge(0, decimal("7")).to_string(), "0.00");
-    assert_eq!(domain.edge(1, decimal("0.7")).to_string(), "0.75");
-    assert_eq!(domain.edge(2, decimal("7")).to_string(), "0.07");
-    assert_eq!(domain.edge(3, decimal("0.7")).to_string(), "0.70");
+    assert_eq!(domain.edge(0, decimal("7"), 0).to_string(), "0.00");
+    assert_eq!(domain.edge(1, decimal("0.7"), 0).to_string(), "0.75");
+    assert_eq!(domain.edge(2, decimal("7"), 0).to_string(), "0.07");
+    assert_eq!(domain.edge(3, decimal("0.7"), 0).to_string(), "0.70");
     // At the most places already, a tie or another place is past them: the value drawn.
-    assert_eq!(domain.edge(1, decimal("0.07")).to_string(), "0.07");
-    assert_eq!(domain.edge(3, decimal("0.07")).to_string(), "0.07");
+    assert_eq!(domain.edge(1, decimal("0.07"), 0).to_string(), "0.07");
+    assert_eq!(domain.edge(3, decimal("0.07"), 0).to_string(), "0.07");
     // An unscaled value at its 64 bits' end has no room for another digit.
     let widest = Decimal::new(i64::MAX, 0);
-    assert_eq!(domain.edge(3, widest), widest);
+    assert_eq!(domain.edge(3, widest, 0), widest);
     let bounded = decimals().at_most(decimal("1")).places(2);
-    assert_eq!(bounded.edge(1, decimal("1")).to_string(), "1");
+    assert_eq!(bounded.edge(1, decimal("1"), 0).to_string(), "1");
+}
+
+/// Decision 158: a tie further along, its place a choice after the value, the nearest first; just
+/// below a tie; a negative tie; and the digits a hundred times over at no places, each from `1.2`,
+/// whose unscaled 12 is index 23.
+#[test]
+fn the_later_edges_are_ties_further_along_below_negative_and_a_hundred_times() {
+    let four = decimals().places(4);
+    let drawn = |choices: &str| drawn_from(&four, choices);
+    assert_eq!(drawn("1 4 1 23 0"), "1.205");
+    assert_eq!(drawn("1 4 1 23 1"), "1.2005");
+    assert_eq!(
+        replayed(four.clone(), "1 4 1 23 1").1,
+        "1/1 4/7 1/4 23/18446744073709551615 1/1"
+    );
+    assert_eq!(drawn("1 5 1 23"), "1.2499");
+    assert_eq!(drawn("1 6 1 23"), "-1.25");
+    assert_eq!(drawn("1 7 1 23"), "1200");
+    assert_eq!(drawn("1 7 0 1"), "100");
+    // With no room past the value's own place but one, there's no place to choose: the value.
+    let cents = decimals().places(2);
+    assert_eq!(
+        replayed(cents.clone(), "1 4 1 23 1").1,
+        "1/1 4/7 1/2 23/18446744073709551615"
+    );
+    assert_eq!(drawn_from(&cents, "1 4 1 23"), "1.2");
+    assert_eq!(drawn_from(&cents, "1 5 1 23"), "1.24");
+    assert_eq!(drawn_from(&cents, "1 5 2 23"), "0.12");
+    // Past the bounds, the value drawn.
+    let positive = decimals().at_least(Decimal::ZERO).places(2);
+    assert_eq!(drawn_from(&positive, "1 6 1 3"), "0.3");
+    let small = decimals().at_most(decimal("10")).places(2);
+    assert_eq!(drawn_from(&small, "1 7 1 23"), "1.2");
 }
 
 /// An edge drawn is ordered by the value it is, so a failure at one shrinks on from it.
@@ -224,8 +257,11 @@ fn bounds_past_64_bits_or_with_no_values_are_refused() {
 
 /// The domains catalogue's shares for `decimals().places(2)`, as Java's edition measures them over
 /// 40,000 draws from `0x5eed` (its `docs/src/data/drawing.json`): zero 12.0%, another whole number
-/// 24.3%, a tie 6.0%, another of 1 place 23.1% and another of 2 places 34.6%. Rust's draws are held
-/// to them within a point, the noise of 40,000 draws being under a quarter of one.
+/// 24.3%, a tie 6.0%, another of 1 place 23.1% and another of 2 places 34.6%, with decision 82's
+/// four kinds of edge. With decision 158's eight, each kind is half as likely: zero 9.1%, another
+/// whole number 26.0%, a tie 6.5%, another of 1 place 24.5% and another of 2 places 34.0%, which
+/// Java's catalogue measures once its half lands. Rust's draws are held to them within a point, the
+/// noise of 40,000 draws being under a quarter of one.
 #[test]
 fn the_shares_are_the_catalogue_s() {
     let drawn = sampled(decimals().places(2), 0x5eed, 40_000);
@@ -244,7 +280,7 @@ fn the_shares_are_the_catalogue_s() {
         };
         counts[kind] += 1;
     }
-    let java = [12.0, 24.3, 6.0, 23.1, 34.6];
+    let java = [9.1, 26.0, 6.5, 24.5, 34.0];
     for (count, java) in counts.into_iter().zip(java) {
         let measured = 100.0 * f64::from(count) / drawn.len() as f64;
         assert!((measured - java).abs() < 1.0, "{measured} against {java}");

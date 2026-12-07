@@ -49,6 +49,9 @@ pub struct Source {
     /// Where the check draws the rest of the try from, when the value drawn asked for it: lent
     /// to the check by [`lent`](Self::lent).
     lend: Option<Lent>,
+    /// The choices a random draw wrote ahead, the next last, which the draws after it take in
+    /// place of fresh ones: see [`write`](Self::write).
+    written: Vec<u64>,
 }
 
 /// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
@@ -136,6 +139,7 @@ impl Source {
             encodings: Vec::new(),
             region_zones: false,
             lend: None,
+            written: Vec::new(),
         }
     }
 
@@ -392,11 +396,48 @@ impl Source {
         domain.into_domain().draw(self)
     }
 
+    /// Writes `choices` ahead, at random only: the choices drawn next are these, each clamped to
+    /// its bound, in place of fresh ones, until they run out. So a lean that picks several plain
+    /// choices at once, a grapheme cluster's characters or a list's units, draws exactly what the
+    /// plain path would have drawn from them, and a replay reads them as it reads any (decisions
+    /// 136 and 155). On a replay it writes nothing.
+    pub(crate) fn write(&mut self, choices: &[u64]) {
+        if matches!(self.origin, Origin::Random(_)) {
+            self.written = choices.iter().rev().copied().collect();
+        }
+    }
+
+    /// At random, with chance `p`, which of `count` leans the draw takes, each as likely; none on a
+    /// replay, or while choices are written ahead. It records no choice, as a lean is only where
+    /// the random draw lands: what it picks it writes as plain choices (decision 136).
+    pub(crate) fn lean(&mut self, p: f64, count: usize) -> Option<usize> {
+        if !self.written.is_empty() || count == 0 {
+            return None;
+        }
+        let Origin::Random(random) = &mut self.origin else {
+            return None;
+        };
+        (random.unit() < p).then(|| random.up_to(count as u64 - 1) as usize)
+    }
+
+    /// Ends what [`write`](Self::write) wrote, where the draw it was for took fewer choices.
+    pub(crate) fn unwrite(&mut self) {
+        self.written.clear();
+    }
+
+    /// The next choice written ahead, clamped to `bound`, if any is.
+    fn written(&mut self, bound: u64) -> Option<u64> {
+        self.written.pop().map(|value| value.min(bound))
+    }
+
     /// A choice in `0..=bound`. Drawn at random it is the bound one time in 16; else up to 3, up
     /// to 255, or any, each a third of the rest.
     pub fn choice(&mut self, bound: u64) -> u64 {
+        if let Some(value) = self.written(bound) {
+            return self.record(value, bound);
+        }
         let value = match &mut self.origin {
-            Origin::Random(random) => leaning(random, bound),
+            Origin::Random(random) => leaning_choice(random, bound),
             Origin::Replay { choices, next } => replayed(choices, next, bound),
         };
         self.record(value, bound)
@@ -406,6 +447,9 @@ impl Source {
     /// picking among equals, where leaning to small ones would weigh the first more. It is kept as
     /// any choice is, so it replays and shrinks the same way.
     pub fn even(&mut self, bound: u64) -> u64 {
+        if let Some(value) = self.written(bound) {
+            return self.record(value, bound);
+        }
         let value = match &mut self.origin {
             Origin::Random(random) => random.up_to(bound),
             Origin::Replay { choices, next } => replayed(choices, next, bound),
@@ -416,6 +460,9 @@ impl Source {
     /// A choice in `0..=bound` drawn as [`even`](Self::even) draws one, but at random one of
     /// `likely`, each at most `bound`, with chance `p`: a range's ends, where bugs live.
     pub(crate) fn even_or(&mut self, bound: u64, likely: &[u64], p: f64) -> u64 {
+        if let Some(value) = self.written(bound) {
+            return self.record(value, bound);
+        }
         let value = match &mut self.origin {
             Origin::Random(random) => {
                 if random.unit() < p {
@@ -433,12 +480,28 @@ impl Source {
     /// `likely` with chance `p`, where it's at most `bound`: a domain's edge values, such as the
     /// characters where text handling breaks.
     pub(crate) fn choice_or(&mut self, bound: u64, likely: &[u64], p: f64) -> u64 {
+        self.choice_or_leaning(bound, likely, p, (&[], 0.0))
+    }
+
+    /// A choice drawn as [`choice_or`](Self::choice_or) draws one, but an edge drawn at random is
+    /// one of `leaning`'s first list with its chance, where it has any: a string's first
+    /// character, which leans to what a spreadsheet reads as a formula (decision 152).
+    pub(crate) fn choice_or_leaning(
+        &mut self,
+        bound: u64,
+        likely: &[u64],
+        p: f64,
+        (leaning, chance): (&[u64], f64),
+    ) -> u64 {
+        if let Some(value) = self.written(bound) {
+            return self.record(value, bound);
+        }
         let value = match &mut self.origin {
             Origin::Random(random) => {
                 let edge = (!likely.is_empty() && random.unit() < p)
-                    .then(|| likely[random.up_to(likely.len() as u64 - 1) as usize])
+                    .then(|| edge_among(random, likely, (leaning, chance)))
                     .filter(|&edge| edge <= bound);
-                edge.unwrap_or_else(|| leaning(random, bound))
+                edge.unwrap_or_else(|| leaning_choice(random, bound))
             }
             Origin::Replay { choices, next } => replayed(choices, next, bound),
         };
@@ -446,11 +509,20 @@ impl Source {
     }
 
     /// A choice in `0..=bound`, `bound` up to 128 bits wide, drawn as [`wider`](Self::wider)
-    /// draws one.
-    pub(crate) fn wide(&mut self, bound: u128, near: Option<u128>, p: f64) -> u128 {
+    /// draws one, and at random one of `widths` one try in 16, where there are any.
+    pub(crate) fn wide(
+        &mut self,
+        bound: u128,
+        (near, p): (Option<u128>, f64),
+        widths: &[u128],
+    ) -> u128 {
         let bound = wide::limbs_of(bound);
         let near = near.map(|near| wide::limbs_as(near, bound.len()));
-        let limbs = self.wider(&bound, near.as_deref(), p);
+        let widths: Vec<Vec<u64>> = widths
+            .iter()
+            .map(|&width| wide::limbs_as(width, bound.len()))
+            .collect();
+        let limbs = self.wider(&bound, (near.as_deref(), p), &widths);
         limbs
             .iter()
             .fold(0, |index, &limb| (index << 64) | u128::from(limb))
@@ -461,10 +533,23 @@ impl Source {
     /// each (decision 87). Each choice's bound is `bound`'s own 64 bits at that place while every
     /// choice before it equals `bound`'s, else 2^64-1, so the choices' order is the index's. At
     /// random the index is drawn whole, leaning as [`choice`](Self::choice) leans, and is `near`,
-    /// as many limbs as `bound` and at most it, with chance `p`.
-    pub(crate) fn wider(&mut self, bound: &[u64], near: Option<&[u64]>, p: f64) -> Vec<u64> {
+    /// as many limbs as `bound` and at most it, with its chance; and one of `widths`, each as many
+    /// limbs and at most it, one try in 16 besides: a whole number's widths, where narrowing and
+    /// overflow break (decision 149).
+    pub(crate) fn wider(
+        &mut self,
+        bound: &[u64],
+        near: (Option<&[u64]>, f64),
+        widths: &[Vec<u64>],
+    ) -> Vec<u64> {
         let drawn: Vec<u64> = match &mut self.origin {
-            Origin::Random(random) => wide::at_random(random, bound, near, p),
+            Origin::Random(random) if self.written.is_empty() => {
+                wide::at_random(random, bound, near, widths)
+            }
+            Origin::Random(_) => bound
+                .iter()
+                .map(|_| self.written.pop().unwrap_or_default())
+                .collect(),
             Origin::Replay { choices, next } => bound
                 .iter()
                 .map(|_| replayed(choices, next, u64::MAX))
@@ -483,6 +568,9 @@ impl Source {
 
     /// A choice of 0 or 1, kept as `1/1` or `0/1`: drawn at random, true with chance `p`.
     pub fn flag(&mut self, p: f64) -> bool {
+        if let Some(value) = self.written(1) {
+            return self.record(value, 1) == 1;
+        }
         let value = match &mut self.origin {
             Origin::Random(random) => u64::from(random.unit() < p),
             Origin::Replay { choices, next } => replayed(choices, next, 1),
@@ -522,8 +610,18 @@ fn replayed(choices: &[Choice], next: &mut usize, bound: u64) -> u64 {
     value
 }
 
+/// One of `likely`, each as likely, or with `chance` one of `leaning`, where it has any.
+fn edge_among(random: &mut SplitMix64, likely: &[u64], (leaning, chance): (&[u64], f64)) -> u64 {
+    let among = if !leaning.is_empty() && random.unit() < chance {
+        leaning
+    } else {
+        likely
+    };
+    among[random.up_to(among.len() as u64 - 1) as usize]
+}
+
 /// The bound one time in 16; else uniform up to 3, 255 or the bound, each a third of the rest.
-fn leaning(random: &mut SplitMix64, bound: u64) -> u64 {
+fn leaning_choice(random: &mut SplitMix64, bound: u64) -> u64 {
     let bucket = random.next() % 16;
     if bucket == 0 {
         return bound;

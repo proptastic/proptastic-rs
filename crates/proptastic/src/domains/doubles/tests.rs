@@ -15,7 +15,7 @@ fn refused<T>(make: impl FnOnce() -> T + std::panic::UnwindSafe) -> String {
 fn zero_is_a_whole_number_s_first_choices() {
     let (value, text) = replayed(doubles::<f64>(), "");
     assert_eq!(value.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(text, format!("0/2 0/{ANY} 0/1"));
+    assert_eq!(text, format!("0/2 0/{ANY} 0/1 0/1"));
     assert_eq!(replayed(doubles::<f64>(), "0 2").0, -1.0);
 }
 
@@ -23,7 +23,7 @@ fn zero_is_a_whole_number_s_first_choices() {
 fn the_second_kind_adds_sixteenths_away_from_zero() {
     assert_eq!(
         replayed(doubles::<f64>(), "1 1 3"),
-        (1.1875, format!("1/2 1/{ANY} 3/15 0/1"))
+        (1.1875, format!("1/2 1/{ANY} 3/15 0/1 0/1"))
     );
     assert_eq!(replayed(doubles::<f64>(), "1 2 3").0, -1.1875);
     assert_eq!(replayed(doubles::<f64>(), "1 0 3").0, 0.1875);
@@ -34,7 +34,7 @@ fn the_third_kind_is_anything_in_range_by_its_fraction() {
     let unit = UNIT.to_string();
     let (least, text) = replayed(doubles::<f64>(), "2 0");
     assert_eq!(least, -f64::MAX);
-    assert_eq!(text, format!("2/2 0/{unit} 0/1"));
+    assert_eq!(text, format!("2/2 0/{unit} 0/1 0/1"));
     assert_eq!(replayed(doubles::<f64>(), &format!("2 {unit}")).0, f64::MAX);
     let half = (UNIT / 2).to_string();
     assert_eq!(
@@ -45,6 +45,99 @@ fn the_third_kind_is_anything_in_range_by_its_fraction() {
         .0,
         2.0
     );
+}
+
+/// Decisions 145 and 157: the finite edges, in the contract's order, each a type's own.
+#[test]
+fn the_finite_edges_are_the_contract_s_in_order() {
+    let edge = |index: u64| replayed(doubles::<f64>(), &format!("0 0 0 1 {index}"));
+    let drawn: Vec<f64> = (0..23).map(|index| edge(index).0).collect();
+    assert_eq!(
+        drawn,
+        [
+            0.1,
+            -0.1,
+            0.2,
+            -0.2,
+            0.3,
+            -0.3,
+            1.15,
+            -1.15,
+            0.29,
+            -0.29,
+            4.35,
+            -4.35,
+            0.5,
+            -0.5,
+            1.5,
+            2.5,
+            -2.5,
+            0.499_999_999_999_999_94,
+            9_007_199_254_740_992.0,
+            9_007_199_254_740_994.0,
+            2.225_073_858_507_201_4e-308,
+            1.0e7,
+            0.001,
+        ]
+    );
+    assert_eq!(edge(0).1, format!("0/2 0/{ANY} 0/1 1/1 0/22"));
+    assert_eq!(0.499_999_999_999_999_94_f64.next_up(), 0.5);
+    let float = |index: u64| replayed(doubles::<f32>(), &format!("0 0 0 1 {index}")).0;
+    assert_eq!(float(0), 0.1_f32);
+    assert_eq!(float(17), 0.499_999_97_f32);
+    assert_eq!(float(17).next_up(), 0.5_f32);
+    assert_eq!(float(18), 16_777_216.0);
+    assert_eq!(float(19), 16_777_218.0);
+    assert_eq!(float(20), f32::MIN_POSITIVE);
+    assert_eq!(float(22), 0.001_f32);
+}
+
+/// A range keeps the edges inside it, in order; a range with none draws no flag for them.
+#[test]
+fn a_range_keeps_the_edges_inside_it_and_one_with_none_draws_no_flag() {
+    let cents = doubles::<f64>().at_least(0.0).at_most(1.0);
+    let kept: Vec<f64> = (0..8)
+        .map(|index| replayed(cents.clone(), &format!("0 0 1 {index}")).0)
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            0.1,
+            0.2,
+            0.3,
+            0.29,
+            0.5,
+            0.499_999_999_999_999_94,
+            f64::MIN_POSITIVE,
+            0.001
+        ]
+    );
+    assert_eq!(replayed(cents, "0 0 1 9").1, "0/2 0/1 1/1 7/7");
+    let large = doubles::<f64>().at_least(1_000.0).at_most(2_000.0);
+    assert_eq!(replayed(large, "0 0 1").1, "0/2 0/1000");
+    assert_eq!(
+        replayed(doubles::<f32>().at_least(1.0e8), "0 0 1").1,
+        "0/2 0/9223372036754775807"
+    );
+}
+
+/// An edge stands in for the number drawn before it, so lowering its flag gives that number back.
+#[test]
+fn an_edge_stands_in_for_the_number_before_it() {
+    assert_eq!(replayed(doubles::<f64>(), "0 4 0 1 3").0, -0.2);
+    assert_eq!(replayed(doubles::<f64>(), "0 4 0 0 3").0, -2.0);
+    // The specials' flag comes first: set, it draws a special and no edge.
+    assert!(replayed(doubles::<f64>(), "0 4 1 0 1 3").0.is_nan());
+}
+
+/// At random, the finite edges come up one try in 16 where any is in range, each as likely: the
+/// twelve amounts of money, which no plain path draws, about 12 in 368.
+#[test]
+fn at_random_an_edge_comes_up_about_one_try_in_16() {
+    let drawn = sampled(doubles::<f64>().finite(), 0x5eed, 16_000);
+    let money = &<f64 as sealed::Floating>::EDGES[..12];
+    let edges = drawn.iter().filter(|value| money.contains(value)).count();
+    assert!((450..600).contains(&edges), "{edges}");
 }
 
 #[test]
@@ -59,14 +152,18 @@ fn unbounded_a_flag_after_the_number_draws_a_special() {
     assert_eq!(replayed(doubles::<f32>(), "0 0 1 4").0, f32::from_bits(1));
 }
 
+/// Finite or bounded, the flag after the number is the finite edges', not the specials'.
 #[test]
 fn finite_and_bounded_numbers_draw_no_special() {
     assert_eq!(
-        replayed(doubles::<f64>().finite(), "0 5 1").1,
-        format!("0/2 5/{ANY}")
+        replayed(doubles::<f64>().finite(), "0 5 1"),
+        (0.1, format!("0/2 5/{ANY} 1/1 0/22"))
     );
     let bounded = doubles::<f64>().at_least(-10.0);
-    assert_eq!(replayed(bounded, "0 5 1").1, "0/2 5/9223372036854775817");
+    assert_eq!(
+        replayed(bounded, "0 5 1 22"),
+        (0.001, "0/2 5/9223372036854775817 1/1 22/22".into())
+    );
 }
 
 #[test]
@@ -74,7 +171,7 @@ fn a_range_of_one_whole_number_draws_it_with_sixteenths() {
     let around_one = doubles::<f64>().at_least(0.5).at_most(1.5);
     assert_eq!(
         replayed(around_one.clone(), "0 0 8"),
-        (1.5, "0/1 0/0 8/15".into())
+        (1.5, "0/1 0/0 8/15 0/1".into())
     );
     assert_eq!(replayed(around_one.clone(), "0 0 2").0, 1.125);
     assert_eq!(replayed(around_one.clone(), "1 0").0, 0.5);
@@ -82,14 +179,14 @@ fn a_range_of_one_whole_number_draws_it_with_sixteenths() {
     let half = (UNIT / 2).to_string();
     let (value, text) = replayed(around_one, &format!("0 0 12 {half}"));
     assert_eq!(value, 1.0);
-    assert_eq!(text, format!("0/1 0/0 12/15 {half}/{UNIT}"));
+    assert_eq!(text, format!("0/1 0/0 12/15 {half}/{UNIT} 0/1"));
 }
 
 #[test]
 fn a_range_with_no_whole_number_draws_by_its_fraction_alone() {
     let (value, text) = replayed(doubles::<f64>().at_least(0.25).at_most(0.75), "0");
     assert_eq!(value, 0.25);
-    assert_eq!(text, format!("0/{UNIT}"));
+    assert_eq!(text, format!("0/{UNIT} 0/1"));
 }
 
 #[test]
@@ -103,7 +200,7 @@ fn a_whole_number_past_the_range_draws_by_its_fraction() {
 fn f32_draws_by_the_same_laws_in_its_own_range() {
     assert_eq!(
         replayed(doubles::<f32>(), "1 1 3"),
-        (1.1875, format!("1/2 1/{ANY} 3/15 0/1"))
+        (1.1875, format!("1/2 1/{ANY} 3/15 0/1 0/1"))
     );
     assert_eq!(replayed(doubles::<f32>(), &format!("2 {UNIT}")).0, f32::MAX);
 }

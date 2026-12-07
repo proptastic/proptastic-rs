@@ -2,7 +2,7 @@ assertion `left == right` failed
   left: true
  right: false
 
-a_larger_counter_is_past failed after 1 try (seed 0x5eed)
+a_larger_counter_is_past failed after 7 tries (seed 0x5eed)
   shrunk counterexample: 0, 9223372036854775808
                  pin it: .example((0_u64, 9223372036854775808_u64))
               failed at: docs/tests/language_types.rs:34:9

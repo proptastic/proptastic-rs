@@ -63,13 +63,71 @@ fn a_character_is_one_choice_its_place() {
     );
 }
 
+/// Java's fifty, then the contract's later edges after them, so the fifty keep their places
+/// (decisions 143, 144, 147, 152 and 156).
 #[test]
-fn the_edges_are_java_s_fifty_each_at_its_place() {
+fn the_edges_are_java_s_fifty_then_the_survey_s_each_at_its_place() {
     let all = CodePoints::all();
-    assert_eq!(all.edges.len(), 50);
+    assert_eq!(all.edges.len(), 95);
     let edges: Vec<char> = all.edges.iter().map(|&place| char_at(place)).collect();
     assert_eq!(edges, EDGES);
     assert_eq!(&edges[..3], ['\\', '|', '"']);
+    assert_eq!(&edges[48..50], ['\u{5d0}', '\u{627}']);
+    let later: String = edges[50..].iter().collect();
+    assert_eq!(
+        later,
+        "ßİıΣς\u{212a}ſﬁǅ$\u{7b}\u{7d}()[].*+?^`٠١٢٣٤٥٦٧٨٩०０１²=-@＝ᴮＡℌаΑ"
+    );
+    assert_eq!(edges[55], '\u{212a}');
+    assert!(edges[50..].iter().all(|&c| u32::from(c) <= 0xFFFF));
+}
+
+/// Decision 147: each of the digits is numeric to Rust and none parses as a number.
+#[test]
+fn the_digits_are_numeric_and_none_parses() {
+    for &digit in &EDGES[72..86] {
+        assert!(digit.is_numeric(), "{digit}");
+        assert!(digit.to_string().parse::<u32>().is_err(), "{digit}");
+    }
+}
+
+/// Decision 143: each letter changes its length, or crosses into ASCII, when its case changes, or
+/// has no one case.
+#[test]
+fn the_letters_break_what_case_mapping_keeps() {
+    assert_eq!('ß'.to_uppercase().to_string(), "SS");
+    assert_eq!('İ'.to_lowercase().count(), 2);
+    assert_eq!('ı'.to_uppercase().to_string(), "I");
+    assert_eq!('Σ'.to_lowercase().to_string(), "σ");
+    assert_eq!('ς'.to_uppercase().to_string(), "Σ");
+    assert_eq!('\u{212a}'.to_lowercase().to_string(), "k");
+    assert_eq!('ſ'.to_uppercase().to_string(), "S");
+    assert_eq!('ﬁ'.to_uppercase().to_string(), "FI");
+    assert!(!'ǅ'.is_uppercase() && !'ǅ'.is_lowercase());
+}
+
+/// Decision 152: a string's first character drawn as an edge is one of the seven triggers one
+/// time in 8, each as likely, and every other character leans as before.
+#[test]
+fn a_first_character_drawn_as_an_edge_leans_to_the_formula_triggers() {
+    let all = CodePoints::all();
+    let triggers: Vec<char> = all.triggers.iter().map(|&place| char_at(place)).collect();
+    assert_eq!(triggers, ['=', '+', '-', '@', '＝', '\t', '\r']);
+    let mut source = crate::Source::random(9);
+    let firsts: Vec<char> = (0..16_000).map(|_| all.first(&mut source)).collect();
+    let count = |set: &[char]| firsts.iter().filter(|c| set.contains(c)).count();
+    // One in four is an edge: one in 8 of those a trigger, each of the rest one of 95.
+    // So `＝`, which no plain draw reaches, about 0.7%, and `@` about 0.8%.
+    let fullwidth = count(&['＝']);
+    assert!((70..150).contains(&fullwidth), "{fullwidth}");
+    let at = count(&['@']);
+    assert!((80..200).contains(&at), "{at}");
+    let without = all.without(&['\r']);
+    assert_eq!(without.triggers.len(), 6);
+    assert_eq!(
+        replayed(&First(&Letters::All(all)), "5"),
+        ('f', "5/1112063".into())
+    );
 }
 
 #[test]
