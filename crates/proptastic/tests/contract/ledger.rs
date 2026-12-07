@@ -4,7 +4,28 @@
 
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
-pub const UNBUILT_WORDS: &[(&str, &str)] = &[];
+pub const UNBUILT_WORDS: &[(&str, &str)] = &[
+    (
+        "ambient",
+        "Java only (decision 162): a default locale and time zone are the JVM's",
+    ),
+    (
+        "equality_laws",
+        "equality's laws as one word, EC6 (decision 151), for 1.1.0",
+    ),
+    (
+        "lone_surrogates",
+        "Java only (decision 163): Rust's `String` and `char` can't hold one",
+    ),
+    (
+        "numerals",
+        "text that looks like a number, EC11 (decision 154), for 1.1.0",
+    ),
+    (
+        "order_laws",
+        "a comparator's laws as one word, EC2 (decision 150), for 1.1.0",
+    ),
+];
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
@@ -85,11 +106,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`SourceForm`'s literal for a value",
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
-    (
-        "paths_under",
-        None,
-        "`proptastic::paths::paths_under(PathProfile::Windows)`, Java's `paths(profile)`: Rust has no overloads, so it takes a name of its own, as R28's forms do",
-    ),
     (
         "property",
         Some("E8"),
@@ -293,6 +309,20 @@ pub const HELD: &[(&str, &str)] = &[
         "src/source_form/tests.rs#a_string_is_quoted_and_owned_in_source",
     ),
     ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
+    // Each part: a pin put into a chain, laid out as rustfmt lays it, and refused where it can't
+    // go. The pin is the CLI's, in its own crate.
+    (
+        "E20",
+        "../proptastic-pin/src/rust/one_line/tests.rs#a_one_line_chain_breaks_before_the_pin_and_its_closure_moves_in",
+    ),
+    (
+        "E20",
+        "../proptastic-pin/src/rust/layout/tests.rs#each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens",
+    ),
+    (
+        "E20",
+        "../proptastic-pin/src/rust/tests.rs#rusts_refusals_are_said_in_a_persons_words",
+    ),
     (
         "E8",
         "tests/report.rs#the_attribute_names_each_draw_where_a_failure_names_one",
@@ -363,6 +393,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
+    (
+        "R42",
+        "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
+    ),
     (
         "R9",
         "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
