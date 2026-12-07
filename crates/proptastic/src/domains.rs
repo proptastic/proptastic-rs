@@ -1,6 +1,6 @@
 //! The domains proptastic draws from, and the types their functions return: numbers, strings,
-//! byte strings, sizes, collections, picks, identifiers with a check, lengths of time, decimals
-//! behind the `rust_decimal` feature, UUIDs behind the `uuid` feature, and domains made from
+//! byte strings, sizes, collections, picks, identifiers with a check, lengths of time, dates
+//! behind the `jiff` feature, decimals behind the `rust_decimal` feature, UUIDs behind the `uuid` feature, and domains made from
 //! others. The functions themselves are at the crate's root, `proptastic::integers`, as the
 //! contract's words.
 
@@ -10,6 +10,8 @@ mod big_integers;
 mod bytes;
 mod collections;
 mod combinators;
+#[cfg(feature = "jiff")]
+mod dates;
 #[cfg(feature = "rust_decimal")]
 mod decimals;
 mod doubles;
@@ -17,6 +19,8 @@ mod durations;
 mod excluding;
 mod identifiers;
 mod integers;
+#[cfg(feature = "jiff")]
+mod jiff_types;
 mod picks;
 mod sizes;
 mod strings;
@@ -30,6 +34,8 @@ pub use big_integers::{BigIntegers, big_integers};
 pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
+#[cfg(feature = "jiff")]
+pub use dates::{Date, Dates, dates};
 #[cfg(feature = "rust_decimal")]
 pub use decimals::{Decimals, decimals};
 pub use doubles::{Doubles, Float, doubles, floats};

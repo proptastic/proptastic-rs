@@ -172,7 +172,7 @@ fn edges_within(low: Parts, high: Parts) -> Vec<Parts> {
 }
 
 /// The type's name without its path, as a turbofish names it: `Duration`.
-fn short_name<T>() -> &'static str {
+pub(crate) fn short_name<T>() -> &'static str {
     let name = std::any::type_name::<T>();
     name.rsplit("::").next().unwrap_or(name)
 }
