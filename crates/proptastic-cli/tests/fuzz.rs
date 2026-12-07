@@ -548,6 +548,22 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
 }
 
 #[test]
+fn a_heartbeat_says_the_round_searching_now() {
+    let dir = project("round-heartbeat", "17");
+    let beats = proptastic(
+        &dir,
+        &["fuzz", "--for=2s", "--only=aShortHeaderIsNone"],
+        &[("FAKE_SLEEP", "0.3"), ("PROPTASTIC_HEARTBEAT", "1ms")],
+    );
+    let said = stderr(&beats);
+    assert!(
+        said.lines()
+            .any(|line| line.starts_with("fuzz: searching ") && line.contains(" · a round of ")),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
     let dir = project("ends", "25");
     let hang = proptastic(
