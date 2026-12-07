@@ -12,9 +12,10 @@ use docs::cells::{DateSystem, export_date, from_serial, import_date, to_serial};
 use docs::certificates::valid_to;
 use jiff::civil::{Date, DateTime, Time, Weekday, date, datetime};
 use jiff::tz::Offset;
-use jiff::{SignedDuration, ToSpan};
+use jiff::{SignedDuration, ToSpan, ZonedDateTime};
 use proptastic::domains::Dates;
 use proptastic::serials::Serial;
+use proptastic::zones::zones;
 use proptastic::{
     Domain, date_times, dates, durations, elements, for_all, integers, lists, offsets, times,
 };
@@ -276,6 +277,12 @@ fn the_failures_are_the_pages() {
                 under: &[],
             },
             Failing {
+                name: "an-hour-later",
+                test: "a_reminder_comes_an_hour_after_the_start",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
                 name: "importing-cells",
                 test: "an_imported_cell_exports_as_it_was",
                 seed: "0x5eed",
@@ -289,4 +296,37 @@ fn the_failures_are_the_pages() {
             },
         ],
     );
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the page's reminder, as short as the Java one"
+)]
+// snippet: an-hour-later
+/// The reminder for a meeting: an hour after it starts, on the wall clock.
+fn an_hour_later(start: &ZonedDateTime) -> ZonedDateTime {
+    let wall = start.datetime() + 1.hour();
+    wall.to_zoned_datetime(start.time_zone().clone())
+        .expect("a time in range")
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: an-hour-later-test
+#[test]
+fn a_reminder_comes_an_hour_after_the_start() {
+    for_all(date_times::<DateTime>().in_zones(zones())).check(|start| {
+        let waited = start.duration_until(&an_hour_later(&start));
+        assert_eq!(waited, SignedDuration::from_hours(1));
+    });
+}
+// end snippet
+
+/// The fix the page gives: an hour on the zoned time itself is an hour by the watch.
+#[test]
+fn an_hour_on_the_zoned_time_is_an_hour() {
+    for_all(date_times::<DateTime>().in_zones(zones())).check(|start| {
+        let later = &start + 1.hour();
+        assert_eq!(start.duration_until(&later), SignedDuration::from_hours(1));
+    });
 }

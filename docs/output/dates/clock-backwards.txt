@@ -3,6 +3,6 @@ took 1s ago
 a_run_never_takes_less_than_nothing failed after 2 tries (seed 0x5eed)
   shrunk counterexample: [1s ago]
                  pin it: .example(vec![SignedDuration::from_secs(-1)])
-              failed at: docs/tests/dates.rs:200:9
+              failed at: docs/tests/dates.rs:201:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_run_never_takes_less_than_nothing
                   saved: target/proptastic/events/docs__dates_a_run_never_takes_less_than_nothing-73683b08.json

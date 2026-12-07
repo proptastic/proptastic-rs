@@ -231,3 +231,34 @@ fn the_failures_are_the_pages() {
         ],
     );
 }
+
+#[test]
+fn the_dates_draw_what_they_say() {
+    use jiff::civil::{Date, DateTime, Time, Weekday::*, date, time};
+    use jiff::{SignedDuration, Timestamp};
+    use proptastic::serials::Serial;
+    use proptastic::zones::zones;
+    use proptastic::{date_times, dates, durations, instants, times};
+    use std::time::Duration;
+    // snippet: cheatsheet-dates
+    let days = dates::<Date>().at_least(date(2026, 1, 1));
+    let weekdays = dates::<Date>().excluding([Saturday, Sunday]);
+    let slots = times::<Time>()
+        .at_least(time(12, 0, 0, 0))
+        .every(Duration::from_secs(15 * 60));
+    let moments = instants::<Timestamp>();
+    let waits = durations::<SignedDuration>().at_least(SignedDuration::ZERO);
+    let zoned = date_times::<DateTime>().in_zones(zones());
+    let cells = dates::<Date>().in_serials(Serial::Excel1900);
+    // end snippet
+    for_all((days, weekdays, slots))
+        .tries(50)
+        .check(|(day, weekday, slot)| {
+            assert!(day >= date(2026, 1, 1));
+            assert!(!matches!(weekday.weekday(), Saturday | Sunday));
+            assert!(slot >= time(12, 0, 0, 0) && slot.minute() % 15 == 0);
+        });
+    for_all((moments, waits, zoned, cells))
+        .tries(50)
+        .check(|(_, wait, _, _)| assert!(wait >= SignedDuration::ZERO));
+}
