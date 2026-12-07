@@ -140,9 +140,9 @@ pub use domains::decimals;
 #[cfg(feature = "uuid")]
 pub use domains::uuids;
 pub use domains::{
-    alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, elements, floats,
-    greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps, one_of,
-    optionals, sets, strings, weighted,
+    alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
+    floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
+    one_of, optionals, sets, strings, weighted,
 };
 #[doc(hidden)]
 pub use explain::Apart;

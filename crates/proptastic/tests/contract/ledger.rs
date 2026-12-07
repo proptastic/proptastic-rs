@@ -11,7 +11,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
-    ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
         "excluding",
