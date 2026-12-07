@@ -42,6 +42,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use super::explorer::Explorer;
+use super::schedule::Scheduled;
 use super::searched::Bound;
 use super::{BOUND, Judge, MOST, MOST_SCHEDULES, On, Part, Searched, SharedSteps, Threaded};
 use super::{claim, cut, pinned};
@@ -189,6 +190,16 @@ impl<S: 'static> Tasks<S> {
     /// Plays `run` on every schedule within the bound, fewest preemptions first, as `mode` says,
     /// failing on the first that goes wrong: what it searched, as threads' search says it.
     pub(crate) async fn play(&self, run: Threaded<S>, mode: Mode) -> Bound {
+        let (run, mut drawing) = match &run.lent {
+            Some(lent) => {
+                let choosing = Choosing::new(Explorer::new(0), Vec::new());
+                // On the heap: the play holds every part of the schedule, beside the others'.
+                let playing = Box::pin(play::drawn_played(self, lent, choosing, mode));
+                let (run, first, chose) = playing.await;
+                (run, Some((first, chose)))
+            }
+            None => (run, None),
+        };
         let mut schedules = 0;
         let mut checked = HashSet::new();
         let judge = Judge {
@@ -203,8 +214,9 @@ impl<S: 'static> Tasks<S> {
             schedules: 0,
         };
         for bound in 0..=BOUND {
+            let first = drawing.take();
             match self
-                .within(&judge, bound, &mut schedules, &mut checked)
+                .within(&judge, bound, (&mut schedules, &mut checked), first)
                 .await
             {
                 Ok(within) => {
@@ -220,15 +232,16 @@ impl<S: 'static> Tasks<S> {
     }
 
     /// Plays the run `judge` judges on every schedule with up to `bound` preemptions, each counted
-    /// in `schedules`, each history `checked` once: how many there were, or, once the count passes
-    /// the cap, how many ran. Each schedule after the first replays the points of the one before
-    /// up to the pick it changes.
+    /// in `schedules`, each history `checked` once, the first of them `first` when it was played
+    /// already, as it drew the run: how many there were, or, once the count passes the cap, how
+    /// many ran. Each schedule after the first replays the points of the one before up to the pick
+    /// it changes.
     async fn within(
         &self,
         judge: &Judge<'_, S>,
         bound: usize,
-        schedules: &mut usize,
-        checked: &mut HashSet<String>,
+        (schedules, checked): (&mut usize, &mut HashSet<String>),
+        mut first: Option<(Scheduled<S>, Choosing)>,
     ) -> Result<u64, u64> {
         let mut choosing = Choosing::new(Explorer::new(bound), Vec::new());
         let mut within = 0;
@@ -237,7 +250,10 @@ impl<S: 'static> Tasks<S> {
             if *schedules > MOST_SCHEDULES {
                 return Err(within);
             }
-            let (result, chose) = play::played(&self.steps, judge.run, choosing, judge.mode).await;
+            let (result, chose) = match first.take() {
+                Some(played) => played,
+                None => play::played(&self.steps, judge.run, choosing, judge.mode).await,
+            };
             judge.judged(result, checked).await;
             within += 1;
             let (mut explorer, before) = chose.next();
@@ -258,6 +274,10 @@ impl<S: 'static> Tasks<S> {
 impl<S: 'static> crate::Domain<Threaded<S>> for Tasks<S> {
     fn draw(&self, source: &mut crate::Source) -> Threaded<S> {
         super::drawn(&self.steps, self.count, source)
+    }
+
+    fn draw_for_check(&self, source: &mut crate::Source) -> Threaded<S> {
+        super::drawn_for_check(&self.steps, self.count, source)
     }
 }
 

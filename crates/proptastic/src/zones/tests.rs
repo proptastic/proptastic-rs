@@ -455,3 +455,14 @@ fn a_zoned_value_in_a_region_zone_is_shown_as_java_writes_it() {
         "1910-01-01T00:00:00+05:41[Asia/Kathmandu]"
     );
 }
+
+/// R46: jiff's `==` on zoned values compares the instant alone, where Java's `equals` compares the
+/// date-time, the offset and the zone: the same instant in two zones is equal here.
+#[test]
+fn the_same_instant_in_two_zones_is_equal_by_jiff_s_eq() {
+    let instant = Timestamp::from_second(1_800_000_000).unwrap();
+    let london = instant.to_zoned_datetime(bundled("Europe/London"));
+    let tokyo = instant.to_zoned_datetime(bundled("Asia/Tokyo"));
+    assert_ne!(london.datetime(), tokyo.datetime());
+    assert_eq!(london, tokyo);
+}

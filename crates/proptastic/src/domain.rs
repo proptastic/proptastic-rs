@@ -1,9 +1,7 @@
 //! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map`,
 //! `.edges`, `.written_as` and `.named`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
 
-use std::future::Future;
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
-use std::pin::Pin;
 
 use crate::Source;
 use crate::domains::{
@@ -215,15 +213,13 @@ pub trait Domain<T> {
         self.draw(apart.source(0))
     }
 
-    /// A value drawn as [`draw`](Domain::draw) draws it, by a future, where a try's drawing may
-    /// wait: steps drawn as the run goes take each step as it's drawn, and an async step's take
-    /// is awaited. Every other domain draws on the future's first poll.
+    /// A value drawn for a try's check, which may draw the rest of the try as it goes from the
+    /// try's source, lent to it ([`Source::lent`]): steps that draw from what the run has done
+    /// are drawn in the try's own play, so each is taken once (decision 167). Every other domain
+    /// draws as [`draw`](Domain::draw) does.
     #[doc(hidden)]
-    fn draw_waiting<'a>(&'a self, source: &'a mut Source) -> Pin<Box<dyn Future<Output = T> + 'a>>
-    where
-        T: 'a,
-    {
-        Box::pin(async move { self.draw(source) })
+    fn draw_for_check(&self, source: &mut Source) -> T {
+        self.draw(source)
     }
 }
 
@@ -255,6 +251,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
     fn draw_apart(&self, apart: &mut Apart) -> T {
         (**self).draw_apart(apart)
     }
+
+    fn draw_for_check(&self, source: &mut Source) -> T {
+        (**self).draw_for_check(source)
+    }
 }
 
 impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
@@ -284,6 +284,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn draw_apart(&self, apart: &mut Apart) -> T {
         (**self).draw_apart(apart)
+    }
+
+    fn draw_for_check(&self, source: &mut Source) -> T {
+        (**self).draw_for_check(source)
     }
 }
 

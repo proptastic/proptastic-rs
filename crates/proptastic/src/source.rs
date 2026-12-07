@@ -5,6 +5,9 @@
 //!
 //! A choice of 0 is always the simplest value a domain draws: a list's end, a number's 0.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use proptastic_files::choices::{Choice, Choices};
 
 use crate::attempt::caught;
@@ -43,6 +46,53 @@ pub struct Source {
     /// Whether a value drawn so far is in a region zone, whose rules come from the tz database,
     /// so a failure names the database's version (decision 91).
     region_zones: bool,
+    /// Where the check draws the rest of the try from, when the value drawn asked for it: lent
+    /// to the check by [`lent`](Self::lent).
+    lend: Option<Lent>,
+}
+
+/// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
+/// that draw from what the steps before them did is drawn in the try's own play, so each step is
+/// taken once, on the one state the try made. The source is the check's while the check runs, and
+/// the try's again after it, its choices and spans those the check drew.
+#[derive(Clone)]
+pub(crate) struct Lent(Rc<RefCell<Option<Source>>>);
+
+impl Lent {
+    /// What `draw` gives, drawn from the source lent, or none once the try has it back, as when
+    /// the check that drew from it was dropped.
+    pub(crate) fn drawn<R>(&self, draw: impl FnOnce(&mut Source) -> R) -> Option<R> {
+        self.0.borrow_mut().as_mut().map(draw)
+    }
+
+    /// The source lent, back.
+    fn back(&self) -> Option<Source> {
+        self.0.borrow_mut().take()
+    }
+}
+
+/// A span opened on a lent source, `span`, ended when it's dropped, after the last choice drawn:
+/// a span the check draws in, which ends however the check does.
+pub(crate) struct Opened {
+    lent: Lent,
+    span: Option<usize>,
+}
+
+impl Opened {
+    /// `span`, opened on `lent`'s source, to end when it's dropped.
+    pub(crate) fn new(lent: &Lent, span: Option<usize>) -> Self {
+        Self {
+            lent: lent.clone(),
+            span,
+        }
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        let span = self.span.take();
+        self.lent.drawn(|source| source.close(span));
+    }
 }
 
 impl Source {
@@ -85,11 +135,52 @@ impl Source {
             sizes: Drawing::default(),
             encodings: Vec::new(),
             region_zones: false,
+            lend: None,
+        }
+    }
+
+    /// This source, to lend to the check once the value is drawn, for a value that draws the rest
+    /// of the try as the check goes: what [`lent`](Self::lent) lends it through.
+    pub(crate) fn lending(&mut self) -> Lent {
+        let lent = Lent(Rc::new(RefCell::new(None)));
+        self.lend = Some(lent.clone());
+        lent
+    }
+
+    /// This source, lent to the check about to run on the value just drawn, if the value asked for
+    /// it ([`lending`](Self::lending)): what [`returned`](Self::returned) takes it back from once
+    /// the check is done.
+    pub(crate) fn lent(&mut self) -> Option<Lent> {
+        let lent = self.lend.take()?;
+        *lent.0.borrow_mut() = Some(self.taken());
+        Some(lent)
+    }
+
+    /// This source, lent here and now to what draws from a [`Lent`], as a run drawn outside a try
+    /// is: back with [`returned`](Self::returned).
+    pub(crate) fn lent_here(&mut self) -> Lent {
+        Lent(Rc::new(RefCell::new(Some(self.taken()))))
+    }
+
+    /// This source, taken out of its place, which keeps none of its choices.
+    fn taken(&mut self) -> Self {
+        let unlent = Self::from(Origin::Replay {
+            choices: Vec::new(),
+            next: 0,
+        });
+        std::mem::replace(self, unlent)
+    }
+
+    /// This source back from the check it was `lent` to, with what the check drew from it.
+    pub(crate) fn returned(&mut self, lent: Option<Lent>) {
+        if let Some(source) = lent.and_then(|lent| lent.back()) {
+            *self = source;
         }
     }
 
     /// The choices drawn from `mark` on, read back again, as only a check of what they draw: the
-    /// same draw twice, once to keep and once to take, as steps drawn as the run goes are.
+    /// same draw twice, once to keep and once to take, as steps drawn as the run goes are where
+    /// they're drawn outside a try.
     pub(crate) fn again(&self, mark: usize) -> Self {
         Self {
             checking: true,
@@ -201,10 +292,11 @@ impl Source {
     }
 
     /// A value from `domain` in a span labelled `label`, as [`draw_in`](Self::draw_in) draws it,
-    /// where the try's drawing may wait ([`Domain::draw_waiting`]).
-    pub(crate) async fn draw_waiting_in<T>(&mut self, label: Label, domain: &impl Domain<T>) -> T {
+    /// for a try's check, which may draw the rest from this source as it goes
+    /// ([`Domain::draw_for_check`]).
+    pub(crate) fn draw_for_check_in<T>(&mut self, label: Label, domain: &impl Domain<T>) -> T {
         let span = self.open(label);
-        let value = domain.draw_waiting(self).await;
+        let value = domain.draw_for_check(self);
         self.close(span);
         value
     }

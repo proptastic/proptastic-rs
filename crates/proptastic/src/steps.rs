@@ -22,45 +22,40 @@
 //! A step's arguments can draw from what the run has done (decisions 105 and 106): the
 //! [`Handles`](crate::Handles) earlier steps kept, `let account1 = open()` then `deposit(account1,
 //! 1)`, pinned `proptastic::handle("account", 1)`; or a domain the state gives, `from_state(…)`.
-//! Then the steps are drawn as the run takes them, each on the state and the handles the steps
-//! before it left, from the same flag, pick and arguments; a step whose precondition doesn't hold
-//! draws no arguments, and one whose handle isn't live is skipped, so shrinking that deletes the
-//! step that kept a handle makes the steps that drew it draw another, or skips them. Drawing takes
-//! each step on a state of its own, so such steps are taken twice a try: once as drawn, then by the
-//! try. Each time on a new state from `start`, so what a step changes must live in that state: a
-//! service, a server or a store `start` makes anew. One `start` shares, made once outside it, sees
-//! each such step twice, and the try's steps after the drawing's, so it can fail where the steps
-//! alone wouldn't. Steps that draw neither are drawn ahead as before, so a seed draws them as it
-//! did.
+//! Then the steps are drawn in the try's own play, from the same flag, pick and arguments, each on
+//! the state and the handles the steps before it left, then taken on that state (decision 167): a
+//! try makes one state with `start` and takes each step once, so a service, a server or a store
+//! that outlives `start` sees each step once. A step whose precondition doesn't hold draws no
+//! arguments, and one whose handle isn't live is skipped, so shrinking that deletes the step that
+//! kept a handle makes the steps that drew it draw another, or skips them. Each try, and each
+//! candidate shrinking tries, still begins with `start`, so what a step changes belongs in the
+//! state `start` makes. Steps that draw neither are drawn ahead as before, so a seed draws them as
+//! it did.
 //!
 //! A step that awaits is [`Steps::step_async`], or an `async fn` of a step builder's trait (R37):
 //! each awaited before the next, on the runtime that awaits `for_all(steps).check_async()`, and
 //! the steps are [`Awaits`], which `.check()` refuses to compile. Its future borrows the state and
 //! needn't be `Send`. The try's scopes, the handles' pool among them, are entered for each poll
-//! of the step (decision 138). Steps drawn as the run goes are drawn by a future too, in the try
-//! ([`Domain::draw_waiting`]): each async step awaited while it's drawn, as a step that returns is
-//! taken, so a seed draws them as the same steps returning would. Where drawing can't wait, as a
-//! corpus entry read again, a step that waits ends the run there. A try waiting on a step longer
-//! than a try may, whether it's drawn or taken, fails as stuck (R39).
+//! of the step (decision 138). Steps drawn as the run goes are drawn as the try plays them, each
+//! async step awaited before the next is drawn. Where a run is drawn outside a try, as a corpus
+//! entry read again, it's drawn on a state of its own, where a step that waits ends the run. A
+//! try waiting on a step longer than a try may fails as stuck (R39).
 
 mod play;
 mod trace;
 
 use std::any::{Any, type_name};
 use std::fmt::Debug;
-use std::future::{Future, ready};
+use std::future::ready;
 use std::marker::PhantomData;
 use std::panic::Location;
-use std::pin::Pin;
 use std::rc::Rc;
 use std::task::Poll;
-use std::time::Duration;
 
-use crate::attempt::{Failure, Outcome, caught};
-use crate::checker::deadline::unless_stuck;
-use crate::checker::{now, polled_once};
+use crate::attempt::{Outcome, caught};
+use crate::checker::polled_once;
 pub use play::Run;
-use play::{Drawn, Taking, take, take_on, unwind};
+use play::{Drawn, Taking, take, take_on};
 #[cfg(test)]
 pub(crate) use trace::Ending;
 pub(crate) use trace::{Later, Said, Trace};
@@ -113,7 +108,6 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
         state: None,
         watch: None,
         pins: Pins::default(),
-        stuck: crate::stuck::STUCK,
         taken: PhantomData,
     }
 }
@@ -203,8 +197,6 @@ pub struct Steps<S, W = Returns> {
     watch: Option<Rc<dyn Watch<S>>>,
     /// How a step builder's steps, and the handles it names, pin.
     pins: Pins,
-    /// How long a step drawn as the run goes may wait while it's drawn: as long as a try may.
-    stuck: Duration,
     /// How the steps are taken: [`Returns`] or [`Awaits`].
     taken: PhantomData<fn() -> W>,
 }
@@ -285,7 +277,6 @@ impl<S, W> Clone for Steps<S, W> {
             state: self.state.clone(),
             watch: self.watch.clone(),
             pins: self.pins,
-            stuck: self.stuck,
             taken: PhantomData,
         }
     }
@@ -426,8 +417,8 @@ impl<S: 'static, W> Steps<S, W> {
     /// next is taken, on the runtime that awaits the property. Neither the state, the arguments
     /// nor the step's future need be `Send`. The steps are then [`Awaits`]: run by
     /// `for_all(steps).check_async().await`, and pinned as any step is (R37). Where the steps draw
-    /// as the run goes, each is taken twice a try, each time on a new state from `start`, so the
-    /// service a step drives belongs in that state, made anew by `start`, not shared outside it.
+    /// as the run goes, each is drawn as the try plays it, then taken once, on the state `start`
+    /// made for the try (decision 167).
     ///
     /// ```
     /// use proptastic::{for_all, steps};
@@ -534,16 +525,8 @@ impl<S: 'static, W> Steps<S, W> {
             state: self.state,
             watch: self.watch,
             pins: self.pins,
-            stuck: self.stuck,
             taken: PhantomData,
         }
-    }
-
-    /// These steps, a step drawn as the run goes stuck once it has waited `wait` while it's drawn,
-    /// as a try started where the property's future was made may wait.
-    pub(crate) fn stuck_after(mut self, wait: Duration) -> Self {
-        self.stuck = wait;
-        self
     }
 
     /// The step before this is taken only when `holds` says the state allows it; otherwise the run
@@ -614,7 +597,7 @@ impl<S: 'static, W> Steps<S, W> {
             .into_iter()
             .map(|step| self.pin(Box::new(step), type_name::<P>()))
             .collect();
-        Run { steps }
+        Run { steps, lent: None }
     }
 
     /// One step `.example([…])` pins, given as a value of `gives`.
@@ -670,45 +653,37 @@ impl<S: Debug + 'static, W> Steps<S, W> {
 }
 
 /// A step's run: steps drawn one after another until the flag says stop, or 50 of them, each in a
-/// span holding its flag, its pick and its arguments; drawn as the run takes them when a step
-/// draws from what the run has done, each step taken as it's drawn. A try's drawing may wait for
-/// an async step; elsewhere, as when a corpus entry is read again, a step that would wait ends the
-/// run there.
+/// span holding its flag, its pick and its arguments. When a step draws from what the run has
+/// done, a try's run is drawn in its play, from the try's own source, each step taken once as it's
+/// drawn (decision 167); drawn outside a try, as when a corpus entry is read again, it's drawn on a
+/// state of its own, where a step that would wait ends the run.
 impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     fn draw(&self, source: &mut Source) -> Run<S> {
-        now(self.drawn(source, Waiting::Never))
-    }
-
-    fn draw_waiting<'a>(
-        &'a self,
-        source: &'a mut Source,
-    ) -> Pin<Box<dyn Future<Output = Run<S>> + 'a>>
-    where
-        Run<S>: 'a,
-    {
-        Box::pin(self.drawn(source, Waiting::Until(self.stuck)))
-    }
-}
-
-/// How long drawing may wait for a step drawn as the run goes: not at all, or until it's stuck.
-#[derive(Debug, Clone, Copy)]
-enum Waiting {
-    Never,
-    Until(Duration),
-}
-
-impl<S: 'static, W> Steps<S, W> {
-    /// A run's steps, drawn in the span of the steps, waiting for each step taken while it's
-    /// drawn as `waiting` says.
-    async fn drawn(&self, source: &mut Source, waiting: Waiting) -> Run<S> {
         let span = source.open(Label::Steps);
-        let steps = if self.kinds.iter().any(|kind| kind.as_it_goes) {
-            self.drawn_as_it_goes(source, waiting).await
+        let steps = if self.as_it_goes() {
+            self.drawn_as_it_goes(source)
         } else {
             self.drawn_ahead(source)
         };
         source.close(span);
-        Run { steps }
+        Run { steps, lent: None }
+    }
+
+    fn draw_for_check(&self, source: &mut Source) -> Run<S> {
+        if !self.as_it_goes() {
+            return self.draw(source);
+        }
+        Run {
+            steps: Vec::new(),
+            lent: Some(source.lending()),
+        }
+    }
+}
+
+impl<S: 'static, W> Steps<S, W> {
+    /// Whether a step draws from what the run has done, so the steps are drawn as the run goes.
+    fn as_it_goes(&self) -> bool {
+        self.kinds.iter().any(|kind| kind.as_it_goes)
     }
 
     /// The steps drawn before any is taken.
@@ -720,19 +695,19 @@ impl<S: 'static, W> Steps<S, W> {
                 break;
             }
             let step = source.open_at(Label::Step, flag);
-            let pick = source.choice(self.kinds.len().saturating_sub(1) as u64);
-            steps.push((self.kinds[pick as usize].draw)(source, None));
+            let pick = self.picked(source);
+            steps.push((self.kinds[pick].draw)(source, None));
             source.close(step);
         }
         steps
     }
 
-    /// The steps drawn as the run takes them (decisions 105 and 106), each taken as it's drawn on
-    /// a state of its own, so the next draws from the state and the handles the run left: the
-    /// same flag, pick and arguments as drawn ahead, but that a step whose precondition doesn't
-    /// hold draws no arguments, and no step is drawn after the run ends, where a step fails or
-    /// an invariant breaks. The try then takes the steps again on a new state, as drawn.
-    async fn drawn_as_it_goes(&self, source: &mut Source, waiting: Waiting) -> Vec<Drawn<S>> {
+    /// The steps drawn as the run takes them (decisions 105 and 106), outside a try: each taken as
+    /// it's drawn on a state of its own, so the next draws from the state and the handles the run
+    /// left, as a try's play draws them: the same flag, pick and arguments, but that a step whose
+    /// precondition doesn't hold draws no arguments, and no step is drawn after the run ends, where
+    /// a step fails, breaks an invariant, or would wait.
+    fn drawn_as_it_goes(&self, source: &mut Source) -> Vec<Drawn<S>> {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut going = self.all_hold(&state);
@@ -743,53 +718,49 @@ impl<S: 'static, W> Steps<S, W> {
                 break;
             }
             let step = source.open_at(Label::Step, flag);
-            let (drawn, again) = self.drawn_on(source, &state, &pool);
-            source.close(step);
-            going = match again {
-                Some(again) => self.goes_on(again, &mut state, &pool, waiting).await,
-                None => true,
+            let pick = self.picked(source);
+            let allowed = caught(|| self.kinds[pick].allows(&state)).unwrap_or(false);
+            let drawing = Drawing {
+                state: &state,
+                pool: &pool,
             };
+            let mark = source.mark();
+            let drawn = self.drawn_on(source, pick, allowed.then_some(&drawing));
+            let again = self.drawn_on(&mut source.again(mark), pick, allowed.then_some(&drawing));
+            source.close(step);
+            going = !allowed || self.goes_on(again, &mut state, &pool);
             steps.push(drawn);
         }
         steps
     }
 
-    /// One step drawn on `state`: its pick, then, when its precondition holds, its arguments, from
-    /// `state` and the handles in `pool`; and the same step again, from the same choices, to take
-    /// on `state` while drawing. A step whose precondition doesn't hold is drawn skipped.
+    /// Which step is drawn next: its pick.
+    fn picked(&self, source: &mut Source) -> usize {
+        source.choice(self.kinds.len().saturating_sub(1) as u64) as usize
+    }
+
+    /// The step `pick` drawn: its arguments, from the state and the handles `drawing` has, when
+    /// there's a `drawing`; or, with none, as its precondition doesn't hold, drawn skipped.
     fn drawn_on(
         &self,
         source: &mut Source,
-        state: &S,
-        pool: &Pool,
-    ) -> (Drawn<S>, Option<Drawn<S>>) {
-        let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
+        pick: usize,
+        drawing: Option<&Drawing<'_, S>>,
+    ) -> Drawn<S> {
         let kind = &self.kinds[pick];
-        if !caught(|| kind.allows(state)).unwrap_or(false) {
-            return (skipped(pick, &kind.name), None);
+        match drawing {
+            Some(drawing) => (kind.draw)(source, Some(drawing)),
+            None => skipped(pick, &kind.name),
         }
-        let drawing = Drawing { state, pool };
-        let mark = source.mark();
-        let drawn = (kind.draw)(source, Some(&drawing));
-        let again = (kind.draw)(&mut source.again(mark), Some(&drawing));
-        (drawn, Some(again))
     }
 
-    /// Takes `drawn` on `state` while drawing, keeping its handles in `pool`: whether the run goes
-    /// on after it, as it does after a step skipped, and not after one that fails or breaks an
-    /// invariant. A step that waits is awaited as `waiting` says: where drawing can't wait, the
-    /// run ends at it; once it has waited as long as a try may, the try fails as stuck.
-    async fn goes_on(&self, drawn: Drawn<S>, state: &mut S, pool: &Pool, waiting: Waiting) -> bool {
-        let taking = take_on(drawn.take, state, pool);
-        let (taken, _) = match waiting {
-            Waiting::Never => match polled_once(taking) {
-                Poll::Ready(taken) => taken,
-                Poll::Pending => return false,
-            },
-            Waiting::Until(wait) => match unless_stuck(wait, taking).await {
-                Some(taken) => taken,
-                None => unwind(Failure::stuck(wait)),
-            },
+    /// Takes `drawn` on `state` outside a try, keeping its handles in `pool`: whether the run goes
+    /// on after it, as it does after a step skipped, and not after one that fails, breaks an
+    /// invariant, or would wait, as drawing outside a try can't.
+    fn goes_on(&self, drawn: Drawn<S>, state: &mut S, pool: &Pool) -> bool {
+        let (taken, _) = match polled_once(take_on(drawn.take, state, pool)) {
+            Poll::Ready(taken) => taken,
+            Poll::Pending => return false,
         };
         match taken {
             Ok(Some(None)) => self.all_hold(state),
