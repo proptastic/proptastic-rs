@@ -220,6 +220,7 @@ mod tests {
             locks: 0,
             line: None,
             key: key.map(str::to_string),
+            on: crate::threads::On::Threads,
         };
         Failure {
             steps: Some(Box::new(Played::Threads(interleaving))),

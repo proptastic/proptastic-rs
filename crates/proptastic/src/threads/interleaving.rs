@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::On;
 use super::schedule::POISONS;
 use crate::form::Form;
 use crate::report::Shown;
@@ -73,6 +74,8 @@ pub(crate) struct Interleaving {
     pub line: Option<String>,
     /// What keys the bug: `deadlock`, `stuck`, `invariant <name>`; none for a step's own failure.
     pub key: Option<String>,
+    /// Whether its columns are threads or tasks.
+    pub on: On,
 }
 
 impl Interleaving {
@@ -98,12 +101,12 @@ impl Interleaving {
         }
         let cells = self.cells();
         let mut widths: Vec<usize> = (0..self.threads.len())
-            .map(|thread| header(thread).chars().count())
+            .map(|thread| header(self.on, thread).chars().count())
             .collect();
         for (thread, cell) in &cells {
             widths[*thread] = widths[*thread].max(cell.chars().count());
         }
-        lines.push(headers(&widths));
+        lines.push(headers(self.on, &widths));
         for (thread, cell) in cells {
             let before: usize = widths[..thread].iter().map(|width| width + GAP.len()).sum();
             lines.push(format!("{}{cell}", " ".repeat(before)));
@@ -131,15 +134,17 @@ impl Interleaving {
             .collect()
     }
 
-    /// The pin, `[proptastic::first([…]), proptastic::thread([…]), proptastic::thread([…])]`, the
-    /// `first` only when steps went first; none when a step's arguments have no source form.
+    /// The pin, `[proptastic::first([…]), proptastic::thread([…]), proptastic::thread([…])]`, or a
+    /// `proptastic::task(…)` for each task, the `first` only when steps went first; none when a
+    /// step's arguments have no source form.
     pub(crate) fn source(&self) -> Option<Form> {
         let mut parts = Vec::new();
         if !self.first.is_empty() {
             parts.push(part("proptastic::first(", &self.first)?);
         }
+        let word = format!("proptastic::{}(", self.on.one());
         for steps in &self.threads {
-            parts.push(part("proptastic::thread(", steps)?);
+            parts.push(part(&word, steps)?);
         }
         Some(Form::call("[", parts, "]"))
     }
@@ -209,15 +214,16 @@ fn lets_go(event: &Event, next: &Event) -> bool {
     }
 }
 
-fn header(thread: usize) -> String {
-    format!("thread {}", thread + 1)
+/// `thread 1`, or `task 1`.
+fn header(on: On, thread: usize) -> String {
+    format!("{} {}", on.one(), thread + 1)
 }
 
 /// Each thread's header over its column.
-fn headers(widths: &[usize]) -> String {
+fn headers(on: On, widths: &[usize]) -> String {
     let mut line = String::new();
     for (thread, width) in widths.iter().enumerate() {
-        let header = header(thread);
+        let header = header(on, thread);
         line.push_str(&header);
         if thread + 1 < widths.len() {
             line.push_str(&" ".repeat(width - header.chars().count()));
@@ -286,6 +292,7 @@ mod tests {
             locks: 2,
             line: None,
             key: Some("deadlock".into()),
+            on: On::Threads,
         }
     }
 
@@ -321,6 +328,15 @@ mod tests {
             shown.pin(200).unwrap(),
             format!(".example({})", interleaving.source().unwrap().flat())
         );
+        let tasks = Interleaving {
+            on: On::Tasks,
+            ..interleaving.clone()
+        };
+        assert_eq!(
+            tasks.source().unwrap().flat(),
+            "[proptastic::first([proptastic::step(\"open\", ())]), proptastic::task([proptastic::step(\"move\", 1)]), proptastic::task([proptastic::step(\"move\", 2)])]"
+        );
+        assert!(tasks.text().contains("\ntask 1 "), "{}", tasks.text());
         interleaving.threads[1][0].source = None;
         assert_eq!(interleaving.source(), None);
         interleaving.first[0].source = None;

@@ -28,7 +28,11 @@
 //! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
 //! ([`Property::check_async`]). A stateful test's step that awaits is `.step_async(…)`, or an
 //! `async fn` of a `#[step_builder]` trait, and its steps are awaited with
-//! `for_all(steps).check_async().await` ([`Steps::step_async`]).
+//! `for_all(steps).check_async().await` ([`Steps::step_async`]). Steps over a shared state race on
+//! tasks with `for_all(steps).tasks(2)`, the async counterpart of `.threads(2)`: proptastic's own
+//! executor plays every schedule of them, switching wherever a task waits ([`Tasks`]). Only the
+//! tasks it plays are scheduled: one the code under test starts with `tokio::spawn` runs in the
+//! runtime's own order.
 //!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
@@ -427,5 +431,7 @@ pub use steps::EveryStepReturns;
 pub use steps::{Awaits, Returns, Run, Step, Steps, step, steps, steps_of};
 pub use sync::{lock, lock_of};
 pub use targeting::{Score, target};
-pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};
+pub use threads::{
+    Part, SharedSteps, Tasks, Threaded, Threads, first, record, shared_steps, task, thread,
+};
 pub use tla::{Spec, SpecGraph, spec};

@@ -52,6 +52,17 @@ impl Recording {
     pub(crate) fn closed() -> Self {
         Self(None)
     }
+
+    /// A slot open to hear what a step on a task records (R38).
+    pub(crate) fn open() -> Self {
+        Self(Some(None))
+    }
+
+    /// What the step recorded last, once it's done: none when it recorded nothing, or the slot
+    /// was closed.
+    pub(crate) fn answer(self) -> Option<Answer> {
+        self.0.flatten()
+    }
 }
 
 impl Scope for Recording {
@@ -181,6 +192,22 @@ mod tests {
         });
         assert_eq!(outer.unwrap().shown(), "3");
         assert!(SLOT.with(|slot| slot.borrow().is_none()));
+    }
+
+    #[test]
+    fn an_open_slot_hears_its_step_s_last_record_and_a_closed_one_nothing() {
+        let mut open = Recording::open();
+        checker::now(checker::within(&mut open, async {
+            record(1_i64);
+            record(2_i64);
+        }));
+        assert_eq!(open.answer().unwrap().shown(), "2");
+        let mut silent = Recording::open();
+        checker::now(checker::within(&mut silent, async {}));
+        assert!(silent.answer().is_none());
+        let mut closed = Recording::closed();
+        checker::now(checker::within(&mut closed, async { record(3_i64) }));
+        assert!(closed.answer().is_none());
     }
 
     #[test]

@@ -1,19 +1,23 @@
-//! [`SharedSteps`], a stateful test's steps over a state the threads share (the `threads`
-//! binding): each step `Fn(&S, A) + Send + Sync`, so it can run on any thread, its arguments
-//! `Send`, and drawn as `Clone`, as a run is played on every schedule, each time from the same
-//! arguments. A step's handles are its values as the first steps left them (decision 109): what
-//! a step on a thread keeps or drops, no other step draws.
+//! [`SharedSteps`], a stateful test's steps over a state the threads or tasks share (the
+//! `threads` binding): each step `Fn(&S, A) + Send + Sync`, so it can run on any thread, its
+//! arguments `Send`; or, for tasks alone, `AsyncFn(&S, A)`, which needs neither (R38). Each is
+//! drawn as `Clone`, as a run is played on every schedule, each time from the same arguments. A
+//! step's handles are its values as the first steps left them (decision 109): what a step on a
+//! thread or a task keeps or drops, no other step draws.
 
 use std::any::{Any, type_name};
 use std::fmt::Debug;
+use std::future::{Future, ready};
 use std::panic::Location;
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::recorded::{Answer, recording};
+use super::recorded::{Answer, Recording, recording};
 use crate::Source;
 use crate::argument::{Argument, Drawing, Part};
-use crate::attempt::{CheckResult, Failure, Outcome, caught};
+use crate::attempt::{CheckResult, Failure, Outcome, caught, caught_polls};
+use crate::checker::within;
 use crate::handles::Pool;
 use crate::source_form::quoted;
 use crate::spans::Label;
@@ -24,8 +28,9 @@ use crate::steps::{Pins, Said, Step, named_said, plain};
 /// `for_all(…).threads(2).check()` to run them on two threads at once.
 ///
 /// A step takes the state as `&S`, so the state guards itself, with [`lock`](crate::lock) for what
-/// one step must do without another thread's step in between. The state is `Send` and `Sync`, held
-/// in an `Arc`, as a thread stuck where proptastic can't see can outlive the test.
+/// one step must do without another thread's step in between. On threads the state is `Send` and
+/// `Sync`, held in an `Arc`, as a thread stuck where proptastic can't see can outlive the test; on
+/// tasks, `for_all(…).tasks(2)`, it needs neither, as the tasks share one thread (R38).
 ///
 /// ```
 /// use std::sync::atomic::{AtomicI64, Ordering};
@@ -61,7 +66,7 @@ use crate::steps::{Pins, Said, Step, named_said, plain};
 /// .invariant("never overdrawn", |account| account.balance.load(Ordering::SeqCst) >= 0);
 /// for_all(account).threads(2).id("withdrawals_at_once").tries(10).check();
 /// ```
-pub fn shared_steps<S: Send + Sync + 'static>(start: impl Fn() -> S + 'static) -> SharedSteps<S> {
+pub fn shared_steps<S: 'static>(start: impl Fn() -> S + 'static) -> SharedSteps<S> {
     SharedSteps {
         start: Rc::new(start),
         kinds: Vec::new(),
@@ -70,8 +75,8 @@ pub fn shared_steps<S: Send + Sync + 'static>(start: impl Fn() -> S + 'static) -
     }
 }
 
-/// Steps over a state the threads share, made by [`shared_steps`], run by
-/// `for_all(steps).threads(n).check()`.
+/// Steps over a state the threads or tasks share, made by [`shared_steps`], run by
+/// `for_all(steps).threads(n).check()` or `for_all(steps).tasks(n).check()`.
 pub struct SharedSteps<S> {
     pub(super) start: Rc<dyn Fn() -> S>,
     pub(super) kinds: Vec<Kind<S>>,
@@ -117,17 +122,19 @@ type When<S> = Arc<dyn Fn(&S) -> bool + Send + Sync>;
 type Draw<S> = Rc<dyn Fn(&mut Source, Option<&Drawing<'_, S>>) -> Drawn<S>>;
 
 /// How a pin gives a step its arguments: the step drawn, or none when they aren't of its type.
-type Pin<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
+type Pinned<S> = Rc<dyn Fn(Box<dyn Any>) -> Option<Drawn<S>>>;
 
 /// A step as `.step` gave it: its name, how it draws its arguments and how a pin gives them, what
 /// it takes them as, and its precondition.
 pub(super) struct Kind<S> {
     name: String,
     draw: Draw<S>,
-    pinned: Pin<S>,
+    pinned: Pinned<S>,
     takes: &'static str,
     when: Option<When<S>>,
     pub as_it_goes: bool,
+    /// Whether it's async, `.step_async(…)`, so taken on tasks alone.
+    pub waits: bool,
 }
 
 impl<S> Clone for Kind<S> {
@@ -139,6 +146,7 @@ impl<S> Clone for Kind<S> {
             takes: self.takes,
             when: self.when.clone(),
             as_it_goes: self.as_it_goes,
+            waits: self.waits,
         }
     }
 }
@@ -172,11 +180,40 @@ pub(crate) struct Drawn<S> {
 /// How a step is made again for a schedule, each handle its value from a pool.
 type Made<S> = dyn Fn(&Pool) -> Option<Body<S>>;
 
-/// A step with its arguments, taken once on some thread: what its `Err` said, if it returned one.
-type Body<S> = Box<dyn FnOnce(&S) -> Option<String> + Send>;
+/// A step with its arguments, taken once on some thread or task: what its `Err` said, if it
+/// returned one.
+pub(crate) enum Body<S> {
+    /// A step that returns, which any thread may take.
+    Returns(Returning<S>),
+    /// An async step, taken as its future is polled, on the tasks' one thread.
+    Awaits(Box<dyn for<'a> FnOnce(&'a S) -> Ending<'a>>),
+}
+
+/// A step that returns, with its arguments: what its `Err` said, if it returned one.
+type Returning<S> = Box<dyn FnOnce(&S) -> Option<String> + Send>;
+
+/// An async step being taken, borrowing the state: what its `Err` said, if it returned one.
+pub(crate) type Ending<'a> = Pin<Box<dyn Future<Output = Option<String>> + 'a>>;
+
+impl<S> Body<S> {
+    /// The step taken on `state`, as a future: ready once polled for a step that returns.
+    fn taken(self, state: &S) -> Ending<'_> {
+        match self {
+            Self::Returns(body) => Box::pin(async move { body(state) }),
+            Self::Awaits(body) => body(state),
+        }
+    }
+}
 
 /// A step ready to take on a thread, its precondition with it: how it went.
 pub(crate) type Job<S> = Box<dyn FnOnce(&S) -> Took + Send>;
+
+/// A step ready to take on a task, or one at a time, its precondition with it: how it went, once
+/// its future is done.
+pub(crate) type Waiting<S> = Box<dyn for<'a> FnOnce(&'a S) -> Went<'a>>;
+
+/// A step being taken by [`Waiting`]: how it went.
+pub(crate) type Went<'a> = Pin<Box<dyn Future<Output = Took> + 'a>>;
 
 /// How taking a step went: how the steps one at a time must end too.
 #[derive(Debug, PartialEq, Eq)]
@@ -191,6 +228,9 @@ pub(crate) enum Took {
     Threw(String),
     /// It panicked, as a failed assertion does: the step's own failure.
     Failed(Failure),
+    /// Taken one at a time, it waited for a wake that never came: an async step waiting for
+    /// another step, which one at a time is never taken while it waits.
+    Waits,
 }
 
 impl Took {
@@ -202,35 +242,67 @@ impl Took {
             Self::Answer(answer) => Some(answer.shown().to_string()),
             Self::Skipped => Some("skipped".to_string()),
             Self::Threw(error) => Some(format!("threw {error}")),
+            Self::Waits => Some("waits, and nothing wakes it".to_string()),
         }
     }
 }
 
-impl<S: Send + Sync + 'static> Kind<S> {
+/// How a step takes its arguments once they're its values: its [`Body`], made anew for each
+/// schedule.
+type Taker<S, V> = Rc<dyn Fn(V) -> Body<S>>;
+
+/// `take`, a step that returns, as a [`Taker`].
+fn returning<S: 'static, V: Send + 'static, R: CheckResult>(
+    take: impl Fn(&S, V) -> R + Send + Sync + 'static,
+) -> Taker<S, V> {
+    let take = Arc::new(take);
+    Rc::new(move |arguments: V| {
+        let take = Arc::clone(&take);
+        Body::Returns(Box::new(move |state: &S| take(state, arguments).failure()))
+    })
+}
+
+/// `take`, an async step, as a [`Taker`].
+fn awaiting<S: 'static, V: 'static, R: CheckResult>(
+    take: impl AsyncFn(&S, V) -> R + 'static,
+) -> Taker<S, V> {
+    let take = Rc::new(take);
+    Rc::new(move |arguments: V| {
+        let take = Rc::clone(&take);
+        Body::Awaits(ending(move |state| {
+            Box::pin(async move { take(state, arguments).await.failure() })
+        }))
+    })
+}
+
+/// `end`, as an async [`Body`]'s: a closure whose future borrows the state it's given.
+fn ending<S>(
+    end: impl for<'a> FnOnce(&'a S) -> Ending<'a> + 'static,
+) -> Box<dyn for<'a> FnOnce(&'a S) -> Ending<'a>> {
+    Box::new(end)
+}
+
+impl<S: 'static> Kind<S> {
     /// The step at `index`, named `name`, that draws its arguments from `arguments` and takes them
-    /// with `take`.
-    fn new<M, X: Argument<S, M> + 'static, R: CheckResult>(
+    /// as `taker` makes it.
+    fn new<M, X: Argument<S, M> + 'static>(
         name: &str,
         arguments: X,
-        take: impl Fn(&S, X::Value) -> R + Send + Sync + 'static,
+        taker: Taker<S, X::Value>,
         index: usize,
     ) -> Self
     where
-        X::Value: Send + 'static,
         X::Drawn: Clone,
     {
-        let take = Arc::new(take);
         let named = name.to_string();
         let drawn = Rc::new(move |drawn: X::Drawn| {
-            let take = Arc::clone(&take);
+            let taker = Rc::clone(&taker);
             Drawn {
                 kind: index,
                 said: named_said(&named, &drawn, Pins::default()),
                 body: Rc::new(move |pool: &Pool| {
-                    let take = Arc::clone(&take);
                     let arguments = X::resolved(drawn.clone(), pool)?;
-                    let body: Body<S> = Box::new(move |state: &S| take(state, arguments).failure());
-                    Some(body)
+                    Some(taker(arguments))
                 }),
             }
         });
@@ -252,11 +324,12 @@ impl<S: Send + Sync + 'static> Kind<S> {
             takes: type_name::<X::Drawn>(),
             when: None,
             as_it_goes,
+            waits: false,
         }
     }
 }
 
-impl<S: Send + Sync + 'static> SharedSteps<S> {
+impl<S: 'static> SharedSteps<S> {
     /// A step named `name`, its arguments drawn from `arguments`, each an [`Argument`]: a domain,
     /// handles, `from_state(…)`, or a tuple of them; and taken by `take` on whichever thread runs
     /// it: `.step("withdraw", amounts(), |account, amount| …)`. A step with nothing to draw draws
@@ -265,7 +338,7 @@ impl<S: Send + Sync + 'static> SharedSteps<S> {
     /// none is live does.
     #[track_caller]
     pub fn step<M, X: Argument<S, M> + 'static, R: CheckResult>(
-        mut self,
+        self,
         name: &str,
         arguments: X,
         take: impl Fn(&S, X::Value) -> R + Send + Sync + 'static,
@@ -274,14 +347,58 @@ impl<S: Send + Sync + 'static> SharedSteps<S> {
         X::Value: Send + 'static,
         X::Drawn: Clone,
     {
+        let kind = Kind::new(name, arguments, returning(take), self.kinds.len());
+        self.push(name, kind)
+    }
+
+    /// An async step, as [`step`](Self::step) is but that `take` awaits: `.step_async("deposit",
+    /// amounts(), async |account: &Account, amount| …)`. Steps with one run on tasks,
+    /// `for_all(steps).tasks(2)`, and `.threads(n)` refuses them; neither the state, the arguments
+    /// nor the step's future need be `Send` (R38).
+    ///
+    /// ```
+    /// use std::cell::Cell;
+    ///
+    /// use proptastic::{for_all, shared_steps};
+    ///
+    /// let counter = shared_steps(|| Cell::new(0_u32))
+    ///     .step_async("add", 1..=3_u32, async |count: &Cell<u32>, by| {
+    ///         std::future::ready(()).await;
+    ///         count.set(count.get() + by);
+    ///     })
+    ///     .invariant("at most 3 a step", |count| count.get() <= 30);
+    /// for_all(counter).tasks(2).id("adds_on_tasks").tries(5).check();
+    /// ```
+    #[track_caller]
+    pub fn step_async<M, X: Argument<S, M> + 'static, R: CheckResult>(
+        self,
+        name: &str,
+        arguments: X,
+        take: impl AsyncFn(&S, X::Value) -> R + 'static,
+    ) -> Self
+    where
+        X::Drawn: Clone,
+    {
+        let kind = Kind::new(name, arguments, awaiting(take), self.kinds.len());
+        self.push(
+            name,
+            Kind {
+                waits: true,
+                ..kind
+            },
+        )
+    }
+
+    /// Adds `kind`, the step `name`, refused when there's one of its name already.
+    #[track_caller]
+    fn push(mut self, name: &str, kind: Kind<S>) -> Self {
         if self.kinds.iter().any(|kind| kind.name == name) {
             panic!(
                 "proptastic: there's a step called {} already: a pin names a step by its name",
                 quoted(name)
             );
         }
-        let index = self.kinds.len();
-        self.kinds.push(Kind::new(name, arguments, take, index));
+        self.kinds.push(kind);
         self
     }
 
@@ -312,7 +429,7 @@ impl<S: Send + Sync + 'static> SharedSteps<S> {
     }
 }
 
-impl<S: PartialEq + Debug + Send + Sync + 'static> SharedSteps<S> {
+impl<S: PartialEq + Debug + 'static> SharedSteps<S> {
     /// The state the threads leave must equal, by its `PartialEq`, the state some order of the
     /// steps, one at a time, leaves, so a lost update is found even in steps that record nothing;
     /// a failure shows both by their `Debug`. Generic code can't ask whether a state is `PartialEq`,
@@ -363,7 +480,9 @@ impl<S: 'static> SharedSteps<S> {
     pub(crate) fn job(&self, drawn: &Drawn<S>, pool: &Pool) -> Job<S> {
         let when = self.kinds[drawn.kind].when.clone();
         let body = match caught(|| (drawn.body)(pool)) {
-            Ok(Some(body)) => body,
+            Ok(Some(Body::Returns(body))) => body,
+            // Never on threads, which refuse steps with an async one (`Threads::new`).
+            Ok(Some(Body::Awaits(_))) => return Box::new(|_| Took::Waits),
             Err(Outcome::Failed(failure)) => return Box::new(move |_| Took::Failed(failure)),
             Ok(None) | Err(_) => return Box::new(|_| Took::Skipped),
         };
@@ -380,6 +499,28 @@ impl<S: 'static> SharedSteps<S> {
                 Ok(None) | Err(_) => Took::Skipped,
             }
         })
+    }
+
+    /// `drawn`, ready to take on a task or one at a time, as [`job`](Self::job) makes it for a
+    /// thread, but a future, as an async step's take waits: the step's panics caught and its slot
+    /// for what it records open for each poll of it, and no longer, as other tasks run between
+    /// two polls (decision 138).
+    pub(crate) fn waiting(&self, drawn: &Drawn<S>, pool: &Pool) -> Waiting<S> {
+        let when = self.kinds[drawn.kind].when.clone();
+        let body = match caught(|| (drawn.body)(pool)) {
+            Ok(Some(body)) => body,
+            Err(Outcome::Failed(failure)) => return went(Took::Failed(failure)),
+            Ok(None) | Err(_) => return went(Took::Skipped),
+        };
+        Box::new(move |state: &S| Box::pin(took(when, body, state)))
+    }
+
+    /// Whether a step is async, so the steps run on tasks alone: the first such step's name.
+    pub(crate) fn awaiting(&self) -> Option<&str> {
+        self.kinds
+            .iter()
+            .find(|kind| kind.waits)
+            .map(|kind| kind.name.as_str())
     }
 
     /// The steps `pinned` names, each by its name and its arguments, refused when there's no step
@@ -404,4 +545,33 @@ impl<S: 'static> SharedSteps<S> {
             )
         })
     }
+}
+
+/// How `body` went, taken on `state` if `when` allows it, its panics caught and what it records
+/// heard, each for each poll of it and no longer.
+async fn took<S>(when: Option<When<S>>, body: Body<S>, state: &S) -> Took {
+    let mut slot = Recording::open();
+    let taken = within(&mut slot, caught_polls(allowed(when, body, state))).await;
+    match taken {
+        Ok(Some(Some(error))) => Took::Threw(error),
+        Ok(Some(None)) => slot.answer().map_or(Took::Done, Took::Answer),
+        Err(Outcome::Failed(failure)) => Took::Failed(failure),
+        Ok(None) | Err(_) => Took::Skipped,
+    }
+}
+
+/// `body` taken on `state`, if `when` allows it: what its `Err` said, if it returned one; none
+/// when it isn't taken.
+async fn allowed<S>(when: Option<When<S>>, body: Body<S>, state: &S) -> Option<Option<String>> {
+    if when.as_ref().is_none_or(|when| when(state)) {
+        Some(body.taken(state).await)
+    } else {
+        None
+    }
+}
+
+/// A step ready to take that went as `took` before it was taken: its handle wasn't live, its
+/// arguments assumed it away, or making it failed.
+fn went<S>(took: Took) -> Waiting<S> {
+    Box::new(move |_| Box::pin(ready(took)))
 }

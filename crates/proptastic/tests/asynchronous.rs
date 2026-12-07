@@ -1,8 +1,8 @@
 //! `.check_async(async |x| …).await` inside the test attributes of tokio, which depend on no
 //! runtime of proptastic's (R36, decision 137): each awaits the property's future on libtest's own
 //! thread, so the check's timers, tasks and paused clock are the runtime's; and async steps, each
-//! awaited before the next (R37). What a failure says is held in `report.rs`, `asynchronous`'s
-//! cases.
+//! awaited before the next (R37); and steps on tasks, played by proptastic's own executor alone or
+//! within the runtime (R38). What a failure says is held in `report.rs`, `asynchronous`'s cases.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -11,7 +11,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use proptastic::{
-    Domain, classify, for_all, from_state, handles, integers, lists, step_builder, steps,
+    Domain, SharedSteps, classify, for_all, from_state, handles, integers, lists, shared_steps,
+    step, step_builder, steps, task,
 };
 
 /// A total kept by a service the check reaches only by awaiting it.
@@ -359,4 +360,84 @@ fn an_async_step_drawn_as_the_run_goes_draws_what_the_steps_before_it_kept() {
         ),
         "{said}"
     );
+}
+
+/// A count behind tokio's lock, compared by its value.
+#[derive(Default)]
+struct Count(tokio::sync::Mutex<u32>);
+
+impl PartialEq for Count {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.try_lock().map(|count| *count).ok() == other.0.try_lock().map(|count| *count).ok()
+    }
+}
+
+impl std::fmt::Debug for Count {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "count {:?}", self.0.try_lock().map(|count| *count).ok())
+    }
+}
+
+/// Steps on tasks over a count (R38): `add` holds the lock from the read to the write; with
+/// `racy`, `read_then_write` lets it go and awaits between, losing an update.
+fn counted(racy: bool) -> SharedSteps<Count> {
+    let steps = shared_steps(Count::default).step_async("add", (), async |count: &Count, ()| {
+        *count.0.lock().await += 1;
+    });
+    if !racy {
+        return steps.compared();
+    }
+    steps
+        .step_async("read_then_write", (), async |count: &Count, ()| {
+            let seen = *count.0.lock().await;
+            tokio::task::yield_now().await;
+            *count.0.lock().await = seen + 1;
+        })
+        .compared()
+}
+
+#[tokio::test]
+#[should_panic(expected = "proptastic::task([proptastic::step(\"read_then_write\", ())]),")]
+async fn tasks_on_a_current_thread_runtime_lose_an_update_and_pin_it() {
+    for_all(counted(true)).tasks(2).seed(1).check_async().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[should_panic(expected = "no order of the tasks' steps, one at a time, gives what they saw")]
+async fn tasks_on_a_multi_thread_runtime_lose_an_update() {
+    for_all(counted(true)).tasks(2).seed(1).check_async().await;
+}
+
+#[tokio::test]
+async fn tasks_that_hold_their_lock_pass_on_a_runtime() {
+    for_all(counted(false))
+        .tasks(3)
+        .tries(10)
+        .example([task([step("add", ())]), task([]), task([step("add", ())])])
+        .check_async()
+        .await;
+}
+
+#[test]
+#[should_panic(expected = "every task left waits for a wake no task will give: task 1, task 2")]
+fn tasks_played_alone_find_two_locks_taken_in_opposite_orders() {
+    #[derive(Default)]
+    struct Two(tokio::sync::Mutex<()>, tokio::sync::Mutex<()>);
+    let two = shared_steps(Two::default)
+        .step_async("first_then_second", (), async |two: &Two, ()| {
+            let _first = two.0.lock().await;
+            tokio::task::yield_now().await;
+            let _second = two.1.lock().await;
+        })
+        .step_async("second_then_first", (), async |two: &Two, ()| {
+            let _second = two.1.lock().await;
+            tokio::task::yield_now().await;
+            let _first = two.0.lock().await;
+        });
+    for_all(two).tasks(2).seed(1).check();
+}
+
+#[test]
+fn tasks_that_hold_their_lock_pass_played_alone() {
+    for_all(counted(false)).tasks(2).tries(10).check();
 }

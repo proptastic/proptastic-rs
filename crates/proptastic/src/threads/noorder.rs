@@ -26,16 +26,15 @@ const SHOWN: usize = 4;
 
 const THEY_SAW: &str = "they saw:";
 const ONE_AT_A_TIME: &str = "one at a time:";
-const THREADS_LEFT: &str = "the threads left:";
 
 /// The reason, its lines no wider than `width` where they can break: every order the search tried,
 /// and an overlap of `focus`, the step that stopped fitting first, when there's one.
-pub(crate) fn said<S: 'static>(
+pub(crate) async fn said<S: 'static>(
     linearizer: &mut Linearizer<'_, S>,
     focus: Option<usize>,
     width: usize,
 ) -> Result<String, String> {
-    let orders = linearizer.tried()?;
+    let orders = linearizer.tried().await?;
     Ok(lines(linearizer, &orders, focus, width))
 }
 
@@ -47,9 +46,12 @@ fn lines<S: 'static>(
 ) -> String {
     let shown = furthest(orders);
     let ended = shown.iter().any(|order| order.ended);
-    let key = key(ended);
-    let mut lines =
-        vec!["no order of the threads' steps, one at a time, gives what they saw".to_string()];
+    let many = linearizer.on.many();
+    let left = format!("the {many} left:");
+    let key = key(ended.then_some(left.as_str()));
+    let mut lines = vec![format!(
+        "no order of the {many}' steps, one at a time, gives what they saw"
+    )];
     lines.extend(keyed(THEY_SAW, &saw_by_thread(linearizer), key));
     let room = width.saturating_sub(2 + key);
     lines.extend(keyed(
@@ -58,16 +60,16 @@ fn lines<S: 'static>(
         key,
     ));
     if ended {
-        lines.extend(keyed(THREADS_LEFT, &[linearizer.shared()], key));
+        lines.extend(keyed(&left, &[linearizer.shared()], key));
     }
     lines.extend(wrapped(&overlap(linearizer, focus), width));
     lines.join("\n")
 }
 
 /// Where the values start after the labels: past the longest label, and two spaces; `the threads
-/// left:` is one only when an order `ended` with every step fitted.
-fn key(ended: bool) -> usize {
-    let longest = if ended { THREADS_LEFT } else { ONE_AT_A_TIME };
+/// left:` is one only when an order ended with every step fitted, so is `left`.
+fn key(left: Option<&str>) -> usize {
+    let longest = left.unwrap_or(ONE_AT_A_TIME);
     longest.chars().count() + 2
 }
 
@@ -94,7 +96,10 @@ fn saw_by_thread<S: 'static>(linearizer: &Linearizer<'_, S>) -> Vec<String> {
     }
     by_thread
         .into_iter()
-        .map(|(thread, steps)| format!("thread {}: {}", thread + 1, steps.join(", ")))
+        .map(|(thread, steps)| {
+            let one = linearizer.on.one();
+            format!("{one} {}: {}", thread + 1, steps.join(", "))
+        })
         .collect()
 }
 
@@ -241,7 +246,7 @@ fn overlap<S: 'static>(linearizer: &Linearizer<'_, S>, focus: Option<usize>) -> 
     if let Some(pair) = pairs.iter().find_map(|&pair| either(pair, &across)) {
         return sentence(linearizer, pair, "ended while it ran");
     }
-    "no two of the threads' steps overlapped".to_string()
+    format!("no two of the {}' steps overlapped", linearizer.on.many())
 }
 
 /// `thread 1's withdraw(1) → true began before thread 2's withdraw(100) and …`.
@@ -251,8 +256,9 @@ fn sentence<S: 'static>(
     how: &str,
 ) -> String {
     let calls = linearizer.calls;
+    let one = linearizer.on.one();
     format!(
-        "thread {}'s {} began before thread {}'s {} and {how}",
+        "{one} {}'s {} began before {one} {}'s {} and {how}",
         calls[first].thread + 1,
         numbered(linearizer, first, linearizer.said(first)),
         calls[second].thread + 1,
@@ -291,6 +297,7 @@ fn wrapped(sentence: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checker::now;
 
     fn tried(fitted: &[&str], stopped: &str, ended: bool) -> Tried {
         Tried {
@@ -376,15 +383,15 @@ mod tests {
 
     #[test]
     fn the_threads_left_widens_the_labels_only_when_an_order_ended() {
-        assert_eq!(key(false), 16);
-        assert_eq!(key(true), 19);
+        assert_eq!(key(None), 16);
+        assert_eq!(key(Some("the threads left:")), 19);
         let steps = adds().compared();
         let run = run(&steps, 1);
         let calls = [call(0, (0, 1), 1)];
         let state = left(0);
         let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
         assert_eq!(
-            said(&mut linearizer, None, 100).unwrap(),
+            now(said(&mut linearizer, None, 100)).unwrap(),
             "no order of the threads' steps, one at a time, gives what they saw\n  \
              they saw:          thread 1: add() → 1\n  \
              one at a time:     add() → 1, and the state ends as count 1\n  \
@@ -408,7 +415,7 @@ mod tests {
         let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
         linearizer.budget = 0;
         assert_eq!(
-            said(&mut linearizer, None, 100),
+            now(said(&mut linearizer, None, 100)),
             Err(super::super::linearizer::TOO_MANY.to_string())
         );
     }

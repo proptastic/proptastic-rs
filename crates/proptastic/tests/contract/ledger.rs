@@ -193,6 +193,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "the steps `.threads(n)` runs, as its check takes them",
     ),
     (
+        "Tasks",
+        Some("R38"),
+        "the domain `.tasks(n)` draws tasks of steps from",
+    ),
+    (
         "Threads",
         Some("E13"),
         "the domain `.threads(n)` draws threads of steps from",
@@ -444,9 +449,26 @@ pub const HELD: &[(&str, &str)] = &[
         "R37",
         "tests/report.rs#async_steps_shrink_and_pin_as_steps_that_return_do",
     ),
-    // The try's half: a play of tasks still waiting is AS3's.
+    (
+        "R38",
+        "src/threads/tasks/tests.rs#the_lost_update_on_a_tokio_mutex_across_an_await_is_found_shrunk_and_pinned",
+    ),
+    // Each half: a try still waiting, and a play of tasks.
     (
         "R39",
         "src/property/tests/asynchronous.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
+    ),
+    (
+        "R39",
+        "src/threads/tasks/tests.rs#within_a_runtime_a_play_still_waiting_after_its_wait_fails_as_stuck",
+    ),
+    // Each half: a deadlock among tasks, and a schedule that can't be replayed.
+    (
+        "R40",
+        "src/threads/tasks/tests.rs#two_locks_taken_in_opposite_orders_deadlock_naming_both_tasks",
+    ),
+    (
+        "R40",
+        "src/threads/tasks/tests.rs#a_schedule_that_can_t_be_replayed_says_so_and_why",
     ),
 ];

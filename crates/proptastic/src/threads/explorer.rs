@@ -57,6 +57,12 @@ impl Explorer {
         Ok(0)
     }
 
+    /// How many points the schedule now begun replays the picks of: up to the one whose pick it
+    /// changed, met with the same options as before.
+    pub(crate) fn depth(&self) -> usize {
+        self.path.len()
+    }
+
     /// Moves to the next schedule, if there's one within the bound.
     pub(crate) fn next(&mut self) -> bool {
         self.at = 0;
@@ -126,6 +132,20 @@ mod tests {
             }
         }
         assert_eq!(schedules, [0, 1]);
+    }
+
+    #[test]
+    fn the_next_schedule_replays_the_points_up_to_the_pick_it_changed() {
+        let mut explorer = Explorer::new(1);
+        assert_eq!(explorer.depth(), 0);
+        for _ in 0..3 {
+            explorer.pick(2, true).unwrap();
+        }
+        assert_eq!(explorer.depth(), 3);
+        assert!(explorer.next());
+        assert_eq!(explorer.depth(), 3);
+        assert!(explorer.next());
+        assert_eq!(explorer.depth(), 2);
     }
 
     #[test]
