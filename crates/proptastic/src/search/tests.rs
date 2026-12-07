@@ -164,13 +164,14 @@ fn the_search_keeps_the_comparisons_a_check_makes_whether_it_returns_or_is_disca
 }
 
 #[test]
-fn proptastics_own_edges_guide_the_search_but_are_never_counted() {
+fn proptastics_own_edges_never_guide_the_search_nor_are_counted() {
     let dir = scratch();
     let armed = armed(&dir, 3, 200, fake::COUNTERS);
     let theirs = fake::COUNTERS - fake::OWN;
     let ended = searched(&armed, &["0/1"], |bytes| {
         fake::hit(0);
-        // proptastic's own code, compiled into the crate, takes another way for a longer input.
+        // proptastic's own code, compiled into the crate, takes another way for a longer input,
+        // as it may for where its memory falls.
         if bytes.len() == 2 {
             fake::hit(theirs);
         }
@@ -178,7 +179,22 @@ fn proptastics_own_edges_guide_the_search_but_are_never_counted() {
     let progress = ended.progress;
     assert_eq!(progress.edges, 1);
     assert_eq!(progress.loaded, theirs as u64);
-    assert!(progress.features >= 2, "{progress:?}");
+    assert_eq!((progress.features, progress.kept), (1, 1), "{progress:?}");
+}
+
+#[test]
+fn a_check_of_an_address_is_counted_but_never_guides_the_search() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 200, fake::COUNTERS);
+    let check = fake::COUNTERS - fake::OWN - fake::ADDRESS_CHECKS;
+    let ended = searched(&armed, &["0/1"], |bytes| {
+        fake::hit(0);
+        // core's check of whether two ranges overlap goes one way or the other as memory falls.
+        fake::hit(check + bytes.len() % 2);
+    });
+    let progress = ended.progress;
+    assert_eq!(progress.edges, 3, "{progress:?}");
+    assert_eq!((progress.features, progress.kept), (1, 1), "{progress:?}");
 }
 
 #[test]

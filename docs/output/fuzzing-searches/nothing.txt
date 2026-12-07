@@ -1,3 +1,3 @@
  Reports  target/proptastic/report/report.json · target/proptastic/report/index.html
 
-searched 4.2s · 18,409 tries · 82 of 695 branches in codec · nothing found
+searched 4.2s · 7,010 tries · 47 of 671 branches in codec · nothing found

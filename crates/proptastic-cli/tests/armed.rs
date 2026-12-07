@@ -306,6 +306,24 @@ fn searched(project: &Path, binary: &Path, property: &str, seed: u64, most: u64)
     let dir = target().join(format!("searches/{property}-{seed:x}"));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
+    searched_in(
+        project,
+        binary,
+        (property, seed, most),
+        &dir,
+        &dir.join("files"),
+    )
+}
+
+/// The search of `property` in `binary` from `seed`, at most `most` tries, run in `dir`, with
+/// `files` as proptastic's directory, however it's spelled.
+fn searched_in(
+    project: &Path,
+    binary: &Path,
+    (property, seed, most): (&str, u64, u64),
+    dir: &Path,
+    files: &Path,
+) -> Search {
     let mut command = Command::new(binary);
     command.args([property, "--exact", "--nocapture"]);
     for (name, _) in std::env::vars() {
@@ -314,12 +332,12 @@ fn searched(project: &Path, binary: &Path, property: &str, seed: u64, most: u64)
         }
     }
     let output = command
-        .current_dir(&dir)
+        .current_dir(dir)
         .env("PROPTASTIC_FUZZ", format!("reader::header {property}"))
         .env("PROPTASTIC_FUZZ_SEED", format!("{seed:#x}"))
         .env("PROPTASTIC_TRIES", most.to_string())
         .env("PROPTASTIC_BUDGET", "5m")
-        .env("PROPTASTIC_DIR", dir.join("files"))
+        .env("PROPTASTIC_DIR", files)
         .env("PROPTASTIC_CORPUS", "off")
         .env("CARGO_MANIFEST_DIR", project)
         .env("CARGO_PKG_NAME", "reader")
@@ -394,4 +412,65 @@ fn a_search_climbs_the_readers_magic_bytes_in_as_few_tries_as_the_java_editions(
     // Java's five searches of 50,000 tries found it in none, and the page says so.
     let whole = searches(&project, &binary, "whole", 3, 50_000);
     assert!(whole.iter().all(|search| !search.found), "{whole:?}");
+    the_same_wherever_its_memory_falls(&project, &binary);
+}
+
+/// A seeded search of the reader from its seed alone, in a directory of its own, proptastic's
+/// directory spelled `files` with `dots` more `/.` after it, and its manifest `manifest`, if any.
+fn searched_where(binary: &Path, project: &Path, dots: usize, manifest: Option<&str>) -> Search {
+    let dir = target().join(format!("where/{dots}-{}", manifest.map_or(0, str::len)));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(dir.join("files")).unwrap();
+    if let Some(manifest) = manifest {
+        std::fs::write(dir.join("files/properties.json"), manifest).unwrap();
+    }
+    let files = format!("{}{}", dir.join("files").display(), "/.".repeat(dots));
+    // From 0x5, which took 7,312 tries, 7,328 or 7,053 as memory fell, while every branch guided it.
+    searched_in(
+        project,
+        binary,
+        ("a_loop", 0x5, 1_000_000),
+        &dir,
+        Path::new(&files),
+    )
+}
+
+/// Where the search's memory falls moves with the length of a path it was given, and with what
+/// the library parses before the search: only the person's code guides it, so none of that moves
+/// a search from a seed.
+fn the_same_wherever_its_memory_falls(project: &Path, binary: &Path) {
+    let first = searched_where(binary, project, 0, None);
+    assert!(first.found, "{first:?}");
+    for dots in 1..=15 {
+        assert_eq!(searched_where(binary, project, dots, None), first, "{dots}");
+    }
+    let written = target().join("where/15-0/files/properties.json");
+    let manifest = std::fs::read_to_string(written).unwrap();
+    let budget = regex::Regex::new(r#""budget":(null|"[^"]*")"#).unwrap();
+    assert!(budget.is_match(&manifest), "{manifest}");
+    for said in ["null", r#""10s""#, r#""20s""#] {
+        let edited = budget.replace_all(&manifest, format!(r#""budget":{said}"#));
+        let again = searched_where(binary, project, 0, Some(&edited));
+        assert_eq!(again, first, "{said}");
+    }
+    // A manifest of more properties, which moved this search when every branch guided it.
+    for more in (2..24).step_by(2) {
+        let again = searched_where(binary, project, 0, Some(&manifest_of(more)));
+        assert_eq!(again, first, "{more} more properties");
+    }
+}
+
+/// A manifest of `count` properties the reader doesn't have.
+fn manifest_of(count: usize) -> String {
+    let each: Vec<String> = (0..count)
+        .map(|at| {
+            format!(
+                r#"{{"id":"reader::header p{at}","class":"reader::header","method":"p{at}","signature":"p{at}","key":"reader::header p{at}","domains":"x","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null}}"#
+            )
+        })
+        .collect();
+    format!(
+        "{{\"schema\":\"proptastic.manifest/v1\",\"edition\":\"rust\",\"properties\":[\n{}\n]}}\n",
+        each.join(",\n")
+    )
 }

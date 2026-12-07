@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use super::{WORD, edges_of, loaded_of, split};
+use super::{WORD, edges_of, leave_out, loaded_of, split};
 use crate::callbacks::{__sanitizer_cov_8bit_counters_init, __sanitizer_cov_pcs_init};
 use crate::{Features, Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
 use crate::{snapshot, snapshot_into};
@@ -217,4 +217,14 @@ fn a_region_splits_where_words_can_be_read() {
     assert_eq!(split(WORD, WORD), (0, 1, 0));
     assert_eq!(split(1, 3), (3, 0, 0));
     assert_eq!(split(2, 0), (0, 0, 0));
+}
+
+#[test]
+fn the_counts_that_dont_guide_are_left_out_where_the_symbols_say_which_they_are() {
+    let mut counts = vec![3, 1, 7, 2];
+    leave_out(Some(&[true, false, true, false]), &mut counts);
+    assert_eq!(counts, [3, 0, 7, 0]);
+    let mut unread = vec![3, 1];
+    leave_out(None, &mut unread);
+    assert_eq!(unread, [3, 1]);
 }
