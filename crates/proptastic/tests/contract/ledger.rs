@@ -123,11 +123,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     // Types beside the domains'.
     (
-        "Awaits",
-        Some("R37"),
-        "steps one of which is async, `Steps<S, Awaits>`, which `.check_async().await` runs",
-    ),
-    (
         "ByType",
         Some("E25"),
         "what `Arbitrary::arbitrary` draws a type's fields through",
@@ -184,11 +179,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Paths",
         Some("R8"),
         "what `paths()` and `paths_under(…)` return, in `proptastic::paths`",
-    ),
-    (
-        "Returns",
-        Some("R37"),
-        "steps every one of which returns, `Steps<S>`, which `.check()` runs",
     ),
     (
         "Score",
@@ -393,6 +383,31 @@ pub const HELD: &[(&str, &str)] = &[
         "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
+    (
+        "E24",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    // R45 and R48: the goldens print Java's offset seconds and its `[Z]` beside jiff's text.
+    (
+        "R45",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    (
+        "R46",
+        "src/zones/tests.rs#the_same_instant_in_two_zones_is_equal_by_jiff_s_eq",
+    ),
+    (
+        "R47",
+        "src/domains/zoned/tests.rs#days_a_zoned_date_time_cant_hold_are_refused",
+    ),
+    (
+        "R48",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    (
+        "R49",
+        "src/zones/tests.rs#a_zone_says_its_place_in_the_list_and_by_type_is_drawn_as_zones_draws_it",
+    ),
     (
         "R42",
         "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
