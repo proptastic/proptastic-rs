@@ -29,7 +29,7 @@ mod labelled;
 mod offsets;
 mod picks;
 mod sizes;
-mod stamps;
+pub(crate) mod stamps;
 mod strings;
 #[cfg(feature = "jiff")]
 mod times;
