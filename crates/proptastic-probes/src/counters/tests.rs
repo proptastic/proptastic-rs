@@ -6,7 +6,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use super::{WORD, edges_of, leave_out, loaded_of, split};
 use crate::callbacks::{__sanitizer_cov_8bit_counters_init, __sanitizer_cov_pcs_init};
-use crate::{Features, Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
+use crate::{
+    Features, Pc, counters, edges, init_calls, leave_out_unguiding, loaded, pc_table, reached,
+    reset,
+};
 use crate::{snapshot, snapshot_into};
 
 /// Where the counters handed over start in [`COUNTS`], past a word's bound.
@@ -174,6 +177,23 @@ fn the_edges_reached_leave_out_proptastics_own() {
 
     let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
     assert_eq!(edges(&features), 2 - usize::from(attributable));
+}
+
+#[test]
+fn proptastics_own_counts_never_guide_a_search() {
+    let _turn = installed();
+    let mut counts = vec![1; LEN];
+    leave_out_unguiding(&mut counts);
+
+    // Where the binary's symbols can be read, the entry in proptastic's function guides nothing,
+    // nor do the two the linker dropped.
+    let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
+    assert_eq!(counts[0], 1);
+    assert_eq!(counts[PROPTASTICS], u8::from(!attributable));
+    assert_eq!(
+        counts.iter().filter(|count| **count == 1).count(),
+        LEN - 2 - usize::from(attributable)
+    );
 }
 
 #[test]
