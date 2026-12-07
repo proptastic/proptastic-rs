@@ -161,6 +161,22 @@ impl<T: Date> Dates<T> {
         Self::between(said, (self.low, self.high), self.leaving)
     }
 
+    /// These dates as serial numbers in `system`, the spreadsheet's `f64`s:
+    /// `dates::<Date>().in_serials(Serial::Excel1900)`. Each is a date's serial, but also, about
+    /// as often as one calendar edge, a serial no real date gives, such as Excel 1900's 0 and
+    /// fictitious 60, where the range reaches them (decision 85). An unsaid lower end starts at
+    /// the system's first day.
+    #[cfg(feature = "serials")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
+    #[track_caller]
+    pub fn in_serials(self, system: crate::serials::Serial) -> crate::serials::InSerials {
+        let bounds = self.days.bounds();
+        let range = crate::serials::range(&self.said, bounds, self.low.is_some(), system);
+        let dates = Self::between(self.said, (Some(range.0), self.high), self.leaving);
+        let values = crate::serials::Values::Dates(dates.days);
+        crate::serials::InSerials::new(values, system, range, false)
+    }
+
     /// How this domain is written with `word(date)` after it.
     fn word(&self, word: &str, date: T) -> String {
         format!("{}.{word}({date:?})", self.said)

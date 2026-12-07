@@ -16,6 +16,9 @@
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::process::Command;
 
+#[path = "report/asynchronous.rs"]
+mod asynchronous;
+
 #[path = "report/cases.rs"]
 mod cases;
 
@@ -109,6 +112,7 @@ fn message_of(printed: &str, dir: &Path) -> String {
     let events = format!("{}{MAIN_SEPARATOR}", dir.join("events").display());
     message
         .replace(&events, "$DIR/events/")
+        .replace(asynchronous::FILE, &asynchronous::FILE.replace('\\', "/"))
         .replace(cases::FILE, &cases::FILE.replace('\\', "/"))
         .replace(counted::FILE, &counted::FILE.replace('\\', "/"))
         .replace(explored::FILE, &explored::FILE.replace('\\', "/"))
@@ -731,6 +735,37 @@ fn an_outcome_that_never_came_up_ends_with_its_rerun_line() {
     );
 }
 
+/// What the property in `module` says from seed 0x5eed, the module's name as `returning`, and
+/// without the line naming the file its event is saved in, whose name is keyed on the test's path.
+#[cfg(test)]
+fn as_returning(module: &str) -> String {
+    let dir = scratch(module);
+    let case = format!("asynchronous::{module}::totals");
+    let message = failed(&case, &dir, &[("PROPTASTIC_SEED", "0x5eed")]);
+    let _ = std::fs::remove_dir_all(&dir);
+    let lines = message.lines().filter(|line| !line.contains("saved:"));
+    lines
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(&case, "asynchronous::returning::totals")
+}
+
+#[test]
+fn an_async_check_fails_as_a_sync_one_does_from_the_same_seed() {
+    let returning = as_returning("returning");
+    held("async_returning", &returning);
+    assert_eq!(as_returning("one_thread"), returning);
+    assert_eq!(as_returning("workers"), returning);
+}
+
+#[test]
+fn a_property_in_a_task_on_a_worker_is_known_by_its_id() {
+    golden(
+        "asynchronous::a_task_on_a_worker",
+        &[("PROPTASTIC_SEED", "0x5eed")],
+    );
+}
+
 /// The events' files a run in `dir` wrote, as JSON.
 #[cfg(test)]
 fn events(dir: &Path) -> Vec<serde_json::Value> {
@@ -830,4 +865,18 @@ fn a_part_of_the_pattern_that_isn_t_a_name_names_nothing() {
 fn the_sizes_table_names_a_named_draw() {
     let on = [("PROPTASTIC_STATISTICS", "on")];
     printed_golden("named::sizes_named", "sizes_named", &on);
+}
+
+#[test]
+fn an_async_check_s_draws_are_named_by_the_attribute_as_a_sync_one_s() {
+    let unsaved = |case: &str| {
+        let dir = scratch(case.rsplit("::").nth(1).unwrap());
+        let message = failed(case, &dir, &[]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = message.lines().filter(|line| !line.contains("saved:"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let awaited = unsaved("asynchronous::named::named_by_the_attribute");
+    assert!(awaited.contains("cents = 100, flags = []"), "{awaited}");
+    assert_eq!(awaited, unsaved("named::named_by_the_attribute"));
 }

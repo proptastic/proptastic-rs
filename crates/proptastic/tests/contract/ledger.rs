@@ -5,9 +5,7 @@
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
-    ("instants", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
@@ -23,7 +21,6 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "R13: `proptastic::sync`'s types call the crate's own points, as no rewriter outside it does",
     ),
     ("Probes", "coverage probes, RL19 (R14)"),
-    ("Serial", "the `serials` feature, PD7 (E24)"),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
@@ -130,6 +127,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "what `domains()` and `domains_under(…)` return, in `proptastic::internet`",
     ),
     (
+        "InSerials",
+        Some("R8"),
+        "what `.in_serials(…)` returns, in `proptastic::serials`",
+    ),
+    (
         "IpAddresses",
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
@@ -210,6 +212,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "internet",
         Some("E24"),
         "`proptastic::internet`, the `internet` module (decision 94)",
+    ),
+    (
+        "serials",
+        Some("E24"),
+        "`proptastic::serials`, the `serials` module, behind the feature of that name (decision 85)",
     ),
 ];
 
@@ -418,5 +425,14 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R35",
         "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
+    ),
+    (
+        "R36",
+        "tests/report.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
+    ),
+    // The try's half: a play of tasks still waiting is AS3's.
+    (
+        "R39",
+        "src/property/tests/asynchronous.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
     ),
 ];

@@ -29,6 +29,24 @@ fn sorting_keeps_every_element() {
 When it fails, you get the check's own message, the smallest input that fails, the `.example(…)`
 that pins it, and the command that runs the test again from its seed.
 
+A check that awaits is an async closure, given to `.check_async(…)` and awaited in the test's own
+runtime. proptastic depends on none, so Tokio's timers, tasks and paused clock work in the check as
+they do in the test:
+
+```rust
+use proptastic::{for_all, integers, lists};
+
+#[tokio::test]
+async fn totals_add_up() {
+    let app = start().await;
+    for_all(lists(integers::<u32>().at_most(99)))
+        .check_async(async |prices| {
+            assert_eq!(app.total(&prices).await, prices.iter().sum());
+        })
+        .await;
+}
+```
+
 This is the Rust edition of proptastic, held to the same contract as the
 [Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
 same `proptastic` command to run, search and explain your properties.

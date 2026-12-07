@@ -62,6 +62,8 @@ jiff = { version = "1.1", optional = true, default-features = false }
 # Each feature is named after the crate whose types it draws (E24), and adds nothing else.
 [features]
 jiff = ["dep:jiff"]
+# Spreadsheet serial dates (decision 85): a module with no dependency, drawing on the dates.
+serials = []
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
 num-bigint = ["dep:num-bigint"]
@@ -84,6 +86,11 @@ jsonschema = { version = "0.30", default-features = false }
 regex = "1"
 serde_json = "1"
 sha2 = "0.10"
+# `.check_async` is awaited by the test's runtime, never one of proptastic's (decision 137): its
+# tests run it inside `#[tokio::test]`, on both flavours, and with its clock paused (`test-util`). Only here: the library depends on no
+# runtime. actix-web's fixed releases need Rust 1.89, past this crate's 1.85, so its tests are the
+# examples workspace's (AS4).
+tokio = { version = "1.54", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 # docs.rs builds with `--cfg docsrs`, which turns on `doc_cfg` in lib.rs, so an item only some
 # systems or features have says which; with every feature, so each feature's items are there.

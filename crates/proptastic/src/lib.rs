@@ -24,6 +24,10 @@
 //!     });
 //! ```
 //!
+//! A check that awaits is an async closure, given to `.check_async(async |x| …)` and awaited in the
+//! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
+//! ([`Property::check_async`]).
+//!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
@@ -70,8 +74,10 @@
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
 //! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
-//! `dates::<Date>()` and `any::<Date>()`, `rust_decimal` for `decimals()` and `any::<Decimal>()`,
-//! and `uuid` for `uuids()` and `any::<Uuid>()`. None is on by default.
+//! `dates::<Date>()`, `times`, `date_times`, `offsets`, `instants::<Timestamp>()` and
+//! `durations::<SignedDuration>()`, and each by type, `any::<Date>()`; `rust_decimal` for
+//! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
+//! by default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
 //!
 //! The `paths` feature adds the `paths` module, path text with the names that broke real tools,
 //! `..`, `.Git`, `git~1`, `CON.txt`, trailing dots and NFD among them, under a named profile:
@@ -129,6 +135,9 @@ mod report;
 mod rerun;
 mod run;
 mod search;
+#[cfg(feature = "serials")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
+pub mod serials;
 mod settings;
 mod shares;
 mod shrink;
@@ -139,6 +148,7 @@ mod spans;
 mod splittable;
 mod statistics;
 mod steps;
+mod stuck;
 pub mod sync;
 mod targeting;
 mod threads;
@@ -162,8 +172,8 @@ pub use domains::decimals;
 pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
-    floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
-    one_of, optionals, sets, strings, weighted,
+    floats, greater_than, ibans, instants, integers, isbns, isins, less_than, lists, luhn_numbers,
+    maps, one_of, optionals, sets, strings, weighted,
 };
 #[cfg(feature = "jiff")]
 pub use domains::{date_times, dates, offsets, times};

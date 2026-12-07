@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use super::schedule::stuck_after;
 use super::*;
 use crate::attempt::{Outcome, caught};
 use crate::how_sure::Pointed;
 use crate::settings::Settings;
+use crate::stuck::stuck_after;
 use crate::sync::{Mutex, lock, lock_of};
 use crate::{Property, assume, elements, for_all, integers, record, step};
 
