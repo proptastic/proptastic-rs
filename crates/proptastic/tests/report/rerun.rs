@@ -38,3 +38,10 @@ fn incomplete() {
         require(10, tries.get() % 11 == 0, "one in eleven");
     });
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn rare() {
+    // About one value in 10,000 fails, so a seed may find it thousands of tries in.
+    for_all(integers::<u64>()).check(|n| assert!(n % 10_007 != 1_234, "{n} is the rare one"));
+}
