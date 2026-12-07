@@ -259,6 +259,8 @@ fn pins(steps: &StepTrait) -> String {
     format!(
         "/// One step of [`{name}`], pinned, made by `#[step_builder]`: for `.example([…])`, \
          `{name}Step::{first}(…)`, as `{module}`'s functions pin it.\n\
+         #[allow(clippy::pedantic, clippy::nursery, clippy::restriction, reason = \"a namespace \
+         for the pins, never a value: a strict crate's lints would refuse an empty enum\")]\n\
          {visibility} enum {name}Step {{}}\n\
          #[allow(dead_code, reason = \"made for every trait, used as each test needs\")]\n\
          impl {name}Step {{\n\
