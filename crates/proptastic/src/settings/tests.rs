@@ -49,6 +49,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         log: None,
         mutant: None,
         corpus_matrix: None,
+        shaping: Shaping::default(),
         width: 100,
         fuzz: None,
     };
@@ -96,36 +97,47 @@ fn a_blank_setting_counts_as_not_set() {
     }
 }
 
+/// Every setting set, and the width.
+const EVERY: [(&str, &str); 26] = [
+    ("PROPTASTIC_SEED", "0x5eed"),
+    ("PROPTASTIC_TRIES", "7"),
+    ("PROPTASTIC_SHRINK", "false"),
+    ("PROPTASTIC_REDRAWS", "0"),
+    ("PROPTASTIC_PROFILE", "nightly"),
+    ("PROPTASTIC_BUDGET", "2s"),
+    ("PROPTASTIC_REPLAY", "false"),
+    ("PROPTASTIC_DIR", "out/proptastic"),
+    ("PROPTASTIC_CORPUS", "kept"),
+    ("PROPTASTIC_CORPUS_RECORD", "false"),
+    ("PROPTASTIC_CORPUS_REKEY", "true"),
+    ("PROPTASTIC_FUZZ_KEEP", "0"),
+    ("PROPTASTIC_MODELS", "specs"),
+    ("PROPTASTIC_TLC", "tla2tools.jar"),
+    ("PROPTASTIC_STATISTICS", "on"),
+    ("PROPTASTIC_CERTAINTY", "0.001"),
+    ("PROPTASTIC_INCOMPLETE", "fail"),
+    ("PROPTASTIC_COLOR", "never"),
+    ("PROPTASTIC_EXPLAIN", "true"),
+    ("PROPTASTIC_AGENT", "1"),
+    ("PROPTASTIC_COMMANDS", "proptastic"),
+    ("PROPTASTIC_EVENTS", "false"),
+    ("PROPTASTIC_LOG", "runs.tsv"),
+    ("PROPTASTIC_MUTANT", "m855c8e3c"),
+    ("PROPTASTIC_CORPUS_MATRIX", "matrix.tsv"),
+    ("COLUMNS", "120"),
+];
+
+/// The settings that shaped a run, which a rerun line keeps, as `variables` give them.
+fn kept(variables: &[(&str, &str)]) -> Shaping {
+    Shaping::read(&|name| {
+        let found = variables.iter().find(|(variable, _)| *variable == name);
+        found.map(|(_, value)| (*value).to_string())
+    })
+}
+
 #[test]
 fn every_setting_is_read_from_its_variable() {
-    let settings = set(&[
-        ("PROPTASTIC_SEED", "0x5eed"),
-        ("PROPTASTIC_TRIES", "7"),
-        ("PROPTASTIC_SHRINK", "false"),
-        ("PROPTASTIC_REDRAWS", "0"),
-        ("PROPTASTIC_PROFILE", "nightly"),
-        ("PROPTASTIC_BUDGET", "2s"),
-        ("PROPTASTIC_REPLAY", "false"),
-        ("PROPTASTIC_DIR", "out/proptastic"),
-        ("PROPTASTIC_CORPUS", "kept"),
-        ("PROPTASTIC_CORPUS_RECORD", "false"),
-        ("PROPTASTIC_CORPUS_REKEY", "true"),
-        ("PROPTASTIC_FUZZ_KEEP", "0"),
-        ("PROPTASTIC_MODELS", "specs"),
-        ("PROPTASTIC_TLC", "tla2tools.jar"),
-        ("PROPTASTIC_STATISTICS", "on"),
-        ("PROPTASTIC_CERTAINTY", "0.001"),
-        ("PROPTASTIC_INCOMPLETE", "fail"),
-        ("PROPTASTIC_COLOR", "never"),
-        ("PROPTASTIC_EXPLAIN", "true"),
-        ("PROPTASTIC_AGENT", "1"),
-        ("PROPTASTIC_COMMANDS", "proptastic"),
-        ("PROPTASTIC_EVENTS", "false"),
-        ("PROPTASTIC_LOG", "runs.tsv"),
-        ("PROPTASTIC_MUTANT", "m855c8e3c"),
-        ("PROPTASTIC_CORPUS_MATRIX", "matrix.tsv"),
-        ("COLUMNS", "120"),
-    ]);
+    let settings = set(&EVERY);
     let expected = Settings {
         seed: Some(0x5eed),
         tries: Some(7),
@@ -153,6 +165,7 @@ fn every_setting_is_read_from_its_variable() {
         log: Some("runs.tsv".into()),
         mutant: Some("m855c8e3c".into()),
         corpus_matrix: Some("matrix.tsv".into()),
+        shaping: kept(&EVERY),
         width: 120,
         fuzz: None,
     };
@@ -486,6 +499,14 @@ fn a_bad_seed_suggests_the_property_s_rerun_line() {
         "proptastic: PROPTASTIC_SEED is 12345, which isn't a seed. Seeds are 0x and hex digits, as \
          failures print them.\n  proptastic run --only='bank t' --seed=0x12345\n  (or 0x3039, if \
          12345 was decimal)"
+    );
+    // It keeps the settings that shaped the run (decision 142).
+    let shaped = [("PROPTASTIC_SEED", "5EED"), ("PROPTASTIC_TRIES", "20000")];
+    assert_eq!(
+        refused_with(&shaped, &cargo),
+        "proptastic: PROPTASTIC_SEED is 5EED, which isn't a seed. Seeds are 0x and hex digits, as \
+         failures print them.\n  PROPTASTIC_SEED=0x5eed PROPTASTIC_TRIES=20000 cargo test -p bank \
+         --lib -- --exact t"
     );
     // Any other setting's refusal says what it says.
     assert_eq!(

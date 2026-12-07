@@ -11,6 +11,7 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
+use crate::rerun::Shaping;
 use crate::search::armed::Arming;
 use std::time::Duration;
 
@@ -92,6 +93,8 @@ pub(crate) struct Settings {
     pub log: Option<PathBuf>,
     pub mutant: Option<String>,
     pub corpus_matrix: Option<PathBuf>,
+    /// The settings that shaped the run, which its rerun line keeps (decision 142).
+    pub shaping: Shaping,
     /// How wide a failure's lines may be before its facts stack: `COLUMNS`, else 100.
     pub width: usize,
     /// The search `fuzz` armed in this process, if it armed one (R15): not a setting, so read
@@ -173,6 +176,7 @@ impl Settings {
             log: said.path("PROPTASTIC_LOG"),
             mutant: said.text("PROPTASTIC_MUTANT"),
             corpus_matrix: said.path("PROPTASTIC_CORPUS_MATRIX"),
+            shaping: Shaping::read(lookup),
             width: crate::report::width(lookup("COLUMNS").as_deref()),
             fuzz: None,
         })
@@ -319,6 +323,7 @@ impl Said<'_> {
         let refused = |value: &str| Refused::Seed {
             said: value.to_string(),
             commands: self.text("PROPTASTIC_COMMANDS"),
+            shaping: Shaping::read(self.0),
         };
         self.text("PROPTASTIC_SEED")
             .map(|value| parse_seed(&value).ok_or_else(|| refused(&value)))
@@ -335,6 +340,7 @@ pub(crate) enum Refused {
     Seed {
         said: String,
         commands: Option<String>,
+        shaping: Shaping,
     },
 }
 
@@ -351,9 +357,11 @@ impl Refused {
     pub(crate) fn said(self, command: &dyn Fn(Option<&str>) -> Option<String>) -> String {
         match self {
             Self::Said(said) => said,
-            Self::Seed { said, commands } => {
-                bad_seed(&said, command(commands.as_deref()).as_deref())
-            }
+            Self::Seed {
+                said,
+                commands,
+                shaping,
+            } => bad_seed(&said, command(commands.as_deref()).as_deref(), &shaping),
         }
     }
 }
@@ -412,7 +420,7 @@ pub(crate) fn parse_seed(said: &str) -> Option<u64> {
 /// What a bad seed's error says: what was given, why it isn't a seed, and the line to use, the
 /// `command` that reruns the property with the seed when there is one; for a bare number, its hex
 /// form too, in case it was meant as decimal.
-fn bad_seed(said: &str, command: Option<&str>) -> String {
+fn bad_seed(said: &str, command: Option<&str>, shaping: &Shaping) -> String {
     let hex = (1..=16).contains(&said.len()) && said.bytes().all(|b| b.is_ascii_hexdigit());
     let fix = if hex {
         format!("0x{}", said.to_ascii_lowercase())
@@ -421,7 +429,7 @@ fn bad_seed(said: &str, command: Option<&str>) -> String {
     };
     let line = command.map_or_else(
         || format!("PROPTASTIC_SEED={fix}"),
-        |command| crate::rerun::line(command, &fix),
+        |command| crate::rerun::line(command, &fix, shaping),
     );
     let mut out = format!(
         "proptastic: PROPTASTIC_SEED is {said}, which isn't a seed. Seeds are 0x and hex digits, \

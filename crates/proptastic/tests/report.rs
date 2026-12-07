@@ -615,6 +615,48 @@ fn the_rerun_line_runs_that_one_test_again_from_its_seed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Decision 142: a rare failure, found 6,840 tries into `PROPTASTIC_TRIES=20000`, comes back from
+/// the printed line in a fresh proptastic directory, as the line keeps the tries; from the seed
+/// alone, a default run's 100 tries never reach it.
+#[test]
+fn a_rare_failure_comes_back_from_its_rerun_line_with_the_tries_it_was_found_in() {
+    let dir = scratch("rerun_rare");
+    let found = [("PROPTASTIC_SEED", "0x14"), ("PROPTASTIC_TRIES", "20000")];
+    let first = failed("rerun::rare", &dir, &found);
+    assert!(
+        first.contains("failed after 6,840 tries (seed 0x14)"),
+        "{first}"
+    );
+    let line = first
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("rerun: "))
+        .unwrap();
+    let (variables, harness) = line
+        .split_once(" cargo test -p proptastic --test report -- ")
+        .unwrap();
+    assert_eq!(variables, "PROPTASTIC_SEED=0x14 PROPTASTIC_TRIES=20000");
+    let variables: Vec<(&str, &str)> = variables
+        .split(' ')
+        .map(|variable| variable.split_once('=').unwrap())
+        .collect();
+    let fresh = scratch("rerun_rare_again");
+    let output = this_binary(&fresh, &variables)
+        .args(harness.split(' '))
+        .args(["--ignored", "--test-threads=1"])
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(message_of(&printed, &fresh), first);
+    let alone = scratch("rerun_rare_seed");
+    let seed_alone = case_alone("rerun::rare", &alone, &found[..1])
+        .output()
+        .unwrap();
+    assert!(seed_alone.status.success(), "{seed_alone:?}");
+    for dir in [dir, fresh, alone] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn under_the_cli_the_rerun_line_is_the_cli_s() {
     let dir = scratch("rerun_cli");
