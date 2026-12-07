@@ -144,6 +144,25 @@ fn collections_and_options_draw_as_their_words() {
     }
 }
 
+/// R35: `Arbitrary` for `Vec<T>` covers every `T`, so a `Vec<u8>` drawn by type is a list of
+/// `u8`s, in a list's span, never `bytes()`'s, and still written as a byte string.
+#[test]
+fn a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string() {
+    let choices = "1/1 7/255 1/1 9/255 0/1";
+    let (by_type, span) = spanned(any::<Vec<u8>>(), choices);
+    assert_eq!(
+        (by_type.clone(), span.clone()),
+        spanned(lists(integers::<u8>()), choices)
+    );
+    assert!(span.starts_with("list["), "{span}");
+    let (_, by_word) = spanned(crate::bytes(), "0/1 7/255 1/1 9/255 0/1");
+    assert!(by_word.starts_with("bytes["), "{by_word}");
+    assert_eq!(
+        by_type.source_form().unwrap().flat(),
+        r#"b"\x07\x09".to_vec()"#
+    );
+}
+
 #[test]
 fn a_collection_draws_in_its_span_each_element_in_its_own() {
     assert_eq!(
