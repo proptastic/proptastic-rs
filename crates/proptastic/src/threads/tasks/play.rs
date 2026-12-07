@@ -29,23 +29,27 @@ struct First {
     kept: Vec<Vec<Kept>>,
 }
 
+/// A schedule begun as `mode` says: within a runtime, once it has let the runtime run, so each
+/// schedule starts alike, as a runtime that counts what a task does between two of its polls, as
+/// tokio's budget does, would make a point of its own once the count runs out. Then a new state
+/// of `steps`, no handles kept, nothing logged, and no first step taken.
+async fn begun<S>(steps: &SharedSteps<S>, mode: Mode) -> (Arc<S>, Pool, RefCell<Log>, First) {
+    if let Mode::Within(_) = mode {
+        yielded().await;
+    }
+    let state = Arc::new((steps.start)());
+    (state, Pool::default(), RefCell::default(), First::default())
+}
+
 /// Plays `run` on the schedule `choosing` picks, as `mode` says: what it did, and the picks, for
-/// the next schedule. Within a runtime, it first lets the runtime run, so each schedule starts
-/// alike, as a runtime that counts what a task does between two of its polls, as tokio's budget
-/// does, would make a point of its own once the count runs out.
+/// the next schedule.
 pub(super) async fn played<S: 'static>(
     steps: &SharedSteps<S>,
     run: &Threaded<S>,
     mut choosing: Choosing,
     mode: Mode,
 ) -> (Scheduled<S>, Choosing) {
-    if let Mode::Within(_) = mode {
-        yielded().await;
-    }
-    let state = Arc::new((steps.start)());
-    let pool = Pool::default();
-    let log = RefCell::new(Log::default());
-    let mut first = First::default();
+    let (state, pool, log, mut first) = begun(steps, mode).await;
     let play = Play {
         steps,
         state: &state,
@@ -70,14 +74,8 @@ pub(super) async fn drawn_played<S: 'static>(
     mut choosing: Choosing,
     mode: Mode,
 ) -> (Threaded<S>, Scheduled<S>, Choosing) {
-    if let Mode::Within(_) = mode {
-        yielded().await;
-    }
     let steps = &tasks.steps;
-    let state = Arc::new((steps.start)());
-    let pool = Pool::default();
-    let log = RefCell::new(Log::default());
-    let mut first = First::default();
+    let (state, pool, log, mut first) = begun(steps, mode).await;
     let mut parts = Parts::new(tasks.count);
     let play = Play {
         steps,
