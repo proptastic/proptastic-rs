@@ -91,8 +91,8 @@ fn searched(armed: &Armed, seeds: &[&str], mut check: impl FnMut(Vec<u8>)) -> En
         .collect();
     let domain = lists(integers::<u8>());
     let mut check = Synchronous(&mut check);
-    let each = async |source: &mut Source, before: &dyn Fn()| {
-        checked(source, &domain, &mut check, before).await
+    let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
+        checked(source, &domain, &mut check, watch).await
     };
     now(Search::new(armed).run(&seeds, each))
 }
@@ -118,6 +118,49 @@ fn a_guided_search_finds_a_bug_behind_four_compared_bytes_that_random_tries_miss
     let settings = settings(&dir, &[("PROPTASTIC_EVENTS", "false")]);
     let ended = random.ran(Ok(settings), |bytes| read_header(&bytes));
     assert_eq!(ended, Ok(20_000));
+}
+
+/// A check that waits for two bytes, each compared with its constant in turn, and discards every
+/// input that doesn't start with both: one in 65,536 at random.
+fn two_bytes_or_discarded(bytes: &[u8]) {
+    fake::hit(0);
+    for (place, expected) in [0xC7, 0x3A].into_iter().enumerate() {
+        let byte = bytes.get(place).copied().unwrap_or_default();
+        fake::compared(u64::from(expected), u64::from(byte));
+        // A discard ends the check with a panic, its comparisons made and still armed.
+        crate::assume(byte == expected);
+        fake::hit(1 + place);
+    }
+    panic!("both bytes");
+}
+
+#[test]
+fn the_search_keeps_the_comparisons_a_check_makes_whether_it_returns_or_is_discarded() {
+    let dir = scratch();
+    let first = armed(&dir, 0x5eed, 2_000, fake::COUNTERS);
+    let ended = searched(&first, &[], |bytes| two_bytes_or_discarded(&bytes));
+    let (choices, failure) = ended.failed.unwrap();
+    assert_eq!(failure.message, "both bytes");
+    let drawn = Source::replay(&choices).draw(lists(integers::<u8>()));
+    assert_eq!(drawn[..2], [0xC7, 0x3A]);
+    // Comparisons made outside the check, as a try's own futures make them, aren't kept.
+    let dir = scratch();
+    let second = armed(&dir, 0x5eed, 2_000, fake::COUNTERS);
+    let mut check = Synchronous(|bytes: Vec<u8>| {
+        fake::hit(0);
+        assert!(!bytes.starts_with(&[0xC7, 0x3A]), "both bytes");
+    });
+    let domain = lists(integers::<u8>());
+    let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
+        let outside = |checking| {
+            watch(checking);
+            fake::compared(0xC7, 0);
+            fake::compared(0x3A, 0);
+        };
+        checked(source, &domain, &mut check, &outside).await
+    };
+    let ended = now(Search::new(&second).run(&[], each));
+    assert!(ended.failed.is_none(), "{:?}", ended.progress);
 }
 
 #[test]
@@ -154,9 +197,9 @@ fn an_input_a_filter_rejected_is_kept_for_what_it_reached_but_isnt_valid() {
     let dir = scratch();
     let armed = armed(&dir, 3, 50, fake::COUNTERS);
     let domain = integers::<u8>().filter(|byte| *byte > 200);
-    let each = async |source: &mut Source, before: &dyn Fn()| {
+    let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
         fake::hit(0);
-        checked(source, &domain, &mut Synchronous(|_| ()), before).await
+        checked(source, &domain, &mut Synchronous(|_| ()), watch).await
     };
     let ended = now(Search::new(&armed).run(&[], each));
     let progress = ended.progress;

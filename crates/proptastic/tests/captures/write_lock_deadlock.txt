@@ -12,6 +12,5 @@ write_lock_deadlock failed after 1 try (seed 0x1)
          waits for the write lock of RwLock made at books.rs:16
   pin it:
     .example([thread([step("move_one", false)]), thread([step("move_one", true)])])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_books__write_lock_deadlock-32e314aa.json
