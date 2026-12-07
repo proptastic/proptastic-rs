@@ -17,11 +17,14 @@ It never says a property passed: a search that finds nothing says what it search
 
 On a Cargo workspace there's no worker: the test binary searches. `fuzz` has cargo build the test
 targets that hold the properties with coverage counters, on stable, in a target directory of its
-own, `target/proptastic/fuzz`, with proptastic as the build's `RUSTC_WORKSPACE_WRAPPER` adding
-them to the workspace's own crates. It then runs each property in a process of its own, `--workers`
-at once, and counts the branches reached over those loaded in the workspace's crates. Where that
-build fails, a `RUSTC_WORKSPACE_WRAPPER` of your own is set, or a binary has no counters, it runs
-rounds of the plain test binaries instead, and its first line says why.
+own, `target/proptastic/fuzz`, with proptastic as the build's `RUSTC_WORKSPACE_WRAPPER` adding them
+to the workspace's own crates. It then runs each property in a process of its own, `--workers` at
+once, and counts the branches reached over those loaded in the workspace's crates, never
+proptastic's own: its engine, compiled into your test crate as it's generic, is told apart by the
+test binary's symbols, and where those can't be read, as on Windows, the count is said to be the
+test binary's, `branches in codec's test binary`. Where that build fails, a
+`RUSTC_WORKSPACE_WRAPPER` of your own is set, or a binary has no counters, it runs rounds of the
+plain test binaries instead, and its first line says why.
 
 Each output below was captured from a real search of a header reader (Gradle, JDK 25) that
 divides by a count of blocks only the magic bytes `CA FE BA BE` reach: proptastic's own

@@ -204,7 +204,7 @@ impl<'a> Search<'a> {
             valid: self.valid,
             kept: self.kept.len() as u64,
             features: self.features.count() as u64,
-            edges: self.features.edges() as u64,
+            edges: self.armed.probes.edges(&self.features) as u64,
             loaded: self.loaded,
         }
     }
