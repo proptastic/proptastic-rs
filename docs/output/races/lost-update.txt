@@ -16,7 +16,6 @@ a_lost_update_is_found failed after 2 tries (seed 0x1)
         proptastic::thread([proptastic::step("increment", ())]),
         proptastic::thread([proptastic::step("increment", ())]),
     ])
-    // typed pins come from #[step_builder]
   rerun:
     PROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_lost_update_is_found
   saved:

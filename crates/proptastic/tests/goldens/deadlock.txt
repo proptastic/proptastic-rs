@@ -15,6 +15,5 @@ deadlock failed after 3 tries (seed 0x2)
         proptastic::thread([proptastic::step("move", ("London".to_string(), "NewYork".to_string()))]),
         proptastic::thread([proptastic::step("move", ("NewYork".to_string(), "London".to_string()))]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__report_threads__deadlock-e5866652.json

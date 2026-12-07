@@ -16,6 +16,5 @@ lost_update failed after 2 tries (seed 0x1)
         proptastic::thread([proptastic::step("increment", ())]),
         proptastic::thread([proptastic::step("increment", ())]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_counter__lost_update-18e215f8.json

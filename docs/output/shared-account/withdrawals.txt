@@ -22,7 +22,6 @@
         [36mproptastic::thread([proptastic::step("withdraw", 26_i64)]),[0m
         [36mproptastic::thread([proptastic::step("withdraw", 75_i64)]),[0m
     [36m])[0m
-    [2m// typed pins come from #[step_builder][0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x90 cargo test -p docs --test shared_account -- --exact withdrawals_at_once_keep_the_books[0m
   [2msaved:[0m

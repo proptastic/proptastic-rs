@@ -21,6 +21,5 @@ check_then_put failed after 2 tries (seed 0x1)
         proptastic::thread([proptastic::step("register", "ada")]),
         proptastic::thread([proptastic::step("register", "ada")]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_registry__check_then_put-7dacdf1a.json

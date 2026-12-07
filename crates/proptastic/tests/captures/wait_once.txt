@@ -25,6 +25,5 @@ wait_once failed after 2 tries (seed 0x1)
         proptastic::thread([proptastic::step("relay", "a"), proptastic::step("relay", "a")]),
         proptastic::thread([proptastic::step("relay", "a")]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_mailbox__wait_once-b19c359c.json

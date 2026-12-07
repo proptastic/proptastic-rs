@@ -12,7 +12,7 @@ use crate::source_form::{SourceForm, quoted};
 
 /// What the pin of steps named by their names notes: typed pins are `#[step_builder]`'s (the
 /// `stepBuilder` binding).
-pub(crate) const TYPED_PINS: &str = "typed pins come from #[step_builder]";
+const TYPED_PINS: &str = "typed pins come from #[step_builder]";
 
 /// One step as a failure shows it: for people, `withdraw("alice", 1)`, and as the source that pins
 /// it, `step("withdraw", ("alice".to_string(), 1_i64))`, none when an argument has no source form.

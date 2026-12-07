@@ -15,6 +15,5 @@ deadlock failed after 3 tries (seed 0x1)
         proptastic::thread([proptastic::step("move_one", false)]),
         proptastic::thread([proptastic::step("move_one", true)]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_transfers__deadlock-e2621122.json

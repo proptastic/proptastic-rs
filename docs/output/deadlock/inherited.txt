@@ -15,7 +15,6 @@ the_inherited_desk_never_deadlocks failed after 12 tries (seed 0x2)
         proptastic::thread([proptastic::step("transfer", ("NewYork", "London", 1_i64))]),
         proptastic::thread([proptastic::step("transfer", ("London", "NewYork", 1_i64))]),
     ])
-    // typed pins come from #[step_builder]
   rerun:
     PROPTASTIC_SEED=0x2 cargo test -p docs --test deadlock -- --exact the_inherited_desk_never_deadlocks
   saved:

@@ -22,6 +22,5 @@ locked_only_inside failed after 5 tries (seed 0x1)
         proptastic::thread([proptastic::step("withdraw", 32_i64)]),
         proptastic::thread([proptastic::step("withdraw", 69_i64)]),
     ])
-    // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_account__locked_only_inside-9a40db5f.json

@@ -15,6 +15,5 @@
         [36mproptastic::thread([proptastic::step("move", ("London".to_string(), "NewYork".to_string()))]),[0m
         [36mproptastic::thread([proptastic::step("move", ("NewYork".to_string(), "London".to_string()))]),[0m
     [36m])[0m
-    [2m// typed pins come from #[step_builder][0m
   [2msaved:[0m
     [36m$DIR/events/proptastic__report_threads__deadlock-e5866652.json[0m

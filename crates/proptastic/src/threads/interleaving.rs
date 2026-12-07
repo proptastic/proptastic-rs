@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::schedule::POISONS;
 use crate::form::Form;
 use crate::report::Shown;
-use crate::steps::{Said, TYPED_PINS};
+use crate::steps::Said;
 
 /// Between one column and the next.
 const GAP: &str = "   ";
@@ -76,9 +76,11 @@ pub(crate) struct Interleaving {
 }
 
 impl Interleaving {
-    /// The interleaving as a failure shows and pins it.
+    /// The interleaving as a failure shows and pins it. Its pin carries no note: steps on threads
+    /// are `shared_steps(…)`'s, which `#[step_builder]` doesn't type, so naming a step by its name
+    /// is the only pin there is.
     pub(crate) fn shown(&self) -> Shown {
-        Shown::stepped(self.text(), self.source(), Some(TYPED_PINS.to_string()))
+        Shown::stepped(self.text(), self.source(), None)
     }
 
     /// `first` and the steps taken first, numbered, when there are any; then the threads' columns,
