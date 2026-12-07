@@ -1,0 +1,8 @@
+"a" isn't empty
+
+one_draw_named failed after 1 try (seed 0x5eed)
+  shrunk counterexample: sku = "a"
+          fails for any: sku
+                 pin it: .example("a".to_string())
+              failed at: crates/proptastic/tests/report/named.rs:63:22
+                  saved: $DIR/events/proptastic__report_named__one_draw_named-cc59a9d2.json

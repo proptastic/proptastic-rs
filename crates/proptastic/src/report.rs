@@ -18,9 +18,11 @@
 //! counterexample's key is always the longest, so its line keeps the two-space indent mutastic
 //! reads. When a value spans lines, or the counterexample or the pin line passes the width, every
 //! fact stacks, its key on a line and its value four spaces in below, and a value still too wide
-//! breaks as rustfmt breaks a call. A closure's parameters can't be named at run time, so the
-//! values have no draw names (E8): several draws are shown one after another, as Java shows them
-//! when javac kept no names.
+//! breaks as rustfmt breaks a call. A closure's parameters can't be named at run time, so a draw
+//! is named only by its `.named(…)` label or by `#[proptastic::property]`, which reads the
+//! closure's pattern as it's compiled (E8, decision 141): `amount = 100, note = ""`, each value
+//! in the pin line after a block comment naming it. A draw with no name is shown bare, as Java
+//! shows one when javac kept no names.
 
 use std::fmt::Debug;
 use std::marker::PhantomData;
@@ -173,6 +175,11 @@ pub(crate) struct Shown {
     source: Option<Form>,
     unnamed: Vec<String>,
     fails_for_any: Vec<String>,
+    /// Each draw's name, none where it has none: empty unless [`named`](Self::named) named them.
+    names: Vec<Option<String>>,
+    /// Whether these are the values drawn, which draws' names can name: not a stateful test's
+    /// steps, nor an input shown only as its choices.
+    drawn: bool,
     /// Whether these are a stateful test's steps.
     steps: bool,
     /// What the pin line notes after it, if anything.
@@ -194,6 +201,8 @@ impl Shown {
             source: value.pinned(),
             unnamed,
             fails_for_any: Vec::new(),
+            names: Vec::new(),
+            drawn: true,
             steps: false,
             pin_note: None,
         }
@@ -216,6 +225,8 @@ impl Shown {
                 .flatten(),
             unnamed,
             fails_for_any: Vec::new(),
+            names: Vec::new(),
+            drawn: true,
             steps: false,
             pin_note: None,
         }
@@ -233,6 +244,8 @@ impl Shown {
             source: None,
             unnamed: Vec::new(),
             fails_for_any: Vec::new(),
+            names: Vec::new(),
+            drawn: false,
             steps: false,
             pin_note: None,
         }
@@ -255,6 +268,24 @@ impl Shown {
         }
     }
 
+    /// This, its draws named by `names`, one for each, where they're the values drawn and
+    /// there's a name for each: never a stateful test's steps, whose names are their own
+    /// (decision 105).
+    pub(crate) fn named(self, names: &[Option<String>]) -> Self {
+        if !self.drawn || names.len() != self.draws.len() {
+            return self;
+        }
+        Self {
+            names: names.to_vec(),
+            ..self
+        }
+    }
+
+    /// The name of the draw at `place`, if it has one.
+    fn name(&self, place: usize) -> Option<&str> {
+        self.names.get(place)?.as_deref()
+    }
+
     /// This, naming the draws that fail whatever their value (decision 60).
     pub(crate) fn explained(self, fails_for_any: Vec<String>) -> Self {
         Self {
@@ -274,7 +305,11 @@ impl Shown {
         let parts: Vec<String> = self
             .draws
             .iter()
-            .map(|draw| draw.render(0, 0, width))
+            .enumerate()
+            .map(|(place, draw)| match self.name(place) {
+                Some(name) => Form::field(format!("{name} = "), draw.clone()).render(0, 0, width),
+                None => draw.render(0, 0, width),
+            })
             .collect();
         let flat = parts.join(", ");
         if flat.chars().count() <= width && !flat.contains('\n') {
@@ -287,16 +322,27 @@ impl Shown {
     /// The pin line, `.example(vec![0_i32, 0_i32])`, broken over lines when it passes `width`;
     /// none when the input has no source form.
     pub(crate) fn pin(&self, width: usize) -> Option<String> {
-        let source = self.source.clone()?;
+        let source = self.commented(self.source.clone()?);
         Some(Form::call(".example(", vec![source], ")").render(0, 0, width))
     }
 
-    /// Each draw as the event lists it, with no name: a closure's can't be read (E8).
+    /// `source`, each of several draws' values after a block comment naming it, `/* amount */
+    /// 100_u32`, so a reader needn't count places; a draw with no name has none. One draw's
+    /// value has none, as Java's has none (decision 31).
+    fn commented(&self, source: Form) -> Form {
+        if self.draws.len() < 2 {
+            return source;
+        }
+        source.commented(|place| self.name(place).map(|name| format!("/* {name} */ ")))
+    }
+
+    /// Each draw as the event lists it, with its name where it has one (E8).
     pub(crate) fn values(&self) -> Vec<Drawn> {
         self.draws
             .iter()
-            .map(|draw| Drawn {
-                name: None,
+            .enumerate()
+            .map(|(place, draw)| Drawn {
+                name: self.name(place).map(String::from),
                 text: draw.flat(),
             })
             .collect()

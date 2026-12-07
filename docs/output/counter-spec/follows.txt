@@ -12,10 +12,10 @@ the_counter_follows_its_spec failed after 16 tries (seed 0x5eed)
     4. increment()
   pin it:
     .example([
-        step("increment", ()),
-        step("increment", ()),
-        step("increment", ()),
-        step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
     ])
     // typed pins come from #[step_builder]
   rerun:

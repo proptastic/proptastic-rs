@@ -8,10 +8,10 @@ the_counter_follows_its_model failed after 14 tries (seed 0x5eed)
     4. increment()    ← get() = 0, model i = 4
   pin it:
     .example([
-        step("increment", ()),
-        step("increment", ()),
-        step("increment", ()),
-        step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
     ])
     // typed pins come from #[step_builder]
   failed at:

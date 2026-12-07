@@ -57,8 +57,9 @@ fn a_step_draws_a_handle_an_earlier_step_kept_and_shows_it_made() {
     assert!(
         message.contains(
             "  shrunk steps:\n    1. let account1 = open()\n    2. withdraw(account1, 1)\n  \
-             pin it:\n    .example([step(\"open\", ()), step(\"withdraw\", (handle(\"account\", \
-             1), 1_i64))])\n    // typed pins come from #[step_builder]\n"
+             pin it:\n    .example([\n        proptastic::step(\"open\", ()),\n        \
+             proptastic::step(\"withdraw\", (proptastic::handle(\"account\", 1), 1_i64)),\n    \
+             ])\n    // typed pins come from #[step_builder]\n"
         ),
         "{message}"
     );

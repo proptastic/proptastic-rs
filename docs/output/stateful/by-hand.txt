@@ -7,9 +7,9 @@ the_bank_keeps_its_books failed after 72 tries (seed 0x1)
     3. withdraw("alice", 1)    ← alice = -1, bob = 1
   pin it:
     .example([
-        step("deposit", ("alice".to_string(), 1_i64)),
-        step("transfer", ("alice".to_string(), "bob".to_string(), 1_i64)),
-        step("withdraw", ("alice".to_string(), 1_i64)),
+        proptastic::step("deposit", ("alice".to_string(), 1_i64)),
+        proptastic::step("transfer", ("alice".to_string(), "bob".to_string(), 1_i64)),
+        proptastic::step("withdraw", ("alice".to_string(), 1_i64)),
     ])
     // typed pins come from #[step_builder]
   failed at:

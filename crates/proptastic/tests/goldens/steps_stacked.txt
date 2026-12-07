@@ -6,8 +6,8 @@ steps_stacked failed after 1 try (seed 0x5eed)
     2. transfer("alice", "alice", 1)
   pin it:
     .example([
-        step("deposit", ("alice".to_string(), 1_i64)),
-        step("transfer", ("alice".to_string(), "alice".to_string(), 1_i64)),
+        proptastic::step("deposit", ("alice".to_string(), 1_i64)),
+        proptastic::step("transfer", ("alice".to_string(), "alice".to_string(), 1_i64)),
     ])
     // typed pins come from #[step_builder]
   failed at:

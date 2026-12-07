@@ -9,6 +9,7 @@ contract
 coverage
 crates
 docs-output
+docs-searches
 fmt
 install
 justfile-check
