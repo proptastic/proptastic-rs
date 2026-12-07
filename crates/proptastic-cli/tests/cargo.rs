@@ -1616,7 +1616,8 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// A stand-in workspace, called `name`, whose build builds a stand-in test binary for
 /// `bank::transfers` that records how it was run, and does as `FAKE_TEST` says for `keeps`: `pass`
 /// writes the event of a pass with 250 tries, for `adds` too, `fail` fails with no event, `hang`
-/// sleeps, and `interrupt` sends proptastic a Ctrl-C. Otherwise it passes, with no event.
+/// sleeps, `interrupt` sends proptastic a Ctrl-C, and `passed-interrupt` passes, writing its
+/// event, and sends one as it ends. Otherwise it passes, with no event.
 ///
 /// Armed, with `PROPTASTIC_FUZZ` set, it answers as `FAKE_ARMED` says instead: `searched` searches
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
@@ -1661,7 +1662,9 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
          adds:pass) /bin/cp \"$here/passed.json\" '{adds}' ;;\n  \
          keeps:fail) echo 'thread main panicked' >&2; exit 101 ;;\n  \
          keeps:hang) exec /bin/sleep 60 ;;\n  \
-         keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\nesac\nexit 0\n",
+         keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\n  \
+         keeps:passed-interrupt) /bin/cp \"$here/passed.json\" '{keeps}'; kill -INT $PPID ;;\n\
+         esac\nexit 0\n",
         dir = dir.display(),
         keeps = event("bank::transfers keeps").display(),
         adds = event("bank::transfers adds").display(),
@@ -2201,6 +2204,16 @@ fn ctrl_c_stops_the_test_binary_running_or_the_build_and_the_search() {
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     assert!(
         last_line(&said).ends_with(" 0 tries · stopped with Ctrl-C, nothing found"),
+        "{said}"
+    );
+    assert_eq!(tested(&dir).len(), 1);
+    std::fs::remove_file(dir.join("tested.txt")).unwrap();
+    // A Ctrl-C as a test binary passes ends the search there too, the round not gone on with.
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "passed-interrupt")];
+    let stopped = proptastic(&dir, &["fuzz", "--format=concise"], &env);
+    let said = answered(&stopped, 130);
+    assert!(
+        last_line(&said).ends_with(" · stopped with Ctrl-C, nothing found"),
         "{said}"
     );
     assert_eq!(tested(&dir).len(), 1);
