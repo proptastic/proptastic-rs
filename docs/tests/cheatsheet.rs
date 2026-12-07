@@ -163,8 +163,8 @@ fn by_set_keeps_size() {
 fn built() -> BankingSteps<Bank> {
     BankingSteps::steps(Bank::default)
         .open()
-        .deposit(1..=100_i64) // a range, or any domain
-        .withdraw(1..=100_i64)
+        .deposit(1..=100) // a range, typed by the step, or any domain
+        .withdraw(1..=100)
         .invariant("never below zero", Bank::none_below_zero)
         .show()
 }
