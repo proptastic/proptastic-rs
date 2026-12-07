@@ -168,6 +168,11 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # At most 4 shares at once: all 14 took every job the organisation may run at once, and pull
+      # requests' checks queued behind them for half an hour, as the whole runs on each push did
+      # before (#114). Four at a time, the shares take about an hour and a half, which a nightly
+      # run can spare.
+      max-parallel: 4
       matrix:
         crate: [proptastic, proptastic-cli]
         share: [1, 2, 3, 4, 5, 6, 7, 8]
