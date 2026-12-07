@@ -109,6 +109,8 @@ pub(crate) fn day_and_nanos_of(nanos: i128) -> (i64, u64) {
     (day as i64, nanos.rem_euclid(i128::from(DAY)) as u64)
 }
 
+/// On Windows a `SystemTime` holds 100 nanoseconds at a time, so a fraction drawn finer is cut to
+/// them there.
 impl Instant for SystemTime {}
 
 /// std's instants: as far as Windows' 1 January 1601 back, where its `SystemTime` starts, and on
