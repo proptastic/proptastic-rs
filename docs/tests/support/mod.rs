@@ -65,8 +65,49 @@ pub struct Failing<'a> {
 /// `docs/output/<page>/<name>.txt`. A capture of the page's that no test here makes fails, so one
 /// can't go stale.
 pub fn failures(page: &str, failing: &[Failing]) {
+    failures_and_on_nextest(page, failing, &[]);
+}
+
+/// One property that fails on purpose, run by cargo-nextest itself, for a page that shows what
+/// `cargo nextest run` prints.
+pub struct OnNextest<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The package whose test it is.
+    pub package: &'a str,
+    /// The ignored test that fails, by its name.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+}
+
+/// [`failures`], and each of `on_nextest` run by `cargo nextest run`, held as `failing` are.
+/// Where nextest isn't installed its captures are kept as they are, unless
+/// `PROPTASTIC_TEST_NEXTEST=required`, as CI's Linux job sets, where that fails.
+pub fn failures_and_on_nextest(page: &str, failing: &[Failing], on_nextest: &[OnNextest]) {
     let dir = docs().join("output").join(page);
     let mut kept = BTreeSet::new();
+    for OnNextest {
+        name,
+        package,
+        test,
+        seed,
+    } in on_nextest
+    {
+        kept.insert(format!("{name}.txt"));
+        let Some(printed) = run_on_nextest(package, test, seed) else {
+            eprintln!("{page}/{name} isn't checked: cargo-nextest isn't installed");
+            continue;
+        };
+        let message = message_of(&printed).unwrap_or_else(|| {
+            panic!("{page}/{name} didn't fail on nextest, so a page can't show it:\n{printed}")
+        });
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &message,
+            &format!("{page}/{name}"),
+        );
+    }
     for Failing {
         name,
         test,
@@ -130,6 +171,222 @@ pub fn passes(page: &str, passing: &[Passing]) {
     stale(&dir, &kept, page);
 }
 
+/// Which file a failure leaves that a page shows.
+pub enum Left {
+    /// The counterexample saved under `counterexamples/`, to replay first.
+    Counterexample,
+    /// The failing input added to the corpus, as a nightly run adds it.
+    CorpusEntry,
+    /// The manifest, `properties.json`, laid out over lines.
+    Manifest,
+    /// The failure's event under `events/`, laid out over lines.
+    Event,
+}
+
+/// One property that fails on purpose, run so that it keeps what it finds, for a page that
+/// shows a file it left.
+pub struct Leaving<'a> {
+    /// The capture's name: a page shows it as `<page>/<name>`.
+    pub name: &'a str,
+    /// The ignored test that fails, by its path in this test binary.
+    pub test: &'a str,
+    /// The seed it runs with.
+    pub seed: &'a str,
+    /// Which file it shows.
+    pub file: Left,
+    /// The file's name, or its folder's for a corpus entry, as the page titles it.
+    pub named: &'a str,
+}
+
+/// Runs each of `leaving` alone in a child process that keeps what it finds, the corpus recorded,
+/// in a directory of its own, and holds the file it left to `docs/output/<page>/<name>.txt`.
+pub fn files(page: &str, leaving: &[Leaving]) {
+    let dir = docs().join("output").join(page);
+    let mut kept = BTreeSet::new();
+    for Leaving {
+        name,
+        test,
+        seed,
+        file,
+        named,
+    } in leaving
+    {
+        let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("left")
+            .join(page)
+            .join(name);
+        let _ = std::fs::remove_dir_all(&scratch);
+        let (build, corpus) = (scratch.join("build"), scratch.join("corpus"));
+        let (build_text, corpus_text) = (build.display().to_string(), corpus.display().to_string());
+        let under = [
+            ("PROPTASTIC_DIR", build_text.as_str()),
+            ("PROPTASTIC_CORPUS", corpus_text.as_str()),
+            ("PROPTASTIC_CORPUS_RECORD", "true"),
+            // A run saves its counterexample only where it replays them.
+            ("PROPTASTIC_REPLAY", "true"),
+        ];
+        let printed = run_alone(test, seed, &under);
+        assert!(
+            message_of(&printed).is_some(),
+            "{page}/{name} didn't fail, so it left nothing:\n{printed}"
+        );
+        let (found, shown) = left(file, &build, &corpus);
+        let shown = shown.trim_end_matches(".txt");
+        assert_eq!(
+            shown, *named,
+            "{page}/{name}: the name its page titles it with"
+        );
+        let held = dir.join(format!("{name}.txt"));
+        let mut text = std::fs::read_to_string(&found).unwrap();
+        if matches!(file, Left::Manifest | Left::Event) {
+            text = laid_out(
+                &text,
+                &build,
+                &std::fs::read_to_string(&held).unwrap_or_default(),
+            );
+        }
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &text,
+            &format!("{page}/{name}"),
+        );
+        kept.insert(format!("{name}.txt"));
+    }
+    stale(&dir, &kept, page);
+}
+
+/// The file `file` names that a run left in `build` or `corpus`, and the name a page titles it
+/// with: a counterexample's file, or a corpus entry's folder.
+fn left(file: &Left, build: &Path, corpus: &Path) -> (PathBuf, String) {
+    fn any(_: &Path) -> bool {
+        true
+    }
+    fn an_entry(path: &Path) -> bool {
+        path.file_name().is_some_and(|name| name != "property.txt")
+    }
+    let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+    match file {
+        Left::Counterexample => {
+            let found = only_file(&build.join("counterexamples"), any);
+            let shown = name(&found);
+            (found, shown)
+        }
+        Left::CorpusEntry => {
+            let found = only_file(corpus, an_entry);
+            let shown = name(found.parent().unwrap());
+            (found, shown)
+        }
+        Left::Manifest => (build.join("properties.json"), "properties.json".to_string()),
+        Left::Event => {
+            let found = only_file(&build.join("events"), any);
+            let shown = name(&found);
+            (found, shown)
+        }
+    }
+}
+
+/// What differs from run to run in an event, so is kept as the shown file has it.
+const EACH_RUN: [&str; 3] = ["run", "started", "durationMs"];
+
+/// `text`, a JSON file the run left in `build`, laid out over lines as a page shows it, its
+/// fields in the order written: the scratch directory it was written to named as a reader's run
+/// names it, `target/proptastic`, and an event's fields that differ each run kept as `kept` has
+/// them.
+fn laid_out(text: &str, build: &Path, kept: &str) -> String {
+    let mut value: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let before: serde_json::Value = serde_json::from_str(kept).unwrap_or_default();
+    let mut text = text
+        .trim()
+        .replace(&build.display().to_string(), "target/proptastic");
+    for field in EACH_RUN {
+        if let (Some(shown), Some(now)) = (before.get(field), value.get_mut(field)) {
+            let (shown, now) = (shown.to_string(), now.to_string());
+            text = text.replace(
+                &format!("\"{field}\":{now}"),
+                &format!("\"{field}\":{shown}"),
+            );
+        }
+    }
+    value = serde_json::from_str(&text).unwrap();
+    assert!(value.is_object(), "a file of one JSON object");
+    format!("{}\n", indented(&text))
+}
+
+/// Compact JSON `text` over lines, two spaces a level, as written: an object's fields stay in
+/// their order.
+fn indented(text: &str) -> String {
+    let mut out = String::new();
+    let (mut depth, mut in_string, mut escaped) = (0_usize, false, false);
+    let mut chars = text.chars().peekable();
+    let newline = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+    };
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '{' | '[' => {
+                out.push(c);
+                if matches!(chars.peek(), Some('}' | ']')) {
+                    out.push(chars.next().unwrap());
+                } else {
+                    depth += 1;
+                    newline(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth -= 1;
+                newline(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                newline(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c if c.is_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The one file under `folder`, at any depth, that `wanted` takes.
+fn only_file(folder: &Path, wanted: fn(&Path) -> bool) -> PathBuf {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(next) = folders.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if wanted(&path) {
+                found.push(path);
+            }
+        }
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "one file under {}: {found:?}",
+        folder.display()
+    );
+    found.remove(0)
+}
+
 /// The test binary itself, running the ignored test `test` alone with the seed `seed`, as cargo
 /// runs it: what it printed. Its files go to `target/proptastic`, where a reader's go, wherever
 /// this run's binaries were built (`cargo llvm-cov` builds them elsewhere).
@@ -161,6 +418,62 @@ fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str])
         .output()
         .unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// `cargo nextest run` running the ignored test `test` of `package` alone with the seed `seed`,
+/// its output not captured: what it and the test printed, or none where nextest isn't installed.
+/// It builds in a target directory of its own, as this run's holds cargo's lock, and with none
+/// of the flags a coverage run adds; its files go to `target/proptastic`, as [`run_alone`]'s do.
+fn run_on_nextest(package: &str, test: &str, seed: &str) -> Option<String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let installed = Command::new(&cargo)
+        .args(["nextest", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !installed {
+        let required = std::env::var_os("PROPTASTIC_TEST_NEXTEST").is_some_and(|v| v == "required");
+        assert!(
+            !required,
+            "PROPTASTIC_TEST_NEXTEST=required, and cargo-nextest isn't installed"
+        );
+        return None;
+    }
+    let mut command = Command::new(&cargo);
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().into_owned();
+        let coverage = key.starts_with("CARGO_LLVM_COV")
+            || key.starts_with("LLVM_PROFILE")
+            || ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTDOCFLAGS"].contains(&&*key);
+        let jobs = ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"].contains(&&*key);
+        if key.starts_with("PROPTASTIC_")
+            || key.starts_with("NEXTEST")
+            || UNSET.contains(&&*key)
+            || coverage
+            || jobs
+        {
+            command.env_remove(key);
+        }
+    }
+    let output = command
+        .current_dir(root())
+        .env(
+            "CARGO_TARGET_DIR",
+            root().join("target").join("docs-nextest"),
+        )
+        .env("PROPTASTIC_DIR", root().join("target").join("proptastic"))
+        .env("PROPTASTIC_SEED", seed)
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("PROPTASTIC_REPLAY", "false")
+        .args(["nextest", "run", "--locked", "-p", package])
+        .args(["--run-ignored", "only", "--no-capture", "--no-fail-fast"])
+        .args(["-E", &format!("test(={test})")])
+        .output()
+        .unwrap();
+    Some(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
 }
 
 /// The panic's message in what a test binary printed, the workspace's root taken off its paths
@@ -223,4 +536,50 @@ fn stale(dir: &Path, kept: &BTreeSet<String>, page: &str) {
             std::fs::remove_file(dir.join(&name)).unwrap();
         }
     }
+}
+
+/// Whether `lake` is on the PATH; when it isn't, that `PROPTASTIC_TEST_LEAN=required` doesn't ask
+/// for it.
+fn lake_installed() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = std::env::split_paths(&path).any(|dir| dir.join("lake").is_file());
+    let required =
+        std::env::var_os("PROPTASTIC_TEST_LEAN").is_some_and(|value| value == "required");
+    assert!(
+        installed || !required,
+        "PROPTASTIC_TEST_LEAN=required, and there's no lake on the PATH"
+    );
+    installed
+}
+
+/// `models/lean`, copied where Lake may write, under `name`, and built there: the models'
+/// directory a page's runs are given, as `PROPTASTIC_MODELS`; none where `lake` isn't installed.
+pub fn lean_models(name: &str) -> Option<&'static str> {
+    if !lake_installed() {
+        return None;
+    }
+    let models = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-models"));
+    let project = models.join("lean");
+    let _ = std::fs::remove_dir_all(&models);
+    std::fs::create_dir_all(&project).unwrap();
+    for entry in std::fs::read_dir(docs().join("models/lean")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            std::fs::copy(&path, project.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let output = Command::new("lake")
+        .arg("build")
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "lake build failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(Box::leak(
+        models.to_string_lossy().into_owned().into_boxed_str(),
+    ))
 }

@@ -1,0 +1,1 @@
+proptastic: matching() can't draw a lookaround, (?!, at 0 in (?!word)[a-z]{4}

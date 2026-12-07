@@ -144,6 +144,25 @@ fn collections_and_options_draw_as_their_words() {
     }
 }
 
+/// R35: `Arbitrary` for `Vec<T>` covers every `T`, so a `Vec<u8>` drawn by type is a list of
+/// `u8`s, in a list's span, never `bytes()`'s, and still written as a byte string.
+#[test]
+fn a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string() {
+    let choices = "1/1 7/255 1/1 9/255 0/1";
+    let (by_type, span) = spanned(any::<Vec<u8>>(), choices);
+    assert_eq!(
+        (by_type.clone(), span.clone()),
+        spanned(lists(integers::<u8>()), choices)
+    );
+    assert!(span.starts_with("list["), "{span}");
+    let (_, by_word) = spanned(crate::bytes(), "0/1 7/255 1/1 9/255 0/1");
+    assert!(by_word.starts_with("bytes["), "{by_word}");
+    assert_eq!(
+        by_type.source_form().unwrap().flat(),
+        r#"b"\x07\x09".to_vec()"#
+    );
+}
+
 #[test]
 fn a_collection_draws_in_its_span_each_element_in_its_own() {
     assert_eq!(
@@ -247,6 +266,46 @@ fn a_result_is_ok_first_then_err() {
     let ok: (Result<u8, bool>, String) = spanned(any(), "0/1 5/255");
     assert_eq!(ok, (Ok(5), "variant[0,2)".to_string()));
     assert_eq!(replayed(any::<Result<u8, bool>>(), "1/1 1/1").0, Err(true));
+}
+
+#[test]
+fn a_char_is_one_character_in_strings_order_a_the_simplest() {
+    let bound = crate::domains::CHARACTER_BOUND;
+    for (choice, expected) in [
+        (0, 'a'),
+        (26, 'A'),
+        (52, '0'),
+        (62, ' '),
+        (95, '\0'),
+        (127, '\u{7f}'),
+        (128, '\u{80}'),
+        (bound, '\u{10ffff}'),
+    ] {
+        let text = format!("{choice}/{bound}");
+        assert_eq!(replayed(any::<char>(), &text), (expected, text.clone()));
+    }
+}
+
+#[test]
+fn a_char_draws_as_a_string_draws_each_of_its_own() {
+    let bound = crate::domains::CHARACTER_BOUND;
+    for (c, text) in sampled_with_choices::<char>(0..200) {
+        let (choice, drawn_under) = text.split_once('/').unwrap();
+        assert_eq!(drawn_under, bound.to_string());
+        let (string, _) = replayed(strings(), &format!("1/1 {choice}/{bound} 0/1"));
+        assert_eq!(string, c.to_string(), "{text}");
+    }
+}
+
+/// One value of `T` by type from each seed, with the choices it took.
+fn sampled_with_choices<T: Arbitrary>(seeds: std::ops::Range<u64>) -> Vec<(T, String)> {
+    seeds
+        .map(|seed| {
+            let mut source = Source::random(seed);
+            let value = source.draw(any::<T>());
+            (value, source.choices().text().to_string())
+        })
+        .collect()
 }
 
 #[test]

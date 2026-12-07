@@ -1,0 +1,24 @@
+does not follow spec Counter sha256:989bea44 (TLA+)
+step 4 is not one spec Counter allows: increment()
+  allowed i = 4
+  did     i = 0
+  differs i 4 → 0
+
+the_counter_follows_its_spec failed after 16 tries (seed 0x5eed)
+  shrunk steps:
+    1. increment()
+    2. increment()
+    3. increment()
+    4. increment()
+  pin it:
+    .example([
+        step("increment", ()),
+        step("increment", ()),
+        step("increment", ()),
+        step("increment", ()),
+    ])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test counter_spec -- --exact the_counter_follows_its_spec
+  saved:
+    target/proptastic/events/docs__counter_spec_the_counter_follows_its_spec-4776a9cb.json

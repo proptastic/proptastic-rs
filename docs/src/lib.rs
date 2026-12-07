@@ -5,10 +5,14 @@
 pub mod bank;
 pub mod bill;
 pub mod calendar;
+pub mod cheatsheet;
 pub mod counter;
 pub mod deadlock;
 pub mod desk;
+pub mod header;
 pub mod inherited;
+pub mod money;
+pub mod paging;
 pub mod patterns;
 pub mod races;
 pub mod reservation;
