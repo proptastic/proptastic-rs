@@ -100,18 +100,26 @@ impl Interleaving {
             }
         }
         let cells = self.cells();
-        let mut widths: Vec<usize> = (0..self.threads.len())
-            .map(|thread| header(self.on, thread).chars().count())
+        let steps = self.threads.len();
+        let mut widths: Vec<usize> = (0..self.columns())
+            .map(|thread| header(self.on, thread, steps).chars().count())
             .collect();
         for (thread, cell) in &cells {
             widths[*thread] = widths[*thread].max(cell.chars().count());
         }
-        lines.push(headers(self.on, &widths));
+        lines.push(headers(self.on, &widths, steps));
         for (thread, cell) in cells {
             let before: usize = widths[..thread].iter().map(|width| width + GAP.len()).sum();
             lines.push(format!("{}{cell}", " ".repeat(before)));
         }
         lines.join("\n")
+    }
+
+    /// How many columns: one for each thread or task with steps, and one for each task they
+    /// spawned that did something.
+    fn columns(&self) -> usize {
+        let spawned = self.events.iter().map(|event| event.thread() + 1).max();
+        spawned.unwrap_or_default().max(self.threads.len())
     }
 
     /// Each event as its column shows it, after its thread.
@@ -214,16 +222,20 @@ fn lets_go(event: &Event, next: &Event) -> bool {
     }
 }
 
-/// `thread 1`, or `task 1`.
-fn header(on: On, thread: usize) -> String {
-    format!("{} {}", on.one(), thread + 1)
+/// `thread 1`, `task 1`, or past the `steps` threads or tasks that take steps, a task they spawned,
+/// `spawned 1`.
+pub(crate) fn header(on: On, thread: usize, steps: usize) -> String {
+    match thread.checked_sub(steps) {
+        Some(spawned) => format!("spawned {}", spawned + 1),
+        None => format!("{} {}", on.one(), thread + 1),
+    }
 }
 
-/// Each thread's header over its column.
-fn headers(on: On, widths: &[usize]) -> String {
+/// Each thread's header over its column, the first `steps` those that take steps.
+fn headers(on: On, widths: &[usize], steps: usize) -> String {
     let mut line = String::new();
     for (thread, width) in widths.iter().enumerate() {
-        let header = header(on, thread);
+        let header = header(on, thread, steps);
         line.push_str(&header);
         if thread + 1 < widths.len() {
             line.push_str(&" ".repeat(width - header.chars().count()));
@@ -465,5 +477,28 @@ mod tests {
             ..deadlock()
         };
         assert_eq!(interleaving.text(), "thread 1\n1. pay(1)\n   → skipped");
+    }
+
+    #[test]
+    fn a_task_the_tasks_spawned_has_a_column_after_theirs() {
+        let interleaving = Interleaving {
+            events: vec![
+                started(0, 1),
+                detail(2, "spawned by task 1"),
+                detail(0, "waits"),
+            ],
+            threads: vec![vec![said("add()", None)], Vec::new()],
+            on: On::Tasks,
+            ..deadlock()
+        };
+        assert_eq!(
+            interleaving.text(),
+            "task 1       task 2   spawned 1\n\
+             1. add()\n                           \
+             spawned by task 1\n     \
+             waits"
+        );
+        assert_eq!(header(On::Threads, 1, 2), "thread 2");
+        assert_eq!(header(On::Tasks, 3, 2), "spawned 2");
     }
 }

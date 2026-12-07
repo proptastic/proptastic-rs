@@ -1,3 +1,5 @@
+use regex::Regex;
+
 use super::*;
 
 /// A `java` of a test's own, a script that runs `body` with the arguments TLC is given, so a
@@ -128,12 +130,16 @@ fn a_job_runs_tlc_on_its_modules_in_a_directory_of_their_own() {
     )
     .unwrap();
     let library = format!("-DTLA-Library={}", absolute(Path::new("specs")).display());
-    assert!(
-        printed.starts_with(&format!(
-            "-XX:+UseParallelGC {library} -cp tla2tools.jar tlc2.TLC -deadlock -workers 1 -metadir "
-        )),
-        "{printed}"
-    );
+    let temporary = Regex::new(&format!(
+        "^-XX:\\+UseParallelGC -Djava\\.io\\.tmpdir=(?<work>\\S+) {} -cp tla2tools\\.jar tlc2\\.TLC \
+         -deadlock -workers 1 -metadir (?<metadir>\\S+)/states ",
+        regex::escape(&library)
+    ))
+    .unwrap();
+    let given = temporary
+        .captures(&printed)
+        .unwrap_or_else(|| panic!("{printed}"));
+    assert_eq!(given["work"], given["metadir"], "{printed}");
     assert!(
         printed.contains("/states -config Said.cfg Said\nINIT Init\n"),
         "{printed}"

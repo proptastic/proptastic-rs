@@ -495,3 +495,14 @@ fn a_zoned_value_in_a_fixed_offset_is_pinned_as_before() {
         fixed
     );
 }
+
+/// R46: jiff's `==` on zoned values compares the instant alone, where Java's `equals` compares the
+/// date-time, the offset and the zone: the same instant in two zones is equal here.
+#[test]
+fn the_same_instant_in_two_zones_is_equal_by_jiff_s_eq() {
+    let instant = Timestamp::from_second(1_800_000_000).unwrap();
+    let london = instant.to_zoned_datetime(zone("Europe/London"));
+    let tokyo = instant.to_zoned_datetime(zone("Asia/Tokyo"));
+    assert_ne!(london.datetime(), tokyo.datetime());
+    assert_eq!(london, tokyo);
+}

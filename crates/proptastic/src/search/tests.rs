@@ -164,6 +164,24 @@ fn the_search_keeps_the_comparisons_a_check_makes_whether_it_returns_or_is_disca
 }
 
 #[test]
+fn proptastics_own_edges_guide_the_search_but_are_never_counted() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 200, fake::COUNTERS);
+    let theirs = fake::COUNTERS - fake::OWN;
+    let ended = searched(&armed, &["0/1"], |bytes| {
+        fake::hit(0);
+        // proptastic's own code, compiled into the crate, takes another way for a longer input.
+        if bytes.len() == 2 {
+            fake::hit(theirs);
+        }
+    });
+    let progress = ended.progress;
+    assert_eq!(progress.edges, 1);
+    assert_eq!(progress.loaded, theirs as u64);
+    assert!(progress.features >= 2, "{progress:?}");
+}
+
+#[test]
 fn an_input_is_kept_when_it_reaches_a_feature_none_before_it_did() {
     let dir = scratch();
     let armed = armed(&dir, 3, 200, fake::COUNTERS);
@@ -499,6 +517,10 @@ fn a_binary_built_without_coverage_has_no_counters_and_no_comparisons() {
     probes.arm_compares(true);
     assert_eq!(probes.take_compares(), Vec::new());
     probes.arm_compares(false);
+    // Its PC table is empty, so nothing reached is known to be proptastic's: every edge counts.
+    let mut features = proptastic_probes::Features::new();
+    features.add(&[1, 0, 3]);
+    assert_eq!(probes.edges(&features), 2);
 }
 
 #[test]
