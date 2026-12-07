@@ -11,6 +11,8 @@ mod bytes;
 mod collections;
 mod combinators;
 #[cfg(feature = "jiff")]
+mod date_times;
+#[cfg(feature = "jiff")]
 mod dates;
 #[cfg(feature = "rust_decimal")]
 mod decimals;
@@ -21,9 +23,13 @@ mod identifiers;
 mod integers;
 #[cfg(feature = "jiff")]
 mod jiff_types;
+#[cfg(feature = "jiff")]
+mod offsets;
 mod picks;
 mod sizes;
 mod strings;
+#[cfg(feature = "jiff")]
+mod times;
 #[cfg(feature = "uuid")]
 mod uuids;
 mod whole;
@@ -35,6 +41,8 @@ pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
 #[cfg(feature = "jiff")]
+pub use date_times::{DateTime, DateTimes, date_times};
+#[cfg(feature = "jiff")]
 pub use dates::{Date, Dates, dates};
 #[cfg(feature = "rust_decimal")]
 pub use decimals::{Decimals, decimals};
@@ -43,10 +51,14 @@ pub use durations::{Durations, Length, durations};
 pub use excluding::{Excluding, IntoExcluding};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
+#[cfg(feature = "jiff")]
+pub use offsets::{Offset, Offsets, offsets};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
 pub use strings::{Alphabets, Matching, Strings, strings};
 pub(crate) use strings::{BOUND as CHARACTER_BOUND, Characters, EVERYDAY, char_at};
+#[cfg(feature = "jiff")]
+pub use times::{TimeOfDay, Times, times};
 #[cfg(feature = "uuid")]
 pub use uuids::{Uuids, uuids};
 
