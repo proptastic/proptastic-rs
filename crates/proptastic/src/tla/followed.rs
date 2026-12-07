@@ -52,7 +52,7 @@ pub(crate) struct Written {
 /// its `INIT` and `NEXT`; or why the spec can't be followed.
 pub(crate) fn of(spec: &str, config: &str) -> Result<Written, String> {
     let source = tokens::uncommented(spec);
-    let tokens = tokens::of(&source)?;
+    let tokens = tokens::of(&source);
     let module = module_name(&tokens)?;
     let name = format!("{module}Followed");
     if declares_last(&tokens) {
