@@ -413,6 +413,10 @@ fn an_id_that_isn_t_one_is_refused() {
 
 #[test]
 fn a_property_built_to_abort_is_refused() {
+    let property = for_all(Numbers);
+    let refused = property.begun_built(true, settings(&[])).err().unwrap();
+    assert!(refused.starts_with("proptastic: this test is built with panic = \"abort\""));
+    assert!(property.begun_built(false, settings(&[])).is_ok());
     assert_eq!(unwinds(false), Ok(()));
     let refused = unwinds(true).unwrap_err();
     assert!(

@@ -320,7 +320,13 @@ impl<T, D: Domain<T>> Chain<T, D> {
     /// The run under `settings`, once it knows who it is: read where the property is called, on
     /// the test's thread, never inside its future, which may be polled on another (decision 139).
     pub(crate) fn begun(&self, settings: Result<Settings, String>) -> Begun {
-        unwinds(cfg!(panic = "abort"))?;
+        self.begun_built(cfg!(panic = "abort"), settings)
+    }
+
+    /// The run begun, as [`Chain::begun`] begins it, in a test built to abort on a panic when
+    /// `abort`, which refuses it.
+    fn begun_built(&self, abort: bool, settings: Result<Settings, String>) -> Begun {
+        unwinds(abort)?;
         let settings = settings?;
         let run = self.started(&settings)?;
         Ok((settings, run))
