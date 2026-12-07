@@ -67,6 +67,9 @@ serials = []
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
 num-bigint = ["dep:num-bigint"]
+# The one feature named after a module, not a crate: the `paths` module (decision 120), which the
+# contract puts behind a feature of its own (E32). It needs no dependency.
+paths = []
 
 # The end-to-end search builds a crate with sanitizer coverage and is that build's
 # RUSTC_WORKSPACE_WRAPPER itself, as the probes' end-to-end test is: it needs its own `main`.

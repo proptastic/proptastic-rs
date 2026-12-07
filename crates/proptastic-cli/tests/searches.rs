@@ -3,7 +3,9 @@
 //! Ten searches of random tries, a million each, and ten guided searches, from the seeds 0x1 to
 //! 0xa, each property writing what it was given to a trace (`tests/fixtures/codec-trace`, a crate
 //! apart, so no search counts it), from which the figures are read: when each search first got
-//! a byte further into the header, and which inputs the first guided search kept. Then
+//! a byte further into the header, and which inputs the first guided search kept. Five guided
+//! searches each, of 50,000 tries, of the reader comparing signed bytes and of the one comparing
+//! one `u32`. Then
 //! `proptastic fuzz` itself, once finding the bug and once finding nothing.
 //!
 //! The figures are `docs/output/fuzzing-searches/`, which the docs crate exports with its other
@@ -40,6 +42,12 @@ const PROPERTY: &str = "any_bytes_read_as_a_header_or_none";
 
 /// The same reader with the magic compared as one `u32`, which no search finds.
 const WHOLE: &str = "any_bytes_size_a_block_whole_or_none";
+
+/// The reader with the magic compared as signed bytes, which a search climbs as it does the loop.
+const SIGNED: &str = "any_bytes_size_a_block_signed_or_none";
+
+/// Tries in each search of the signed and the whole reader, as the Java edition's page has.
+const SHORTER: u64 = 50_000;
 
 /// Random tries in each random search.
 const RANDOM_TRIES: u64 = 1_000_000;
@@ -377,6 +385,21 @@ fn holds(name: &str, now: &str) {
     );
 }
 
+/// Five guided searches of `property`, of 50,000 tries each, from the seeds 0x1 to 0x5.
+fn briefly(project: &Path, binary: &Path, property: &str) -> Vec<Value> {
+    Searching {
+        binary,
+        project,
+        guided: true,
+        property,
+        most: SHORTER,
+    }
+    .searches(5)
+    .iter()
+    .map(|search| json!({ "seed": search["seed"], "found": search["found"], "tries": search["tries"] }))
+    .collect()
+}
+
 #[test]
 #[ignore = "ten million random tries take minutes: just docs-searches"]
 fn the_fuzzing_pages_searches() {
@@ -397,26 +420,43 @@ fn the_fuzzing_pages_searches() {
         found.iter().all(|search| search["found"] == true),
         "{found:?}"
     );
+    let signed = briefly(&project, &guided, SIGNED);
+    let whole = briefly(&project, &guided, WHOLE);
+    assert!(
+        signed.iter().all(|search| search["found"] == true),
+        "{signed:?}"
+    );
+    assert!(
+        whole.iter().all(|search| search["found"] == false),
+        "{whole:?}"
+    );
     let figures = json!({
         "steps": STEPS,
         "random": { "tries": RANDOM_TRIES, "searches": random.len(), "each": random },
         "guided": { "searches": found.len(), "each": found },
+        "signed": { "tries": SHORTER, "searches": signed.len(), "each": signed },
+        "whole": { "tries": SHORTER, "searches": whole.len(), "each": whole },
     });
     holds(
         "searches",
         &format!("{}\n", serde_json::to_string_pretty(&figures).unwrap()),
     );
 
+    the_command_line(&project);
+}
+
+/// `proptastic fuzz` on the project: finding the bug, and finding nothing in the whole reader.
+fn the_command_line(project: &Path) {
     // `fuzz` registers what a run has, then searches from a fresh seed of its own.
     let mut run = Command::new(env!("CARGO_BIN_EXE_proptastic"));
-    run.arg("run").current_dir(&project);
+    run.arg("run").current_dir(project);
     let ran = clean(&mut run)
         .env("PROPTASTIC_PROGRESS", "none")
         .env("CARGO_NET_OFFLINE", "true")
         .output()
         .unwrap();
     assert!(ran.status.success(), "{}", text(&ran.stdout));
-    let (exit, said) = fuzz(&project, &["--for=60s", &format!("--only={PROPERTY}")]);
+    let (exit, said) = fuzz(project, &["--for=60s", &format!("--only={PROPERTY}")]);
     assert_eq!(exit, Some(1), "{said}");
     // A search that finds its counterexample says how many branches it reached, however soon.
     let shape =
@@ -425,7 +465,7 @@ fn the_fuzzing_pages_searches() {
     if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
         holds("found", &said);
     }
-    let (exit, said) = fuzz(&project, &["--for=4s", &format!("--only={WHOLE}")]);
+    let (exit, said) = fuzz(project, &["--for=4s", &format!("--only={WHOLE}")]);
     assert_eq!(exit, Some(0), "{said}");
     let shape = regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in codec · nothing found$").unwrap();
     assert!(shape.is_match(&said), "{said}");
