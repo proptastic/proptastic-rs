@@ -415,6 +415,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/domains/decimals/tests.rs#bounds_past_64_bits_or_with_no_values_are_refused",
     ),
     (
+        "R34",
+        "tests/contract.rs#each_scalar_behind_a_feature_is_drawn_with_it",
+    ),
+    (
         "R35",
         "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
     ),
