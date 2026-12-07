@@ -8,11 +8,14 @@ use std::rc::Rc;
 
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 
-use super::date_times::sealed::Stamped;
 use super::dates::{self, sealed::Dated};
+use super::durations::{Parts, sealed::Parted};
 use super::excluding::{Excluded, IntoExcluding};
+use super::instants::{day_and_nanos_of, nanos_from_1970};
 use super::offsets::sealed::East;
+use super::stamps::Stamped;
 use super::times::sealed::Clocked;
 use crate::arbitrary::{Arbitrary, ByType};
 use crate::calendar::{Day, NANOS};
@@ -209,6 +212,91 @@ impl SourceForm for Offset {
 
     fn shown(&self) -> Form {
         Form::text(self.to_string())
+    }
+}
+
+impl super::Instant for Timestamp {}
+
+/// jiff's instants, the whole days between its first, 2 January of -9999 at 01:59:59 UTC, and its
+/// last, 30 December 9999 at 22:00 UTC, which any offset turns into a date and time.
+impl Stamped for Timestamp {
+    const DAYS: (i64, i64) = (Day::of(-9_999, 1, 3).0, Day::of(9_999, 12, 29).0);
+
+    fn day_and_nanos(self) -> (i64, u64) {
+        day_and_nanos_of(self.as_nanosecond())
+    }
+
+    fn of_day_and_nanos(day: i64, nanos: u64) -> Self {
+        #[expect(
+            clippy::expect_used,
+            reason = "a day within DAYS is a timestamp jiff holds"
+        )]
+        Timestamp::from_nanosecond(nanos_from_1970(day, nanos)).expect("within jiff's range")
+    }
+}
+
+/// As [`instants`](crate::instants) draws them: from 1900 to 2100, in UTC.
+impl Arbitrary for Timestamp {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::instants::<Timestamp>().draw(source)
+    }
+}
+
+/// `"2001-01-01T00:00:00Z".parse::<Timestamp>().unwrap()`, shown as jiff writes it.
+impl SourceForm for Timestamp {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!(
+            "\"{self}\".parse::<Timestamp>().unwrap()"
+        )))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(self.to_string())
+    }
+}
+
+/// jiff's signed lengths, either way, as Java's `Duration` is.
+impl super::Length for SignedDuration {}
+
+impl Parted for SignedDuration {
+    const LEAST: Parts = Parts::of(i64::MIN as i128 - 1, 1);
+    const MOST: Parts = Parts::of(i64::MAX as i128, NANOS as u32 - 1);
+
+    fn parts(self) -> Parts {
+        let (seconds, nanos) = (i128::from(self.as_secs()), self.subsec_nanos());
+        if nanos < 0 {
+            Parts::of(seconds - 1, (nanos + NANOS as i32) as u32)
+        } else {
+            Parts::of(seconds, nanos as u32)
+        }
+    }
+
+    fn from_parts(parts: Parts) -> Self {
+        SignedDuration::from_nanos_i128(parts.nanos_in())
+    }
+}
+
+/// As [`durations`](crate::durations) draws them: up to 73,414 days either way.
+impl Arbitrary for SignedDuration {
+    fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
+        crate::durations::<SignedDuration>().draw(source)
+    }
+}
+
+/// `SignedDuration::from_secs(-5)`, `SignedDuration::from_nanos(1)` or
+/// `SignedDuration::new(5, 300)`, the shortest that says it; shown as jiff writes it, `5s 300ns`.
+impl SourceForm for SignedDuration {
+    fn source_form(&self) -> Option<Form> {
+        let (seconds, nanos) = (self.as_secs(), self.subsec_nanos());
+        Some(Form::text(match (seconds, nanos) {
+            (seconds, 0) => format!("SignedDuration::from_secs({seconds})"),
+            (0, nanos) => format!("SignedDuration::from_nanos({nanos})"),
+            (seconds, nanos) => format!("SignedDuration::new({seconds}, {nanos})"),
+        }))
+    }
+
+    fn shown(&self) -> Form {
+        Form::text(format!("{self:?}"))
     }
 }
 
