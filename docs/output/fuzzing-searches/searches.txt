@@ -169,13 +169,13 @@
       {
         "seed": 1,
         "found": true,
-        "tries": 6169,
+        "tries": 6072,
         "first": [
-          3,
-          1139,
-          1367,
-          6156,
-          6169
+          1291,
+          2095,
+          4050,
+          6068,
+          6072
         ],
         "kept": [
           {
@@ -183,19 +183,23 @@
             "step": 0
           },
           {
-            "hex": "CA 00 A0 2D 02 00 FF 02",
+            "hex": "0B 00 A0 2D 02 00 FF CC 9C 01 01 01",
+            "step": 0
+          },
+          {
+            "hex": "CA 00 A0 2D 02 9C DE 02 55",
             "step": 1
           },
           {
-            "hex": "CA FE A0 2D 02 00 FF 02 00",
+            "hex": "CA FE A0 2D 02 9C DE 01 01 01 01 01",
             "step": 2
           },
           {
-            "hex": "CA FE BA 2D 02 00 00",
+            "hex": "CA FE BA 01 01 01 00 01 01 00",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 02 00 00 FE 2D 00 00",
+            "hex": "CA FE BA BE 01 01 00 01 01 00",
             "step": 4
           }
         ],
@@ -205,13 +209,13 @@
       {
         "seed": 2,
         "found": true,
-        "tries": 6584,
+        "tries": 4022,
         "first": [
-          345,
-          1175,
-          2507,
-          6584,
-          6584
+          168,
+          1888,
+          2393,
+          3984,
+          4022
         ],
         "kept": [
           {
@@ -219,16 +223,24 @@
             "step": 0
           },
           {
-            "hex": "CA F3 0A F8 13 03 7C BC",
+            "hex": "03 F3 0A F8 13 03 0A 13 01 01 01 03",
+            "step": 0
+          },
+          {
+            "hex": "CA 0A F8 13 03 01 01 01",
             "step": 1
           },
           {
-            "hex": "CA FE 0A F8 13 03 7C BC",
+            "hex": "CA FE 0A F8 13 03 0A BC 32 98 01 03",
             "step": 2
           },
           {
-            "hex": "CA FE BA 00 00 00",
+            "hex": "CA FE BA F8 13 01 01 01",
             "step": 3
+          },
+          {
+            "hex": "CA FE BA BE 13 01 01 01",
+            "step": 4
           }
         ],
         "counterexample": "b\"\\xca\\xfe\\xba\\xbe\\x00\\x00\".to_vec()",
@@ -237,13 +249,13 @@
       {
         "seed": 3,
         "found": true,
-        "tries": 5687,
+        "tries": 7427,
         "first": [
-          1094,
-          1887,
-          4675,
-          5610,
-          5687
+          66,
+          746,
+          3268,
+          7279,
+          7427
         ],
         "kept": [
           {
@@ -251,19 +263,23 @@
             "step": 0
           },
           {
-            "hex": "CA 00 00 00 00 00",
+            "hex": "A2 CB 03 64 1D 03",
+            "step": 0
+          },
+          {
+            "hex": "CA FF 03 64 1D 03 AD",
             "step": 1
           },
           {
-            "hex": "CA FE 00 00 00 0E",
+            "hex": "CA FE 03 64 1D 03 AD",
             "step": 2
           },
           {
-            "hex": "CA FE BA 00 01 0E",
+            "hex": "CA FE BA 64 1D 03",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE BA 00 BA",
+            "hex": "CA FE BA BE 1D 03",
             "step": 4
           }
         ],
@@ -273,13 +289,13 @@
       {
         "seed": 4,
         "found": true,
-        "tries": 4168,
+        "tries": 3619,
         "first": [
-          38,
-          328,
-          1551,
-          4156,
-          4168
+          571,
+          600,
+          1465,
+          3619,
+          3619
         ],
         "kept": [
           {
@@ -287,20 +303,20 @@
             "step": 0
           },
           {
-            "hex": "CA FF E9 88 00 D3 EF 2C 01 00",
+            "hex": "C9 FF E9 88 00 00 FF 88",
+            "step": 0
+          },
+          {
+            "hex": "CA FF E9 88 00 00",
             "step": 1
           },
           {
-            "hex": "CA FE E9 88 00 D3 EF 2C 01 00",
+            "hex": "CA FE E9 88 00 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA 88 00 D3 EF 01 01 01 01",
+            "hex": "CA FE BA 88 00 00",
             "step": 3
-          },
-          {
-            "hex": "CA FE BA BE 01 01 01 01 00",
-            "step": 4
           }
         ],
         "counterexample": "b\"\\xca\\xfe\\xba\\xbe\\x00\\x00\".to_vec()",
@@ -309,13 +325,13 @@
       {
         "seed": 5,
         "found": true,
-        "tries": 3471,
+        "tries": 7053,
         "first": [
-          163,
-          224,
-          2021,
-          3290,
-          3471
+          2390,
+          3534,
+          4626,
+          6614,
+          7053
         ],
         "kept": [
           {
@@ -323,19 +339,23 @@
             "step": 0
           },
           {
+            "hex": "03 39 03 91 5E 90 01 03",
+            "step": 0
+          },
+          {
             "hex": "CA 39 DC 91 5E 90 01 03",
             "step": 1
           },
           {
-            "hex": "CA FE DC 91 5E 90 00 03",
+            "hex": "CA FE DC CA 5E 90 01 03",
             "step": 2
           },
           {
-            "hex": "CA FE BA 91 5E 00",
+            "hex": "CA FE BA CA 5E 90 01 03",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 5E 90 00",
+            "hex": "CA FE BA BE 5E 90 01 03",
             "step": 4
           }
         ],
@@ -345,13 +365,13 @@
       {
         "seed": 6,
         "found": true,
-        "tries": 4003,
+        "tries": 3112,
         "first": [
-          710,
-          1820,
-          2787,
-          3618,
-          4003
+          339,
+          554,
+          1976,
+          3051,
+          3112
         ],
         "kept": [
           {
@@ -359,19 +379,23 @@
             "step": 0
           },
           {
-            "hex": "CA 51 74 9D FF C4 03 75 FF 01 01 01",
+            "hex": "03 51 74 9D F7 C4 E7 4E 6C 65 6C 65",
+            "step": 0
+          },
+          {
+            "hex": "CA 51 74 9D F7 C4 E7 4E 6C 65 6C 65",
             "step": 1
           },
           {
-            "hex": "CA FE 74 9D FF 03 74 FF 01 01 01 FF",
+            "hex": "CA FE 4E 01 6C 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA 9D FF C4 E7 4E 6C 65 D9 FC",
+            "hex": "CA FE BA 01 6C 00",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE FF C4 E7 4E 01 01 01 01",
+            "hex": "CA FE BA BE 6C 00",
             "step": 4
           }
         ],
@@ -381,13 +405,13 @@
       {
         "seed": 7,
         "found": true,
-        "tries": 3848,
+        "tries": 1750,
         "first": [
-          764,
-          788,
-          1702,
-          3784,
-          3848
+          437,
+          725,
+          1106,
+          1653,
+          1750
         ],
         "kept": [
           {
@@ -395,19 +419,23 @@
             "step": 0
           },
           {
-            "hex": "CA 59 03 FF 26 FF 31 FE 03 FF 31 FE",
+            "hex": "8C 59 03 FF 26 FF 31 FE 03 FF",
+            "step": 0
+          },
+          {
+            "hex": "CA 59 03 FF 26 FF 31 FE 03 FF",
             "step": 1
           },
           {
-            "hex": "CA FE 00 00 00 00",
+            "hex": "CA FE 01 03 01 FF 01 01 01 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA FF 26 FF 31",
+            "hex": "CA FE BA 03 01 FF 01 01 01 00",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 26 FF 31 00",
+            "hex": "CA FE BA BE 01 FF 01 01 01 FF 00",
             "step": 4
           }
         ],
@@ -417,13 +445,13 @@
       {
         "seed": 8,
         "found": true,
-        "tries": 6580,
+        "tries": 6115,
         "first": [
-          201,
-          3090,
-          3870,
-          6490,
-          6580
+          125,
+          1305,
+          3043,
+          5532,
+          6115
         ],
         "kept": [
           {
@@ -431,19 +459,23 @@
             "step": 0
           },
           {
-            "hex": "CA 93 A7 FF 01 03 01 02 AA",
+            "hex": "03 93 A7 FF AA 00 01 02 AA",
+            "step": 0
+          },
+          {
+            "hex": "CA 01 02 01 AA 00",
             "step": 1
           },
           {
-            "hex": "CA FE A7 FF 01 03 01 02 00",
+            "hex": "CA FE 02 01 AA 01 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA FF 01 03",
+            "hex": "CA FE BA 01 AA 01 FE 01 01",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 01 03",
+            "hex": "CA FE BA BE AA 01 FE 01 01",
             "step": 4
           }
         ],
@@ -453,13 +485,13 @@
       {
         "seed": 9,
         "found": true,
-        "tries": 4038,
+        "tries": 12836,
         "first": [
-          50,
-          386,
-          1607,
-          4038,
-          4038
+          119,
+          4202,
+          6877,
+          12629,
+          12836
         ],
         "kept": [
           {
@@ -467,16 +499,24 @@
             "step": 0
           },
           {
-            "hex": "CA 01 63 00 00 00",
+            "hex": "00 00 00 00 00 00",
+            "step": 0
+          },
+          {
+            "hex": "CA 03 C1 25 01 A2 63",
             "step": 1
           },
           {
-            "hex": "CA FE FF 00 00 00",
+            "hex": "CA FE C1 25 01 A2 63",
             "step": 2
           },
           {
-            "hex": "CA FE BA 00 00 00",
+            "hex": "CA FE BA 25 00 A2 63",
             "step": 3
+          },
+          {
+            "hex": "CA FE BA BE 01 FE 25 A2 63",
+            "step": 4
           }
         ],
         "counterexample": "b\"\\xca\\xfe\\xba\\xbe\\x00\\x00\".to_vec()",
@@ -485,13 +525,13 @@
       {
         "seed": 10,
         "found": true,
-        "tries": 12903,
+        "tries": 6372,
         "first": [
-          8417,
-          10642,
-          11686,
-          12903,
-          12903
+          3409,
+          4482,
+          5493,
+          6372,
+          6372
         ],
         "kept": [
           {
@@ -499,15 +539,15 @@
             "step": 0
           },
           {
-            "hex": "CA 02 E4 01 FF D6 01 2C 00",
+            "hex": "CA 57 4D 02 C2 90",
             "step": 1
           },
           {
-            "hex": "CA FE 00 00 00 00",
+            "hex": "CA FE 4D 02 C2 8F",
             "step": 2
           },
           {
-            "hex": "CA FE BA 00 C1 00",
+            "hex": "CA FE BA FF 00 00",
             "step": 3
           }
         ],
