@@ -24,7 +24,7 @@ delivery_is_free_for_every_basket failed after 157 tries (seed 0xf)
   failed at:
     docs/tests/targeted.rs:25:9
   rerun:
-    PROPTASTIC_SEED=0xf cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket
+    PROPTASTIC_SEED=0xf PROPTASTIC_TRIES=400 cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket
   saved:
     target/proptastic/events/docs__targeted_delivery_is_free_for_every_basket-8b891ddc.json
 

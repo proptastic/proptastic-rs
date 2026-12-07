@@ -1,6 +1,6 @@
 //! Async steps (R37): each taken by awaiting it, on the runtime that awaits the property; drawn as
-//! the run goes, each awaited while it's drawn, or, where drawing can't wait, ending the run; and
-//! stuck once it has waited as long as a try may.
+//! the run goes, each awaited in the try's play before the next is drawn, or, drawn outside a try,
+//! where drawing can't wait, ending the run; and stuck once it has waited as long as a try may.
 
 use std::future::pending;
 use std::time::{Duration, Instant};
@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::runtime::{Builder, Runtime};
 
 use super::*;
+use crate::attempt::Failure;
 use crate::handles;
 use crate::stuck::stuck_after;
 
@@ -25,7 +26,7 @@ fn awaited<S: 'static, W>(steps: Steps<S, W>) -> Result<u32, String> {
     ended
 }
 
-/// A run's steps drawn where drawing can't wait, from `choices`.
+/// A run's steps drawn outside a try, where drawing can't wait, from `choices`.
 fn drawn_alone<S: 'static, W>(steps: &Steps<S, W>, choices: &str) -> usize {
     let choices = Choices::parse(choices).unwrap();
     Source::replay(&choices).draw(steps).len()
@@ -89,7 +90,7 @@ fn a_step_that_never_wakes_fails_the_try_as_stuck() {
 }
 
 #[test]
-fn a_step_that_never_wakes_while_it_s_drawn_fails_the_try_as_stuck() {
+fn a_step_drawn_as_the_run_goes_that_never_wakes_fails_the_try_as_stuck() {
     let wait = Duration::from_millis(50);
     let kept = handles::<u8>("slot");
     let never = steps(|| ()).step_async("open", (), async |_: &mut (), ()| {
@@ -101,7 +102,8 @@ fn a_step_that_never_wakes_while_it_s_drawn_fails_the_try_as_stuck() {
         failure.starts_with(&Failure::stuck(wait).message),
         "{failure}"
     );
-    // Drawn again to show it, where drawing can't wait, it ends at the step that waits.
+    // Drawn again to show it, outside a try, where drawing can't wait, it ends at the step that
+    // waits.
     assert!(failure.contains("counterexample: 1 steps\n"), "{failure}");
     assert!(start.elapsed() >= wait);
 }
