@@ -17,6 +17,26 @@ pub mod money {
     // end snippet
 }
 
+pub mod clock {
+    use jiff::civil::Time;
+
+    // snippet: clock
+    pub fn format(time: Time) -> String {
+        let hour = time.hour() % 12;
+        format!("{hour:02}:{:02}:{:02}", time.minute(), time.second())
+    }
+
+    pub fn parse(text: &str) -> Option<Time> {
+        let parts = text.split(':').map(|part| part.parse().ok());
+        let parts: Vec<i8> = parts.collect::<Option<_>>()?;
+        let [hour, minute, second] = parts[..] else {
+            return None;
+        };
+        Time::new(hour, minute, second, 0).ok()
+    }
+    // end snippet
+}
+
 // snippet: tidy
 /// The name without spaces at either end, and one space between words.
 pub fn tidy(name: &str) -> String {

@@ -2,10 +2,14 @@
 
 mod support;
 
+use std::time::Duration;
+
 use docs::patterns::{
-    Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split, tidy,
+    Basket, LIMIT, Playlist, PlaylistChange, clock, combine, contains, cost_in_cents, money, split,
+    tidy,
 };
-use proptastic::{Domain, at_most, elements, for_all, integers, lists, maps, one_of};
+use jiff::civil::Time;
+use proptastic::{Domain, at_most, elements, for_all, integers, lists, maps, one_of, times};
 use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
@@ -14,6 +18,18 @@ use support::Failing;
 fn parsing_undoes_formatting() {
     for_all(integers::<u32>().at_most(1_000_000)).check(|cents| {
         assert_eq!(money::parse(&money::format(cents)), Some(cents));
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: round-trip-times
+#[test]
+fn a_time_reads_back_as_it_was_written() {
+    // The clock shows whole seconds, so only those are drawn.
+    let seconds = times::<Time>().every(Duration::from_secs(1));
+    for_all(seconds).check(|time| {
+        assert_eq!(clock::parse(&clock::format(time)), Some(time));
     });
 }
 // end snippet
@@ -144,6 +160,8 @@ fn the_failures_are_the_patterns() {
         "patterns",
         &[
             failing("round-trip", "parsing_undoes_formatting"),
+            // Decisions 146 and 164: noon, a time edge, reads back as midnight.
+            failing("round-trip-times", "a_time_reads_back_as_it_was_written"),
             failing("idempotence", "tidying_twice_is_tidying_once"),
             failing("invariant", "a_playlist_never_holds_more_than_five_songs"),
             failing("commutativity", "combining_baskets_in_either_order_agrees"),
