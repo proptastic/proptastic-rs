@@ -1,6 +1,8 @@
 //! [`Whole`], whole numbers in a range from one index: 0, 1, -1, 2, -2…, so a smaller choice is a
 //! simpler number.
 
+use std::rc::Rc;
+
 use crate::Source;
 
 /// How often a range's near end is drawn at random: as often as any choice is its largest.
@@ -17,7 +19,7 @@ const SIGN: u128 = 1 << 127;
 /// An index fits a 64-bit choice for a range of up to 2^64 numbers, and past it takes two: so
 /// every integer type from `i8` to `u128` draws by the one law. At random both ends are drawn
 /// often, where bugs live: the far end as every choice's largest is, and the near end as often.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Whole {
     origin: u128,
     near: u128,
@@ -26,6 +28,9 @@ pub(crate) struct Whole {
     /// Whether the keys are a signed type's, 0 keyed as the top bit, where an unsigned type's 0
     /// is key 0: how a number a comparison saw becomes a key (decision 71).
     signed: bool,
+    /// The indices of the numbers [`without`](Self::without) left out, in order: a draw's index
+    /// steps over each, so none is drawn and a shrink never lands on one (decision 92).
+    skipped: Rc<[u128]>,
 }
 
 impl Whole {
@@ -40,25 +45,62 @@ impl Whole {
             span: up + down,
             upper: up > down,
             signed: zero == SIGN,
+            skipped: Rc::new([]),
         }
+    }
+
+    /// These numbers without the keys `keys`, each left out by its index, so the rest are drawn in
+    /// the same order; a key outside the range is no matter. None if none would be left.
+    pub(crate) fn without(&self, keys: impl IntoIterator<Item = u128>) -> Option<Self> {
+        let mut skipped: Vec<u128> = self.skipped.to_vec();
+        skipped.extend(keys.into_iter().filter_map(|key| self.index_of(key)));
+        skipped.sort_unstable();
+        skipped.dedup();
+        (skipped.len() as u128 <= self.span).then(|| Self {
+            skipped: skipped.into(),
+            ..self.clone()
+        })
+    }
+
+    /// The largest index a draw takes, once the left-out ones are stepped over.
+    fn bound(&self) -> u128 {
+        self.span - self.skipped.len() as u128
+    }
+
+    /// The index `drawn` picks once the left-out indices are stepped over.
+    fn past(&self, drawn: u128) -> u128 {
+        let mut index = drawn;
+        for &skipped in self.skipped.iter() {
+            if skipped > index {
+                break;
+            }
+            index += 1;
+        }
+        index
+    }
+
+    /// How many left-out indices are below `index`.
+    fn before(&self, index: u128) -> u128 {
+        self.skipped.partition_point(|&skipped| skipped < index) as u128
     }
 
     /// One number's key. Drawn in one choice, the source keeps how this range turns a number into
     /// it, for a search's dictionary.
     pub(crate) fn draw(&self, source: &mut Source) -> u128 {
         let at = source.mark();
-        let index = source.wide(self.span, self.near_end(), NEAR_END);
-        if self.span >> 64 == 0 {
-            source.encoded(at, *self);
+        let bound = self.bound();
+        let index = source.wide(bound, self.near_end(), NEAR_END);
+        if bound >> 64 == 0 {
+            source.encoded(at, self.clone());
         }
-        self.at(index)
+        self.at(self.past(index))
     }
 
     /// One number's key, each as likely as another at random, in the same order, so shrinking
     /// still goes toward the origin: for a domain whose edges are its own, as a date's calendar,
     /// where leaning to the origin would crowd the draws around it. Its span fits one choice.
     pub(crate) fn evenly(&self, source: &mut Source) -> u128 {
-        self.at(u128::from(source.even(self.span as u64)))
+        self.at(self.past(u128::from(source.even(self.bound() as u64))))
     }
 
     /// The one choice that draws the number whose bits a comparison `width` bytes wide saw, read
@@ -91,7 +133,11 @@ impl Whole {
     /// for a key outside the range.
     pub(crate) fn choices_of(&self, key: u128) -> Option<Vec<u64>> {
         let index = self.index_of(key)?;
-        Some(if self.span >> 64 == 0 {
+        if self.skipped.binary_search(&index).is_ok() {
+            return None;
+        }
+        let index = index - self.before(index);
+        Some(if self.bound() >> 64 == 0 {
             vec![index as u64]
         } else {
             vec![(index >> 64) as u64, index as u64]
@@ -120,16 +166,17 @@ impl Whole {
         (index <= self.span).then_some(index)
     }
 
-    /// The near end's index, where it isn't the origin: the last of the pairs either side of it.
+    /// The near end's index as drawn, where it isn't the origin: the last of the pairs either
+    /// side of it. One left out passes to the next number in on its side, as the far end does.
     fn near_end(&self) -> Option<u128> {
-        if self.near == 0 {
-            return None;
-        }
-        Some(if self.upper {
+        let end = if self.upper {
             2 * self.near
         } else {
-            2 * self.near - 1
-        })
+            (2 * self.near).checked_sub(1)?
+        };
+        let mut inward = (0..self.near).map(|step| end - 2 * step);
+        let kept = inward.find(|index| self.skipped.binary_search(index).is_err())?;
+        Some(kept - self.before(kept))
     }
 
     /// The key at `index`: the origin, then a pair either side of it for each step out, the
@@ -252,5 +299,31 @@ mod tests {
         // Each end about one try in 16, the far end a little less, as the near end comes first.
         assert!((150..400).contains(&lows), "{lows}");
         assert!((150..400).contains(&highs), "{highs}");
+    }
+
+    /// Numbers left out are stepped over by their index, a near end left out passing to the next
+    /// number in on its side, and a range with none left is none.
+    #[test]
+    fn numbers_left_out_are_stepped_over_and_the_near_end_moves_in() {
+        let whole = small();
+        let without_end = whole.without([103]).unwrap();
+        assert_eq!(without_end.near_end(), Some(3));
+        assert_eq!(whole.without([101]).unwrap().near_end(), Some(4));
+        assert_eq!(whole.without([103, 102, 101]).unwrap().near_end(), None);
+        let without_one = whole.without([101, 250]).unwrap();
+        assert_eq!(without_one.choices_of(101), None);
+        assert_eq!(without_one.choices_of(102), Some(vec![2]));
+        assert_eq!(without_one.choices_of(100), Some(vec![0]));
+        assert_eq!(replayed(&without_one, "1"), (99, "1/7".to_string()));
+        assert_eq!(replayed(&without_one, "2"), (102, "2/7".to_string()));
+        let all: Vec<u128> = (95..=103).collect();
+        assert_eq!(whole.without(all.clone()), None);
+        assert!(whole.without(all[1..].to_vec()).is_some());
+        let mut source = Source::replay(&Choices::parse("3").unwrap());
+        assert_eq!(without_one.evenly(&mut source), 98);
+        assert_eq!(source.choices().text(), "3/7");
+        let twice = without_one.without([99]).unwrap();
+        assert_eq!(twice.choices_of(102), Some(vec![1]));
+        assert_eq!(Whole::new(100, 100, 100).without([100]), None);
     }
 }
