@@ -79,3 +79,38 @@ impl Domain<u64> for Slow {
 fn slow() {
     for_all(Slow).seed(0x5eed).tries(20).check(|_| {});
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn comes_and_goes() {
+    // Its first 100 calls pass and every call after fails, as code reading a clock might.
+    let calls = Cell::new(0);
+    for_all(integers::<u32>()).seed(0x5eed).check(|_| {
+        calls.set(calls.get() + 1);
+        assert!(calls.get() <= 100, "call {} fails", calls.get());
+    });
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn comes_and_goes_allowed() {
+    let calls = Cell::new(0);
+    for_all(integers::<u32>())
+        .seed(0x5eed)
+        .allow("nondeterministic", "it reads the clock, and a later run may fail")
+        .check(|_| {
+            calls.set(calls.get() + 1);
+            assert!(calls.get() <= 100, "call {} fails", calls.get());
+        });
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn shrinks_while_it_comes_and_goes() {
+    // A number of 1,000 or more fails, but only on two calls in three.
+    let calls = Cell::new(0);
+    for_all(integers::<u32>()).seed(0x5eed).check(|n| {
+        calls.set(calls.get() + 1);
+        assert!(n < 1_000 || calls.get() % 3 == 0, "{n} is too big");
+    });
+}

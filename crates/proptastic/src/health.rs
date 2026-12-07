@@ -6,7 +6,9 @@
 //! 3 in 4 of the values filters drew rejected. `large`: more than 1 in 4 draws taking over 10,000
 //! choices. Each fails the run, as the same seed draws the same again. `slow`: drawing those
 //! values, not checking them, took over a second; it only warns, on stderr, as the same draws take
-//! longer on a busier machine. `.allow(name, reason)` says why one is fine, and it isn't made.
+//! longer on a busier machine. `nondeterministic`: a try run again from its own choices gave
+//! another outcome; it only warns, as the run's outcome stands (decision 160). `.allow(name,
+//! reason)` says why one is fine, and it isn't made.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -17,7 +19,10 @@ use crate::report::{Fact, block};
 use crate::shares::{grouped, one_place};
 
 /// The checks, by the names `.allow` takes.
-pub(crate) const CHECKS: [&str; 3] = ["filter", "large", "slow"];
+pub(crate) const CHECKS: [&str; 4] = ["filter", "large", "slow", "nondeterministic"];
+
+/// How many tries, and how many shrink candidates, `nondeterministic` runs again at most.
+pub(crate) const AGAIN: usize = 10;
 
 /// How many random draws the checks look at.
 const WINDOW: u64 = 100;
@@ -85,8 +90,8 @@ pub(crate) fn named(check: &str) -> Result<&'static str, String> {
         .find(|name| *name == check)
         .ok_or_else(|| {
             format!(
-                "proptastic: .allow(…) names a health check, one of filter, large or slow, not \
-                 {check}"
+                "proptastic: .allow(…) names a health check, one of filter, large, slow or \
+                 nondeterministic, not {check}"
             )
         })
 }
@@ -195,6 +200,23 @@ impl Health {
             one_place(self.drawing.as_secs_f64()),
         ))
     }
+}
+
+/// The warning for a try or a shrink candidate that gave another outcome when run again from its
+/// own choices, `what` naming it and `first` and `then` what it did each time (decision 160).
+pub(crate) fn nondeterministic(what: &str, first: &str, then: &str) -> String {
+    format!(
+        "! nondeterministic: {what} {first}, then {then} when run again from the same choices\n  ! \
+         look for what can change between two runs: a HashMap's or HashSet's order, the clock, \
+         threads proptastic doesn't run, or state an earlier try left behind\n  ! or say why it's \
+         fine: .allow(\"nondeterministic\", \"…\")"
+    )
+}
+
+/// `count` places spread evenly over `among`, the first first, at most [`AGAIN`] of them.
+pub(crate) fn spread(among: usize) -> impl Iterator<Item = usize> {
+    let count = among.min(AGAIN);
+    (0..count).map(move |at| at * among / count)
 }
 
 /// The failure: a fact for each check failed, the `rerun` fact when there is one, then what to do,

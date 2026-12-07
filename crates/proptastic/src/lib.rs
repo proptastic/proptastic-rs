@@ -195,7 +195,7 @@ pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
     floats, greater_than, ibans, instants, integers, isbns, isins, less_than, lists, luhn_numbers,
-    maps, one_of, optionals, sets, strings, weighted,
+    maps, numerals, one_of, optionals, sets, strings, weighted,
 };
 #[cfg(feature = "jiff")]
 pub use domains::{date_times, dates, offsets, times};

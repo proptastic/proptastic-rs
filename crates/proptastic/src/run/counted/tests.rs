@@ -545,7 +545,7 @@ fn slow_drawing_only_warns() {
 
 #[test]
 #[should_panic(
-    expected = "proptastic: .allow(…) names a health check, one of filter, large or slow, not fast"
+    expected = "proptastic: .allow(…) names a health check, one of filter, large, slow or nondeterministic, not fast"
 )]
 fn only_the_checks_can_be_allowed() {
     let _ = for_all(booleans()).allow("fast", "why");

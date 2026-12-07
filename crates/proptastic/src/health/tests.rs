@@ -185,7 +185,7 @@ fn only_the_checks_can_be_allowed() {
     assert_eq!(
         named("fast"),
         Err(
-            "proptastic: .allow(…) names a health check, one of filter, large or slow, not fast"
+            "proptastic: .allow(…) names a health check, one of filter, large, slow or nondeterministic, not fast"
                 .into()
         )
     );

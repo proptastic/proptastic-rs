@@ -18,10 +18,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "Java only (decision 163): Rust's `String` and `char` can't hold one",
     ),
     (
-        "numerals",
-        "text that looks like a number, EC11 (decision 154), for 1.1.0",
-    ),
-    (
         "order_laws",
         "a comparator's laws as one word, EC2 (decision 150), for 1.1.0",
     ),
