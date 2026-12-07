@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use proptastic_files::choices::Choices;
 
+use crate::checker::Scope;
 use crate::mutations::changed;
 use crate::splittable::Splittable;
 
@@ -89,12 +90,26 @@ pub fn target(score: impl Score) {
     });
 }
 
-/// Runs `run` as a try whose scores count: what it returned, and the scores it said.
-pub(crate) fn scoring<T>(run: impl FnOnce() -> T) -> (T, Scores) {
-    let outer = SCORES.with(|scores| scores.replace(Some(Vec::new())));
-    let returned = run();
-    let mine = SCORES.with(|scores| scores.replace(outer));
-    (returned, mine.unwrap_or_default())
+/// The scores a try whose scores count says, as it runs: a [`Scope`] the run enters around the
+/// try.
+pub(crate) struct Scoring(Option<Scores>);
+
+impl Scoring {
+    /// A try's, before it has said any.
+    pub(crate) fn new() -> Self {
+        Self(Some(Vec::new()))
+    }
+
+    /// The scores the try said.
+    pub(crate) fn scores(self) -> Scores {
+        self.0.unwrap_or_default()
+    }
+}
+
+impl Scope for Scoring {
+    fn swap(&mut self) {
+        SCORES.with(|scores| std::mem::swap(&mut *scores.borrow_mut(), &mut self.0));
+    }
 }
 
 /// The best try for one label: its score and the choices that drew it.

@@ -1,6 +1,8 @@
 use super::*;
 use std::fmt::Debug;
 
+use crate::attempt::CheckResult;
+use crate::checker::{Synchronous, now};
 use crate::{IntoDomain, assume, domain, integers, lists};
 
 /// The places of `domain`'s draws that fail whatever their value under `check`, which fails as it
@@ -8,14 +10,15 @@ use crate::{IntoDomain, assume, domain, integers, lists};
 /// seed `0x5eed`.
 fn free_of<T: PartialEq + Debug, R: CheckResult>(
     domain: &impl Domain<T>,
-    mut check: impl FnMut(T) -> R,
+    check: impl FnMut(T) -> R,
     (shrunk, text): (T, &str),
     redraws: u32,
 ) -> Vec<usize> {
     let choices = Choices::parse(text).unwrap();
     let drawn = Source::replay(&choices).draw(domain);
     assert_eq!(drawn, shrunk, "{text} draws the shrunk input");
-    let Outcome::Failed(failure) = attempt(|| check(drawn)) else {
+    let mut check = Synchronous(check);
+    let Outcome::Failed(failure) = now(check.attempt(drawn)) else {
         panic!("the shrunk input passes");
     };
     let property = Checked {
@@ -23,7 +26,7 @@ fn free_of<T: PartialEq + Debug, R: CheckResult>(
         check: &mut check,
         bug: Bug::of(&failure),
     };
-    free(property, &choices, 0x5eed, redraws)
+    now(free(property, &choices, 0x5eed, redraws))
 }
 
 #[test]

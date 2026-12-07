@@ -52,8 +52,9 @@ enum Took {
 
 impl<S: 'static> Steps<S> {
     /// Takes `run`'s steps on a new state, checking every invariant at the start and after each
-    /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches.
-    pub(crate) fn play(&self, run: Run<S>) {
+    /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches. It's the
+    /// check of a stateful test's property, a future, so a step that waits can be awaited here.
+    pub(crate) async fn play(&self, run: Run<S>) {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut taken = Vec::new();

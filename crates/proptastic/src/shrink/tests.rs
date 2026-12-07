@@ -9,6 +9,13 @@ use crate::{
     optionals, strings,
 };
 
+/// The smallest failing choices found from `start` within `budget` runs of `test`, as
+/// [`super::shrink`] finds them for a test that never waits.
+fn shrink(start: Typed, test: &mut impl FnMut(&[Choice]) -> Option<Typed>, budget: u32) -> Shrunk {
+    let mut test = async |candidate: &[Choice]| test(candidate);
+    crate::checker::now(super::shrink(start, &mut test, budget))
+}
+
 /// Choices from `values`, each under `bound`.
 fn under(bound: u64, values: &[u64]) -> Vec<Choice> {
     values
