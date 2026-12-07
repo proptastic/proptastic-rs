@@ -17,10 +17,6 @@ fn each_step_is_a_typed_method_that_calls_the_trait_s() {
          }",
     );
     assert!(
-        code.contains("pub struct BankingSteps<S, W = ::proptastic::Returns> {"),
-        "{code}"
-    );
-    assert!(
         code.contains(
             "pub fn deposit<M1, M2>(self, to: impl ::proptastic::Argument<S, M1, Value = String> \
              + 'static, amount: impl ::proptastic::Argument<S, M2, Value = i64> + 'static) -> \
@@ -57,6 +53,15 @@ fn each_step_is_a_typed_method_that_calls_the_trait_s() {
             "Self { steps: ::proptastic::steps(start).built_by(::core::concat!(\
              ::core::module_path!(), \"::banking_step\"), &[]) }"
         ),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_public_trait_s_steps_and_pins_are_public() {
+    let code = sources_of("pub trait Banking { fn reset(&mut self); }");
+    assert!(
+        code.contains("pub struct BankingSteps<S, W = ::proptastic::Returns> {"),
         "{code}"
     );
     assert!(code.contains("pub enum BankingStep {}"), "{code}");
