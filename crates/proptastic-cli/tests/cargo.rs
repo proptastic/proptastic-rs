@@ -259,11 +259,12 @@ fn written_after_the_manifest(id: &str, source: &Path) {
 #[test]
 fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered() {
     let _held = afresh();
-    let bank = copied("written-after");
-    answered(&proptastic(&bank, &["run", "--format=concise"], &[]), 0);
+    let copy = Removed(copied("written-after"));
+    let bank = &copy.0;
+    answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
     let source = bank.join("bank/tests/transfers.rs");
     written_after_the_manifest(TRANSFER, &source);
-    let said = answered(&proptastic(&bank, &["run", "--format=concise"], &[]), 0);
+    let said = answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
     holds(&said, " Properties  ✓ 3 passed (3)\n");
     holds(
         &said,
@@ -271,7 +272,7 @@ fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered(
     );
     holds(&said, &format!("registered 1 new property: {TRANSFER}"));
 
-    let after = answered(&proptastic(&bank, &["run", "--format=concise"], &[]), 0);
+    let after = answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
     holds(
         &after,
         "-- --exact tests::a_fee_is_never_more_than_the_amount",
@@ -554,15 +555,16 @@ fn layouts_registered() -> Vec<(String, String, String)> {
 #[test]
 fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
     let _held = afresh();
-    let layouts = layouts_copied("named-by-binary");
-    let first = answered(&proptastic(&layouts, &["run", "--format=concise"], &[]), 0);
+    let copy = Removed(layouts_copied("named-by-binary"));
+    let layouts = &copy.0;
+    let first = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(
         &first,
         "registered 4 properties; later runs run only those\n",
     );
     assert_eq!(registered(), layouts_registered());
 
-    let again = answered(&proptastic(&layouts, &["run", "--format=concise"], &[]), 0);
+    let again = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(&again, " Properties  ✓ 4 passed (4)\n");
     for selected in ["--test tests", "--lib", "--bin hexdump"] {
         holds(&again, selected);
@@ -571,7 +573,7 @@ fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
 
     let source = layouts.join("dates/tests/integration/properties.rs");
     written_after_the_manifest(MONTH, &source);
-    let added = answered(&proptastic(&layouts, &["run", "--format=concise"], &[]), 0);
+    let added = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(&added, &format!("registered 1 new property: {MONTH}"));
     assert_eq!(registered(), layouts_registered());
 
@@ -581,7 +583,7 @@ fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
     std::fs::remove_dir_all(target().join("proptastic")).unwrap();
     let nextest = [("PATH", path.as_str())];
     let first = answered(
-        &proptastic(&layouts, &["run", "--format=concise"], &nextest),
+        &proptastic(layouts, &["run", "--format=concise"], &nextest),
         0,
     );
     holds(&first, "Ran  cargo nextest run");
@@ -914,6 +916,17 @@ fn copied_from(from: &Path, packages: &[&str], name: &str) -> PathBuf {
         std::fs::write(manifest, text).unwrap();
     }
     dir
+}
+
+/// A copy of a fixture, removed once dropped, however the case ends. The cases share one target
+/// directory, and cargo takes a copy's build for the next copy of the same package unless the
+/// files the build was made from are gone.
+struct Removed(PathBuf);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
 }
 
 fn copy(from: &Path, to: &Path) {
