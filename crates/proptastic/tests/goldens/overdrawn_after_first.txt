@@ -18,7 +18,6 @@ overdrawn_after_first failed after 24 tries (seed 0x5eed)
         thread([step("withdraw", 1_i64)]),
         thread([step("withdraw", 1_i64)]),
     ])
-    // typed pins come from #[step_builder]
   failed at:
     crates/proptastic/tests/report/threads.rs:112:10
   saved:

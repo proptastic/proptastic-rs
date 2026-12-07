@@ -74,6 +74,40 @@ fn a_check_that_waits_is_caught_on_the_poll_that_fails() {
     assert_eq!(now(returns.attempt(4)), Outcome::Failed(Failure::said("4")));
 }
 
+#[test]
+fn a_watched_try_is_watched_from_just_before_its_check_to_just_after() {
+    // What the watch was told, and what the check saw it told, in order.
+    let said = std::cell::RefCell::new(Vec::new());
+    let watch = |checking: bool| said.borrow_mut().push(format!("watch {checking}"));
+    let mut returns = Synchronous(|_: ()| said.borrow_mut().push("check".to_string()));
+    assert_eq!(now(returns.watched((), &watch)), Outcome::Passed);
+    assert_eq!(said.take(), ["watch true", "check", "watch false"]);
+    let mut waits = Asynchronous::new(async |_: ()| {
+        said.borrow_mut().push("check".to_string());
+        WaitsOnce(false).await;
+        said.borrow_mut().push("waited".to_string());
+    });
+    assert_eq!(
+        now_or_after_one_wait(waits.watched((), &watch)),
+        Outcome::Passed
+    );
+    // Watched for each poll, never between them, where other tasks run.
+    assert_eq!(
+        said.take(),
+        [
+            "watch true",
+            "check",
+            "watch false",
+            "watch true",
+            "waited",
+            "watch false"
+        ]
+    );
+    // An unwatched try is the same try.
+    assert_eq!(now(returns.attempt(())), Outcome::Passed);
+    assert_eq!(said.take(), ["check"]);
+}
+
 /// `future` polled until it's ready, which must take at most two polls.
 fn now_or_after_one_wait<F: Future>(future: F) -> F::Output {
     let mut future = Box::pin(future);

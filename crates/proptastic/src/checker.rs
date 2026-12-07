@@ -27,18 +27,36 @@ mod deadline;
 /// that waits differ.
 pub(crate) trait Checker<T> {
     /// One try of the check on `value`, its panic caught and kept quiet: how it went.
-    fn attempt(&mut self, value: T) -> impl Future<Output = Outcome>;
+    fn attempt(&mut self, value: T) -> impl Future<Output = Outcome> {
+        self.watched(value, &unwatched)
+    }
+
+    /// [`attempt`](Self::attempt), telling `watch` `true` just before the check itself runs and
+    /// `false` once it has returned. A search keeps the comparisons made between the two: the
+    /// check's, never those of the try's own futures, whose states are matched every try and
+    /// would crowd the values a branch waits for out of the dictionary.
+    fn watched(&mut self, value: T, watch: &dyn Fn(bool)) -> impl Future<Output = Outcome>;
 }
+
+/// A watch that does nothing, for a try no search watches.
+fn unwatched(_: bool) {}
 
 /// A check that returns, `.check(|x| …)`: each try's future runs the check on its first poll, and
 /// is ready then.
 pub(crate) struct Synchronous<F>(pub F);
 
 impl<T, R: CheckResult, F: FnMut(T) -> R> Checker<T> for Synchronous<F> {
-    fn attempt(&mut self, value: T) -> impl Future<Output = Outcome> {
+    fn watched(&mut self, value: T, watch: &dyn Fn(bool)) -> impl Future<Output = Outcome> {
         // Run when it's polled, not when it's made, so a scope entered around the await holds.
         let check = &mut self.0;
-        async move { attempt(|| check(value)) }
+        async move {
+            attempt(|| {
+                watch(true);
+                let returned = check(value);
+                watch(false);
+                returned
+            })
+        }
     }
 }
 
@@ -62,16 +80,32 @@ impl<F> Asynchronous<F> {
 }
 
 impl<T, R: CheckResult, F: AsyncFnMut(T) -> R> Checker<T> for Asynchronous<F> {
-    fn attempt(&mut self, value: T) -> impl Future<Output = Outcome> {
+    fn watched(&mut self, value: T, watch: &dyn Fn(bool)) -> impl Future<Output = Outcome> {
         let (check, wait) = (&mut self.check, self.stuck);
         async move {
-            match caught_polls(deadline::unless_stuck(wait, check(value))).await {
+            let polled = watching(watch, check(value));
+            match caught_polls(deadline::unless_stuck(wait, polled)).await {
                 Ok(Some(returned)) => judged(Ok(returned)),
                 Ok(None) => Outcome::Failed(Failure::stuck(wait)),
                 Err(ended) => ended,
             }
         }
     }
+}
+
+/// `future`, `watch` told `true` just before each of its polls and `false` after it: a check that
+/// waits is watched only while it runs, never between its polls, where the runtime runs other
+/// tasks, nor in the try's own futures around it. A poll that panics leaves its comparisons to be
+/// taken after, as a check that returns does.
+async fn watching<F: Future>(watch: &dyn Fn(bool), future: F) -> F::Output {
+    let mut future = pin!(future);
+    poll_fn(|cx| {
+        watch(true);
+        let polled = future.as_mut().poll(cx);
+        watch(false);
+        polled
+    })
+    .await
 }
 
 /// What a try sets on its thread for as long as it runs: a thread-local's value for the try,
