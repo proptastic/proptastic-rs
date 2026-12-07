@@ -102,6 +102,12 @@ fn off_a_schedule_a_timed_wait_gives_back_the_poison() {
         .wait_timeout(set, Duration::from_millis(1))
         .unwrap_err();
     assert!(poisoned.into_inner().1.timed_out());
+    let set = flag.set.lock().unwrap_err().into_inner();
+    let poisoned = flag
+        .changed
+        .wait_timeout_while(set, Duration::from_millis(1), |set| !*set)
+        .unwrap_err();
+    assert!(poisoned.into_inner().1.timed_out());
 }
 
 #[test]
@@ -133,6 +139,56 @@ fn on_a_schedule_a_timed_wait_no_thread_ends_runs_out_letting_its_lock_go_till_t
             format!("unlocks {mutex}"),
         ]
     );
+}
+
+#[test]
+fn on_a_schedule_a_timed_wait_whose_condition_fails_at_once_never_waits() {
+    let flag = Flag::new();
+    let mutex = flag.set.ident.name();
+    let (ran, _, events) = alone(|| {
+        let set = flag.set.lock().unwrap();
+        let (_, ended) = flag
+            .changed
+            .wait_timeout_while(set, Duration::from_secs(60), |set| *set)
+            .unwrap();
+        ended.timed_out()
+    });
+    assert_eq!(ran.ok(), Some(false));
+    assert_eq!(
+        events,
+        [format!("locks {mutex}"), format!("unlocks {mutex}")]
+    );
+}
+
+#[test]
+fn off_a_schedule_a_timed_wait_woken_while_its_condition_holds_waits_again() {
+    // The waiter waits until the count reaches 2. A notify at 1 wakes it with its time not run
+    // out, so it waits again rather than end, and ends at 2 with no time run out.
+    let count = Mutex::new(0);
+    let changed = Condvar::new();
+    let looked = std::sync::atomic::AtomicUsize::new(0);
+    let raise = |to: u32, after: usize| {
+        while looked.load(Ordering::SeqCst) < after {
+            thread::yield_now();
+        }
+        // Taken only once the waiter's wait has let it go.
+        *count.lock().unwrap() = to;
+        changed.notify_all();
+    };
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            raise(1, 1);
+            raise(2, 2);
+        });
+        let held = count.lock().unwrap();
+        let (held, ended) = changed
+            .wait_timeout_while(held, Duration::from_secs(60), |count| {
+                looked.fetch_add(1, Ordering::SeqCst);
+                *count < 2
+            })
+            .unwrap();
+        assert_eq!((*held, ended.timed_out()), (2, false));
+    });
 }
 
 #[test]
