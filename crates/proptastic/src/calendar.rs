@@ -13,13 +13,13 @@ mod times;
 use std::fmt;
 
 pub(crate) use allowed::AllowedDays;
-#[cfg(feature = "jiff")]
 pub(crate) use date_times::{DateTime, DateTimes};
 pub(crate) use dates::Days;
 #[cfg(feature = "jiff")]
 pub(crate) use offsets::Offsets;
 #[cfg(feature = "jiff")]
-pub(crate) use times::{Clock, DAY, NANOS, Time};
+pub(crate) use times::Clock;
+pub(crate) use times::{DAY, NANOS, Time};
 // What a date domain's refinements leave out, which only a date type's feature draws.
 #[cfg(feature = "jiff")]
 pub(crate) use dates::Leave;

@@ -89,12 +89,12 @@ fn a_strict_bound_is_a_nanosecond_in_across_midnight_and_none_past_the_type() {
     assert_eq!(
         refused(|| date_times().greater_than(DateTime::MAX)),
         "proptastic: date_times::<DateTime>().greater_than(9999-12-31T23:59:59.999999999) has no \
-         values, because no date and time is later than 9999-12-31T23:59:59.999999999."
+         values, because none is later than 9999-12-31T23:59:59.999999999."
     );
     assert_eq!(
         refused(|| date_times().less_than(DateTime::MIN)),
         "proptastic: date_times::<DateTime>().less_than(-009999-01-01T00:00:00) has no values, \
-         because no date and time is sooner than -009999-01-01T00:00:00."
+         because none is sooner than -009999-01-01T00:00:00."
     );
     let first = date_times().at_most(DateTime::MIN);
     assert_eq!(replayed(first, "").0, DateTime::MIN);

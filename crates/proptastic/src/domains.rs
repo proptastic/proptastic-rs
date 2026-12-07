@@ -20,6 +20,7 @@ mod doubles;
 mod durations;
 mod excluding;
 mod identifiers;
+mod instants;
 mod integers;
 #[cfg(feature = "jiff")]
 mod jiff_types;
@@ -27,6 +28,7 @@ mod jiff_types;
 mod offsets;
 mod picks;
 mod sizes;
+mod stamps;
 mod strings;
 #[cfg(feature = "jiff")]
 mod times;
@@ -50,6 +52,7 @@ pub use doubles::{Doubles, Float, doubles, floats};
 pub use durations::{Durations, Length, durations};
 pub use excluding::{Excluding, IntoExcluding};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
+pub use instants::{Instant, Instants, instants};
 pub use integers::{Integer, Integers, integers};
 #[cfg(feature = "jiff")]
 pub use offsets::{Offset, Offsets, offsets};

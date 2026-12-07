@@ -5,6 +5,7 @@
 use std::fmt::Debug;
 
 use super::Length;
+use super::stamps::step_of;
 use crate::calendar::{Clock, DAY, Time};
 use crate::source_form::SourceForm;
 use crate::source_form::by_domain::writes_by_type;
@@ -132,13 +133,6 @@ impl<T: TimeOfDay> Times<T> {
 /// `time`'s nanosecond of the day.
 fn time_of<T: TimeOfDay>(time: T) -> Time {
     Time(time.nanos_of_day())
-}
-
-/// A grid's step in nanoseconds, and how it's written: a negative length is 0, as a length too
-/// long for 64 bits is, which the clock refuses, as no grid of them divides a day.
-pub(crate) fn step_of(step: impl Length) -> (u64, String) {
-    let nanos = u64::try_from(step.parts().nanos_in()).unwrap_or(0);
-    (nanos, format!("{step:?}"))
 }
 
 impl<T: TimeOfDay> Domain<T> for Times<T> {

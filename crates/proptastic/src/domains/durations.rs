@@ -56,6 +56,18 @@ pub struct Parts {
 }
 
 impl Parts {
+    /// `seconds`, toward negative infinity, and `nanos` after them.
+    #[cfg(feature = "jiff")]
+    pub(crate) const fn of(seconds: i128, nanos: u32) -> Self {
+        Self { seconds, nanos }
+    }
+
+    /// Its seconds, toward negative infinity, and the nanoseconds after them.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn split(self) -> (i128, u32) {
+        (self.seconds, self.nanos)
+    }
+
     /// A whole number of seconds.
     const fn whole(seconds: i128) -> Self {
         Self { seconds, nanos: 0 }
@@ -81,7 +93,6 @@ impl Parts {
     }
 
     /// The whole length in nanoseconds: a grid's step.
-    #[cfg(feature = "jiff")]
     pub(crate) fn nanos_in(self) -> i128 {
         self.seconds * i128::from(NANOS) + i128::from(self.nanos)
     }
