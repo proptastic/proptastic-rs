@@ -356,6 +356,18 @@ fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
     assert_eq!(finished["failed"], 1);
     assert_eq!(finished["exitCode"], 1);
     assert_eq!(finished["overridden"], serde_json::json!([]));
+    // Failing again on its saved counterexample, the property keeps its last line in the
+    // manifest, so the line's settings differ from the run's; on Rust only a chain's own seed
+    // beats an option, so none of them is said to have been overridden.
+    let again = proptastic(
+        &fixture(),
+        &["run", "--only", FEE, "--tries=5", "--format=jsonl"],
+        &broken,
+    );
+    let events = run_events(answered(&again, 1).as_bytes());
+    let finished = events.last().unwrap();
+    assert_eq!(finished["reason"], "run-finished");
+    assert_eq!(finished["overridden"], serde_json::json!([]));
 
     let fixed = proptastic(&fixture(), &["run", "--replay", "--only", FEE], &[]);
     let said = answered(&fixed, 0);
@@ -1746,6 +1758,14 @@ fn under_tries_alone_rounds_of_the_test_binaries_are_one_round_untimed_from_the_
         );
         assert_eq!(line[11], "0x1282c5cd2debcee8", "{tested:?}");
     }
+    // Every property chosen has its test binary, so nothing is said of one cargo didn't build.
+    let built = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--tries=7", "--only=keeps"],
+        &env,
+    );
+    let said = answered(&built, 0);
+    assert!(!said.contains("cargo built no test binary"), "{said}");
     std::fs::remove_dir_all(dir).ok();
 }
 

@@ -542,6 +542,9 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
     );
     assert_eq!(broken.status.code(), Some(3), "{}", stderr(&broken));
     assert!(stderr(&broken).contains("the build failed in a round, and no property did"));
+    // The search ends at the round that failed: the build ran once, not again for its time.
+    let rounds = std::fs::read_to_string(dir.join("host-env.txt")).unwrap();
+    assert_eq!(rounds.lines().count(), 1, "{rounds}");
 }
 
 #[test]
