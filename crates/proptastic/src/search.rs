@@ -4,7 +4,10 @@
 //! compared with ([`dictionary`]); one input in sixteen is drawn afresh, so the search keeps the
 //! random tries' reach. An input is kept when it reaches a feature none before it did, an edge of
 //! the compiler's coverage at its count's bucket, whether a filter or an assumption let it through
-//! or not. It runs until its time is up, it's stopped, or an input fails.
+//! or not, of the edges that guide it: not proptastic's own code's, nor core's checks of an
+//! address, which branch on where the process's memory falls, so a seed searches the same way
+//! wherever that is. Every edge reached that counts is counted. It runs until its time is up,
+//! it's stopped, or an input fails.
 //!
 //! The loop is in this library, a dependency the coverage wrapper never instruments, so every
 //! input runs through one call site, between a reset of the counters and a snapshot of them
@@ -77,7 +80,10 @@ pub(crate) struct Ended {
 pub(crate) struct Search<'a> {
     armed: &'a Armed,
     random: Splittable,
+    /// The features of the branches that guide it, which decide what it keeps.
     features: Features,
+    /// The features of every branch reached, which count the edges it reached.
+    seen: Features,
     dictionary: Dictionary,
     kept: Vec<Input>,
     reached: Vec<usize>,
@@ -94,6 +100,7 @@ impl<'a> Search<'a> {
             armed,
             random: Splittable::new(armed.seed),
             features: Features::new(),
+            seen: Features::new(),
             dictionary: Dictionary::default(),
             kept: Vec::new(),
             reached: Vec::new(),
@@ -199,6 +206,10 @@ impl<'a> Search<'a> {
             Outcome::Passed => self.valid += 1,
             Outcome::Discarded(_) => {}
         }
+        // Every branch reached is counted, but only those that guide it decide what it keeps:
+        // proptastic's own code and core's checks of an address branch on where memory falls.
+        self.seen.add(&self.counts);
+        probes.leave_out_unguiding(&mut self.counts);
         let added = self.features.add(&self.counts);
         if added > 0 {
             self.kept.push(Input::drawn(&source));
@@ -213,7 +224,7 @@ impl<'a> Search<'a> {
             valid: self.valid,
             kept: self.kept.len() as u64,
             features: self.features.count() as u64,
-            edges: self.armed.probes.edges(&self.features) as u64,
+            edges: self.armed.probes.edges(&self.seen) as u64,
             loaded: self.loaded,
         }
     }

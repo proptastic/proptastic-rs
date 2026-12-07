@@ -18,6 +18,9 @@ pub(crate) trait Probes {
     fn reset(&self);
     /// The counts since the last reset, into `counts`.
     fn snapshot_into(&self, counts: &mut Vec<u8>);
+    /// `counts` with those of the branches that don't guide a search at 0: proptastic's own code's,
+    /// and core's checks of an address, which branch on where memory falls.
+    fn leave_out_unguiding(&self, counts: &mut [u8]);
     /// Whether the comparisons the code makes are kept, up to 64 an input.
     fn arm_compares(&self, armed: bool);
     /// The comparisons kept since they were armed, taken.
@@ -46,6 +49,10 @@ impl Probes for Sancov {
 
     fn snapshot_into(&self, counts: &mut Vec<u8>) {
         proptastic_probes::snapshot_into(counts);
+    }
+
+    fn leave_out_unguiding(&self, counts: &mut [u8]) {
+        proptastic_probes::leave_out_unguiding(counts);
     }
 
     fn arm_compares(&self, armed: bool) {

@@ -104,6 +104,27 @@ pub fn snapshot_into(counts: &mut Vec<u8>) {
     }
 }
 
+/// Sets to 0 the counts, a [`snapshot`]'s, of the branches that don't guide a search: those of
+/// proptastic's own code (decision 165), and of core's checks of an address. Both can branch on
+/// where the process's memory falls, as std's slice iterators compare a pointer with the end of
+/// their slice for proptastic's types, and a debug build checks two ranges don't overlap: guided
+/// by them, the same seed would search another way for a path or a setting of another length.
+pub fn leave_out_unguiding(counts: &mut [u8]) {
+    leave_out(owned::guides(), counts);
+}
+
+/// Sets to 0 the counts `guides` says don't guide a search; none where it can't say.
+fn leave_out(guides: Option<&[bool]>, counts: &mut [u8]) {
+    let Some(guides) = guides else {
+        return;
+    };
+    for (count, guides_here) in counts.iter_mut().zip(guides) {
+        if !guides_here {
+            *count = 0;
+        }
+    }
+}
+
 /// The probes reached since the last [`reset`]: the indexes of the counters that aren't 0.
 pub fn reached() -> Vec<usize> {
     snapshot()

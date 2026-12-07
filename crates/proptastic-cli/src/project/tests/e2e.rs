@@ -175,6 +175,14 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
             "there's no directory {typo}. There's a directory called shop.\n  proptastic run {dir}/shop"
         )
     );
+    // A relative one is said with where it was looked for.
+    let relative = "no-such-project-sohp";
+    let missing = find(relative, None, None, &[], None).unwrap_err();
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(
+        missing.message,
+        format!("there's no directory {relative} in {}.", cwd.display())
+    );
     std::fs::remove_dir_all(empty).ok();
 }
 

@@ -4,9 +4,12 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use super::{WORD, edges_of, loaded_of, split};
+use super::{WORD, edges_of, leave_out, loaded_of, split};
 use crate::callbacks::{__sanitizer_cov_8bit_counters_init, __sanitizer_cov_pcs_init};
-use crate::{Features, Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
+use crate::{
+    Features, Pc, counters, edges, init_calls, leave_out_unguiding, loaded, pc_table, reached,
+    reset,
+};
 use crate::{snapshot, snapshot_into};
 
 /// Where the counters handed over start in [`COUNTS`], past a word's bound.
@@ -177,6 +180,22 @@ fn the_edges_reached_leave_out_proptastics_own() {
 }
 
 #[test]
+fn proptastics_own_counts_never_guide_a_search() {
+    let _turn = installed();
+    let mut counts = vec![1; LEN];
+    leave_out_unguiding(&mut counts);
+
+    // Where the binary's symbols can be read, the entry in proptastic's function guides nothing,
+    // nor do the two the linker dropped, whose counters no input reaches; where they can't, every
+    // count is left as it was.
+    let attributable = cfg!(any(target_os = "linux", target_os = "macos"));
+    assert_eq!(counts[0], 1);
+    assert_eq!(counts[PROPTASTICS], u8::from(!attributable));
+    let guiding = counts.iter().filter(|count| **count == 1).count();
+    assert_eq!(guiding, if attributable { LEN - 3 } else { LEN });
+}
+
+#[test]
 fn without_symbols_every_entry_the_linker_kept_counts() {
     let pcs = [0x10000, 0, 0x10010, 1].map(|address| Pc {
         address,
@@ -217,4 +236,14 @@ fn a_region_splits_where_words_can_be_read() {
     assert_eq!(split(WORD, WORD), (0, 1, 0));
     assert_eq!(split(1, 3), (3, 0, 0));
     assert_eq!(split(2, 0), (0, 0, 0));
+}
+
+#[test]
+fn the_counts_that_dont_guide_are_left_out_where_the_symbols_say_which_they_are() {
+    let mut counts = vec![3, 1, 7, 2];
+    leave_out(Some(&[true, false, true, false]), &mut counts);
+    assert_eq!(counts, [3, 0, 7, 0]);
+    let mut unread = vec![3, 1];
+    leave_out(None, &mut unread);
+    assert_eq!(unread, [3, 1]);
 }
