@@ -8,7 +8,7 @@ a_reminder_comes_an_hour_after_the_start failed after 13 tries (seed 0x5eed)
   tzdb:
     2026f
   pin it:
-    .example("2000-10-29T01:00:00+01:00[Europe/London]".parse::<ZonedDateTime>().unwrap())
+    .example(proptastic::zones::zoned("2000-10-29T01:00:00+01:00[Europe/London]"))
   failed at:
     docs/tests/dates.rs:320:9
   rerun:

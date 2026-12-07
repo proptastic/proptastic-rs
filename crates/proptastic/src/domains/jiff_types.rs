@@ -215,14 +215,22 @@ impl SourceForm for Offset {
     }
 }
 
-/// `"2026-10-25T01:30:00+00:00[Europe/London]".parse::<ZonedDateTime>().unwrap()`: RFC 9557's
-/// text, its offset and its zone, so a wall time the zone repeats keeps the offset it was drawn
-/// at, the later in that one (decision 135); shown as jiff writes it.
+/// `proptastic::zones::zoned("2026-10-25T01:30:00+00:00[Europe/London]")`: RFC 9557's text, its
+/// offset and its zone, so a wall time the zone repeats keeps the offset it was drawn at, the
+/// later in that one (decision 135), read through the bundled tz database the zone was drawn from
+/// (decision 168). A zoned value in a fixed offset, which no database holds, and any without the
+/// `zones` feature, is written as before:
+/// `"2026-01-01T00:00:00+05:30[+05:30]".parse::<ZonedDateTime>().unwrap()`. Shown as jiff writes
+/// it.
 impl SourceForm for ZonedDateTime {
     fn source_form(&self) -> Option<Form> {
-        Some(Form::text(format!(
-            "\"{self}\".parse::<ZonedDateTime>().unwrap()"
-        )))
+        let text = crate::source_form::quoted(&self.to_string());
+        let named = self.time_zone().iana_name().is_some();
+        Some(Form::text(if cfg!(feature = "zones") && named {
+            format!("proptastic::zones::zoned({text})")
+        } else {
+            format!("{text}.parse::<ZonedDateTime>().unwrap()")
+        }))
     }
 
     fn shown(&self) -> Form {

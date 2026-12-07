@@ -128,7 +128,7 @@ fn a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does() {
     let grid = date_times::<DateTime>()
         .every(SignedDuration::from_hours(1))
         .in_zones(zones());
-    let london = date_times::<DateTime>().in_zones(elements(vec![bundled("Europe/London")]));
+    let london = date_times::<DateTime>().in_zones(elements(vec![zone("Europe/London")]));
     let fixed = date_times::<DateTime>().in_zones(offsets::<Offset>());
     let written = java_written;
     let mut group = "";
@@ -249,7 +249,7 @@ fn a_second_before_a_transition(at: &ZonedDateTime) -> bool {
 /// March 2001, as no single step from its wall times reaches October's.
 #[test]
 fn a_failure_at_a_transition_s_edge_shrinks_as_java_s_edition_shrinks_it() {
-    let in_london = || date_times::<DateTime>().in_zones(elements(vec![bundled("Europe/London")]));
+    let in_london = || date_times::<DateTime>().in_zones(elements(vec![zone("Europe/London")]));
     let within_an_hour = |at: &ZonedDateTime| near_a_transition(at, SignedDuration::from_hours(1));
     let goldens: [(&str, &str, Fails<'_>); 5] = [
         (
@@ -291,7 +291,7 @@ fn a_wall_time_a_zone_repeats_takes_the_later_offset_as_a_choice_and_shrinks_to_
     let in_london = date_times::<DateTime>()
         .at_least(repeated)
         .at_most(repeated)
-        .in_zones(elements(vec![bundled("Europe/London")]));
+        .in_zones(elements(vec![zone("Europe/London")]));
     let offsets: Vec<Offset> = sampled(&in_london, 0x5eed, 50)
         .iter()
         .map(ZonedDateTime::offset)
@@ -303,7 +303,7 @@ fn a_wall_time_a_zone_repeats_takes_the_later_offset_as_a_choice_and_shrinks_to_
     assert_eq!(later, "2026-10-25T01:30:00+00:00[Europe/London]");
     assert_eq!(
         pin,
-        ".example(\"2026-10-25T01:30:00+00:00[Europe/London]\".parse::<ZonedDateTime>().unwrap())"
+        ".example(proptastic::zones::zoned(\"2026-10-25T01:30:00+00:00[Europe/London]\"))"
     );
 }
 
@@ -311,16 +311,12 @@ fn a_wall_time_a_zone_repeats_takes_the_later_offset_as_a_choice_and_shrinks_to_
 /// at that offset, as Java's `.withLaterOffsetAtOverlap()` does.
 #[test]
 fn a_pin_at_the_later_offset_of_a_repeated_wall_time_replays_at_it() {
-    let later = "2026-10-25T01:30:00+00:00[Europe/London]"
-        .parse::<ZonedDateTime>()
-        .unwrap();
-    let earlier = "2026-10-25T01:30:00+01:00[Europe/London]"
-        .parse::<ZonedDateTime>()
-        .unwrap();
+    let later = zoned("2026-10-25T01:30:00+00:00[Europe/London]");
+    let earlier = zoned("2026-10-25T01:30:00+01:00[Europe/London]");
     assert_eq!(later.datetime(), earlier.datetime());
     assert_eq!(
         later.source_form().unwrap().flat(),
-        "\"2026-10-25T01:30:00+00:00[Europe/London]\".parse::<ZonedDateTime>().unwrap()"
+        "proptastic::zones::zoned(\"2026-10-25T01:30:00+00:00[Europe/London]\")"
     );
     assert_eq!(
         later.shown().flat(),
@@ -338,13 +334,12 @@ fn a_pin_at_the_later_offset_of_a_repeated_wall_time_replays_at_it() {
 
 #[test]
 fn a_zone_is_pinned_by_its_name_and_shown_by_it() {
-    let london = bundled("Europe/London");
+    let london = zone("Europe/London");
     assert_eq!(
         london.source_form().unwrap().flat(),
-        "TimeZone::get(\"Europe/London\").unwrap()"
+        "proptastic::zones::zone(\"Europe/London\")"
     );
     assert_eq!(london.shown().flat(), "Europe/London");
-    assert_eq!(TimeZone::get("Europe/London").unwrap(), london);
     assert_eq!(TimeZone::UTC.source_form().unwrap().flat(), "TimeZone::UTC");
     assert_eq!(TimeZone::UTC.shown().flat(), "UTC");
     let fixed = TimeZone::fixed(Offset::constant(5));
@@ -369,9 +364,9 @@ fn a_failure_in_any_zone_shrinks_to_utc_and_pins_it() {
 fn a_zone_says_its_place_in_the_list_and_by_type_is_drawn_as_zones_draws_it() {
     let listed = zones();
     assert_eq!(listed.plain_choices(&TimeZone::UTC), Some(vec![0]));
-    let casablanca = bundled("Africa/Casablanca");
+    let casablanca = zone("Africa/Casablanca");
     assert_eq!(listed.plain_choices(&casablanca), Some(vec![11]));
-    assert_eq!(listed.plain_choices(&bundled("Asia/Tokyo")), None);
+    assert_eq!(listed.plain_choices(&zone("Asia/Tokyo")), None);
     let all = date_times::<DateTime>().in_zones(zones());
     for choices in ["", "1", "11", "0 1 3600 0 1 1 0 0", "0 238 5400 0 1 0 1"] {
         let by_type = drawn(any::<TimeZone>(), choices, |zone| zone.shown().flat());
@@ -434,7 +429,7 @@ fn a_date_time_in_fixed_offsets_shares_are_java_s() {
 /// Java's rules don't, so autumn 1968 has no edge in London, and no edge's choice is drawn.
 #[test]
 fn a_transition_is_an_instant_the_offset_changes() {
-    let london = bundled("Europe/London");
+    let london = zone("Europe/London");
     let from: Timestamp = "1968-10-26T00:00:00Z".parse().unwrap();
     let listed = london.following(from).next().unwrap().timestamp();
     assert_eq!(listed.to_string(), "1968-10-26T23:00:00Z");
@@ -445,4 +440,58 @@ fn a_transition_is_an_instant_the_offset_changes() {
     // The high bound's own day first, at its one time, then London: no edge's choice after it.
     let (_, choices) = replayed(&autumn_1968, "0 0 0 1 1 0 0");
     assert_eq!(choices, "0/0 0/121 0/0 1/11");
+}
+
+/// A name or a text the bundled copy can't resolve panics, saying which, as `unwrap()` did.
+#[test]
+fn a_pin_the_bundled_copy_can_t_resolve_says_which() {
+    let unnamed = std::panic::catch_unwind(|| zone("Europe/Atlantis")).unwrap_err();
+    let said = unnamed.downcast_ref::<String>().unwrap();
+    assert!(
+        said.starts_with(&format!(
+            "the bundled tz database, {}, has no zone \"Europe/Atlantis\": ",
+            tzdb()
+        )),
+        "{said}"
+    );
+    // London is never 5 hours east, so the text names no instant there.
+    for text in [
+        "2026-10-25T01:30:00+05:00[Europe/London]",
+        "2026-10-25T01:30:00+00:00[Europe/Atlantis]",
+        "no time",
+    ] {
+        let unread = std::panic::catch_unwind(|| zoned(text)).unwrap_err();
+        let said = unread.downcast_ref::<String>().unwrap();
+        assert!(
+            said.starts_with(&format!(
+                "the bundled tz database, {}, can't read {text:?}: ",
+                tzdb()
+            )),
+            "{said}"
+        );
+    }
+}
+
+/// UTC's zoned values are pinned through the bundled copy like any named zone's; a fixed offset's,
+/// which no database holds, as before.
+#[test]
+fn a_zoned_value_in_a_fixed_offset_is_pinned_as_before() {
+    let in_utc = zoned("2026-01-01T00:00:00+00:00[UTC]");
+    assert_eq!(in_utc.time_zone(), &TimeZone::UTC);
+    assert_eq!(
+        in_utc.source_form().unwrap().flat(),
+        "proptastic::zones::zoned(\"2026-01-01T00:00:00+00:00[UTC]\")"
+    );
+    let fixed = date(2026, 1, 1)
+        .at(0, 0, 0, 0)
+        .to_zoned_datetime(TimeZone::fixed(Offset::from_seconds(19_800).unwrap()))
+        .unwrap();
+    let pinned = "\"2026-01-01T00:00:00+05:30[+05:30]\".parse::<ZonedDateTime>().unwrap()";
+    assert_eq!(fixed.source_form().unwrap().flat(), pinned);
+    assert_eq!(
+        "2026-01-01T00:00:00+05:30[+05:30]"
+            .parse::<ZonedDateTime>()
+            .unwrap(),
+        fixed
+    );
 }
