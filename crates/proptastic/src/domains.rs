@@ -24,6 +24,7 @@ mod strings;
 #[cfg(feature = "uuid")]
 mod uuids;
 mod whole;
+mod written_range;
 
 pub use crate::arbitrary::Any;
 #[cfg(feature = "num-bigint")]
@@ -50,6 +51,7 @@ pub use uuids::{Uuids, uuids};
 pub(crate) use picks::drawn as picked;
 pub(crate) use sizes::{MAX, MORE};
 pub(crate) use whole::Whole;
+pub(crate) use written_range::WrittenRange;
 
 /// What `domain` draws from `text`'s choices, and the choices it drew, as their text.
 #[cfg(test)]
