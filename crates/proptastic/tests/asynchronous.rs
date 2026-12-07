@@ -175,7 +175,7 @@ async fn a_property_in_a_task_on_a_worker_needs_its_own_id() {
 }
 
 /// What awaiting `run` on a runtime of one thread panicked with, as the stateful test it runs
-/// fails.
+/// fails, without its colour, which CI's environment turns on.
 // `cfg(test)` marks a helper as a test's, where clippy lets `unwrap` stand as its assertion.
 #[cfg(test)]
 fn failed_awaiting(run: impl Future<Output = ()>) -> String {
@@ -183,7 +183,14 @@ fn failed_awaiting(run: impl Future<Output = ()>) -> String {
         .build()
         .unwrap();
     let payload = catch_unwind(AssertUnwindSafe(|| runtime.block_on(run))).unwrap_err();
-    payload.downcast_ref::<String>().unwrap().clone()
+    let said = payload.downcast_ref::<String>().unwrap();
+    let mut plain = String::new();
+    let mut rest = said.as_str();
+    while let Some((before, after)) = rest.split_once('\u{1b}') {
+        plain.push_str(before);
+        rest = after.split_once('m').unwrap().1;
+    }
+    plain + rest
 }
 
 /// A store of values by key, behind tokio's locks, that counts what it holds, wrongly: a remove of
@@ -268,14 +275,16 @@ fn a_tokio_service_s_miscount_is_found_through_async_steps_and_shrunk() {
     );
 }
 
-#[tokio::test]
-#[should_panic(expected = "step 2 failed: remove(1)")]
-async fn an_async_step_s_pin_replays_it() {
-    for_all(stored())
-        .tries(0)
-        .example([store_step::put(0, 0), store_step::remove(1)])
-        .check_async()
-        .await;
+#[test]
+fn an_async_step_s_pin_replays_it() {
+    let said = failed_awaiting(
+        for_all(stored())
+            .tries(0)
+            .example([store_step::put(0, 0), store_step::remove(1)])
+            .check_async(),
+    );
+    assert!(said.contains("step 2 failed: remove(1)\n"), "{said}");
+    assert!(said.contains("failed on example 1 of 1\n"), "{said}");
 }
 
 #[test]
