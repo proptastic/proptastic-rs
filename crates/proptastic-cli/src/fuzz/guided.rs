@@ -13,8 +13,12 @@
 //! `SEARCHED`, `NOT-A-PROPERTY`, `UNSTARTED` or `ERROR`; `STOP` ends a search early. A worker that
 //! ends with 3 left the input that hung in `fuzz/hang-<hash>`.
 //!
-//! `--workers=N` runs N workers at once, each on its own share of the properties. Anything that
-//! keeps the worker from starting is said as why, and fuzz runs host rounds instead.
+//! `--workers=N` runs N workers at once, each on its own share of the properties, each search's
+//! seed the next of its worker's stream ([`super::seeds`]). A worker whose `READY` ends with
+//! `tries` takes `--tries` as `FUZZ`'s sixth field, and stops after exactly that many, counted as
+//! `PROGRESS` counts them, and `0` millis as no time limit; any other is sent `STOP` once its
+//! `PROGRESS` has passed them. Anything that keeps the worker from starting is said
+//! as why, and fuzz runs host rounds instead.
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -28,6 +32,7 @@ use proptastic_hosts::runtime::{self, TestRuntime};
 use proptastic_hosts::{Host, Module};
 
 use super::live::{Live, Now};
+use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::Failure;
 use crate::select;
@@ -37,6 +42,14 @@ pub const AGENT_JDK: u32 = 24;
 
 /// How long a worker may take to say it's ready.
 const STARTING: Duration = Duration::from_secs(120);
+
+/// `FUZZ`'s millis when only `--tries` limits a search, to a worker that takes the tries: no time
+/// limit.
+const UNTIMED: u128 = 0;
+
+/// `FUZZ`'s millis when only `--tries` limits a search, to a worker that doesn't take them, which
+/// reads 0 as no time at all: about 49 days.
+const UNTIMED_BEFORE_TRIES: u128 = u32::MAX as u128;
 
 /// The workers fuzz can start: for each module and test task the properties run under, its
 /// command; and the first worker, started, which said it's ready.
@@ -154,6 +167,8 @@ struct Worker {
     group: usize,
     /// proptastic's directory it was given, where it writes a hang's input.
     files: PathBuf,
+    /// Whether it takes `FUZZ`'s tries, as its `READY`'s sixth field says.
+    takes_tries: bool,
 }
 
 impl Worker {
@@ -196,15 +211,26 @@ impl Worker {
                 .take_while(Result::is_ok)
                 .for_each(drop);
         });
-        let mut worker = Worker {
+        let worker = Worker {
             child,
             stdin,
             lines,
             group: index,
             files: group.module.files.clone(),
+            takes_tries: false,
         };
+        worker.said_ready(&log)
+    }
+
+    /// Reads its first line: itself, ready, and whether it takes the tries; else why it can't
+    /// search, its log in `log`.
+    fn said_ready(mut self, log: &Path) -> Result<Worker, String> {
+        let worker = &mut self;
         match worker.lines.recv_timeout(STARTING) {
-            Ok(line) if line.starts_with("READY\t") => Ok(worker),
+            Ok(line) if line.starts_with("READY\t") => {
+                worker.takes_tries = takes_tries(&line);
+                Ok(self)
+            }
             Ok(line) => {
                 worker.halt();
                 Err(line
@@ -233,6 +259,12 @@ impl Worker {
     }
 }
 
+/// Whether a worker that said `ready`, `READY <version> 1 <jdk> <agent modes> tries`, takes
+/// `FUZZ`'s tries.
+fn takes_tries(ready: &str) -> bool {
+    ready.split('\t').nth(5) == Some("tries")
+}
+
 /// What every worker shares: the search so far, each one's search now, and whether to stop.
 pub(super) struct Shared {
     pub(super) searched: Mutex<Searched>,
@@ -259,13 +291,12 @@ pub fn search(plan: &Plan<'_>, ready: Ready, asked: &Asked<'_>) -> Result<Search
     let groups = Arc::new(ready.groups);
     let mut first = Some(ready.first);
     let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
-    let budget = plan.budget;
-    let tries = plan.tries;
+    let (tries, once, seed) = (plan.tries, plan.once(), plan.seed);
     let handles: Vec<_> = (0..workers)
         .map(|slot| {
             let mine: Vec<Job> = jobs.iter().skip(slot).step_by(workers).cloned().collect();
             let (shared, groups, worker) = (Arc::clone(&shared), Arc::clone(&groups), first.take());
-            let share = budget.map(|budget| budget / u32::try_from(mine.len().max(1)).unwrap_or(1));
+            let share = plan.each(mine.len());
             std::thread::spawn(move || {
                 let slot = Slot {
                     index: slot,
@@ -273,8 +304,9 @@ pub fn search(plan: &Plan<'_>, ready: Ready, asked: &Asked<'_>) -> Result<Search
                     groups: &groups,
                     share,
                     tries,
+                    once,
                 };
-                run_slot(&slot, worker, &shared);
+                run_slot(&slot, worker, &shared, &mut Stream::of(seed, slot.index));
             })
         })
         .collect();
@@ -303,9 +335,10 @@ fn say_first_line(plan: &Plan<'_>, ready: &Ready, workers: usize, asked: &Asked<
     let noun = if workers == 1 { "worker" } else { "workers" };
     let _ = writeln!(
         std::io::stderr(),
-        "fuzz: coverage-guided, counting branches in {}: {workers} {noun}, {}",
+        "fuzz: coverage-guided, counting branches in {}: {workers} {noun}, {}{}",
         plan.cover,
-        ready.groups[0].on
+        ready.groups[0].on,
+        plan.seed_said()
     );
 }
 
@@ -359,20 +392,23 @@ pub(super) fn totals(shared: &Shared) -> Now {
     }
 }
 
-/// One worker's share of the search: its properties, the worker it starts with, and how long and
-/// how far each search goes.
+/// One worker's share of the search: its properties, the worker it starts with, how long and how
+/// far each search goes, and whether each is searched once.
 struct Slot<'a> {
     index: usize,
     jobs: &'a [Job],
     groups: &'a [Group],
+    /// Each search's time; none when `--tries` alone limits it.
     share: Option<Duration>,
     tries: Option<u64>,
+    once: bool,
 }
 
-/// Each of the slot's properties searched in turn, for its share of `--for`, or a minute at a
-/// time round and round until stopped.
-fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared) {
-    let rounds = if slot.share.is_some() { 1 } else { usize::MAX };
+/// Each of the slot's properties searched in turn, each search's seed the next of `seeds`: once,
+/// for its share of `--for` or for `--tries`, or a minute at a time round and round until
+/// stopped.
+fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared, seeds: &mut Stream) {
+    let rounds = if slot.once { 1 } else { usize::MAX };
     for _ in 0..rounds {
         for job in slot.jobs {
             if stopping(shared) {
@@ -382,8 +418,16 @@ fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared) {
             let Some(running) = worker.as_mut() else {
                 continue;
             };
-            let millis = slot.share.unwrap_or(super::SLICE).as_millis().max(1_000);
-            if !searched_one(running, job, slot.index, shared, (millis, slot.tries)) {
+            let untimed = if running.takes_tries {
+                UNTIMED
+            } else {
+                UNTIMED_BEFORE_TRIES
+            };
+            let millis = slot
+                .share
+                .map_or(untimed, |share| share.as_millis().max(1_000));
+            let seed = seeds.next_seed();
+            if !searched_one(running, job, slot.index, shared, (seed, millis, slot.tries)) {
                 worker = None;
             }
         }
@@ -430,11 +474,15 @@ fn searched_one(
     job: &Job,
     slot: usize,
     shared: &Shared,
-    (millis, tries): (u128, Option<u64>),
+    (seed, millis, tries): (u64, u128, Option<u64>),
 ) -> bool {
-    let seed = format!("{:#x}", seed());
-    let millis = millis.to_string();
-    if !worker.send(&["FUZZ", &job.id, &job.test, &seed, &millis]) {
+    let (seed, millis) = (format!("{seed:#x}"), millis.to_string());
+    let mut fields = vec!["FUZZ", &job.id, &job.test, &seed, &millis];
+    let exactly = tries
+        .filter(|_| worker.takes_tries)
+        .map(|tries| tries.to_string());
+    fields.extend(exactly.as_deref());
+    if !worker.send(&fields) {
         return ended(worker, job, shared);
     }
     set_now(
@@ -454,9 +502,11 @@ fn searched_one(
                     set_now(shared, slot, Now::default());
                     return done;
                 }
-                let past = tries.is_some_and(|limit| {
-                    shared.now.lock().is_ok_and(|now| now[slot].tries >= limit)
-                });
+                // A worker that takes the tries stops itself, at exactly that many.
+                let past = !worker.takes_tries
+                    && tries.is_some_and(|limit| {
+                        shared.now.lock().is_ok_and(|now| now[slot].tries >= limit)
+                    });
                 if past && !stopped {
                     stopped = worker.send(&["STOP"]);
                 }
@@ -624,6 +674,18 @@ pub fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_takes_the_tries_when_its_ready_says_so() {
+        for (ready, takes) in [
+            ("READY\t1.1.0\t1\t25\tpoints,coverage\ttries", true),
+            ("READY\t1.1.0\t1\t25\tpoints,coverage", false),
+            ("READY\t1.1.0\t1\t25\tpoints,coverage\tother", false),
+            ("READY\ttries", false),
+        ] {
+            assert_eq!(takes_tries(ready), takes, "{ready}");
+        }
+    }
 
     #[test]
     fn a_find_keeps_the_most_branches_the_search_had_reached() {

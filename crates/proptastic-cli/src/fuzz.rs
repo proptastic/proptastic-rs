@@ -15,8 +15,10 @@
 //!   builds them once, plainly, and each round runs each property in a process of its own, with
 //!   its share of the round, and the first line says why it isn't coverage-guided.
 //!
-//! Whichever it ran, it stops when `--for` runs out, at the first counterexample, or on Ctrl-C, and never
-//! says a property passed: `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example ·
+//! Every search's seed comes from `--seed`, or one drawn at random, which the first line and the
+//! summary say ([`seeds`]); with `--tries` and one worker, the same seed searches the same way on
+//! the same build. Whichever it ran, it stops when `--for` runs out, once `--tries` has searched
+//! each property, at the first counterexample, or on Ctrl-C, and never says a property passed: `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example ·
 //! nothing found`. It exits 1 for a counterexample, and 3 when a pinned example or saved
 //! counterexample fails before the search, or an input hangs.
 
@@ -42,6 +44,7 @@ pub mod guided;
 pub mod jars;
 pub mod live;
 pub mod rounds;
+pub mod seeds;
 
 /// What the first line says of a search in rounds, before why: `host rounds, not
 /// coverage-guided: the test JDK is 17, and the agent needs 24`.
@@ -76,11 +79,36 @@ pub struct Plan<'a> {
     pub tries: Option<u64>,
     /// `--workers`.
     pub workers: usize,
+    /// `--seed`, or one drawn at random: every search's seed comes from it ([`seeds`]).
+    pub seed: u64,
     /// `--cover`, or the properties' test classes' packages, as the agent takes them.
     pub cover: String,
     /// How the search shows it's going, and whether the terminal's tab shows it too.
     pub live: live::Style,
     pub tab: bool,
+}
+
+impl Plan<'_> {
+    /// Whether each property is searched once: `--for` shares its time among them, and `--tries`
+    /// alone searches each for that many tries, then fuzz ends. Neither searches round after round.
+    pub fn once(&self) -> bool {
+        self.budget.is_some() || self.tries.is_some()
+    }
+
+    /// How long each of `searches` searches may last: its share of `--for`; none under `--tries`
+    /// alone, so the count decides; else a slice, round after round.
+    pub fn each(&self, searches: usize) -> Option<Duration> {
+        match (self.budget, self.tries) {
+            (Some(budget), _) => Some(budget / u32::try_from(searches.max(1)).unwrap_or(u32::MAX)),
+            (None, Some(_)) => None,
+            (None, None) => Some(SLICE),
+        }
+    }
+
+    /// ` · seed 0x5eed`, as the first line ends.
+    pub fn seed_said(&self) -> String {
+        format!(" · seed {:#x}", self.seed)
+    }
 }
 
 /// What a search did, of every property it searched.
@@ -199,11 +227,16 @@ fn plan<'a>(asked: &Asked<'_>, known: &'a [Known]) -> Result<Plan<'a>, Failure> 
     let cover = line
         .value("cover")
         .map_or_else(|| packages(&chosen), covered);
+    let seed = line
+        .value("seed")
+        .and_then(|seed| u64::from_str_radix(seed.trim_start_matches("0x"), 16).ok())
+        .unwrap_or_else(guided::seed);
     Ok(Plan {
         chosen,
         budget,
         tries,
         workers,
+        seed,
         cover,
         live: live::Style::asked(line.value("progress"), asked.environment),
         tab: live::tab(asked.environment),
@@ -480,6 +513,7 @@ fn fuzz_json(searched: &Searched, plan: &Plan<'_>, cwd: &Path) -> Value {
         "branchesReached": searched.reached,
         "branchesLoaded": searched.loaded,
         "kept": searched.kept,
+        "seed": format!("{:#x}", plan.seed),
         "hangs": files(&searched.hangs),
         "crashes": files(&searched.crashes),
     })
@@ -513,8 +547,9 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
             None => format!("proptastic run --only={}", proptastic_hosts::quoted(id)),
         };
         out.push_str(&format!(
-            "\n {} {next}\n\n",
-            paint::paint(color, paint::BLUE, "Next:")
+            "\n {} {next} · search again: {}\n\n",
+            paint::paint(color, paint::BLUE, "Next:"),
+            again(plan, asked)
         ));
     }
     for note in &searched.notes {
@@ -533,7 +568,24 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
     out
 }
 
-/// `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example · nothing found`.
+/// The search again, as it was asked: `proptastic fuzz --seed=0x5eed` and the options that shaped
+/// it, as given.
+fn again(plan: &Plan<'_>, asked: &Asked<'_>) -> String {
+    let mut words = vec![format!("proptastic fuzz --seed={:#x}", plan.seed)];
+    for name in ["tries", "for", "workers", "only", "at", "cover"] {
+        words.extend(
+            asked
+                .line
+                .values(name)
+                .into_iter()
+                .map(|value| format!("--{name}={}", proptastic_hosts::quoted(value))),
+        );
+    }
+    format!("{}{}", words.join(" "), dir_word(asked.words))
+}
+
+/// `searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example · seed 0x5eed · nothing
+/// found`.
 pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
     let mut parts = vec![
         format!("searched {}", live::elapsed(searched.elapsed)),
@@ -551,6 +603,7 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
             counted_in(&plan.cover, searched.whole_binaries)
         ));
     }
+    parts.push(format!("seed {:#x}", plan.seed));
     parts.push(match &searched.found {
         Some((_, Some(id))) => format!("found {id}"),
         Some((property, None)) => format!("found a counterexample of {property}"),

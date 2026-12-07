@@ -14,8 +14,9 @@
 //!
 //! Each property then runs in a process of its own, `<binary> <path> --exact --nocapture` in its
 //! package's directory, as the counters are the process's: `PROPTASTIC_FUZZ` its id,
-//! `PROPTASTIC_FUZZ_SEED` a fresh seed, `PROPTASTIC_BUDGET` its share of `--for`, and `STOP` on its
-//! stdin when the search ends early. It answers in protocol 1's words (R15), read as a worker's
+//! `PROPTASTIC_FUZZ_SEED` the next seed of its worker's stream ([`super::seeds`]),
+//! `PROPTASTIC_BUDGET` its share of `--for`, none under `--tries` alone, and `STOP` on its stdin
+//! when the search ends early. It answers in protocol 1's words (R15), read as a worker's
 //! are. `--workers=N` runs N at once, each on its own properties.
 //!
 //! Where it can't search, it says why, and fuzz runs rounds of the plain test binaries

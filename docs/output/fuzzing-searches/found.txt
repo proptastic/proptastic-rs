@@ -1,15 +1,15 @@
  Found ─────────────────────────────────────────────────────────────────
 
   ✗ any_bytes_read_as_a_header_or_none  counterexample cf8852de5
-    any_bytes_read_as_a_header_or_none failed after 8,605 tries of a search (seed 0x819c5057f52332ab)
+    any_bytes_read_as_a_header_or_none failed after 4,934 tries of a search (seed 0x1282c5cd2debcee8)
       shrunk counterexample: b"\xca\xfe\xba\xbe\x00\x00".to_vec()
                      pin it: .example(b"\xca\xfe\xba\xbe\x00\x00".to_vec())
                   failed at: src/lib.rs:29:21
-                      rerun: proptastic run --only='codec::header any_bytes_read_as_a_header_or_none' --seed=0x819c5057f52332ab
+                      rerun: proptastic run --only='codec::header any_bytes_read_as_a_header_or_none' --seed=0x1282c5cd2debcee8
                       saved: target/proptastic/events/codec__header_any_bytes_read_as_a_header_or_none-1baa6459.json
 
- Next: proptastic example cf8852de5 · or propose: proptastic example cf8852de5 --propose --reason="<why>"
+ Next: proptastic example cf8852de5 · or propose: proptastic example cf8852de5 --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --tries=100000 --workers=1 --only=any_bytes_read_as_a_header_or_none
 
  Reports  target/proptastic/report/report.json · target/proptastic/report/index.html
 
-searched 2.4s · 8,605 tries · 103 of 695 branches in codec · found cf8852de5
+searched 1.2s · 4,934 tries · 103 of 695 branches in codec · seed 0x5eed · found cf8852de5
