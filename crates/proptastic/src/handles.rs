@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use crate::checker::Scope;
 use crate::form::Form;
 use crate::source_form::{SourceForm, quoted};
 use crate::steps::plain;
@@ -220,11 +221,21 @@ impl Pool {
     /// Takes a step, `take`, keeping what it keeps here: what it returned, and the handles it
     /// kept, in order. Nothing keeps outside a step, so none is left from before it.
     pub(crate) fn taking<R>(&self, take: impl FnOnce() -> R) -> (R, Vec<Kept>) {
-        let before = CURRENT.with(|current| current.replace(Some(self.clone())));
+        let mut taking = self.taking_polls();
+        taking.swap();
         let returned = take();
-        CURRENT.with(|current| current.replace(before));
-        let kept = std::mem::take(&mut self.0.borrow_mut().by_the_step);
-        (returned, kept)
+        taking.swap();
+        (returned, taking.kept())
+    }
+
+    /// A step that waits, taken with this pool: the pool set on the thread for each poll of the
+    /// step by [`within`](crate::checker::within), and left after it, as the runtime may run other
+    /// tasks on the thread between two polls (decision 138).
+    pub(crate) fn taking_polls(&self) -> Taking {
+        Taking {
+            pool: self.clone(),
+            swapped: Some(self.clone()),
+        }
     }
 
     /// Keeps `value`, of the type `type_name`, as the next of `name`'s handles.
@@ -276,6 +287,27 @@ impl Pool {
             );
         };
         Some(typed.clone())
+    }
+}
+
+/// A step being taken with a pool, made by [`Pool::taking_polls`]: a [`Scope`] that sets the pool
+/// on the thread while the step runs, and the handles it kept once it's done.
+pub(crate) struct Taking {
+    pool: Pool,
+    /// The pool set on the thread while the step runs, and what was set there before while it does.
+    swapped: Option<Pool>,
+}
+
+impl Taking {
+    /// The handles the step kept, in order.
+    pub(crate) fn kept(self) -> Vec<Kept> {
+        std::mem::take(&mut self.pool.0.borrow_mut().by_the_step)
+    }
+}
+
+impl Scope for Taking {
+    fn swap(&mut self) {
+        self.swapped = CURRENT.with(|current| current.replace(self.swapped.take()));
     }
 }
 

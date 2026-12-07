@@ -1,4 +1,5 @@
 use super::*;
+use crate::checker::now;
 
 /// What drawing took, with filters' counts.
 fn drawing(millis: u64, filter_drew: u64, filter_rejected: u64) -> Drawing {
@@ -192,18 +193,18 @@ fn only_the_checks_can_be_allowed() {
 
 #[test]
 fn a_draw_is_measured_with_what_its_filters_drew() {
-    let ((), drawn) = measured(|| {
+    let ((), drawn) = now(measured(async {
         filtered(false);
         filtered(true);
         filtered(false);
-    });
+    }));
     assert_eq!((drawn.filter_drew, drawn.filter_rejected), (3, 2));
-    let (seven, inner) = measured(|| {
+    let (seven, inner) = now(measured(async {
         filtered(true);
-        let ((), inside) = measured(|| filtered(false));
+        let ((), inside) = measured(async { filtered(false) }).await;
         assert_eq!((inside.filter_drew, inside.filter_rejected), (1, 1));
         7
-    });
+    }));
     assert_eq!(seven, 7);
     assert_eq!((inner.filter_drew, inner.filter_rejected), (1, 0));
     // Outside a measured draw a filter's value is no one's.

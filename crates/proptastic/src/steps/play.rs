@@ -4,12 +4,16 @@
 //! break, or step to fail, ending the run with its [`Trace`]. The run keeps its own handles, so
 //! a step's handles are its own run's values (decision 105).
 
+use std::future::Future;
 use std::panic::{self, Location};
+use std::pin::Pin;
 
 use super::trace::{self, Ending, Said, Trace};
 use super::{Left, Played, Steps, Watch};
-use crate::attempt::{Failure, Outcome, Place, Traced, caught};
-use crate::handles::Pool;
+use crate::attempt::{Failure, Outcome, Place, Traced, caught_polls};
+use crate::checker::within;
+use crate::handles::{Kept, Pool};
+use crate::threads::Recording;
 
 /// A try's steps, as drawn before any is taken, or as `.example([…])` pins them: what a stateful
 /// property's check plays on a new state. Its steps are taken once, as they take their arguments.
@@ -37,9 +41,35 @@ pub(crate) struct Drawn<S> {
     pub take: Take<S>,
 }
 
-/// A step with its arguments, taken once, each handle its value from the run's pool: what its
-/// `Err` said, if it returned one; none when it isn't taken, as a handle it drew isn't live.
-pub(crate) type Take<S> = Box<dyn FnOnce(&mut S, &Pool) -> Option<Option<String>>>;
+/// A step with its arguments, taken once, each handle its value from the run's pool.
+pub(crate) type Take<S> = Box<dyn for<'a> FnOnce(&'a mut S, &'a Pool) -> Taking<'a>>;
+
+/// A step being taken, borrowing the state: what its `Err` said, if it returned one; none when it
+/// isn't taken, as a handle it drew isn't live. A step that returns is taken when it's called, and
+/// the future is ready; an async step is taken as the future is polled.
+pub(crate) type Taking<'a> = Pin<Box<dyn Future<Output = Option<Option<String>>> + 'a>>;
+
+/// `take`, as a [`Take`]: a closure whose future borrows what it's given.
+pub(crate) fn take<S>(
+    take: impl for<'a> FnOnce(&'a mut S, &'a Pool) -> Taking<'a> + 'static,
+) -> Take<S> {
+    Box::new(take)
+}
+
+/// Takes `take` on `state`, each handle its value from `pool`: how it went, its panic caught, and
+/// the handles it kept. The pool, and a closed slot for `record`, are the thread's for each poll
+/// of the step and no longer, as the runtime may run other tasks between two polls (decision 138).
+pub(crate) async fn take_on<S>(
+    take: Take<S>,
+    state: &mut S,
+    pool: &Pool,
+) -> (Result<Option<Option<String>>, Outcome>, Vec<Kept>) {
+    let mut taking = pool.taking_polls();
+    let mut slot = Recording::closed();
+    let step = caught_polls(async { take(state, pool).await });
+    let outcome = within(&mut taking, within(&mut slot, step)).await;
+    (outcome, taking.kept())
+}
 
 /// How taking one step went.
 enum Took {
@@ -50,7 +80,7 @@ enum Took {
     Failed(Failure, Ending),
 }
 
-impl<S: 'static> Steps<S> {
+impl<S: 'static, W> Steps<S, W> {
     /// Takes `run`'s steps on a new state, checking every invariant at the start and after each
     /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches. It's the
     /// check of a stateful test's property, a future, so a step that waits can be awaited here.
@@ -64,7 +94,7 @@ impl<S: 'static> Steps<S> {
             if !self.kinds[drawn.kind].allows(&state) {
                 continue;
             }
-            let (outcome, kept) = pool.taking(|| caught(|| (drawn.take)(&mut state, &pool)));
+            let (outcome, kept) = take_on(drawn.take, &mut state, &pool).await;
             let said = drawn.said.keeping(&kept);
             match took(outcome) {
                 Took::Done => {}
@@ -155,7 +185,7 @@ fn took(taken: Result<Option<Option<String>>, Outcome>) -> Took {
 }
 
 /// Ends the run with `failure`, its steps with it.
-fn unwind(failure: Failure) -> ! {
+pub(super) fn unwind(failure: Failure) -> ! {
     panic::panic_any(Traced(failure))
 }
 

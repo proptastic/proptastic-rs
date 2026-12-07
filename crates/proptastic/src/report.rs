@@ -25,8 +25,10 @@
 //! shows one when javac kept no names.
 
 use std::fmt::Debug;
+use std::future::Future;
 use std::marker::PhantomData;
 use std::path::Path;
+use std::pin::Pin;
 
 use proptastic_files::events::Drawn;
 
@@ -140,6 +142,13 @@ impl<T, D: Domain<T>, H> Domain<T> for Through<'_, D, H> {
 
     fn draw_apart(&self, apart: &mut Apart) -> T {
         self.domain.draw_apart(apart)
+    }
+
+    fn draw_waiting<'a>(&'a self, source: &'a mut Source) -> Pin<Box<dyn Future<Output = T> + 'a>>
+    where
+        T: 'a,
+    {
+        self.domain.draw_waiting(source)
     }
 }
 

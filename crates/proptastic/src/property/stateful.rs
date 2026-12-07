@@ -13,14 +13,15 @@ use crate::report::ByValue;
 use crate::run::Example;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
-use crate::steps::{Run, Steps, Watch};
+use crate::steps::{EveryStepReturns, Run, Steps, Watch};
+use crate::stuck;
 use crate::tla::Spec;
 
 // These take `&mut self`, so that method lookup, which tries `self` first, finds a plain property's
 // `.example(value)` and `.check(|value| …)` before them wherever they apply; a run of steps isn't a
 // `SourceForm`, so for steps those don't, and these are found. A property kept in a variable to
 // run later is `let mut`.
-impl<S: 'static> Property<Run<S>, Steps<S>> {
+impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// Steps to take, in order, before the random tries: each `step("deposit",
     /// ("alice".to_string(), 1_i64))`, its arguments typed exactly as the step takes them, or for
     /// steps of an enum its values, as a failure's `pin it:` line gives them:
@@ -36,9 +37,20 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     }
 
     /// Runs it now: the examples, then the random tries, each a run of steps on a new state. It
-    /// panics with the shrunk steps if an invariant breaks or a step fails.
+    /// panics with the shrunk steps if an invariant breaks or a step fails. Steps with an async
+    /// step don't compile here: they're [`Awaits`](crate::Awaits), run by `.check_async().await`.
+    ///
+    /// ```compile_fail
+    /// use proptastic::{for_all, steps};
+    ///
+    /// let waits = steps(|| 0_u8).step_async("wait", (), async |_: &mut u8, ()| ());
+    /// for_all(waits).check();
+    /// ```
     #[track_caller]
-    pub fn check(&mut self) {
+    pub fn check(&mut self)
+    where
+        W: EveryStepReturns,
+    {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         if let Err(failure) = self.taken().played(settings) {
             panic!("{failure}");
@@ -50,16 +62,28 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     #[track_caller]
     pub fn check_async(&mut self) -> impl Future<Output = ()> {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
-        let mut chain = self.taken().0;
+        // On the heap: a run's future holds every part of the run, and is moved into the
+        // runtime's `block_on`, on a test's thread, which may be small.
+        Box::pin(checked(self.taken().awaited(settings)))
+    }
+
+    /// The stateful test run under `settings` as a future, begun here, its async steps awaited:
+    /// how many random tries passed, or what it failed with.
+    pub(crate) fn awaited(
+        self,
+        settings: Result<Settings, String>,
+    ) -> impl Future<Output = Result<u32, String>> {
+        let mut chain = self.0;
         chain.stateful = true;
+        chain.domain = chain.domain.stuck_after(stuck::wait());
         let steps = chain.domain.ready();
         let begun = chain.begun(settings);
         let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));
-        checked(async move {
+        async move {
             chain
                 .running::<ByValue>(begun, Armed::taken, check?, None)
                 .await
-        })
+        }
     }
 
     /// Runs it now against `spec`, in place of `.check()`: after every step, the step taken must be
@@ -69,7 +93,10 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     /// state keeps, as TLC says (`PROPTASTIC_TLC`). Then the floor: every action of the spec came
     /// up, or `.unreachable(action, reason)` says why it can't. A pass prints what it followed.
     #[track_caller]
-    pub fn follows(&mut self, spec: Spec<S>) {
+    pub fn follows(&mut self, spec: Spec<S>)
+    where
+        W: EveryStepReturns,
+    {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.taken().spec_followed(settings, &spec) {
             Ok(claim) => println!("{claim}"),

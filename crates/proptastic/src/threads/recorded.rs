@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::fmt::{self, Debug};
 
 use crate::SourceForm;
+use crate::checker::Scope;
 
 thread_local! {
     /// What the step running on this thread recorded, while one runs: none until it records.
@@ -38,6 +39,25 @@ pub(crate) fn recording<T>(step: impl FnOnce() -> T) -> (T, Option<Answer>) {
     let closed = Closed(Some(outer));
     let returned = step();
     (returned, closed.answer())
+}
+
+/// The slot of a step that waits, swapped into the thread for each of its polls by
+/// [`within`](crate::checker::within) and out after it, as the runtime may run other tasks on the
+/// thread between two polls (decision 138): open, to hear what the step records, or closed, so
+/// nothing does, as for a step taken one at a time.
+pub(crate) struct Recording(Option<Option<Answer>>);
+
+impl Recording {
+    /// A slot that hears nothing, for a step taken one at a time.
+    pub(crate) fn closed() -> Self {
+        Self(None)
+    }
+}
+
+impl Scope for Recording {
+    fn swap(&mut self) {
+        self.0 = SLOT.with(|slot| slot.replace(self.0.take()));
+    }
 }
 
 /// Puts back the slot that was open before a step's, however the step ended.
@@ -114,6 +134,7 @@ impl<T: PartialEq + Send + 'static> Same for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checker;
 
     #[test]
     fn a_step_hears_the_last_it_recorded_and_nothing_else_does() {
@@ -127,6 +148,38 @@ mod tests {
         assert_eq!(format!("{answer:?}"), "2");
         let ((), none) = recording(|| ());
         assert!(none.is_none());
+        assert!(SLOT.with(|slot| slot.borrow().is_none()));
+    }
+
+    #[test]
+    fn a_waiting_step_s_slot_is_the_thread_s_only_while_it_s_polled() {
+        let mut open = Recording(Some(None));
+        let mut yielded = false;
+        let step = std::future::poll_fn(|cx| {
+            if yielded {
+                return std::task::Poll::Ready(());
+            }
+            record(1_i64);
+            yielded = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        });
+        {
+            let mut step = std::pin::pin!(checker::within(&mut open, step));
+            assert!(checker::polled_once(step.as_mut()).is_pending());
+            // Between two polls the step's slot is put away: what another task records goes
+            // nowhere.
+            assert!(SLOT.with(|slot| slot.borrow().is_none()));
+            record(2_i64);
+            assert!(checker::polled_once(step.as_mut()).is_ready());
+        }
+        assert_eq!(open.0.flatten().unwrap().shown(), "1");
+        let ((), outer) = recording(|| {
+            record(3_i64);
+            let mut closed = Recording::closed();
+            checker::now(checker::within(&mut closed, async { record(4_i64) }));
+        });
+        assert_eq!(outer.unwrap().shown(), "3");
         assert!(SLOT.with(|slot| slot.borrow().is_none()));
     }
 

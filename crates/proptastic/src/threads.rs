@@ -41,6 +41,7 @@ use std::collections::HashSet;
 use std::panic;
 
 pub(crate) use interleaving::Interleaving;
+pub(crate) use recorded::Recording;
 pub use recorded::record;
 use schedule::{Ended, Scheduled, scheduled};
 pub use script::{SharedSteps, shared_steps};

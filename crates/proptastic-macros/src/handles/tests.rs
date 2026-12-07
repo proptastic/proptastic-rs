@@ -40,6 +40,7 @@ fn a_method_keeps_what_it_returns_and_an_argument_draws_from_its_handles() {
                     handles: "account".into(),
                     ty: "AccountId".into(),
                 }),
+                awaits: false,
             },
             StepMethod {
                 name: "deposit".into(),
@@ -57,6 +58,7 @@ fn a_method_keeps_what_it_returns_and_an_argument_draws_from_its_handles() {
                 ],
                 returns: false,
                 keeps: None,
+                awaits: false,
             },
         ]
     );
