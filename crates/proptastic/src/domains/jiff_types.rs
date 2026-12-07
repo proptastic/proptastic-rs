@@ -272,12 +272,7 @@ impl Parted for SignedDuration {
     }
 
     fn from_parts(parts: Parts) -> Self {
-        let (seconds, nanos) = parts.split();
-        if seconds < 0 && nanos > 0 {
-            SignedDuration::new((seconds + 1) as i64, nanos as i32 - NANOS as i32)
-        } else {
-            SignedDuration::new(seconds as i64, nanos as i32)
-        }
+        SignedDuration::from_nanos_i128(parts.nanos_in())
     }
 }
 
