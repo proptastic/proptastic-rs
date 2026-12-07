@@ -2,34 +2,139 @@
 //! after each step taken; a step whose precondition doesn't hold, that rejects its arguments
 //! with `assume`, or that drew a handle that isn't live, skipped; and the first invariant to
 //! break, or step to fail, ending the run with its [`Trace`]. The run keeps its own handles, so
-//! a step's handles are its own run's values (decision 105).
+//! a step's handles are its own run's values (decision 105). Steps that draw from what the run
+//! has done are drawn here, from the try's source, each as the run reaches it, so each is taken
+//! once, on the one state the try made (decision 167).
 
 use std::future::Future;
 use std::panic::{self, Location};
 use std::pin::Pin;
+use std::vec;
 
 use super::trace::{self, Ending, Said, Trace};
-use super::{Left, Played, Steps, Watch};
+use super::{ANOTHER, LONGEST, Left, Played, Steps, Watch};
+use crate::argument::Drawing;
 use crate::attempt::{Failure, Outcome, Place, Traced, caught_polls};
 use crate::checker::within;
 use crate::handles::{Kept, Pool};
+use crate::source::{Lent, Opened};
+use crate::spans::Label;
 use crate::threads::Recording;
 
 /// A try's steps, as drawn before any is taken, or as `.example([…])` pins them: what a stateful
 /// property's check plays on a new state. Its steps are taken once, as they take their arguments.
+/// Steps that draw from what the run has done are drawn as a try plays them, from the try's own
+/// source, lent to its check.
 pub struct Run<S> {
     pub(super) steps: Vec<Drawn<S>>,
+    /// The try's source, when the steps are drawn as the try plays them.
+    pub(super) lent: Option<Lent>,
 }
 
 impl<S> Run<S> {
-    /// How many steps were drawn, those that will be skipped among them.
+    /// How many steps were drawn before the run is played, those that will be skipped among them:
+    /// none, for steps a try draws as it plays them.
     pub fn len(&self) -> usize {
         self.steps.len()
     }
 
-    /// Whether no step was drawn.
+    /// Whether no step was drawn before the run is played.
     pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
+    }
+}
+
+/// A run's steps as its play reaches them: drawn already, in order, or drawn from the try's source
+/// as the play reaches each.
+enum Next<S> {
+    Drawn(vec::IntoIter<Drawn<S>>),
+    AsItGoes(AsItGoes),
+}
+
+/// Steps drawn from the try's source as the play reaches each: how many were drawn, and the span
+/// of the step being drawn, then of the steps, each ended however the run ends.
+struct AsItGoes {
+    lent: Lent,
+    drawn: usize,
+    step: Option<Opened>,
+    _steps: Opened,
+}
+
+impl AsItGoes {
+    /// Steps drawn from `lent`, the span of the steps opened.
+    fn new(lent: Lent) -> Self {
+        let steps = lent.drawn(|source| source.open(Label::Steps)).flatten();
+        Self {
+            _steps: Opened::new(&lent, steps),
+            lent,
+            drawn: 0,
+            step: None,
+        }
+    }
+
+    /// The step after the flag that says another, its span opened, and its pick: none once the
+    /// flag says stop, or 50 are drawn.
+    fn picked<S: 'static, W>(&mut self, steps: &Steps<S, W>) -> Option<usize> {
+        if self.drawn == LONGEST {
+            return None;
+        }
+        self.drawn += 1;
+        let (span, pick) = self.lent.drawn(|source| {
+            let flag = source.mark();
+            if !source.flag(ANOTHER) {
+                return None;
+            }
+            let span = source.open_at(Label::Step, flag);
+            Some((span, steps.picked(source)))
+        })??;
+        self.step = Some(Opened::new(&self.lent, span));
+        Some(pick)
+    }
+
+    /// The step `pick`'s arguments, drawn from the state and the handles `drawing` has when its
+    /// precondition holds, `allowed`, then its span ended: none when it doesn't, as it's skipped.
+    fn drawn<S: 'static, W>(
+        &mut self,
+        steps: &Steps<S, W>,
+        pick: usize,
+        allowed: bool,
+        drawing: &Drawing<'_, S>,
+    ) -> Option<Drawn<S>> {
+        let drawn = allowed
+            .then(|| {
+                self.lent
+                    .drawn(|source| (steps.kinds[pick].draw)(source, Some(drawing)))
+            })
+            .flatten();
+        self.step = None;
+        drawn
+    }
+}
+
+impl<S: 'static> Next<S> {
+    /// The steps of `run`, as its play reaches them.
+    fn of(run: Run<S>) -> Self {
+        match run.lent {
+            Some(lent) => Self::AsItGoes(AsItGoes::new(lent)),
+            None => Self::Drawn(run.steps.into_iter()),
+        }
+    }
+
+    /// The next step, on `state` and the handles in `pool`: none once the run's steps are done,
+    /// and a step whose precondition doesn't hold skipped, `Some(None)`.
+    fn next<W>(&mut self, steps: &Steps<S, W>, state: &S, pool: &Pool) -> Option<Option<Drawn<S>>> {
+        match self {
+            Self::Drawn(drawn) => {
+                let drawn = drawn.next()?;
+                Some(steps.kinds[drawn.kind].allows(state).then_some(drawn))
+            }
+            Self::AsItGoes(going) => {
+                let pick = going.picked(steps)?;
+                let allowed = steps.kinds[pick].allows(state);
+                let drawing = Drawing { state, pool };
+                Some(going.drawn(steps, pick, allowed, &drawing))
+            }
+        }
     }
 }
 
@@ -82,18 +187,20 @@ enum Took {
 
 impl<S: 'static, W> Steps<S, W> {
     /// Takes `run`'s steps on a new state, checking every invariant at the start and after each
-    /// step taken. A failure unwinds with its steps ([`Traced`]), which the try catches. It's the
-    /// check of a stateful test's property, a future, so a step that waits can be awaited here.
+    /// step taken, and drawing each as it's reached when the try draws them as it goes. A failure
+    /// unwinds with its steps ([`Traced`]), which the try catches. It's the check of a stateful
+    /// test's property, a future, so a step that waits can be awaited here.
     pub(crate) async fn play(&self, run: Run<S>) {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut taken = Vec::new();
         self.watched(&state, &taken, |watch| watch.start(&state));
         self.holds(&state, &taken);
-        for drawn in run.steps {
-            if !self.kinds[drawn.kind].allows(&state) {
+        let mut steps = Next::of(run);
+        while let Some(drawn) = steps.next(self, &state, &pool) {
+            let Some(drawn) = drawn else {
                 continue;
-            }
+            };
             let (outcome, kept) = take_on(drawn.take, &mut state, &pool).await;
             let said = drawn.said.keeping(&kept);
             match took(outcome) {
