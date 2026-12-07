@@ -12,9 +12,9 @@ use std::rc::Rc;
 
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
-use crate::checker::{Checker, Synchronous, now};
+use crate::checker::{Asynchronous, Checker, Synchronous, now};
 use crate::following::Floor;
-use crate::identity::{Identity, checked_id};
+use crate::identity::{Identity, checked_id, tested};
 use crate::report::{ByValue, How, Shows, Through};
 use crate::rerun;
 use crate::run::{Example, Run, Seeding};
@@ -125,6 +125,61 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
         if let Err(failure) = self.run(settings, check) {
             panic!("{failure}");
         }
+    }
+
+    /// Runs the property as [`check`](Self::check) does, but with a check that waits: `async |x|
+    /// …`, which may `.await` and borrow what it captures across its `.await`s. It returns a future
+    /// for the test's runtime to await, which panics with the same report when the property fails:
+    ///
+    /// ```
+    /// use proptastic::{for_all, lists};
+    ///
+    /// async fn total(values: &[u32]) -> u32 {
+    ///     values.iter().sum()
+    /// }
+    ///
+    /// # let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    /// # runtime.block_on(async {
+    /// // In a `#[tokio::test] async fn`; a doctest has no test's name, so it names itself.
+    /// for_all(lists(0..=99_u32))
+    ///     .id("a_total_holds_each_value")
+    ///     .check_async(async |values| {
+    ///         let total = total(&values).await;
+    ///         assert!(values.iter().all(|value| *value <= total));
+    ///     })
+    ///     .await;
+    /// # });
+    /// ```
+    ///
+    /// proptastic depends on no runtime: whichever awaits the future polls each try's, so the
+    /// check's timers, IO and tasks are its own. A try still waiting after 10 seconds is stuck: it's
+    /// dropped, stopping it at its `.await`, and fails saying so. The test is known where this is
+    /// called, so a property built inside a task on another thread needs its `.id(…)`.
+    ///
+    /// An async check given to `.check(…)` doesn't compile, its error noting `.check_async`: the
+    /// future it returns is no `CheckResult`.
+    ///
+    /// ```compile_fail,E0277
+    /// # use proptastic::for_all;
+    /// for_all(0..=9_u8).id("digits").check(async |digit| assert!(digit < 10));
+    /// ```
+    ///
+    /// Nor does a closure that returns a future, which `.check_async` takes too:
+    ///
+    /// ```compile_fail,E0277
+    /// # use proptastic::for_all;
+    /// for_all(0..=9_u8).id("digits").check(|digit| async move { assert!(digit < 10) });
+    /// ```
+    #[track_caller]
+    pub fn check_async<R: CheckResult>(
+        self,
+        check: impl AsyncFnMut(T) -> R,
+    ) -> impl Future<Output = ()> {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        let mut chain = self.0;
+        let begun = chain.begun(settings);
+        let check = Asynchronous::new(check);
+        async move { checked(chain.running::<ByValue>(begun, Armed::taken, check, None)).await }
     }
 }
 
@@ -258,22 +313,30 @@ impl<T, D: Domain<T>> Chain<T, D> {
         check: impl FnMut(T) -> R,
         following: Option<Rc<dyn Floor>>,
     ) -> Result<u32, String> {
-        let checker = Synchronous(check);
-        now(self.running::<H>(settings, armed, checker, following))
+        let begun = self.begun(settings);
+        now(self.running::<H>(begun, armed, Synchronous(check), following))
+    }
+
+    /// The run under `settings`, once it knows who it is: read where the property is called, on
+    /// the test's thread, never inside its future, which may be polled on another (decision 139).
+    pub(crate) fn begun(&self, settings: Result<Settings, String>) -> Begun {
+        unwinds(cfg!(panic = "abort"))?;
+        let settings = settings?;
+        let run = self.started(&settings)?;
+        Ok((settings, run))
     }
 
     /// The property's run, as [`Chain::ran_through`] makes it, over `check`, as a future: ready
     /// at its first poll when the check never waits.
     pub(crate) async fn running<H: How<T, D>>(
         &mut self,
-        settings: Result<Settings, String>,
+        begun: Begun,
         armed: fn(&Settings, &Identity) -> Option<Armed>,
         mut check: impl Checker<T>,
         following: Option<Rc<dyn Floor>>,
     ) -> Result<u32, String> {
-        unwinds(cfg!(panic = "abort"))?;
-        let settings = settings?;
-        let run = self.started(&settings)?.following(following);
+        let (settings, run) = begun?;
+        let run = run.following(following);
         let armed = armed(&settings, &run.identity).and_then(Armed::ready);
         let domain = Through::<D, H>::new(&self.domain);
         run.rekey(&domain);
@@ -330,13 +393,23 @@ impl<T, D: Domain<T>> Chain<T, D> {
     }
 }
 
+/// A run begun: its settings, and the run, which knows who it is; or why it can't run.
+pub(crate) type Begun = Result<(Settings, Run), String>;
+
+/// `run`, a property's, panicking with its failure once it's awaited, as `.check` panics.
+async fn checked(run: impl Future<Output = Result<u32, String>>) {
+    if let Err(failure) = run.await {
+        panic!("{failure}");
+    }
+}
+
 impl<T, D> Chain<T, D> {
     /// Which test the property runs in, as this thread and `seen` show it.
     fn identity(&self, seen: &Seen) -> Result<Identity, String> {
         let thread = std::thread::current();
         let binary = binary_id(seen, self.at.file());
         Identity::of(
-            thread.name(),
+            tested(thread.name()),
             self.id.as_deref(),
             binary.as_deref(),
             self.at,

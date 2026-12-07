@@ -4,6 +4,7 @@ use std::pin::Pin;
 
 use crate::attempt::Failure;
 use crate::statistics::{Labels, classify};
+use crate::stuck::stuck_after;
 
 /// Pending on its first poll and ready on the next: a future that waits once, as one waiting on a
 /// timer does.
@@ -57,7 +58,7 @@ fn a_check_that_returns_runs_when_its_try_is_polled_not_when_it_is_made() {
 
 #[test]
 fn a_check_that_waits_is_caught_on_the_poll_that_fails() {
-    let mut check = Asynchronous(async |n: u32| {
+    let mut check = Asynchronous::new(async |n: u32| {
         WaitsOnce(false).await;
         assert!(n < 3, "too big");
     });
@@ -68,7 +69,7 @@ fn a_check_that_waits_is_caught_on_the_poll_that_fails() {
     let Failure { message, at, .. } = failure;
     assert_eq!(message, "too big");
     assert_eq!(at.map(|at| at.file), Some(file!().to_string()));
-    let mut returns = Asynchronous(async |n: u32| if n < 3 { Ok(()) } else { Err(n) });
+    let mut returns = Asynchronous::new(async |n: u32| if n < 3 { Ok(()) } else { Err(n) });
     assert_eq!(now(returns.attempt(1)), Outcome::Passed);
     assert_eq!(now(returns.attempt(4)), Outcome::Failed(Failure::said("4")));
 }
@@ -86,19 +87,41 @@ fn now_or_after_one_wait<F: Future>(future: F) -> F::Output {
 }
 
 #[test]
-fn a_scope_holds_for_the_whole_of_its_future_and_is_left_after() {
+fn a_scope_holds_for_each_poll_of_its_future_and_not_between_them() {
     let mut labels = Labels::default();
     let mut marking = labels.marking();
-    let marked = within(&mut marking, async {
-        classify(true, "before");
-        WaitsOnce(false).await;
-        classify(true, "after");
-    });
-    now_or_after_one_wait(marked);
+    {
+        let marked = within(&mut marking, async {
+            classify(true, "before");
+            WaitsOnce(false).await;
+            classify(true, "after");
+        });
+        let mut marked = std::pin::pin!(marked);
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(marked.as_mut().poll(&mut cx), Poll::Pending);
+        // Between the polls, as a task the check spawned runs: not the try's.
+        classify(true, "between");
+        assert_eq!(marked.as_mut().poll(&mut cx), Poll::Ready(()));
+    }
     classify(true, "outside");
     let held = labels.marked(marking);
     assert_eq!(
         held,
         vec![("before".to_string(), true), ("after".to_string(), true)]
     );
+}
+
+#[test]
+fn a_try_still_waiting_when_its_time_is_up_fails_as_stuck() {
+    let wait = Duration::from_millis(100);
+    let never = async |_: ()| std::future::pending::<()>().await;
+    let mut check = stuck_after(wait, || Asynchronous::new(never));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let outcome = runtime.block_on(check.attempt(()));
+    assert_eq!(outcome, Outcome::Failed(Failure::stuck(wait)));
+    // One that finishes in time passes, on the same checker.
+    let mut check = stuck_after(wait, || Asynchronous::new(async |_: ()| ()));
+    assert_eq!(runtime.block_on(check.attempt(())), Outcome::Passed);
 }

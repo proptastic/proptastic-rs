@@ -24,6 +24,10 @@
 //!     });
 //! ```
 //!
+//! A check that awaits is an async closure, given to `.check_async(async |x| …)` and awaited in the
+//! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
+//! ([`Property::check_async`]).
+//!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
@@ -124,6 +128,7 @@ mod spans;
 mod splittable;
 mod statistics;
 mod steps;
+mod stuck;
 pub mod sync;
 mod targeting;
 mod threads;

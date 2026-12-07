@@ -5,14 +5,23 @@
 //! its futures polled by whatever polls the run's, so the run's own future can be handed to the
 //! test's runtime to await.
 //!
-//! What a try sets on its thread while it runs, `classify`'s labels, `target`'s scores, the pool a
-//! step keeps its handles in, is a [`Scope`], entered around the part of the run that is the try
-//! ([`within`]).
+//! What a try sets on its thread while it runs, `classify`'s labels, `target`'s scores, a pin
+//! line's notes, is a [`Scope`], entered for each poll of the part of the run that is the try and
+//! left after it ([`within`]): between two polls the runtime may run other tasks on the thread, or
+//! poll the try next on another (decision 138).
+//!
+//! An async try still waiting after 10 seconds is stuck: it's dropped, and fails saying so (R39,
+//! [`deadline`]).
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
-use crate::attempt::{CheckResult, Outcome, attempt, caught_polls, judged};
+use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught_polls, judged};
+use crate::stuck;
+
+mod deadline;
 
 /// How the run makes one try of a property's check: the only place a check that returns and one
 /// that waits differ.
@@ -34,13 +43,34 @@ impl<T, R: CheckResult, F: FnMut(T) -> R> Checker<T> for Synchronous<F> {
 }
 
 /// A check that waits, `async |x| …`: each try's future is the check's, polled where the run's is,
-/// its panic caught on whichever poll raises it.
-pub(crate) struct Asynchronous<F>(pub F);
+/// its panic caught on whichever poll raises it, and dropped, failing as stuck, once it has waited
+/// longer than it may.
+pub(crate) struct Asynchronous<F> {
+    check: F,
+    stuck: Duration,
+}
+
+impl<F> Asynchronous<F> {
+    /// `check`, each try stuck once it has waited as long as one started from this thread may: 10
+    /// seconds, but in proptastic's own tests of a stuck one.
+    pub(crate) fn new(check: F) -> Self {
+        Self {
+            check,
+            stuck: stuck::wait(),
+        }
+    }
+}
 
 impl<T, R: CheckResult, F: AsyncFnMut(T) -> R> Checker<T> for Asynchronous<F> {
     fn attempt(&mut self, value: T) -> impl Future<Output = Outcome> {
-        let check = &mut self.0;
-        async move { judged(caught_polls(check(value)).await) }
+        let (check, wait) = (&mut self.check, self.stuck);
+        async move {
+            match caught_polls(deadline::unless_stuck(wait, check(value))).await {
+                Ok(Some(returned)) => judged(Ok(returned)),
+                Ok(None) => Outcome::Failed(Failure::stuck(wait)),
+                Err(ended) => ended,
+            }
+        }
     }
 }
 
@@ -51,14 +81,18 @@ pub(crate) trait Scope {
     fn swap(&mut self);
 }
 
-/// `future`, run inside `scope`: the scope entered before the future is first polled and left once
-/// it's ready. Every scope a try sets is entered here, so this is the one place to enter them for
-/// each poll instead, which a future that waits, polled between other tasks, needs.
+/// `future`, run inside `scope`: the scope entered for each poll of the future and left after it,
+/// so what a try sets holds wherever and whenever it's polled, and nowhere between its polls, where
+/// a task the check spawned may run.
 pub(crate) async fn within<S: Scope, F: Future>(scope: &mut S, future: F) -> F::Output {
-    scope.swap();
-    let output = future.await;
-    scope.swap();
-    output
+    let mut future = pin!(future);
+    poll_fn(|cx| {
+        scope.swap();
+        let polled = future.as_mut().poll(cx);
+        scope.swap();
+        polled
+    })
+    .await
 }
 
 /// Drives `future`, which never waits, to its end: the run of a property whose check returns. One

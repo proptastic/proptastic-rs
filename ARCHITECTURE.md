@@ -373,8 +373,17 @@ rev here.
 - `checker`: how the run calls the check. The run, from the examples to shrinking and the redraws,
   is written `async` over a `Checker`, whose one method runs a try as a future: a check that
   returns is `Synchronous`, its futures ready on their first poll, so `.check` drives the whole run
-  with one poll under a waker that does nothing (`now`), with no runtime. What a try sets on its
-  thread, `classify`'s labels and `target`'s scores, is a `Scope` entered around the try (`within`).
+  with one poll under a waker that does nothing (`now`), with no runtime. A check that waits,
+  `.check_async(async |x| …)`, is `Asynchronous`, and the run's future is handed to the test's
+  runtime to await (R36, decision 137). What a try sets on its thread, `classify`'s labels,
+  `target`'s scores and a pin line's notes, is a `Scope` entered for each poll of the try and left
+  after it (`within`), so a task the check spawned, run between the polls, isn't the try's
+  (decision 138). An async try still waiting after 10 seconds of the wall clock is dropped and fails
+  as stuck (R39): `deadline` keeps one thread for the process that wakes each try at its deadline,
+  so it needs no runtime, and a paused runtime's clock can't hide it. The test's identity and the
+  wait are read where `.check_async` is called, on libtest's thread, never in the future.
+- `stuck`: how long a thread of steps or an async try may wait before it's stuck, 10 seconds, or
+  shorter in proptastic's own tests of a stuck one.
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
   `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
   draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,

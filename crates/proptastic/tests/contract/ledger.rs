@@ -421,4 +421,13 @@ pub const HELD: &[(&str, &str)] = &[
         "R35",
         "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
     ),
+    (
+        "R36",
+        "tests/report.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
+    ),
+    // The try's half: a play of tasks still waiting is AS3's.
+    (
+        "R39",
+        "src/property/tests/asynchronous.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
+    ),
 ];

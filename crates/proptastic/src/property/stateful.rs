@@ -5,7 +5,7 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use super::{Chain, Property};
+use super::{Chain, Property, checked};
 use crate::checker::{Asynchronous, now};
 use crate::following::Floor;
 use crate::how_sure;
@@ -45,6 +45,23 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
         }
     }
 
+    /// Runs it as `.check()` does, as a future for the test's runtime to await, which panics with
+    /// the same report when it fails: `for_all(steps).check_async().await`.
+    #[track_caller]
+    pub fn check_async(&mut self) -> impl Future<Output = ()> {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        let mut chain = self.taken().0;
+        chain.stateful = true;
+        let steps = chain.domain.ready();
+        let begun = chain.begun(settings);
+        let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));
+        checked(async move {
+            chain
+                .running::<ByValue>(begun, Armed::taken, check?, None)
+                .await
+        })
+    }
+
     /// Runs it now against `spec`, in place of `.check()`: after every step, the step taken must be
     /// one the spec allows from the state before it, `does not follow spec Counter sha256:989bea44
     /// (TLA+)`, then `step 4 is not one spec Counter allows: increment()`, what the spec allowed,
@@ -82,8 +99,9 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
         let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
         self.stateful = true;
         let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
-        let check = Asynchronous(async |run| steps.play(run).await);
-        let random = now(self.running::<ByValue>(Ok(settings), Armed::taken, check, floor))?;
+        let check = Asynchronous::new(async |run| steps.play(run).await);
+        let begun = self.begun(Ok(settings));
+        let random = now(self.running::<ByValue>(begun, Armed::taken, check, floor))?;
         Ok(crate::colour::painted_if(
             colours,
             following.claim(random, explain, &how_sure::POINTED),
@@ -94,8 +112,9 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
         self.stateful = true;
-        let check = Asynchronous(async |run| steps.play(run).await);
-        now(self.running::<ByValue>(settings, Armed::taken, check, None)).map(|_| ())
+        let check = Asynchronous::new(async |run| steps.play(run).await);
+        let begun = self.begun(settings);
+        now(self.running::<ByValue>(begun, Armed::taken, check, None)).map(|_| ())
     }
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.
