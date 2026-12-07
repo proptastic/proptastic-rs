@@ -44,8 +44,8 @@
 //! here are the points. An operation that never waits, `try_lock`, `notify_one`, a oneshot's
 //! `send`, can't be a point, as a task can only switch where it waits; nor can a method taking an
 //! `Arc<Self>`, such as `lock_owned`, which is tokio's own. A point is named by its place, `paused
-//! before it locks at counter.rs:12`. Only the tasks of a play are seen: a first step, which is
-//! taken alone, has no point, and a `spawn` there is tokio's, which needs a runtime.
+//! before it locks at counter.rs:12`. A step taken one at a time, as a first step is, has no
+//! point, as there's no other task to switch to, and plays the tasks it spawns beside it.
 
 pub mod sync;
 pub mod task;

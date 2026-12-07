@@ -36,8 +36,8 @@ pub(super) struct Log {
     clock: u32,
     failed: Option<Ended>,
     between: Option<usize>,
-    /// The task that waited last at a shim's point, and what the point is before.
-    before: Option<(usize, String)>,
+    /// What the shim's point the task polled last waited at is before, if it waited at one.
+    before: Option<String>,
 }
 
 impl Log {
@@ -161,10 +161,11 @@ impl Choosing {
         let between = log.between.take();
         let before = log.before.take();
         if let Some(from) = from.filter(|&from| from != next && between != Some(from)) {
-            let paused = match before {
-                Some((task, before)) if task == from => format!("paused before it {before}"),
-                _ => PAUSED.to_string(),
-            };
+            // A point's task is ready, so it's the one polled last, `from`.
+            let paused = before.map_or_else(
+                || PAUSED.to_string(),
+                |before| format!("paused before it {before}"),
+            );
             log.detail(from, &paused);
         }
         Ok(next)
@@ -333,7 +334,7 @@ impl<'a, 'c> Playing<'a, 'c> {
         if !self.wakes.locked().ready.contains(&task) {
             self.log.borrow_mut().detail(task, WAITS);
         } else if let Some(before) = before {
-            self.log.borrow_mut().before = Some((task, before));
+            self.log.borrow_mut().before = Some(before);
         } else if self.alone {
             self.spun(task);
         }

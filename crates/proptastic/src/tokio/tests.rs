@@ -519,3 +519,86 @@ fn a_task_spawned_beside_a_step_and_left_is_cut_off() {
             .is_cancelled()
     );
 }
+
+#[test]
+fn a_notify_s_wait_enabled_after_a_notify_has_it_already() {
+    let notify = Notify::new();
+    notify.notify_one();
+    let mut notified = pin!(notify.notified());
+    assert!(notified.as_mut().enable());
+}
+
+/// A task beside a step, by hand: how many times it was polled, and its waker once it has one.
+#[derive(Default)]
+struct Watched {
+    polls: AtomicUsize,
+    waker: std::sync::Mutex<Option<Waker>>,
+}
+
+impl Watched {
+    /// A task that notes each poll and its waker, ready once `ready` says so.
+    fn task(self: &Arc<Self>, ready: bool) -> Task<'static> {
+        let watched = Arc::clone(self);
+        Box::pin(std::future::poll_fn(move |cx| {
+            watched.polls.fetch_add(1, Ordering::SeqCst);
+            *watched.waker.lock().unwrap() = Some(cx.waker().clone());
+            if ready {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        }))
+    }
+
+    fn polls(&self) -> usize {
+        self.polls.load(Ordering::SeqCst)
+    }
+
+    fn waker(&self) -> Waker {
+        self.waker.lock().unwrap().clone().unwrap()
+    }
+}
+
+/// A step that joins `task` beside it at its first poll, then waits with no wake each poll after.
+fn joining(task: Task<'static>) -> impl Future<Output = ()> {
+    let mut task = Some(task);
+    std::future::poll_fn(move |_| {
+        if let Some(task) = task.take() {
+            hooks::join(task);
+        }
+        Poll::Pending
+    })
+}
+
+#[test]
+fn a_task_beside_a_step_is_polled_only_when_woken() {
+    let watched = Arc::new(Watched::default());
+    let mut step = pin!(hooks::Accompanied::new(joining(watched.task(false))));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(step.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(watched.polls(), 1);
+    assert!(step.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(watched.polls(), 1, "not woken, so not polled");
+    watched.waker().wake();
+    assert!(step.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(watched.polls(), 2);
+}
+
+#[test]
+fn a_task_beside_a_step_that_ended_is_never_polled_again() {
+    let watched = Arc::new(Watched::default());
+    let mut step = pin!(hooks::Accompanied::new(joining(watched.task(true))));
+    let woken = Arc::new(Woken::default());
+    let outer = Waker::from(Arc::clone(&woken));
+    let mut cx = Context::from_waker(&outer);
+    assert!(step.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(watched.polls(), 1);
+    watched.waker().wake_by_ref();
+    assert_eq!(
+        woken.0.load(Ordering::SeqCst),
+        1,
+        "its wake wakes the step's"
+    );
+    assert!(step.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(watched.polls(), 1);
+}
