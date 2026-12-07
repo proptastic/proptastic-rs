@@ -150,6 +150,7 @@ pub use argument::Drawing;
 pub use argument::{Argument, FromState, from_state};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain, Writes};
+pub use domains::IntoExcluding;
 #[cfg(feature = "num-bigint")]
 pub use domains::big_integers;
 #[cfg(feature = "rust_decimal")]

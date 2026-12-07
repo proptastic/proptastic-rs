@@ -14,6 +14,7 @@ mod combinators;
 mod decimals;
 mod doubles;
 mod durations;
+mod excluding;
 mod identifiers;
 mod integers;
 mod labelled;
@@ -34,6 +35,7 @@ pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, doma
 pub use decimals::{Decimals, decimals};
 pub use doubles::{Doubles, Float, doubles, floats};
 pub use durations::{Durations, Length, durations};
+pub use excluding::{Excluding, IntoExcluding};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
 pub use labelled::Labelled;

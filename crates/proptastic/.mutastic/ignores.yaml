@@ -371,3 +371,9 @@ ignores:
     code: 'if !passed.is_empty() {'
     reason: 'Differs only in that the timer thread returns an empty list and comes straight back, spinning instead of waiting on the condvar: it still passes each deadline when it comes and wakes the same tries at the same times, so only the CPU it burns differs, which no test can see.'
     kind: equivalent
+  - id: m8499c780
+    at: 'domains::whole::Whole::before, line 84'
+    change: '`<` becomes `<=`'
+    code: 'self.skipped.partition_point(|&skipped| skipped < index) as u128'
+    reason: 'Differs only when before() is asked about an index that is itself left out, counting it as below itself. Its callers ask only about indices kept: near_end() about the first kept one inward, choices_of() after returning none for a left-out index.'
+    kind: equivalent

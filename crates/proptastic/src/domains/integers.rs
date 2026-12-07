@@ -176,6 +176,23 @@ impl<T: Integer> Integers<T> {
         }
     }
 
+    /// This domain without `values`, each stepped over by its index, so the rest are drawn in the
+    /// same order and a shrink never lands on one left out (decision 92): `.excluding([0])`. An end
+    /// left out passes its edge to the next number in on its side. Refused if none is left.
+    #[track_caller]
+    pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
+        let keys = values.into_excluded().into_iter().map(|value| value.key());
+        let said = format!("{}.excluding(…)", self.said);
+        let Some(whole) = self.whole.without(keys) else {
+            panic!("proptastic: {said} leaves no value to draw");
+        };
+        Self {
+            whole,
+            said,
+            ..self
+        }
+    }
+
     /// This domain from `min` to `max`, said with `word` after it: an empty range refused.
     #[track_caller]
     fn bounded(self, word: String, min: T, max: T) -> Self {
