@@ -165,3 +165,54 @@ fn a_tuple_draws_its_parts_as_a_tuple_of_domains_and_resolves_each() {
         assert_eq!(value, tuple);
     }
 }
+
+/// A purse paid amounts past `i32`'s reach, so a range drawn as `i32` couldn't hold them.
+#[crate::step_builder]
+trait Paying {
+    fn pay(&mut self, cents: i64);
+}
+
+/// What was paid, in order.
+#[derive(Debug, Default)]
+struct Paid(Vec<i64>);
+
+impl Paying for Paid {
+    fn pay(&mut self, cents: i64) {
+        self.0.push(cents);
+    }
+}
+
+/// Whether every amount paid is from 3,000,000,000 to 3,000,000,005, past `i32::MAX`.
+fn past_i32(paid: &Paid) -> bool {
+    paid.0
+        .iter()
+        .all(|cents| (3_000_000_000..=3_000_000_005).contains(cents))
+}
+
+#[test]
+fn a_step_builder_s_range_takes_its_type_from_the_step_s_parameter() {
+    let paid = PayingSteps::steps(Paid::default)
+        .pay(3_000_000_000..=3_000_000_005)
+        .invariant("each pay is in the range", past_i32);
+    crate::for_all(paid).tries(20).check();
+}
+
+#[test]
+fn a_step_s_range_takes_its_type_from_its_closure_s_parameter() {
+    let paid = crate::steps(Paid::default)
+        .step(
+            "pay",
+            3_000_000_000..3_000_000_006,
+            |paid: &mut Paid, cents: i64| paid.0.push(cents),
+        )
+        .invariant("each pay is in the range", past_i32);
+    crate::for_all(paid).tries(20).check();
+}
+
+#[test]
+fn a_range_nothing_types_is_i32_as_rust_s_literals_are() {
+    let (narrow, _) = drawn::<(), _, _>(&(1..=5), 1);
+    assert_eq!(std::any::type_name_of_val(&narrow), "i32");
+    let (wide, _) = drawn::<(), _, _>(&(1..=5_i64), 1);
+    assert_eq!(std::any::type_name_of_val(&wide), "i64");
+}
