@@ -493,6 +493,11 @@ pub const HELD: &[(&str, &str)] = &[
         "R31",
         "tests/report.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
     ),
+    // R52: no `.ambient()`; a zoned value is drawn in each zone of `zones()` instead.
+    (
+        "R52",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
     (
         "R33",
         "src/domains/decimals/tests.rs#bounds_past_64_bits_or_with_no_values_are_refused",

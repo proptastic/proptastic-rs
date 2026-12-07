@@ -20,6 +20,10 @@ pub(crate) const COUNTERS: usize = 64;
 /// instrumented build: no count of branches has them.
 pub(crate) const OWN: usize = 4;
 
+/// How many counters before proptastic's are core's checks of an address, as a debug build's are:
+/// counted, but guiding no search.
+pub(crate) const ADDRESS_CHECKS: usize = 2;
+
 thread_local! {
     static COUNTS: RefCell<Vec<u8>> = RefCell::new(vec![0; COUNTERS]);
     static COMPARES: RefCell<Vec<Compare>> = const { RefCell::new(Vec::new()) };
@@ -92,6 +96,15 @@ impl Probes for Fake {
 
     fn snapshot_into(&self, counts: &mut Vec<u8>) {
         COUNTS.with_borrow(|now| counts.clone_from(now));
+    }
+
+    /// The last [`OWN`], proptastic's, and the [`ADDRESS_CHECKS`] before them, at 0.
+    fn leave_out_unguiding(&self, counts: &mut [u8]) {
+        let guiding = self
+            .counters
+            .saturating_sub(OWN + ADDRESS_CHECKS)
+            .min(counts.len());
+        counts[guiding..].fill(0);
     }
 
     /// As the probes' does: armed or not, the comparisons kept so far are forgotten.
