@@ -16,8 +16,9 @@ use crate::handles::{Handles, Kept, Pool};
 use crate::{Domain, IntoDomain, Source, SourceForm};
 
 /// What one of a step's arguments is drawn from, in `.step(name, arguments, take)` and a step
-/// builder's methods: any [`Domain`], a range, the [`Handles`] earlier steps kept, a domain the
-/// state gives, [`from_state`], or a tuple of them for several arguments,
+/// builder's methods: any [`Domain`]; a range, `1..=100`, its number type the step's parameter's,
+/// so it needs no suffix; the [`Handles`] earlier steps kept; a domain the state gives,
+/// [`from_state`]; or a tuple of them for several arguments,
 /// `.step("deposit", (accounts, amounts()), …)`. `S` is the state the steps are taken on, which
 /// only `from_state` sees; `M` says which of these it is, as the compiler works out, so a domain
 /// and the handles can each be one.
@@ -196,32 +197,33 @@ impl<S, M, X: Argument<S, M>> Domain<X::Drawn> for Part<'_, '_, S, M, X> {
     }
 }
 
-/// Each range of a number type draws as the domain it becomes.
+/// Each range of a number type draws as the domain it becomes. One impl for each form, over every
+/// number type a range becomes a domain of, so the step's parameter says the type: `deposit(1..=100)`
+/// draws `i64`s for `fn deposit(&mut self, cents: i64)`, where an impl for each type would leave
+/// the literal `i32`.
 macro_rules! ranges {
-    ($($number:ty),*) => {$(
-        ranges!(@each $number, RangeInclusive<$number>, Range<$number>, RangeFrom<$number>,
-            RangeTo<$number>, RangeToInclusive<$number>);
-    )*};
-    (@each $number:ty, $($range:ty),*) => {$(
-        impl<S> Argument<S, OfRange<$number>> for $range {
-            type Value = $number;
-            type Drawn = $number;
+    ($($range:ident),*) => {$(
+        impl<S, T> Argument<S, OfRange<T>> for $range<T>
+        where
+            T: SourceForm + Clone + 'static,
+            $range<T>: IntoDomain<T> + Clone,
+        {
+            type Value = T;
+            type Drawn = T;
 
             #[track_caller]
-            fn drawn(&self, source: &mut Source, _drawing: Option<&Drawing<'_, S>>) -> $number {
+            fn drawn(&self, source: &mut Source, _drawing: Option<&Drawing<'_, S>>) -> T {
                 source.draw(self.clone())
             }
 
-            fn resolved(drawn: $number, _pool: &Pool) -> Option<$number> {
+            fn resolved(drawn: T, _pool: &Pool) -> Option<T> {
                 Some(drawn)
             }
         }
     )*};
 }
 
-ranges!(
-    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f64, f32
-);
+ranges!(RangeInclusive, Range, RangeFrom, RangeTo, RangeToInclusive);
 
 /// Several arguments, each drawn in its place as a tuple of domains draws its parts.
 macro_rules! tuples {

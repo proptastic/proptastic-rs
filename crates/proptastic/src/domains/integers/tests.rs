@@ -140,12 +140,35 @@ fn a_bound_past_the_type_s_end_is_refused() {
     clippy::reversed_empty_ranges,
     reason = "an empty range is what's refused"
 )]
-fn an_empty_range_literal_is_refused_as_its_words() {
-    let message = refused(|| crate::Source::random(1).draw(5..=1_i32));
-    assert!(
-        message.contains("at_least(5).at_most(1) has no values"),
-        "{message}"
+fn an_empty_range_literal_is_refused_as_written() {
+    let drawn = |range| refused(|| crate::Source::random(1).draw(range));
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(10..=1_i32)),
+        "proptastic: 10..=1 has no values, because 10 is above 1.\nSwap the bounds, or drop \
+         one:\n  1..=10"
     );
+    assert_eq!(
+        drawn(10..1_i32),
+        "proptastic: 10..1 has no values, because 10 is above 1.\nSwap the bounds, or drop \
+         one:\n  1..10"
+    );
+    assert_eq!(
+        drawn(3..3_i32),
+        "proptastic: 3..3 has no values, because it stops before 3, where it starts.\nTake its \
+         end in:\n  3..=3"
+    );
+    assert_eq!(
+        refused(|| crate::Source::random(1).draw(..0_u8)),
+        "proptastic: ..0 has no values, because no u8 is below 0.\nTake its end in:\n  ..=0"
+    );
+}
+
+#[test]
+fn a_range_open_at_one_end_always_has_values() {
+    let mut source = crate::Source::random(1);
+    assert_eq!(source.draw(i8::MAX..), i8::MAX);
+    assert_eq!(source.draw(..=u8::MIN), 0);
+    assert_eq!(source.draw(..1_u8), 0);
 }
 
 #[test]

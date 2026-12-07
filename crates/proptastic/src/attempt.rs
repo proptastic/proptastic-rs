@@ -13,8 +13,10 @@ use std::panic::{self, AssertUnwindSafe};
 use std::pin::pin;
 use std::sync::Once;
 use std::task::Poll;
+use std::time::Duration;
 
 use crate::steps::Played;
+use crate::stuck;
 
 /// What `assume` and a domain that can't draw unwind with: a try the property isn't about, not a
 /// failure, and what rejected it, as a give-up message names it: `assume`, `a filter`.
@@ -48,7 +50,9 @@ pub(crate) fn reject(by: &'static str) -> ! {
 /// `Result`, so `?` works in the check and an `Err` fails the try with its `Debug` text.
 #[diagnostic::on_unimplemented(
     message = "a check or a step returns `()` or `Result<(), E>`, not `{Self}`",
-    label = "returns `{Self}`"
+    label = "returns `{Self}`",
+    note = "a check that awaits is an `async |x| …` closure, run by `.check_async(…).await`, not \
+            `.check(…)`"
 )]
 pub trait CheckResult {
     /// The failure's message, if the check said it failed by returning.
@@ -94,6 +98,18 @@ impl Failure {
             at: None,
             steps: None,
         }
+    }
+
+    /// An async try's, still waiting after `wait`, and dropped (R39). It has no place, as nothing
+    /// panicked, and a message that is the same shape every time, so it's its own bug: shrinking
+    /// keeps only inputs that are stuck too ([`Bug`](crate::bug::Bug)).
+    pub(crate) fn stuck(wait: Duration) -> Self {
+        Self::said(format!(
+            "the check was still waiting after {}, so it's stuck: it waits for something that \
+             never comes, such as a lock never let go, a message never sent or a task that never \
+             ends. It was dropped, which stopped it at the .await it was waiting on",
+            stuck::shown(wait)
+        ))
     }
 
     /// What leads the failure's panic: its message, then, for a step's own failure, the line that
@@ -304,6 +320,20 @@ mod tests {
         assert_eq!(outcome, Outcome::Failed(Failure::said("\"returned\"")));
         assert_eq!(caught(|| assume(false)), Err(Outcome::Discarded("assume")));
         assert_eq!(PANICKED_AT.with(RefCell::take), None);
+    }
+
+    #[test]
+    fn a_stuck_try_says_how_long_it_waited_and_that_it_was_dropped() {
+        let stuck = Failure::stuck(Duration::from_secs(10));
+        assert_eq!(
+            stuck.message,
+            "the check was still waiting after 10 seconds, so it's stuck: it waits for something \
+             that never comes, such as a lock never let go, a message never sent or a task that \
+             never ends. It was dropped, which stopped it at the .await it was waiting on"
+        );
+        assert_eq!((stuck.at, stuck.steps), (None, None));
+        let short = Failure::stuck(Duration::from_millis(300));
+        assert!(short.message.contains("after 300 ms, so"));
     }
 
     #[test]

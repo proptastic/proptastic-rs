@@ -24,6 +24,10 @@
 //!     });
 //! ```
 //!
+//! A check that awaits is an async closure, given to `.check_async(async |x| …)` and awaited in the
+//! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
+//! ([`Property::check_async`]).
+//!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
@@ -69,9 +73,9 @@
 //! committed.
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
-//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `rust_decimal` for
-//! `decimals()` and `any::<Decimal>()`, and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
-//! by default.
+//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
+//! `dates::<Date>()` and `any::<Date>()`, `rust_decimal` for `decimals()` and `any::<Decimal>()`,
+//! and `uuid` for `uuids()` and `any::<Uuid>()`. None is on by default.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -131,6 +135,7 @@ mod spans;
 mod splittable;
 mod statistics;
 mod steps;
+mod stuck;
 pub mod sync;
 mod targeting;
 mod threads;
@@ -157,6 +162,8 @@ pub use domains::{
     floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
     one_of, optionals, sets, strings, weighted,
 };
+#[cfg(feature = "jiff")]
+pub use domains::{date_times, dates, offsets, times};
 #[doc(hidden)]
 pub use explain::Apart;
 pub use form::Form;

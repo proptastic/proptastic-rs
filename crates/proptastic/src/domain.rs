@@ -6,6 +6,7 @@ use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 use crate::Source;
 use crate::domains::{
     Doubles, Edges, Excluding, Filter, FlatMap, Integers, Labelled, Map, Tuple, WrittenAs,
+    WrittenRange,
 };
 use crate::explain::Apart;
 use crate::form::Form;
@@ -383,7 +384,8 @@ impl<T, D: Domain<T>> IntoDomain<T> for D {
     }
 }
 
-/// Each range of a number type becomes that type's domain, bounded by the range's ends.
+/// Each range of a number type becomes that type's domain, bounded by the range's ends. One that
+/// holds no values is refused as written, `10..=1`, not as the bounds it would become.
 macro_rules! ranges {
     ($domains:ident, $($number:ty),*) => {$(
         impl IntoDomain<$number> for RangeInclusive<$number> {
@@ -391,6 +393,7 @@ macro_rules! ranges {
 
             #[track_caller]
             fn into_domain(self) -> Self::Domain {
+                $domains::refuse_empty(&WrittenRange::from(&self));
                 $domains::all().at_least(*self.start()).at_most(*self.end())
             }
         }
@@ -400,6 +403,7 @@ macro_rules! ranges {
 
             #[track_caller]
             fn into_domain(self) -> Self::Domain {
+                $domains::refuse_empty(&WrittenRange::from(&self));
                 $domains::all().at_least(self.start).less_than(self.end)
             }
         }
@@ -409,6 +413,7 @@ macro_rules! ranges {
 
             #[track_caller]
             fn into_domain(self) -> Self::Domain {
+                $domains::refuse_empty(&WrittenRange::from(&self));
                 $domains::all().at_least(self.start)
             }
         }
@@ -418,6 +423,7 @@ macro_rules! ranges {
 
             #[track_caller]
             fn into_domain(self) -> Self::Domain {
+                $domains::refuse_empty(&WrittenRange::from(&self));
                 $domains::all().less_than(self.end)
             }
         }
@@ -427,6 +433,7 @@ macro_rules! ranges {
 
             #[track_caller]
             fn into_domain(self) -> Self::Domain {
+                $domains::refuse_empty(&WrittenRange::from(&self));
                 $domains::all().at_most(self.end)
             }
         }
