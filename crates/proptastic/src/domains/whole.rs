@@ -96,6 +96,13 @@ impl Whole {
         self.at(self.past(index))
     }
 
+    /// One number's key, each as likely as another at random, in the same order, so shrinking
+    /// still goes toward the origin: for a domain whose edges are its own, as a date's calendar,
+    /// where leaning to the origin would crowd the draws around it. Its span fits one choice.
+    pub(crate) fn evenly(&self, source: &mut Source) -> u128 {
+        self.at(self.past(u128::from(source.even(self.bound() as u64))))
+    }
+
     /// The one choice that draws the number whose bits a comparison `width` bytes wide saw, read
     /// as a signed number, else as an unsigned one: so 1,000 is choice 1,999 of an `i32`'s range
     /// and -54 a byte's 0xCA. None where neither reading is in the range, or it takes two choices.
@@ -312,6 +319,9 @@ mod tests {
         let all: Vec<u128> = (95..=103).collect();
         assert_eq!(whole.without(all.clone()), None);
         assert!(whole.without(all[1..].to_vec()).is_some());
+        let mut source = Source::replay(&Choices::parse("3").unwrap());
+        assert_eq!(without_one.evenly(&mut source), 98);
+        assert_eq!(source.choices().text(), "3/7");
         let twice = without_one.without([99]).unwrap();
         assert_eq!(twice.choices_of(102), Some(vec![1]));
         assert_eq!(Whole::new(100, 100, 100).without([100]), None);
