@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use std::path::Path;
 
-use super::{FLAGS, instruments, link_arg, rustc};
+use super::{FLAGS, instruments, is_proptastic, link_arg, rustc};
 
 fn args(words: &str) -> Vec<OsString> {
     words.split_whitespace().map(OsString::from).collect()
@@ -35,6 +35,35 @@ fn the_probes_build_scripts_and_proc_macros_are_not() {
 }
 
 #[test]
+fn in_a_workspace_that_holds_proptastic_its_library_crates_are_not() {
+    // As cargo builds them in proptastic's own workspace, where its docs' properties are searched:
+    // the search runs inside them, so their branches would count as the code under test's.
+    for name in [
+        "proptastic",
+        "proptastic_files",
+        "proptastic_probes",
+        "proptastic_macros",
+    ] {
+        let given = format!("--crate-name {name} --edition=2024 src/lib.rs --crate-type lib");
+        assert!(!instruments(&args(&given)), "{name}");
+    }
+    // The workspace's other crates still are, the CLI's among them.
+    assert!(instruments(&args("--crate-name docs --crate-type lib")));
+    assert!(instruments(&args(
+        "--crate-name proptastic_cli --crate-type lib"
+    )));
+}
+
+#[test]
+fn proptastics_crates_are_known_by_their_package_names_too() {
+    assert!(is_proptastic("proptastic-probes"));
+    assert!(is_proptastic("proptastic-files"));
+    assert!(is_proptastic("proptastic"));
+    assert!(!is_proptastic("proptastic-cli"));
+    assert!(!is_proptastic("docs"));
+}
+
+#[test]
 fn a_call_without_a_crate_of_the_users_is_not() {
     assert!(!instruments(&args("-vV")));
     assert!(!instruments(&args(
@@ -45,6 +74,7 @@ fn a_call_without_a_crate_of_the_users_is_not() {
 #[test]
 fn only_the_names_themselves_are_left_out() {
     assert!(instruments(&args("--crate-name proptastic_probes_extra")));
+    assert!(instruments(&args("--crate-name proptastic_extra")));
     assert!(instruments(&args("--crate-name my_build_script_build")));
     assert!(instruments(&args(
         "--crate-name proc-macro --crate-type lib"

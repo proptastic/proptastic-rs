@@ -52,3 +52,28 @@ fn the_covered_packages_or_crates_read_as_a_person_reads_them() {
     assert_eq!(crates("bank,,teller/"), "bank, teller");
     assert_eq!(crates(""), "");
 }
+
+#[test]
+fn on_rust_the_crates_counted_are_the_workspaces_but_proptastics_own() {
+    use proptastic_hosts::cargo::{Cargo, Package, Workspace};
+    let root = std::path::PathBuf::from("/w");
+    let package = |name: &str| Package {
+        name: name.to_string(),
+        dir: root.join(name),
+        targets: Vec::new(),
+    };
+    let cargo = Cargo {
+        workspace: Workspace {
+            root: root.clone(),
+            target: root.join("target"),
+            proptastic: true,
+            packages: ["proptastic", "docs", "proptastic-probes", "proptastic-cli"]
+                .map(package)
+                .to_vec(),
+        },
+        scope: root.clone(),
+        files: None,
+        nextest: false,
+    };
+    assert_eq!(crate_names(&cargo), "docs,proptastic-cli");
+}
