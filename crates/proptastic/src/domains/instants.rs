@@ -147,19 +147,25 @@ impl Stamped for SystemTime {
         }
     }
 
-    /// As RFC 3339 writes it in UTC, `2001-01-01T00:00:00Z`: its `Debug` is a system's fields.
+    /// As Java's `Instant` writes it, [`instant_text`]: its `Debug` is a system's fields.
     fn quoted(self) -> String {
-        let (day, nanos) = self.day_and_nanos();
-        let seconds = nanos / NANOS;
-        let (hour, minute, second) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
-        let fraction = match nanos % NANOS {
-            0 => String::new(),
-            part if part % 1_000_000 == 0 => format!(".{:03}", part / 1_000_000),
-            part if part % 1_000 == 0 => format!(".{:06}", part / 1_000),
-            part => format!(".{part:09}"),
-        };
-        format!("{}T{hour:02}:{minute:02}:{second:02}{fraction}Z", Day(day))
+        instant_text(self.day_and_nanos())
     }
+}
+
+/// The instant `nanos` into `day`, in UTC, as Java's `Instant` writes it (decision 117):
+/// `2001-01-01T00:00:00Z`, its seconds always, and its fraction in groups of three digits,
+/// `2001-01-01T09:30:15.500Z`.
+pub(crate) fn instant_text((day, nanos): (i64, u64)) -> String {
+    let seconds = nanos / NANOS;
+    let (hour, minute, second) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    let fraction = match nanos % NANOS {
+        0 => String::new(),
+        part if part % 1_000_000 == 0 => format!(".{:03}", part / 1_000_000),
+        part if part % 1_000 == 0 => format!(".{:06}", part / 1_000),
+        part => format!(".{part:09}"),
+    };
+    format!("{}T{hour:02}:{minute:02}:{second:02}{fraction}Z", Day(day))
 }
 
 /// As [`instants`] draws them: from 1900 to 2100, in UTC.

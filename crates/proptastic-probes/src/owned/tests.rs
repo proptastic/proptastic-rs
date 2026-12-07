@@ -28,6 +28,15 @@ fn std_compiled_for_proptastics_types_is_proptastics() {
 }
 
 #[test]
+fn the_crates_own_generic_code_compiled_for_proptastics_types_is_proptastics() {
+    // codec::read::<proptastic::Source>: the crate's generic, called with a `Source`, can't be told
+    // from proptastic's own by its name, so it's left out of the count (R50).
+    assert!(is_proptastics(
+        "_RINvCs1_5codec4readNtCsaBc12_10proptastic6SourceE"
+    ));
+}
+
+#[test]
 fn the_persons_code_and_std_compiled_for_it_is_not() {
     // codec::read.
     assert!(!is_proptastics("_RNvCs1_5codec4read"));

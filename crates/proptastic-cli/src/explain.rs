@@ -46,7 +46,7 @@ pub struct Asked<'a> {
 /// Explains what `asked` names: every property, one, or one of its outcomes.
 pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
     let host = run::host(asked.project, asked.environment, false)?;
-    let known = run::owned(host.as_ref(), run::known(&host.registered())?);
+    let known = run::owned(host.as_ref(), run::known(&host.ran())?);
     let at = asked.line.values("at");
     let named: Vec<&str> = asked.words.property.iter().map(String::as_str).collect();
     let reading = Reading {

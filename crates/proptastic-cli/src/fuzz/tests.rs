@@ -21,6 +21,7 @@ fn what_was_searched_is_said_never_a_pass() {
         budget: None,
         tries: None,
         workers: 1,
+        seed: 0x5eed,
         cover: "com/example/,org/x/".to_string(),
         live: live::Style::None,
         tab: false,
@@ -34,14 +35,15 @@ fn what_was_searched_is_said_never_a_pass() {
     };
     assert_eq!(
         said(&searched, &plan),
-        "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · nothing found"
+        "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · seed 0x5eed · \
+         nothing found"
     );
     searched.found = Some(("A#b()".into(), None));
     searched.loaded = Some(0);
     searched.tries = 1;
     assert_eq!(
         said(&searched, &plan),
-        "searched 31m · 1 try · found a counterexample of A#b()"
+        "searched 31m · 1 try · seed 0x5eed · found a counterexample of A#b()"
     );
 }
 
@@ -52,6 +54,7 @@ fn branches_counted_in_the_whole_test_binary_say_so() {
         budget: None,
         tries: None,
         workers: 1,
+        seed: 0x5eed,
         cover: "codec".to_string(),
         live: live::Style::None,
         tab: false,
@@ -66,8 +69,8 @@ fn branches_counted_in_the_whole_test_binary_say_so() {
     };
     assert_eq!(
         said(&searched, &plan),
-        "searched 4.0s · 18,921 tries · 219 of 20,219 branches in codec's test binary · nothing \
-         found"
+        "searched 4.0s · 18,921 tries · 219 of 20,219 branches in codec's test binary · seed \
+         0x5eed · nothing found"
     );
 }
 
@@ -113,4 +116,28 @@ fn on_rust_the_crates_counted_are_the_workspaces_but_proptastics_own() {
         nextest: false,
     };
     assert_eq!(crate_names(&cargo), "docs,proptastic-cli");
+}
+
+#[test]
+fn each_property_is_searched_once_under_for_or_tries_and_round_after_round_without() {
+    let plan = |budget: Option<Duration>, tries: Option<u64>| Plan {
+        chosen: Vec::new(),
+        budget,
+        tries,
+        workers: 1,
+        seed: 0x5eed,
+        cover: String::new(),
+        live: live::Style::None,
+        tab: false,
+    };
+    let minute = Some(Duration::from_secs(60));
+    assert!(plan(minute, None).once());
+    assert!(plan(None, Some(5)).once());
+    assert!(!plan(None, None).once());
+    // `--for` is shared among the searches; `--tries` alone has none; neither, a slice each.
+    assert_eq!(plan(minute, Some(5)).each(4), Some(Duration::from_secs(15)));
+    assert_eq!(plan(minute, None).each(0), minute);
+    assert_eq!(plan(None, Some(5)).each(4), None);
+    assert_eq!(plan(None, None).each(4), Some(SLICE));
+    assert_eq!(plan(None, None).seed_said(), " · seed 0x5eed");
 }

@@ -29,14 +29,15 @@ proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 
 `proptastic fuzz [DIR] [OPTIONS]`
 
-Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which. Coverage-guided, its worker runs on the tests' own class path with the agent counting the branches --cover's packages reach, and says how many of those loaded were reached; without a worker it can start, it runs the build in rounds, a fresh seed each, and says why on its first line. It stops when the time runs out, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
+Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which. Coverage-guided, its worker runs on the tests' own class path with the agent counting the branches --cover's packages reach, and says how many of those loaded were reached; without a worker it can start, it runs the build in rounds, and says why on its first line. Every search's seed comes from --seed, or one drawn at random, which the first line and the summary say. It stops when the time runs out, after --tries searches each property once, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
 
 ```sh
 proptastic fuzz --for=30m
 proptastic fuzz --for=2h --only=sortKeepsSize
+proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
 **Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
 
@@ -143,15 +144,16 @@ proptastic run --profile=nightly
 
 ### `--seed`
 
-`--seed=SEED`, for [`run`](#run). Start from this seed, 0x and hex digits, as a failure prints it. Sets PROPTASTIC_SEED.
+`--seed=SEED`, for [`fuzz`](#fuzz), [`run`](#run). Start from this seed, 0x and hex digits, as a failure prints it; for fuzz, the seed every search's seed is drawn from. Sets PROPTASTIC_SEED.
 
 ```sh
+proptastic run --seed=0x5eed
 proptastic run --seed=0x5eed
 ```
 
 ### `--tries`
 
-`--tries=N`, for [`fuzz`](#fuzz), [`run`](#run). Tries per property, in place of the profile's; fuzz stops searching a property after that many. Sets PROPTASTIC_TRIES.
+`--tries=N`, for [`fuzz`](#fuzz), [`run`](#run). Tries per property, in place of the profile's; fuzz searches each property once, for that many. Sets PROPTASTIC_TRIES.
 
 ```sh
 proptastic fuzz --tries=10000

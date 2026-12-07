@@ -256,6 +256,23 @@ fn the_inputs_before_run_first_and_one_that_fails_ends_the_search() {
 }
 
 #[test]
+fn what_was_kept_before_counts_toward_the_tries() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 2, fake::COUNTERS);
+    let mut seen = Vec::new();
+    let ended = searched(
+        &armed,
+        &["0/1", "1/1 7/255 0/1", "1/1 9/255 0/1"],
+        |bytes| {
+            seen.push(bytes);
+        },
+    );
+    assert!(ended.failed.is_none());
+    assert_eq!(ended.progress.tries, 2);
+    assert_eq!(seen, [vec![], vec![7]]);
+}
+
+#[test]
 fn a_stopped_search_ends_as_if_its_time_were_up() {
     let dir = scratch();
     let armed = armed(&dir, 3, 1_000, fake::COUNTERS);

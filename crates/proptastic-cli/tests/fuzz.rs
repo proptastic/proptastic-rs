@@ -19,12 +19,14 @@ use std::process::{Command, Output};
 const WRAPPER: &str = r#"#!/bin/sh
 case "$*" in
   *proptasticRuntime*)
+    # FAKE_VANISH: the build's wrapper is gone once it's said the runtime, so no round can start.
+    [ -n "$FAKE_VANISH" ] && mv "$0" "$0.gone"
     printf 'proptastic-runtime\ttest\t%s\t%s\n' "$PWD/jdk/bin/java" "$PWD/build/classes:$PWD/m2/proptastic-${FAKE_VERSION:-0.1.0}.jar"
     exit 0;;
   *-I*) exit 1;;
 esac
 printf '%s\n' "$@" > host-args.txt
-printf '%s %s %s\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_CORPUS_RECORD" "${PROPTASTIC_BUDGET%ms}" > host-env.txt
+printf '%s %s %s %s\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_CORPUS_RECORD" "${PROPTASTIC_BUDGET%ms}" "$PROPTASTIC_SEED" >> host-env.txt
 if [ -n "$FAKE_RUN" ]; then
   mkdir -p build/proptastic/events
   for event in "$FAKE_RUN"/*.json; do
@@ -44,11 +46,12 @@ case "$FAKE_WORKER" in
   notready) printf 'NOT-READY\tthe agent adds no coverage: put ;coverage after its packages\n'; exit 0;;
   silent) exit 0;;
 esac
-printf 'READY\t0.1.0\t1\t25\tpoints,coverage\n'
-while IFS="$(printf '\t')" read -r command id test seed millis; do
+printf 'READY\t0.1.0\t1\t25\tpoints,coverage%s\n' "${FAKE_TRIES:+$(printf '\t')tries}"
+while IFS="$(printf '\t')" read -r command id test seed millis tries; do
   case "$command" in
     FUZZ)
       printf '%s %s %s\n' "$id" "$test" "$millis" >> fuzzed.txt
+      printf '%s %s\n' "$seed" "${tries:--}" >> seeds.txt
       printf 'STARTED\t%s\t0\n' "$id"
       # what a real worker said: a search that ends inside a second says no PROGRESS
       case "$FAKE_WORKER:$test" in
@@ -78,7 +81,7 @@ while IFS="$(printf '\t')" read -r command id test seed millis; do
              *) printf 'SEARCHED\t30327\t30327\t6\t11\t43\n';;
            esac;;
       esac;;
-    STOP) printf 'SEARCHED\t30123\t30123\t1\t3\t43\n';;
+    STOP) echo STOP >> stops.txt; printf 'SEARCHED\t30123\t30123\t1\t3\t43\n';;
     HALT) exit 0;;
   esac
 done
@@ -208,7 +211,12 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
     let dir = project("found", "25.0.2");
     let found = proptastic(
         &dir,
-        &["fuzz", "--for=20s", "--only=anyBytesReadAsAHeaderOrNone"],
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--for=20s",
+            "--only=anyBytesReadAsAHeaderOrNone",
+        ],
         &[("FAKE_WORKER", "found")],
     );
     assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
@@ -216,8 +224,11 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
     assert_eq!(
         stderr(&found),
         "fuzz: coverage-guided, counting branches in codec/: 1 worker, proptastic-fuzz 0.1.0 on \
-         JDK 25\n"
+         JDK 25 · seed 0x5eed\n"
     );
+    // Its one search's seed is the first of worker 0's stream, and a worker that doesn't say it
+    // takes the tries isn't sent them.
+    assert_eq!(lines(dir.join("seeds.txt")), "0x1282c5cd2debcee8 -\n");
     let args = lines(dir.join("worker-args.txt"));
     assert!(args.starts_with("-javaagent:"), "{args}");
     assert!(args.contains("proptastic-agent-0.1.0.jar=codec/;points,coverage\n-cp\n"));
@@ -231,6 +242,7 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
     assert_eq!(report["command"], "fuzz");
     assert_eq!(report["fuzz"]["guided"], true);
     assert_eq!(report["fuzz"]["tries"], 3_112);
+    assert_eq!(report["fuzz"]["seed"], "0x5eed");
     // it found the bytes inside its first second, before the worker said any PROGRESS
     assert_eq!(report["fuzz"]["branchesReached"], 0);
     assert_eq!(report["properties"][0]["verdict"], "failed");
@@ -241,7 +253,7 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
     let dir = project("nothing", "25");
     let nothing = proptastic(
         &dir,
-        &["fuzz", "--for=4s", "--report=none"],
+        &["fuzz", "--seed=0x5eed", "--for=4s", "--report=none"],
         &[("FAKE_WORKER", "searched")],
     );
     assert_eq!(nothing.status.code(), Some(0), "{}", stderr(&nothing));
@@ -251,6 +263,25 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
         format!(
             "{SHORT} codec.HeaderTest#aShortHeaderIsNone 2000\n{ANY} \
              codec.HeaderTest#anyBytesReadAsAHeaderOrNone 2000\n"
+        )
+    );
+    assert_eq!(
+        lines(dir.join("seeds.txt")),
+        "0x1282c5cd2debcee8 -\n0xbed30645e847c38c -\n"
+    );
+    // Under --tries alone, a worker that doesn't take the tries is given protocol 1's longest.
+    std::fs::remove_file(dir.join("fuzzed.txt")).unwrap();
+    let counted = proptastic(
+        &dir,
+        &["fuzz", "--tries=100000", "--report=none"],
+        &[("FAKE_WORKER", "searched")],
+    );
+    assert_eq!(counted.status.code(), Some(0), "{}", stderr(&counted));
+    assert_eq!(
+        lines(dir.join("fuzzed.txt")),
+        format!(
+            "{SHORT} codec.HeaderTest#aShortHeaderIsNone 4294967295\n{ANY} \
+             codec.HeaderTest#anyBytesReadAsAHeaderOrNone 4294967295\n"
         )
     );
     let two = proptastic(
@@ -281,6 +312,7 @@ fn tries_stop_a_search_early() {
             "fuzz",
             "--for=2s",
             "--tries=50",
+            "--seed=0x5eed",
             "--only=aShortHeaderIsNone",
             "--report=none",
         ],
@@ -289,7 +321,8 @@ fn tries_stop_a_search_early() {
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
     assert!(
         steady(&stdout(&stopped)).ends_with(
-            "searched 1.0s · 30,123 tries · 3 of 43 branches in codec · nothing found\n"
+            "searched 1.0s · 30,123 tries · 3 of 43 branches in codec · seed 0x5eed · nothing \
+             found\n"
         ),
         "{}",
         stdout(&stopped)
@@ -308,19 +341,29 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
     .unwrap();
     let rounds = proptastic(
         &dir,
-        &["fuzz", "--for=1500ms", "--only=aShortHeaderIsNone"],
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--for=1500ms",
+            "--only=aShortHeaderIsNone",
+        ],
         &[("FAKE_RUN", events.to_str().unwrap()), ("FAKE_SLEEP", "1")],
     );
     assert_eq!(rounds.status.code(), Some(0), "{}", stderr(&rounds));
     documented("rounds", &stdout(&rounds));
     assert_eq!(
         stderr(&rounds),
-        "fuzz: host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24\n"
+        "fuzz: host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24 · \
+         seed 0x5eed\n"
     );
-    assert!(lines(dir.join("host-env.txt")).starts_with("1000000000 true "));
+    // One round, its seed the first of worker 0's stream.
+    let round = lines(dir.join("host-env.txt"));
+    assert!(round.starts_with("1000000000 true "), "{round}");
+    assert!(round.ends_with(" 0x1282c5cd2debcee8\n"), "{round}");
     assert!(
         lines(dir.join("host-args.txt")).contains("--tests\ncodec.HeaderTest.aShortHeaderIsNone")
     );
+    without_a_worker_tries_alone_run_one_untimed_round(&dir, &events);
     std::fs::write(dir.join("jdk/release"), "JAVA_VERSION=\"25\"\n").unwrap();
     let not_ready = proptastic(
         &dir,
@@ -348,6 +391,26 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
     );
 }
 
+/// Under `--tries` alone, rounds of the build are one round of that many tries, untimed.
+fn without_a_worker_tries_alone_run_one_untimed_round(dir: &Path, events: &Path) {
+    std::fs::remove_file(dir.join("host-env.txt")).unwrap();
+    let counted = proptastic(
+        dir,
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--tries=50",
+            "--only=aShortHeaderIsNone",
+        ],
+        &[("FAKE_RUN", events.to_str().unwrap())],
+    );
+    assert_eq!(counted.status.code(), Some(0), "{}", stderr(&counted));
+    assert_eq!(
+        lines(dir.join("host-env.txt")),
+        "50 true  0x1282c5cd2debcee8\n"
+    );
+}
+
 /// fuzz of a project on proptastic 1.0.0 and JDK 25, called `name`, with its jars not
 /// installed, so fetched from Maven Central by a stand-in curl that does as `curl` says; and the
 /// project's directory.
@@ -368,7 +431,12 @@ fn unfetched(name: &str, curl: &str) -> (Output, PathBuf) {
     );
     let fuzz = proptastic(
         &dir,
-        &["fuzz", "--for=1s", "--only=aShortHeaderIsNone"],
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--for=1s",
+            "--only=aShortHeaderIsNone",
+        ],
         &[
             ("FAKE_RUN", events.to_str().unwrap()),
             ("FAKE_VERSION", "1.0.0"),
@@ -388,7 +456,7 @@ fn a_worker_it_cant_fetch_from_maven_central_runs_host_rounds_and_says_why() {
         format!(
             "fuzz: host rounds, not coverage-guided: proptastic-agent 1.0.0 isn't in {}, and \
              fetching it from Maven Central failed: curl: (6) Could not resolve host: \
-             repo1.maven.org\n",
+             repo1.maven.org · seed 0x5eed\n",
             dir.join("home/.m2/repository").display()
         )
     );
@@ -416,8 +484,10 @@ fn a_worker_whose_checksum_isnt_the_pinned_one_is_refused() {
         stderr(&other)
     );
     assert!(
-        stderr(&other)
-            .ends_with(", not c84e0958da1179ae3eaf80f2d4278011a188d18773a87c228aea32f9ce4b0dcf\n"),
+        stderr(&other).ends_with(
+            ", not c84e0958da1179ae3eaf80f2d4278011a188d18773a87c228aea32f9ce4b0dcf · seed \
+                 0x5eed\n"
+        ),
         "{}",
         stderr(&other)
     );
@@ -444,7 +514,9 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
     assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
     assert!(stdout(&found).contains("counterexample c657fb13a"));
     assert!(
-        steady(&stdout(&found)).ends_with("searched 1.0s · 3,112 tries · found c657fb13a\n"),
+        regex::Regex::new(r"searched 1\.0s · 3,112 tries · seed 0x[0-9a-f]+ · found c657fb13a\n$")
+            .unwrap()
+            .is_match(&steady(&stdout(&found))),
         "{}",
         stdout(&found)
     );
@@ -602,7 +674,12 @@ fn ctrl_c_stops_the_search_which_says_what_it_searched() {
     let stopped = interrupted(
         &dir,
         (
-            &["fuzz", "--only=aShortHeaderIsNone", "--report=none"],
+            &[
+                "fuzz",
+                "--seed=0x5eed",
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
             &[("FAKE_WORKER", "stop")],
         ),
         "fuzzed.txt",
@@ -612,7 +689,7 @@ fn ctrl_c_stops_the_search_which_says_what_it_searched() {
     documented("ctrl-c", &stdout(&stopped));
     assert!(
         steady(&stdout(&stopped))
-            .ends_with("searched 1.0s · 30,123 tries · 3 of 43 branches in codec · stopped with Ctrl-C, nothing found\n"),
+            .ends_with("searched 1.0s · 30,123 tries · 3 of 43 branches in codec · seed 0x5eed · stopped with Ctrl-C, nothing found\n"),
         "{}",
         stdout(&stopped)
     );
@@ -639,4 +716,199 @@ fn ctrl_c_stops_a_run_and_says_how_to_run_it_again() {
         "{}",
         stderr(&stopped)
     );
+}
+
+#[test]
+fn a_seed_fixes_each_searchs_seed_and_a_worker_that_says_so_takes_the_tries() {
+    let dir = project("seeded", "25");
+    let seeded = |dir: &Path| {
+        std::fs::remove_file(dir.join("seeds.txt")).ok();
+        let searched = proptastic(
+            dir,
+            &[
+                "fuzz",
+                "--seed=0x5eed",
+                "--tries=50",
+                "--workers=2",
+                "--report=none",
+            ],
+            &[("FAKE_WORKER", "searched"), ("FAKE_TRIES", "1")],
+        );
+        assert_eq!(searched.status.code(), Some(0), "{}", stderr(&searched));
+        let mut seeds: Vec<String> = lines(dir.join("seeds.txt"))
+            .lines()
+            .map(str::to_string)
+            .collect();
+        seeds.sort();
+        (seeds, steady(&stdout(&searched)))
+    };
+    let (seeds, said) = seeded(&dir);
+    // Each worker's first search, from its own stream, sent exactly the tries and no time limit.
+    assert_eq!(seeds, ["0x1282c5cd2debcee8 50", "0x59fe8d43528bb8ad 50"]);
+    let fuzzed = lines(dir.join("fuzzed.txt"));
+    assert!(fuzzed.lines().all(|line| line.ends_with(" 0")), "{fuzzed}");
+    assert!(said.ends_with(" · seed 0x5eed · nothing found\n"), "{said}");
+    assert_eq!(seeded(&dir), (seeds, said), "again");
+
+    let drawn = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--for=1s",
+            "--only=aShortHeaderIsNone",
+            "--report=none",
+        ],
+        &[("FAKE_WORKER", "searched")],
+    );
+    let first = regex::Regex::new(r" · seed (?<seed>0x[0-9a-f]+)\n$").unwrap();
+    let said = stderr(&drawn);
+    let seed = &first.captures(&said).unwrap()["seed"];
+    assert!(
+        stdout(&drawn).contains(&format!(" · seed {seed} · nothing found")),
+        "{}",
+        stdout(&drawn)
+    );
+}
+
+#[test]
+fn a_find_says_how_to_search_the_same_way_again() {
+    let dir = project("again", "25");
+    let found = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--tries=100000",
+            "--workers=1",
+            "--only=anyBytesReadAsAHeaderOrNone",
+            "--report=none",
+        ],
+        &[("FAKE_WORKER", "found")],
+    );
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    assert!(
+        stdout(&found).contains(
+            " · search again: proptastic fuzz --seed=0x5eed --tries=100000 --workers=1 \
+             --only=anyBytesReadAsAHeaderOrNone\n"
+        ),
+        "{}",
+        stdout(&found)
+    );
+}
+
+#[test]
+fn under_for_host_rounds_go_on_each_from_the_next_seed_and_share_the_round() {
+    let dir = project("rounds-on", "17");
+    let events = dir.join("passed");
+    std::fs::create_dir_all(&events).unwrap();
+    std::fs::copy(
+        fixture().join("files/events/codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+        events.join("codec.HeaderTest_aShortHeaderIsNone__-57cc2e7b.json"),
+    )
+    .unwrap();
+    let rounds = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--for=2500ms", "--report=none"],
+        &[("FAKE_RUN", events.to_str().unwrap())],
+    );
+    assert_eq!(rounds.status.code(), Some(0), "{}", stderr(&rounds));
+    let said = lines(dir.join("host-env.txt"));
+    let each: Vec<Vec<&str>> = said.lines().map(|line| line.split(' ').collect()).collect();
+    assert!(each.len() >= 2, "round after round: {said}");
+    // Each round's seed the next of worker 0's stream.
+    assert_eq!(
+        (each[0][3], each[1][3]),
+        ("0x1282c5cd2debcee8", "0xbed30645e847c38c")
+    );
+    // The first round is all of --for, shared between the two properties.
+    let share: u64 = each[0][2].parse().unwrap();
+    assert!((1_000..=1_250).contains(&share), "{said}");
+}
+
+#[test]
+fn a_round_the_build_cant_start_is_said() {
+    let dir = project("vanished", "17");
+    let gone = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--seed=0x5eed",
+            "--for=2s",
+            "--only=aShortHeaderIsNone",
+        ],
+        &[("FAKE_VANISH", "1")],
+    );
+    assert_eq!(gone.status.code(), Some(2), "{}", stderr(&gone));
+    assert!(stderr(&gone).contains("couldn't run "), "{}", stderr(&gone));
+}
+
+#[test]
+fn ctrl_c_stops_host_rounds_with_no_end() {
+    let dir = project("rounds-ctrl-c", "17");
+    let stopped = interrupted(
+        &dir,
+        (
+            &[
+                "fuzz",
+                "--seed=0x5eed",
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
+            &[("FAKE_SLEEP", "2")],
+        ),
+        "host-args.txt",
+        std::time::Duration::from_millis(200),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    assert_eq!(lines(dir.join("host-env.txt")).lines().count(), 1);
+}
+
+#[test]
+fn without_an_end_a_worker_searches_round_and_round_each_from_the_next_seed() {
+    let dir = project("round-and-round", "25");
+    let stopped = interrupted(
+        &dir,
+        (
+            &["fuzz", "--seed=0x5eed", "--report=none"],
+            &[("FAKE_WORKER", "searched")],
+        ),
+        "fuzzed.txt",
+        std::time::Duration::from_millis(500),
+    );
+    assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
+    let seeds = lines(dir.join("seeds.txt"));
+    let first: Vec<&str> = seeds.lines().take(3).collect();
+    assert_eq!(
+        first,
+        [
+            "0x1282c5cd2debcee8 -",
+            "0xbed30645e847c38c -",
+            "0xa0d2bcf64a59b8c3 -"
+        ],
+        "{seeds}"
+    );
+}
+
+#[test]
+fn a_worker_that_doesnt_take_the_tries_is_stopped_once_its_progress_reaches_them() {
+    let dir = project("stop-at", "25");
+    let searched = |tries: &str, worker: &str| {
+        std::fs::remove_file(dir.join("stops.txt")).ok();
+        let fuzz = proptastic(
+            &dir,
+            &[
+                "fuzz",
+                "--for=2s",
+                &format!("--tries={tries}"),
+                "--only=aShortHeaderIsNone",
+                "--report=none",
+            ],
+            &[("FAKE_WORKER", worker)],
+        );
+        assert_eq!(fuzz.status.code(), Some(0), "{}", stderr(&fuzz));
+        lines(dir.join("stops.txt"))
+    };
+    // Its PROGRESS says 25,087 tries: exactly the limit is stopped; short of it, it's let end.
+    assert_eq!(searched("25087", "stop"), "STOP\n");
+    assert_eq!(searched("30000", "searched"), "");
 }

@@ -134,7 +134,11 @@ fn a_signed_length_is_pinned_as_the_shortest_constructor_that_says_it() {
     for (length, form) in pinned {
         assert_eq!(length.source_form().unwrap().flat(), form);
     }
-    assert_eq!(SignedDuration::new(5, 300).shown().flat(), "5s 300ns");
+    assert_eq!(SignedDuration::new(5, 300).shown().flat(), "PT5.0000003S");
+    assert_eq!(
+        SignedDuration::new(-5, -300).shown().flat(),
+        "PT-5.0000003S"
+    );
 }
 
 /// An instant converts to its day and nanosecond in UTC and back, before 1970 as after, and is
@@ -164,4 +168,57 @@ fn a_timestamp_is_its_day_and_time_in_utc() {
         "\"2001-01-01T00:00:00Z\".parse::<Timestamp>().unwrap()"
     );
     assert_eq!(at.shown().flat(), "2001-01-01T00:00:00Z");
+}
+
+/// Each of jiff's values is shown as Java's `java.time` type writes it (decision 117), never as
+/// jiff writes it: a time to the minute where its seconds are zero and its fraction in groups of
+/// three digits, UTC's offset `Z` and others with their minutes, and a year before 0 in four digits.
+#[test]
+fn a_value_is_shown_as_java_writes_it() {
+    let shown = |form: Form| form.flat();
+    assert_eq!(shown(date(2000, 2, 29).shown()), "2000-02-29");
+    assert_eq!(shown(Date::constant(-1, 2, 28).shown()), "-0001-02-28");
+    assert_eq!(shown(Time::constant(9, 30, 0, 0).shown()), "09:30");
+    assert_eq!(shown(Time::constant(9, 30, 15, 0).shown()), "09:30:15");
+    assert_eq!(
+        shown(Time::constant(9, 30, 15, 1_000).shown()),
+        "09:30:15.000001"
+    );
+    assert_eq!(
+        shown(date(2001, 1, 1).at(9, 30, 0, 0).shown()),
+        "2001-01-01T09:30"
+    );
+    assert_eq!(
+        shown(date(2001, 1, 1).at(9, 30, 15, 500_000_000).shown()),
+        "2001-01-01T09:30:15.500"
+    );
+    assert_eq!(shown(Offset::UTC.shown()), "Z");
+    assert_eq!(shown(Offset::constant(5).shown()), "+05:00");
+    assert_eq!(
+        shown(Offset::from_seconds(-12_600).unwrap().shown()),
+        "-03:30"
+    );
+    let half_past = "2001-01-01T09:30:15.5Z".parse::<Timestamp>().unwrap();
+    assert_eq!(shown(half_past.shown()), "2001-01-01T09:30:15.500Z");
+    let before_0 = "-000001-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
+    assert_eq!(shown(before_0.shown()), "-0001-01-01T00:00:00Z");
+}
+
+/// A zoned value is shown as Java's `ZonedDateTime` writes it: its date and time, its offset, and
+/// its zone's name in brackets, none for a fixed offset; jiff calls a fixed offset of zero `UTC`,
+/// so that one's zone is `[UTC]` (R48), and a zone that's neither is written as jiff writes it.
+#[test]
+fn a_zoned_value_is_shown_as_java_writes_it() {
+    use jiff::tz::TimeZone;
+    let at = date(2001, 1, 1).at(9, 30, 0, 0);
+    let in_zone = |zone: TimeZone| at.to_zoned_datetime(zone).unwrap().shown().flat();
+    let fixed = TimeZone::fixed(Offset::from_seconds(19_800).unwrap());
+    assert_eq!(in_zone(fixed), "2001-01-01T09:30+05:30");
+    assert_eq!(
+        in_zone(TimeZone::fixed(Offset::UTC)),
+        "2001-01-01T09:30Z[UTC]"
+    );
+    let posix = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let in_posix = at.to_zoned_datetime(posix).unwrap();
+    assert_eq!(in_posix.shown().flat(), in_posix.to_string());
 }
