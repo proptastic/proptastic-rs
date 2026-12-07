@@ -184,6 +184,19 @@ fn a_pass_prints_what_classify_counted_only_when_asked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Decision 150: an order inconsistent with `==` passes, and says so once, on stderr.
+#[test]
+fn an_order_inconsistent_with_equals_warns_on_stderr() {
+    let dir = scratch("ordered_by_length");
+    let (_, stderr) = printed("counted::ordered_by_length", &dir, &[]);
+    assert_eq!(
+        stderr,
+        "! consistent with equals: comparing \"ab\" with \"ba\" compares them as Equal, but == \
+         tells them apart, so a BTreeSet or BTreeMap ordered so keeps only one of them\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");

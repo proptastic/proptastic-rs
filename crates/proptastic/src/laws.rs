@@ -3,7 +3,7 @@
 //! laws turn on equal values, which two independent draws seldom are: so `b` is drawn again from
 //! `a`'s own choices one try in 4, and `c` from `b`'s.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -11,7 +11,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use crate::form::Form;
 use crate::property::{Property, for_all};
 use crate::settings::Settings;
-use crate::spans::Label;
 use crate::{Domain, IntoDomain, Source, Writes};
 
 /// How often a value is drawn again from the choices of the one before it.
@@ -180,26 +179,36 @@ impl<T, D: Domain<T>, L: Lawful<T>> Laws<T, D, L> {
         D: Writes<T>,
     {
         let settings = Settings::from_env().map_err(|refused| self.property.reseeded(refused));
-        if let Err(failure) = self.run(settings) {
+        let (ended, warning) = self.run(settings);
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
+        if let Err(failure) = ended {
             panic!("{failure}");
         }
     }
 
-    /// The laws run under `settings`: what they failed with, if they did.
-    pub(crate) fn run(self, settings: Result<Settings, String>) -> Result<(), String>
+    /// The laws run under `settings`: what they failed with, if they did, and the first warning a
+    /// law that only warns gave, if any.
+    pub(crate) fn run(
+        self,
+        settings: Result<Settings, String>,
+    ) -> (Result<(), String>, Option<String>)
     where
         T: Debug,
         D: Writes<T>,
     {
         let Self { mut property, laws } = self;
-        let warned = Cell::new(false);
-        property.run_written(settings, |(a, b, c): (T, T, T)| {
-            if let Some(warning) = laws.warned(&a, &b, &c).filter(|_| !warned.replace(true)) {
-                eprintln!("{warning}");
+        let warning = RefCell::new(None);
+        let ended = property.run_written(settings, |(a, b, c): (T, T, T)| {
+            let mut first = warning.borrow_mut();
+            if first.is_none() {
+                *first = laws.warned(&a, &b, &c);
             }
             laws.broken(&a, &b, &c)
                 .map_or(Ok(()), |broken| Err(Broken(broken)))
-        })
+        });
+        (ended, warning.into_inner())
     }
 }
 
@@ -374,15 +383,14 @@ fn hashed<T: Hash>(value: &T) -> u64 {
 pub struct Triples<D>(D);
 
 impl<T, D: Domain<T>> Domain<(T, T, T)> for Triples<D> {
-    /// The three in a record's span, each a draw of its own where they're the property's draws.
+    /// The three, each a draw of its own where they're the property's draws, in the property's
+    /// span: `Laws` draws them and nothing else.
     fn draw(&self, source: &mut Source) -> (T, T, T) {
-        let record = source.open(Label::Record);
         let draws = source.parts_are_draws();
         let from_a = source.mark();
         let a = source.draw_part(draws, 0, &self.0);
         let (b, from_b) = self.next(source, (draws, 1), from_a);
         let (c, _) = self.next(source, (draws, 2), from_b);
-        source.close(record);
         (a, b, c)
     }
 

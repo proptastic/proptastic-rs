@@ -39,6 +39,7 @@ fn failed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> String {
         .seed(0x5eed)
         .tries(1_000)
         .run(settings(&dir))
+        .0
         .unwrap_err();
     let _ = std::fs::remove_dir_all(&dir);
     failure
@@ -47,7 +48,7 @@ fn failed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> String {
 /// Whether `laws` pass, run from a fresh directory.
 fn passed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> bool {
     let dir = scratch();
-    let ended = laws.seed(0x5eed).tries(400).run(settings(&dir));
+    let (ended, _) = laws.seed(0x5eed).tries(400).run(settings(&dir));
     let _ = std::fs::remove_dir_all(&dir);
     ended.is_ok()
 }
@@ -199,7 +200,74 @@ fn consistent_with_equals_only_warns() {
         warning.contains("tells them apart, but == says they're equal"),
         "{warning}"
     );
-    assert!(passed(order_laws(strings(), by_length)));
+    let dir = scratch();
+    let (ab, ba) = ("ab".to_string(), "ba".to_string());
+    let (ended, warning) = order_laws(strings(), by_length)
+        .example((ab.clone(), ba, ab))
+        .seed(0x5eed)
+        .run(settings(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(ended, Ok(()));
+    let warning = warning.unwrap();
+    assert!(
+        // The first warned of, the example's, which runs first.
+        warning.starts_with("! consistent with equals: comparing \"ab\" with \"ba\""),
+        "{warning}"
+    );
+    assert!(
+        warning.contains(" compares them as Equal, but == tells them apart"),
+        "{warning}"
+    );
+}
+
+/// `a` level with `b` and `b` with `c`, but `a` before `c`: transitivity's level case, not its
+/// chain's, which needs `a` before `b` or after it.
+#[test]
+fn a_chain_of_levels_that_ends_apart_is_level_s_failure() {
+    let values = [&1_u8, &2, &3];
+    let level_neighbours = |x: &u8, y: &u8| {
+        if x.abs_diff(*y) <= 1 {
+            Ordering::Equal
+        } else {
+            x.cmp(y)
+        }
+    };
+    assert_eq!(
+        transitive(level_neighbours, values),
+        Some(
+            "transitive: a is level with b, but comparing a with c gave Less and b with c gave \
+             Equal"
+                .into()
+        )
+    );
+}
+
+#[derive(Debug, PartialEq, crate::Arbitrary, crate::SourceForm)]
+struct Cents(u8);
+
+/// The three are drawn as one part of a tuple; written as a tuple, each by the domain's own writing,
+/// and a type whose source names no fields is said for each.
+#[test]
+fn the_three_are_one_record_and_written_as_a_tuple() {
+    let choices = proptastic_files::choices::Choices::parse("7/255 1/1 0/1 9/255 5/255").unwrap();
+    let mut source = Source::spanned(choices.choices());
+    let pair = crate::IntoDomain::into_domain((Triples(integers::<u8>()), integers::<u8>()));
+    let drawn = source.draw_in(crate::spans::Label::Draw, &pair);
+    assert_eq!(drawn, ((7, 7, 9), 5));
+    let triples = Triples(integers::<u8>());
+    assert_eq!(
+        triples.source(&(1, 2, 3)).unwrap().flat(),
+        "(1_u8, 2_u8, 3_u8)"
+    );
+    assert_eq!(triples.shown(&(1, 2, 3)).flat(), "(1, 2, 3)");
+    let mut shapes = Vec::new();
+    let cents = Triples(crate::any::<Cents>());
+    cents.unnamed(&(Cents(1), Cents(2), Cents(3)), &mut shapes);
+    assert!(!shapes.is_empty(), "{shapes:?}");
+    assert!(
+        shapes.iter().all(|shape| shape.contains("Cents")),
+        "{shapes:?}"
+    );
 }
 
 /// A value that equals any other, but hashes as itself: equal values, two hashes.
@@ -357,6 +425,6 @@ fn the_property_s_words_work_on_the_laws() {
         .id("no_tries")
         .allow("filter", "nothing is filtered")
         .run(settings(&dir));
-    assert_eq!(none, Ok(()));
+    assert_eq!(none, (Ok(()), None));
     let _ = std::fs::remove_dir_all(&dir);
 }
