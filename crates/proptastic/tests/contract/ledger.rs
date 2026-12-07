@@ -7,7 +7,6 @@
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
-    ("instants", "the value types, PD7 (E24)"),
     (
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
