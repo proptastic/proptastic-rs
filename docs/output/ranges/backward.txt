@@ -1,3 +1,3 @@
-proptastic: integers::<i32>().at_least(10).at_most(1) has no values, because 10 is above 1.
+proptastic: 10..=1 has no values, because 10 is above 1.
 Swap the bounds, or drop one:
-  integers::<i32>().at_least(1).at_most(10)
+  1..=10
