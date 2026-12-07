@@ -8,7 +8,7 @@ the_bank_keeps_its_books failed after 1 try (seed 0x5eed)
     .example([open(), withdraw(account(1), 1_i64)])
     // use docs::cheatsheet::banking_step::*
   failed at:
-    docs/tests/cheatsheet.rs:159:10
+    docs/tests/cheatsheet.rs:168:10
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact the_bank_keeps_its_books
   saved:
