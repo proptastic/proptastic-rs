@@ -569,3 +569,9 @@ fn a_derived_value_writes_itself_as_source() {
          first: Some(Box::new(Line { side: Side::Sell, quantity: 0_u32 })) }"
     );
 }
+
+#[cfg(feature = "num-bigint")]
+#[test]
+fn a_big_integer_draws_as_its_word() {
+    draws_as::<num_bigint::BigInt>(crate::big_integers());
+}

@@ -5,19 +5,18 @@
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
 pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    (
-        "big_integers",
-        "the scalars' `bigint` row, behind the `num-bigint` feature",
-    ),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
-    ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
         "excluding",
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
+    (
+        "named",
+        "a draw's label, with the attribute's names, RL33 (E8, decision 141)",
+    ),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
@@ -422,6 +421,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R33",
         "src/domains/decimals/tests.rs#bounds_past_64_bits_or_with_no_values_are_refused",
+    ),
+    (
+        "R34",
+        "tests/contract.rs#each_scalar_behind_a_feature_is_drawn_with_it",
     ),
     (
         "R35",

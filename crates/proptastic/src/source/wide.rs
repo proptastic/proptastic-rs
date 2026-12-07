@@ -1,0 +1,139 @@
+//! Wide indices as their 64-bit limbs, the most significant first: how [`Source::wider`] draws a
+//! number of any width at random by the law a single choice follows (decision 87).
+//!
+//! [`Source::wider`]: super::Source::wider
+
+use super::SplitMix64;
+
+/// `number`'s limbs, the most significant first: one for a number that fits 64 bits, else two.
+pub(crate) fn limbs_of(number: u128) -> Vec<u64> {
+    if number >> 64 == 0 {
+        vec![number as u64]
+    } else {
+        vec![(number >> 64) as u64, number as u64]
+    }
+}
+
+/// `number` written in `count` limbs, one or two, the most significant first.
+pub(crate) fn limbs_as(number: u128, count: usize) -> Vec<u64> {
+    let both = [(number >> 64) as u64, number as u64];
+    both[2 - count..].to_vec()
+}
+
+/// A wide index at random, as many limbs as `bound`: `near` with chance `p`; else `bound` one time
+/// in 16, or uniform up to 3, 255 or `bound`, each a third of the rest, as a single choice leans.
+pub(crate) fn at_random(
+    random: &mut SplitMix64,
+    bound: &[u64],
+    near: Option<&[u64]>,
+    p: f64,
+) -> Vec<u64> {
+    if let Some(near) = near {
+        if random.unit() < p {
+            return near.to_vec();
+        }
+    }
+    let bucket = random.next() % 16;
+    if bucket == 0 {
+        return bound.to_vec();
+    }
+    let most = match bucket % 3 {
+        0 => small(3, bound),
+        1 => small(255, bound),
+        _ => bound.to_vec(),
+    };
+    up_to(random, &most)
+}
+
+/// `number`, a small one, in as many limbs as `bound`, or `bound` where it's less.
+fn small(number: u64, bound: &[u64]) -> Vec<u64> {
+    let mut limbs = vec![0; bound.len()];
+    if let Some(last) = limbs.last_mut() {
+        *last = number;
+    }
+    limbs.min(bound.to_vec())
+}
+
+/// Uniform in `0..=bound`, as many limbs as `bound`. Below the first limb that isn't 0 the rest
+/// are drawn: one alone as a single choice is, several as fresh 64-bit values, the first cut to
+/// its limb's width, redrawn while they're past `bound`.
+fn up_to(random: &mut SplitMix64, bound: &[u64]) -> Vec<u64> {
+    let zeros = bound
+        .iter()
+        .position(|&limb| limb != 0)
+        .unwrap_or(bound.len() - 1);
+    let (lead, rest) = bound.split_at(zeros);
+    let drawn = if let [only] = rest {
+        vec![random.up_to(*only)]
+    } else {
+        let mask = u64::MAX >> rest[0].leading_zeros();
+        loop {
+            let mut bits: Vec<u64> = rest.iter().map(|_| random.next()).collect();
+            bits[0] &= mask;
+            if bits.as_slice() <= rest {
+                break bits;
+            }
+        }
+    };
+    lead.iter().copied().chain(drawn).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_s_limbs_are_one_or_two_the_most_significant_first() {
+        assert_eq!(limbs_of(0), [0]);
+        assert_eq!(limbs_of(u128::from(u64::MAX)), [u64::MAX]);
+        assert_eq!(limbs_of(1 << 64), [1, 0]);
+        assert_eq!(limbs_as(5, 2), [0, 5]);
+        assert_eq!(limbs_as(5, 1), [5]);
+        assert_eq!(limbs_as((7 << 64) + 5, 2), [7, 5]);
+    }
+
+    #[test]
+    fn a_small_bound_is_the_bound_where_it_s_less() {
+        assert_eq!(small(255, &[0, 9]), [0, 9]);
+        assert_eq!(small(255, &[1, 0]), [0, 255]);
+        assert_eq!(small(3, &[3]), [3]);
+    }
+
+    #[test]
+    fn uniform_draws_stay_in_the_bound_and_reach_it() {
+        let mut random = SplitMix64(7);
+        for bound in [
+            vec![0, 0, 2],
+            vec![0, 1, u64::MAX],
+            vec![1, 0, 0],
+            vec![3, u64::MAX],
+        ] {
+            // The leading limb that isn't 0 reaches its bound's, but for 1 alone above zeros.
+            let lead = bound.iter().position(|&limb| limb != 0).unwrap();
+            let mut reached = false;
+            for _ in 0..2000 {
+                let drawn = up_to(&mut random, &bound);
+                assert_eq!(drawn.len(), bound.len());
+                assert!(drawn <= bound, "{drawn:?} past {bound:?}");
+                assert_eq!(drawn[..lead], bound[..lead]);
+                reached |= drawn[lead] == bound[lead];
+            }
+            assert_eq!(reached, bound != [1, 0, 0], "{bound:?}");
+        }
+    }
+
+    #[test]
+    fn a_wide_draw_leans_to_small_indices_and_the_bound() {
+        let bound = [1_u64 << 40, 0, 0];
+        let mut random = SplitMix64(3);
+        let draws: Vec<Vec<u64>> = (0..3200)
+            .map(|_| at_random(&mut random, &bound, Some(&[0, 0, 9]), 1.0 / 16.0))
+            .collect();
+        let count = |wanted: &dyn Fn(&Vec<u64>) -> bool| draws.iter().filter(|d| wanted(d)).count();
+        // The near end and the bound each about one try in 16; up to 3 or 255 each about 30%.
+        assert!((120..300).contains(&count(&|d| d == &[0, 0, 9])));
+        assert!((120..300).contains(&count(&|d| d == &bound)));
+        assert!((700..1300).contains(&count(&|d| d[..2] == [0, 0] && d[2] <= 3)));
+        assert!((1600..2400).contains(&count(&|d| d[..2] == [0, 0] && d[2] <= 255)));
+    }
+}

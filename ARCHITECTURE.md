@@ -99,10 +99,12 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `fuzz.rs` searches for as long as it's given. `fuzz/guided.rs` asks the host for the test
   task's JVM and class path (`proptastic-hosts`' `runtime`: a Gradle init script, or Maven's
   dependency plugin), finds `proptastic-fuzz` and `proptastic-agent` at the project's proptastic
-  version in the local Maven repository, and starts the worker with the agent on `--cover`'s
-  packages; it speaks protocol 1 to `--workers` of them, each on its own properties, a thread each.
-  Anything that keeps a worker from starting, a JDK below 24 or `NOT-READY`, is said, and
-  `fuzz/rounds.rs` runs the build in rounds instead. On a Rust project, `fuzz/binaries.rs` has
+  version in the local Maven repository, else in proptastic's cache, fetched from Maven Central by
+  curl and kept only when its SHA-256 is the one `fuzz/jars.rs` pins, and starts the worker with
+  the agent on `--cover`'s packages; it speaks protocol 1 to `--workers` of them, each on its own
+  properties, a thread each. Anything that keeps a worker from starting, a JDK below 24, a jar it
+  can't find or fetch, or `NOT-READY`, is said, and `fuzz/rounds.rs` runs the build in rounds
+  instead. On a Rust project, `fuzz/binaries.rs` has
   cargo build the test binaries once (`cargo test --no-run`) and runs rounds of them, each property
   in a process of its own, `<binary> <path> --exact` in its package's directory, with its share of
   the round as `PROPTASTIC_BUDGET` and the variables cargo and nextest give a test, so its id is
