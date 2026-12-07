@@ -371,12 +371,21 @@ impl<S: 'static> SharedSteps<S> {
     ///
     /// use proptastic::{for_all, shared_steps};
     ///
-    /// let counter = shared_steps(|| Cell::new(0_u32))
-    ///     .step_async("add", 1..=3_u32, async |count: &Cell<u32>, by| {
+    /// #[derive(Default)]
+    /// struct Tally {
+    ///     total: Cell<u32>,
+    ///     steps: Cell<u32>,
+    /// }
+    ///
+    /// let counter = shared_steps(Tally::default)
+    ///     .step_async("add", 1..=3_u32, async |tally: &Tally, by| {
     ///         std::future::ready(()).await;
-    ///         count.set(count.get() + by);
+    ///         tally.total.set(tally.total.get() + by);
+    ///         tally.steps.set(tally.steps.get() + 1);
     ///     })
-    ///     .invariant("at most 3 a step", |count| count.get() <= 30);
+    ///     .invariant("at most 3 a step", |tally| {
+    ///         tally.total.get() <= 3 * tally.steps.get()
+    ///     });
     /// for_all(counter).tasks(2).id("adds_on_tasks").tries(5).check();
     /// ```
     #[track_caller]
