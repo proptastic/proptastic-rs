@@ -78,6 +78,11 @@
 //! `durations::<SignedDuration>()`, and each by type, `any::<Date>()`; `rust_decimal` for
 //! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
 //! by default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
+//!
+//! The `paths` feature adds the `paths` module, path text with the names that broke real tools,
+//! `..`, `.Git`, `git~1`, `CON.txt`, trailing dots and NFD among them, under a named profile:
+//! `proptastic::paths::paths()` and `paths_under(PathProfile::Windows)`. It's a module's feature,
+//! not a crate's, and needs no dependency; its words are provisional (decision 120, E32).
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -121,6 +126,9 @@ mod log;
 mod model;
 pub mod models;
 mod mutations;
+#[cfg(feature = "paths")]
+#[cfg_attr(docsrs, doc(cfg(feature = "paths")))]
+pub mod paths;
 mod place;
 mod property;
 mod report;
