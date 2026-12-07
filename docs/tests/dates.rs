@@ -40,6 +40,12 @@ fn a_year_on_by_the_calendar_is_valid() {
     });
 }
 
+/// jiff's times can't hold second 60, as the page says of a leap second.
+#[test]
+fn no_time_holds_second_sixty() {
+    assert!(Time::new(23, 59, 60, 0).is_err());
+}
+
 /// A year on from the leap day, by the calendar, is 28 February, as the page says.
 #[test]
 fn a_year_on_from_the_leap_day_is_the_28th() {
