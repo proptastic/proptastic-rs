@@ -38,6 +38,10 @@ fn pins_read_the_bundled_tz_database_whatever_the_system_s_copy_says() {
             command.env_remove(name);
         }
     }
+    // proptastic is the fixture's dependency, and its lints are capped there as Cargo caps a
+    // dependency's from crates.io: a mutation tester's copy of it, built without the tester, then
+    // builds as a person's would.
+    command.env("RUSTFLAGS", "--cap-lints=warn");
     let output = command.output().unwrap();
     let printed = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);
