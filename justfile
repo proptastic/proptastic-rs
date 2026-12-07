@@ -58,9 +58,35 @@ clippy:
 test *args:
     cargo test --locked "$@"
 
-# Everything a pull request needs to pass: the format, the lints and the tests
+# Runs the unit tier, every test but the end-to-end tier's, or those of it the arguments pick:
+# just test-unit -p proptastic
 [group('check')]
-check: lint test
+[script('bash')]
+test-unit *args:
+    set -euo pipefail
+    mapfile -t names < <(cargo xtask tiers --skips)
+    skips=()
+    for name in "${names[@]}"; do skips+=(--skip "$name"); done
+    cargo test --locked --workspace "$@" -- --skip e2e:: "${skips[@]}"
+
+# Runs the end-to-end tier: tests/e2e, each `mod e2e`, the binaries that are their build's rustc,
+# and the docs' tests that start a process, by name
+[group('check')]
+[script('bash')]
+test-e2e *args:
+    set -euo pipefail
+    mapfile -t names < <(cargo xtask tiers --skips)
+    cargo test --locked --workspace "$@" -- e2e:: "${names[@]}"
+
+# Checks each test is in its tier: no unit test starts a process, opens a connection, waits on the
+# clock or writes into the sources, and each end-to-end test does (xtask/src/tiers.rs)
+[group('check')]
+tiers:
+    cargo xtask tiers
+
+# Everything a pull request needs to pass: the format, the lints, the tiers and the tests
+[group('check')]
+check: lint tiers test
 
 # Builds the library's crates, with every feature, on the oldest toolchain their rust-version names
 [group('check')]
@@ -83,7 +109,7 @@ coverage:
 
 # What CI runs on a pull request: the format, the lints, and the tests above the coverage floor
 [group('check')]
-ci: lint coverage
+ci: lint tiers coverage
 
 # Checks the dependencies' advisories, licences and sources with cargo-deny
 [group('check')]
@@ -95,16 +121,17 @@ audit:
 # and the Rust snippets and captures proptastic's docs site pins (docs/rust.json), gathered last
 [group('contract')]
 docs-output:
-    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run --test explain --test example --test corpus --test fuzz
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- e2e::run:: e2e::explain:: e2e::example:: e2e::corpus:: e2e::fuzz::
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs -p sort
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
 # Writes the fuzzing page's Rust figures again, from real searches of its reader in a crate of its
-# own (crates/proptastic-cli/tests/searches.rs): ten million random tries, so minutes, then the
+# own (crates/proptastic-cli/tests/e2e/searches.rs): ten million random tries, so minutes, then the
 # export that carries them to the docs site
 [group('contract')]
 docs-searches:
-    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test searches -- --ignored
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- --ignored e2e::searches::
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
 # Checks the CLI and the library against proptastic's contract at its pin, and says what the

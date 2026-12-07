@@ -1,4 +1,4 @@
-# A Cargo workspace whose tests have properties, for `tests/cargo.rs`, which runs `proptastic run`
+# A Cargo workspace whose tests have properties, for `tests/e2e/cargo.rs`, which runs `proptastic run`
 # on it with the real cargo: a workspace of its own, so it's built only there.
 [workspace]
 members = ["bank", "teller"]

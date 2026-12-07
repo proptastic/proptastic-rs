@@ -7,7 +7,7 @@ counterexample it saved, the inputs kept in its corpus, the proposals waiting fo
 there's no last run of it, and it exits 0 whatever it finds: it explains, it doesn't judge.
 
 Each output below was captured from a real run of a calendar (Gradle) whose leap-year rule follows
-a model, whose month lengths are classified, and whose November has 31 days. `tests/explain.rs`
+a model, whose month lengths are classified, and whose November has 31 days. `tests/e2e/explain.rs`
 holds the command to it, replaying the files that run left.
 
 ## Every property

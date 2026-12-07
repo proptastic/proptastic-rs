@@ -234,30 +234,8 @@ fn said_as_bug(panic: &std::panic::PanicHookInfo<'_>, out: &mut dyn std::io::Wri
 mod tests {
     use super::*;
 
-    /// Set in the process [`a_panic_is_said_as_a_bug_and_exits_4`] starts, to panic in it.
+    /// Set in the process [`e2e::a_panic_is_said_as_a_bug_and_exits_4`] starts, to panic in it.
     const PANICKING: &str = "PROPTASTIC_CLI_TEST_PANICS";
-
-    #[test]
-    fn a_panic_is_said_as_a_bug_and_exits_4() {
-        if std::env::var_os(PANICKING).is_some() {
-            panics_said_as_bugs();
-            panic!("a bug of proptastic's");
-        }
-        // In a process of its own, as the hook ends the process that panicked.
-        let test = "failure::tests::a_panic_is_said_as_a_bug_and_exits_4";
-        let ran = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test, "--nocapture", "--test-threads=1"])
-            .env(PANICKING, "1")
-            .output()
-            .unwrap();
-        let stderr = String::from_utf8_lossy(&ran.stderr);
-        assert_eq!(ran.status.code(), Some(4), "{stderr}");
-        assert!(stderr.contains("a bug of proptastic's"), "{stderr}");
-        assert!(
-            stderr.contains("https://github.com/proptastic/proptastic-rs/issues"),
-            "{stderr}"
-        );
-    }
 
     #[test]
     fn a_panic_said_as_a_bug_is_written_in_full_with_its_status() {
@@ -341,4 +319,7 @@ mod tests {
             assert_eq!(code.exit(), exit, "{}", code.name());
         }
     }
+
+    /// The tests that start a process or wait on the clock: the end-to-end tier.
+    mod e2e;
 }

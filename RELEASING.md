@@ -43,7 +43,7 @@ install. Then, once its reviewer approves, it publishes the library's four crate
 Every job but the release runs without one: run the workflow by hand
 (`gh workflow run release.yml`), and it builds and installs everything, keeping the archives as
 the run's artifacts. A pull request that changes the workflow or an installer runs it too.
-`cargo test --test install` tests `scripts/install.sh` on a release laid out on disk and on a
+`cargo test --test e2e -- e2e::install::` tests `scripts/install.sh` on a release laid out on disk and on a
 server that redirects `latest` as GitHub does, including before the first release.
 
 ## The installers
