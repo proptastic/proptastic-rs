@@ -957,3 +957,32 @@ fn a_failure_in_fixed_offsets_names_no_tzdb() {
     assert!(!failure.contains("tzdb:"), "{failure}");
     assert_eq!(saved(&dir).unwrap().tzdb, None);
 }
+
+#[test]
+fn a_try_takes_back_the_source_its_check_drew_steps_from() {
+    // Steps drawn as the run goes are drawn by the check, from the try's source lent to it: the
+    // try has it back after, with every choice the check drew, as a search keeps them.
+    let kept = crate::handles::<u8>("slot");
+    let keeping = kept.clone();
+    let steps = crate::steps(|| ())
+        .step("open", (), move |_: &mut (), ()| {
+            keeping.keep(1);
+        })
+        .step("use", kept, |_: &mut (), _| ());
+    let mut check = crate::checker::Asynchronous::new(async |run| steps.play(run).await);
+    for seed in 0..10 {
+        let mut source = Source::random(seed);
+        let tried = crate::checker::now(crate::run::checked(
+            &mut source,
+            &steps,
+            &mut check,
+            &|_| (),
+        ));
+        assert_eq!(tried, Outcome::Passed);
+        let drawn = source.choices();
+        assert!(!drawn.is_empty(), "seed {seed}");
+        let mut again = Source::replay(&drawn);
+        let _ = steps.draw(&mut again);
+        assert_eq!(again.choices(), drawn, "seed {seed}");
+    }
+}

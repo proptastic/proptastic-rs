@@ -14,7 +14,6 @@
 //! [`deadline`]).
 
 use std::future::{Future, poll_fn};
-use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -109,15 +108,18 @@ impl<T, R: CheckResult, F: AsyncFnMut(T) -> R> Checker<T> for Deadlined<F> {
 /// waits is watched only while it runs, never between its polls, where the runtime runs other
 /// tasks, nor in the try's own futures around it. A poll that panics leaves its comparisons to be
 /// taken after, as a check that returns does.
-async fn watching<F: Future>(watch: &dyn Fn(bool), future: F) -> F::Output {
-    let mut future = pin!(future);
-    poll_fn(|cx| {
+///
+/// Not an `async fn`: one keeps its argument and the pinned copy of it both, so each wrapper
+/// doubles the future it wraps, and a debug build polls each on the stack. The future is on the
+/// heap, and this one holds only where it is.
+fn watching<F: Future>(watch: &dyn Fn(bool), future: F) -> impl Future<Output = F::Output> {
+    let mut future = Box::pin(future);
+    poll_fn(move |cx| {
         watch(true);
         let polled = future.as_mut().poll(cx);
         watch(false);
         polled
     })
-    .await
 }
 
 /// What a try sets on its thread for as long as it runs: a thread-local's value for the try,
@@ -130,15 +132,19 @@ pub(crate) trait Scope {
 /// `future`, run inside `scope`: the scope entered for each poll of the future and left after it,
 /// so what a try sets holds wherever and whenever it's polled, and nowhere between its polls, where
 /// a task the check spawned may run.
-pub(crate) async fn within<S: Scope, F: Future>(scope: &mut S, future: F) -> F::Output {
-    let mut future = pin!(future);
-    poll_fn(|cx| {
+///
+/// On the heap, and not an `async fn`, as [`watching`] is: a try is wrapped twice in it.
+pub(crate) fn within<S: Scope, F: Future>(
+    scope: &mut S,
+    future: F,
+) -> impl Future<Output = F::Output> {
+    let mut future = Box::pin(future);
+    poll_fn(move |cx| {
         scope.swap();
         let polled = future.as_mut().poll(cx);
         scope.swap();
         polled
     })
-    .await
 }
 
 /// Drives `future`, which never waits, to its end: the run of a property whose check returns. One
@@ -158,7 +164,7 @@ pub(crate) fn now<F: Future>(future: F) -> F::Output {
 }
 
 /// `future`, pinned where it is and polled once under a waker that does nothing: whether it's ready
-/// yet, as a test looks, or as a step drawn where drawing can't wait is taken.
+/// yet, as a test looks, or as a step drawn outside a try, where drawing can't wait, is taken.
 pub(crate) fn polled_once<F: Future>(future: F) -> Poll<F::Output> {
     let mut future = std::pin::pin!(future);
     future

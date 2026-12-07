@@ -446,3 +446,14 @@ fn a_transition_is_an_instant_the_offset_changes() {
     let (_, choices) = replayed(&autumn_1968, "0 0 0 1 1 0 0");
     assert_eq!(choices, "0/0 0/121 0/0 1/11");
 }
+
+/// R46: jiff's `==` on zoned values compares the instant alone, where Java's `equals` compares the
+/// date-time, the offset and the zone: the same instant in two zones is equal here.
+#[test]
+fn the_same_instant_in_two_zones_is_equal_by_jiff_s_eq() {
+    let instant = Timestamp::from_second(1_800_000_000).unwrap();
+    let london = instant.to_zoned_datetime(bundled("Europe/London"));
+    let tokyo = instant.to_zoned_datetime(bundled("Asia/Tokyo"));
+    assert_ne!(london.datetime(), tokyo.datetime());
+    assert_eq!(london, tokyo);
+}

@@ -276,6 +276,26 @@ fn a_tokio_service_s_miscount_is_found_through_async_steps_and_shrunk() {
     );
 }
 
+/// A run's future is polled on the stack in a debug build, each of its wrappers a frame of its
+/// own: a run that found a failure and shrank it fits in a quarter of the 2 MiB libtest gives a
+/// test's thread, so a build that adds to every frame, as a mutation tester's does, has room.
+#[test]
+fn a_run_that_shrinks_async_steps_fits_a_quarter_of_a_test_thread_s_stack() {
+    let said = std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(|| {
+            let mut run = for_all(stored()).id("a_run_on_a_small_stack").seed(0x5eed);
+            failed_awaiting(run.check_async())
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(
+        said.contains("shrunk steps:\n    1. put(0, 0)\n    2. remove(1)\n"),
+        "{said}"
+    );
+}
+
 #[test]
 fn an_async_step_s_pin_replays_it() {
     let said = failed_awaiting(

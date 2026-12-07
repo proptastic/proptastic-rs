@@ -4,7 +4,28 @@
 
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
-pub const UNBUILT_WORDS: &[(&str, &str)] = &[];
+pub const UNBUILT_WORDS: &[(&str, &str)] = &[
+    (
+        "ambient",
+        "Java only (decision 162): a default locale and time zone are the JVM's",
+    ),
+    (
+        "equality_laws",
+        "equality's laws as one word, EC6 (decision 151), for 1.1.0",
+    ),
+    (
+        "lone_surrogates",
+        "Java only (decision 163): Rust's `String` and `char` can't hold one",
+    ),
+    (
+        "numerals",
+        "text that looks like a number, EC11 (decision 154), for 1.1.0",
+    ),
+    (
+        "order_laws",
+        "a comparator's laws as one word, EC2 (decision 150), for 1.1.0",
+    ),
+];
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
@@ -86,11 +107,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     ("steps_of", Some("R17"), "steps drawn as an enum's values"),
     (
-        "paths_under",
-        None,
-        "`proptastic::paths::paths_under(PathProfile::Windows)`, Java's `paths(profile)`: Rust has no overloads, so it takes a name of its own, as R28's forms do",
-    ),
-    (
         "property",
         Some("E8"),
         "the attribute on a test function that names its draws by its check closure's pattern",
@@ -106,11 +122,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`Form::text`, a literal a hand-written `SourceForm` writes",
     ),
     // Types beside the domains'.
-    (
-        "Awaits",
-        Some("R37"),
-        "steps one of which is async, `Steps<S, Awaits>`, which `.check_async().await` runs",
-    ),
     (
         "ByType",
         Some("E25"),
@@ -168,11 +179,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Paths",
         Some("R8"),
         "what `paths()` and `paths_under(…)` return, in `proptastic::paths`",
-    ),
-    (
-        "Returns",
-        Some("R37"),
-        "steps every one of which returns, `Steps<S>`, which `.check()` runs",
     ),
     (
         "Score",
@@ -235,217 +241,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("E24"),
         "`proptastic::serials`, the `serials` module, behind the feature of that name (decision 85)",
     ),
-    // R41's shims of tokio's names, which the contract lists no items for yet.
-    (
-        "abort",
-        Some("R41"),
-        "`JoinHandle::abort`, tokio's, on the `tokio` feature's shim of `spawn`'s handle",
-    ),
-    (
-        "acquire",
-        Some("R41"),
-        "`Semaphore::acquire`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "acquire_many",
-        Some("R41"),
-        "`Semaphore::acquire_many`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "changed",
-        Some("R41"),
-        "`watch::Receiver::changed`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "channel",
-        Some("R41"),
-        "`mpsc::channel`, `oneshot::channel` and `watch::channel`, tokio's, made of the `tokio` feature's shims",
-    ),
-    (
-        "enable",
-        Some("R41"),
-        "`Notified::enable`, tokio's, on the `tokio` feature's shim of a notify's wait",
-    ),
-    (
-        "into_panic",
-        Some("R41"),
-        "`JoinError::into_panic`, tokio's, on the `tokio` feature's shim",
-    ),
-    (
-        "is_cancelled",
-        Some("R41"),
-        "`JoinError::is_cancelled`, tokio's, on the `tokio` feature's shim",
-    ),
-    (
-        "is_finished",
-        Some("R41"),
-        "`JoinHandle::is_finished`, tokio's, on the `tokio` feature's shim",
-    ),
-    (
-        "is_panic",
-        Some("R41"),
-        "`JoinError::is_panic`, tokio's, on the `tokio` feature's shim",
-    ),
-    (
-        "notified",
-        Some("R41"),
-        "`Notify::notified`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "recv",
-        Some("R41"),
-        "`mpsc::Receiver::recv`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "reserve",
-        Some("R41"),
-        "`mpsc::Sender::reserve`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "send",
-        Some("R41"),
-        "`mpsc::Sender::send`, tokio's, a point first on the `tokio` feature's shim",
-    ),
-    (
-        "spawn",
-        Some("R41"),
-        "`tokio::spawn`'s shim behind the `tokio` feature, a task the executor plays inside a play",
-    ),
-    (
-        "subscribe",
-        Some("R41"),
-        "`watch::Sender::subscribe`, tokio's, giving the `tokio` feature's shim of a receiver",
-    ),
-    (
-        "try_into_panic",
-        Some("R41"),
-        "`JoinError::try_into_panic`, tokio's, on the `tokio` feature's shim",
-    ),
-    (
-        "unbounded_channel",
-        Some("R41"),
-        "`mpsc::unbounded_channel`, tokio's, made of the `tokio` feature's shims",
-    ),
-    (
-        "AcquireError",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "JoinError",
-        Some("R41"),
-        "`tokio::task::JoinError`'s shim behind the `tokio` feature: a played task's panic or cancelling",
-    ),
-    (
-        "JoinHandle",
-        Some("R41"),
-        "`tokio::task::JoinHandle`'s shim behind the `tokio` feature, the handle of a task the executor plays",
-    ),
-    (
-        "MappedMutexGuard",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "Notified",
-        Some("R41"),
-        "`tokio::sync::futures::Notified`'s shim behind the `tokio` feature, a point before the wait",
-    ),
-    (
-        "Notify",
-        Some("R41"),
-        "`tokio::sync::Notify`'s shim behind the `tokio` feature",
-    ),
-    (
-        "OwnedMutexGuard",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "OwnedPermit",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
-    ),
-    (
-        "OwnedSemaphorePermit",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "Permit",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
-    ),
-    (
-        "Receiver",
-        Some("R41"),
-        "`mpsc`'s, `oneshot`'s and `watch`'s receivers' shims behind the `tokio` feature",
-    ),
-    (
-        "Ref",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::watch`",
-    ),
-    (
-        "Semaphore",
-        Some("R41"),
-        "`tokio::sync::Semaphore`'s shim behind the `tokio` feature",
-    ),
-    (
-        "SemaphorePermit",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "Sender",
-        Some("R41"),
-        "`mpsc`'s and `watch`'s senders' shims behind the `tokio` feature, and `oneshot`'s, tokio's own",
-    ),
-    (
-        "TryAcquireError",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync`",
-    ),
-    (
-        "UnboundedReceiver",
-        Some("R41"),
-        "`tokio::sync::mpsc::UnboundedReceiver`'s shim behind the `tokio` feature",
-    ),
-    (
-        "UnboundedSender",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
-    ),
-    (
-        "WeakSender",
-        Some("R41"),
-        "tokio's, re-exported beside the `tokio` feature's shims so they stand for `tokio::sync::mpsc`",
-    ),
-    (
-        "error",
-        Some("R41"),
-        "`mpsc::error`, `oneshot::error` and `watch::error`, tokio's, re-exported beside the `tokio` feature's shims",
-    ),
-    (
-        "mpsc",
-        Some("R41"),
-        "`proptastic::tokio::sync::mpsc`, the `tokio` feature's shims of `tokio::sync::mpsc`",
-    ),
-    (
-        "oneshot",
-        Some("R41"),
-        "`proptastic::tokio::sync::oneshot`, the `tokio` feature's shims of `tokio::sync::oneshot`",
-    ),
-    (
-        "tokio",
-        Some("R41"),
-        "`proptastic::tokio`, the `tokio` feature's shims of `tokio::sync` and `spawn`",
-    ),
-    (
-        "watch",
-        Some("R41"),
-        "`proptastic::tokio::sync::watch`, the `tokio` feature's shims of `tokio::sync::watch`",
-    ),
 ];
 
 /// The test that holds each binding, difference and scenario Rust has that lists no items, as
@@ -504,6 +299,20 @@ pub const HELD: &[(&str, &str)] = &[
         "src/source_form/tests.rs#a_string_is_quoted_and_owned_in_source",
     ),
     ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
+    // Each part: a pin put into a chain, laid out as rustfmt lays it, and refused where it can't
+    // go. The pin is the CLI's, in its own crate.
+    (
+        "E20",
+        "../proptastic-pin/src/rust/one_line/tests.rs#a_one_line_chain_breaks_before_the_pin_and_its_closure_moves_in",
+    ),
+    (
+        "E20",
+        "../proptastic-pin/src/rust/layout/tests.rs#each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens",
+    ),
+    (
+        "E20",
+        "../proptastic-pin/src/rust/tests.rs#rusts_refusals_are_said_in_a_persons_words",
+    ),
     (
         "E8",
         "tests/report.rs#the_attribute_names_each_draw_where_a_failure_names_one",
@@ -574,6 +383,35 @@ pub const HELD: &[(&str, &str)] = &[
         "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
+    (
+        "E24",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    // R45 and R48: the goldens print Java's offset seconds and its `[Z]` beside jiff's text.
+    (
+        "R45",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    (
+        "R46",
+        "src/zones/tests.rs#the_same_instant_in_two_zones_is_equal_by_jiff_s_eq",
+    ),
+    (
+        "R47",
+        "src/domains/zoned/tests.rs#days_a_zoned_date_time_cant_hold_are_refused",
+    ),
+    (
+        "R48",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
+    ),
+    (
+        "R49",
+        "src/zones/tests.rs#a_zone_says_its_place_in_the_list_and_by_type_is_drawn_as_zones_draws_it",
+    ),
+    (
+        "R42",
+        "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
+    ),
     (
         "R9",
         "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
