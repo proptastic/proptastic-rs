@@ -168,7 +168,7 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     assert!(binary.is_file(), "{binary:?}");
 
     let only = "--only=a_header_never_breaks_the_reader";
-    let before = proptastic(&project, &["fuzz", "--for=2m", only], &[]);
+    let before = proptastic(&project, &["fuzz", "--for=30s", only], &[]);
     answered(&before, 3);
     assert!(
         text(&before.stderr).contains(
@@ -181,9 +181,9 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     the_same_seed_searches_the_same_way(&project);
 }
 
-/// What a search from `seed`, of 200,000 tries at most, one worker, says on stdout, the time it
-/// took left out, on the build the test before it made, from nothing kept or saved before it and
-/// the manifest as `manifest` has it. The search never reads the manifest, but the library parses
+/// What a search from `seed`, of 200,000 tries or 30 seconds at most, one worker, says on stdout,
+/// the time it took left out, on the build the test before it made, from nothing kept or saved
+/// before it and the manifest as `manifest` has it. The search never reads the manifest, but the library parses
 /// it before the search, and an allocation more or less moves where the search's memory falls:
 /// code compiled into the test crate branches on an address's alignment, so the edges an input
 /// reaches can move with it.
@@ -199,10 +199,14 @@ fn seeded_search(project: &Path, seed: &str, manifest: &str) -> String {
     std::fs::remove_dir_all(target().join("corpus")).ok();
     std::fs::remove_dir_all(project.join(".proptastic")).ok();
     std::fs::write(files().join("properties.json"), manifest).unwrap();
+    // A search finds the bug in about 2 seconds and 15,000 tries. The time bounds one that a change
+    // to proptastic keeps from ever ending, so it fails here in half a minute, not at a mutation
+    // run's limit for this test; it ends no search that finds it.
     let args = [
         "fuzz",
         seed,
         "--tries=200000",
+        "--for=30s",
         "--workers=1",
         "--only=a_header_never_breaks_the_reader",
         "--report=none",
@@ -270,7 +274,8 @@ fn rounds_miss_it(project: &Path) {
 /// The search guided by the counters finds the bug, shrinks it and says so: the counterexample's
 /// id.
 fn the_search_finds_it(project: &Path) -> String {
-    let guided = proptastic(project, &["fuzz", "--for=2m", "--workers=2"], &[]);
+    // It finds the bug in about 2 seconds: 30 is a bound, not a budget the search needs.
+    let guided = proptastic(project, &["fuzz", "--for=30s", "--workers=2"], &[]);
     let said = answered(&guided, 1);
     let found = regex::Regex::new(
         r"^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in magic · seed 0x[0-9a-f]+ · found (?<id>c[0-9a-f]{8})$",

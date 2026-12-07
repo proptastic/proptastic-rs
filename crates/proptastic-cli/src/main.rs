@@ -15,11 +15,7 @@ fn main() -> ExitCode {
 /// The command's answer, written.
 fn answered() -> ExitCode {
     // A panic is proptastic's bug, not the person's: said as one, with where to report it, exit 4.
-    std::panic::set_hook(Box::new(|panic| {
-        let bug = failure::internal(panic);
-        let _ = std::io::stderr().write_all(bug.rendered().as_bytes());
-        std::process::exit(i32::from(bug.code.exit()));
-    }));
+    failure::panics_said_as_bugs();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let answer = proptastic_cli::answer(&args, &Environment::of_process());
     // A closed pipe, `proptastic --help | head`, isn't an error of proptastic's.
