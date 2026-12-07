@@ -177,9 +177,9 @@ fn each_choice_keeps_its_encoding_through_a_change() {
     whole.draw(&mut source);
     source.flag(0.5);
     let from = Input::drawn(&source);
-    assert_eq!((from.encoding(0), from.encoding(1)), (None, Some(whole)));
+    assert_eq!((from.encoding(0), from.encoding(1)), (None, Some(&whole)));
     let doubled = Input::joined(&[from.slice(0, 2), from.slice(1, 3)]);
-    assert_eq!(doubled.encoding(2), Some(whole));
+    assert_eq!(doubled.encoding(2), Some(&whole));
     assert_eq!(
         doubled.choice(2),
         Choice {

@@ -74,21 +74,32 @@ impl<D, P> Filter<D, P> {
 impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
     /// In a filter's span, each value drawn in an attempt's.
     fn draw(&self, source: &mut Source) -> T {
-        let filter = source.open(Label::Filter);
-        for _ in 0..FILTER_ATTEMPTS {
-            let value = source.draw_in(Label::Attempt, &self.domain);
-            if kept(&self.keep, &value) {
-                source.close(filter);
-                return value;
-            }
-        }
-        reject("a filter")
+        filtered(source, &self.domain, &self.keep, "a filter")
     }
 }
 
 /// A filter's values, written as its domain writes them.
 impl<T, D: Writes<T>, P: Fn(&T) -> bool> Writes<T> for Filter<D, P> {
     writes_through!(self => self.domain);
+}
+
+/// A value of `domain` that `keep` keeps, in a filter's span, each drawn in an attempt's; the try
+/// rejected after [`FILTER_ATTEMPTS`] that don't, `by` saying what rejected it.
+pub(crate) fn filtered<T>(
+    source: &mut Source,
+    domain: &impl Domain<T>,
+    keep: &impl Fn(&T) -> bool,
+    by: &'static str,
+) -> T {
+    let filter = source.open(Label::Filter);
+    for _ in 0..FILTER_ATTEMPTS {
+        let value = source.draw_in(Label::Attempt, domain);
+        if kept(keep, &value) {
+            source.close(filter);
+            return value;
+        }
+    }
+    reject(by)
 }
 
 /// Whether `keep` keeps `value`, counted for the health checks.

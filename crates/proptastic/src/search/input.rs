@@ -20,9 +20,9 @@ impl Input {
     pub(crate) fn drawn(source: &Source) -> Self {
         let choices = source.choices().choices().to_vec();
         let mut encodings = vec![None; choices.len()];
-        for &(at, whole) in source.encodings() {
-            if let Some(encoding) = encodings.get_mut(at) {
-                *encoding = Some(whole);
+        for (at, whole) in source.encodings() {
+            if let Some(encoding) = encodings.get_mut(*at) {
+                *encoding = Some(whole.clone());
             }
         }
         Self { choices, encodings }
@@ -44,8 +44,8 @@ impl Input {
         self.choices[at]
     }
 
-    pub(crate) fn encoding(&self, at: usize) -> Option<Whole> {
-        self.encodings[at]
+    pub(crate) fn encoding(&self, at: usize) -> Option<&Whole> {
+        self.encodings[at].as_ref()
     }
 
     /// This input with the choice at `at` given `value`.

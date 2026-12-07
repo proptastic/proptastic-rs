@@ -371,3 +371,9 @@ ignores:
     code: '&& self.tries > 0'
     reason: 'Differs only when no tries were asked for, as a replay asks, where the loop doubles the limit up to the cap. That can''t change anything because with no tries next() draws nothing past the corpus entries or every value, all run already, so the counts, the verdict and what is said stay the same.'
     kind: equivalent
+  - id: m8499c780
+    at: 'domains::whole::Whole::before, line 84'
+    change: '`<` becomes `<=`'
+    code: 'self.skipped.partition_point(|&skipped| skipped < index) as u128'
+    reason: 'Differs only when before() is asked about an index that is itself left out, counting it as below itself. Its callers ask only about indices kept: near_end() about the first kept one inward, choices_of() after returning none for a left-out index.'
+    kind: equivalent
