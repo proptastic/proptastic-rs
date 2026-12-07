@@ -359,3 +359,15 @@ ignores:
     change: '`?` becomes `.unwrap()`'
     code: 'if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {'
     reason: 'Asking whether a child has exited fails only when the process can''t wait on its own child, which no test can arrange.'
+  - id: m4b3bb627
+    at: 'checker::deadline::unless_stuck, line 25'
+    change: '`>=` becomes `>`'
+    code: 'if start.elapsed() >= wait {'
+    reason: 'Differs only when a try''s time since its first poll is exactly its wait, to the nanosecond, on the poll after a pending one. That can''t be arranged: Instant::now is read at the poll, after the timer woke it, and >= and > then agree, as the wait is never zero in a run.'
+    kind: equivalent
+  - id: mb229c7eb
+    at: 'checker::deadline::Timer::passed, line 119'
+    change: '`passed.is_empty()` is always false'
+    code: 'if !passed.is_empty() {'
+    reason: 'Differs only in that the timer thread returns an empty list and comes straight back, spinning instead of waiting on the condvar: it still passes each deadline when it comes and wakes the same tries at the same times, so only the CPU it burns differs, which no test can see.'
+    kind: equivalent
