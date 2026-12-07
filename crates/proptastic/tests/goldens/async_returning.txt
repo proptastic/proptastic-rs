@@ -1,0 +1,7 @@
+[46, 54] add up to 100
+
+totals failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: [46, 54]
+                 pin it: .example(vec![46_u32, 54_u32])
+              failed at: crates/proptastic/tests/report/asynchronous.rs:20:5
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p proptastic --test report -- --exact asynchronous::returning::totals

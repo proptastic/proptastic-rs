@@ -109,11 +109,30 @@ fn spaced(binary: Option<&str>, path: &str) -> String {
     }
 }
 
+/// The name of a thread a property runs on, as [`Identity::of`] reads it: a test's path, as
+/// libtest names the thread it runs the test on, or `main`, a doctest's, which is one too; none for
+/// any other, a
+/// thread the test started or a runtime's worker, `tokio-rt-worker`, which a property in a task
+/// the test spawned runs on (decision 139).
+pub(crate) fn tested(thread: Option<&str>) -> Option<&str> {
+    thread.filter(|name| is_a_path(name))
+}
+
+/// Whether `name` is a Rust path, its parts identifiers between `::`, as a test's is.
+fn is_a_path(name: &str) -> bool {
+    let identifier = |part: &str| {
+        let part = part.strip_prefix("r#").unwrap_or(part);
+        part.chars().next().is_some_and(|c| !c.is_numeric())
+            && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+    };
+    name.split("::").all(identifier)
+}
+
 /// Why a property with no test's name to go by stops, and what to write.
 fn unnamed(thread: Option<&str>) -> String {
     let place = match thread {
         Some(_) => "a doctest or a test with `harness = false`",
-        None => "a thread the test started",
+        None => "a thread the test started, or a runtime's worker",
     };
     format!(
         "proptastic: this property runs on {place}, where no test's name can be seen, and its \
@@ -272,9 +291,40 @@ mod tests {
         );
         let spawned = Identity::of(None, None, Some("shop"), here()).unwrap_err();
         assert!(
-            spawned.starts_with("proptastic: this property runs on a thread the test started"),
+            spawned.starts_with(
+                "proptastic: this property runs on a thread the test started, or a runtime's \
+                 worker, where no test's name can be seen"
+            ),
             "{spawned}"
         );
+    }
+
+    #[test]
+    fn only_a_thread_named_as_a_test_s_path_or_main_is_read() {
+        let tests = [
+            "main",
+            "total",
+            "cart::tests::total",
+            "r#match",
+            "tests::é_total",
+            "_9",
+        ];
+        for name in tests {
+            assert_eq!(tested(Some(name)), Some(name));
+        }
+        let others = [
+            "tokio-rt-worker",
+            "actix-rt|system:0|arbiter:0",
+            "",
+            "cart::",
+            "9lives",
+            "cart::9",
+            "a b",
+        ];
+        for name in others {
+            assert_eq!(tested(Some(name)), None, "{name}");
+        }
+        assert_eq!(tested(None), None);
     }
 
     #[test]

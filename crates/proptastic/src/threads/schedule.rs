@@ -11,7 +11,7 @@
 //! something proptastic doesn't schedule, or never ends; it can't be stopped from outside, so it's
 //! left running, holding the state, and said so.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::panic;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -28,19 +28,14 @@ use super::script::{Job, SharedSteps, Took};
 use crate::attempt::Outcome;
 use crate::attempt::{Failure, caught};
 use crate::handles::{Kept, Pool};
+use crate::stuck;
 
 /// What a lock let go as a panic unwinds does: poisons it, as std's does.
 pub(crate) const POISONS: &str = "poisons";
 
-/// How long a running thread may go without reaching a point.
-pub(crate) const STUCK: Duration = Duration::from_secs(10);
-
 thread_local! {
     /// The schedule and thread this thread takes steps for, while it does.
     static CURRENT: RefCell<Option<Worker>> = const { RefCell::new(None) };
-    /// How long a thread may go without reaching a point: [`STUCK`], or shorter in proptastic's
-    /// tests of a stuck thread, set on the thread that runs the schedules.
-    static STUCK_AFTER: Cell<Duration> = const { Cell::new(STUCK) };
 }
 
 /// What a thread taking steps unwinds with when its schedule has ended another way: a deadlock, a
@@ -189,7 +184,7 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     }
     let shared = Arc::new(Shared::new(run.threads.len(), explorer));
     let hands = pool::hands(run.threads.len());
-    let wait = STUCK_AFTER.with(Cell::get);
+    let wait = stuck::wait();
     let mut control = shared.lock();
     for (thread, (hand, drawn)) in hands.iter().zip(&run.threads).enumerate() {
         let jobs = drawn.iter().map(|drawn| steps.job(drawn, &pool)).collect();
@@ -735,18 +730,8 @@ fn stuck(thread: usize, wait: Duration) -> String {
          thread), or it never ends. Take its locks from proptastic::sync. It's left running, \
          holding the state, as a thread can't be stopped from outside",
         thread + 1,
-        shown(wait)
+        stuck::shown(wait)
     )
-}
-
-/// `10 seconds`, or `300 ms` short of a whole second.
-fn shown(wait: Duration) -> String {
-    let millis = wait.as_millis();
-    if millis % 1_000 == 0 {
-        format!("{} seconds", millis / 1_000)
-    } else {
-        format!("{millis} ms")
-    }
 }
 
 /// What `run` did as the one thread of a schedule, as proptastic's own tests see it: what it gave,
@@ -777,15 +762,6 @@ impl Worker {
         let _control = self.shared.lock();
         self.shared.turn.notify_all();
     }
-}
-
-/// Runs `run` with a thread counted stuck after `wait`, as proptastic's own tests of one do.
-#[cfg(test)]
-pub(crate) fn stuck_after<T>(wait: Duration, run: impl FnOnce() -> T) -> T {
-    let before = STUCK_AFTER.with(|stuck| stuck.replace(wait));
-    let result = run();
-    STUCK_AFTER.with(|stuck| stuck.set(before));
-    result
 }
 
 #[cfg(test)]
@@ -841,22 +817,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_is_said_in_seconds_or_milliseconds() {
-        assert_eq!(shown(STUCK), "10 seconds");
-        assert_eq!(shown(Duration::from_millis(300)), "300 ms");
-        assert_eq!(shown(Duration::from_millis(1_500)), "1500 ms");
-    }
-
-    #[test]
-    fn a_thread_is_stuck_after_10_seconds_unless_a_test_sets_its_own() {
-        assert_eq!(STUCK, Duration::from_secs(10));
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
-        let short = Duration::from_millis(300);
-        assert_eq!(stuck_after(short, || STUCK_AFTER.with(Cell::get)), short);
-        assert_eq!(STUCK_AFTER.with(Cell::get), STUCK);
-    }
-
-    #[test]
     fn only_ten_tenths_timed_out_in_a_row_with_no_move_are_the_whole_wait() {
         let mut quiet = Quiet::since(3);
         for _ in 0..100 {
@@ -874,7 +834,7 @@ mod tests {
 
     #[test]
     fn a_stuck_thread_is_named_and_said_to_be_left_running() {
-        let said = stuck(1, STUCK);
+        let said = stuck(1, stuck::STUCK);
         assert!(said.starts_with("thread 2 didn't come back to proptastic in 10 seconds: "));
         assert!(said.ends_with(
             "It's left running, holding the state, as a thread can't be stopped from outside"
