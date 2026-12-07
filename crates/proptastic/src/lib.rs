@@ -27,6 +27,9 @@
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
+//! The `num-bigint` feature adds integers of any size: `big_integers()`, and
+//! `num_bigint::BigInt` by type, `any::<BigInt>()`.
+//!
 //! A failing property panics with the check's own message, then which property failed and how,
 //! the input that failed, the line that pins it as an example, in Rust source, and the command
 //! that runs the test again from its seed:
@@ -135,14 +138,16 @@ pub use argument::{Argument, FromState, from_state};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain, Writes};
 pub use domains::IntoExcluding;
+#[cfg(feature = "num-bigint")]
+pub use domains::big_integers;
 #[cfg(feature = "rust_decimal")]
 pub use domains::decimals;
 #[cfg(feature = "uuid")]
 pub use domains::uuids;
 pub use domains::{
-    alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, elements, floats,
-    greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps, one_of,
-    optionals, sets, strings, weighted,
+    alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
+    floats, greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps,
+    one_of, optionals, sets, strings, weighted,
 };
 #[doc(hidden)]
 pub use explain::Apart;

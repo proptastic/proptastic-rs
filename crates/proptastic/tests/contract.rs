@@ -520,6 +520,81 @@ fn each_type_the_types_binding_names_is_drawn() {
     assert_eq!(by_type, native);
 }
 
+/// Each of the contract's scalars behind a Rust feature the library declares is drawn by type
+/// with that feature on, and nothing else is drawn behind one. A build without the feature, as a
+/// plain `cargo test` is, skips the scalars it can't draw and says so; CI's builds with every
+/// feature set `PROPTASTIC_TEST_FEATURES=required`, so there none is skipped.
+#[test]
+fn each_scalar_behind_a_feature_is_drawn_with_it() {
+    let contract = contract();
+    let declared = features();
+    let behind: BTreeMap<String, String> = array(&contract["scalars"]["rows"])
+        .iter()
+        .filter(|row| declared.contains(text(&row[EDITION]["feature"])))
+        .map(|row| {
+            let feature = text(&row[EDITION]["feature"]).to_string();
+            (text(&row[EDITION]["type"]).to_string(), feature)
+        })
+        .collect();
+    let drawn = drawn_behind_features();
+    let unknown: Vec<&String> = drawn.keys().filter(|s| !behind.contains_key(*s)).collect();
+    assert!(
+        unknown.is_empty(),
+        "drawn behind a feature the contract's scalars don't give it: {unknown:?}"
+    );
+    let off: Vec<String> = behind
+        .iter()
+        .filter(|(scalar, _)| !drawn.contains_key(*scalar))
+        .map(|(scalar, feature)| format!("{scalar} (`{feature}`)"))
+        .collect();
+    if off.is_empty() {
+        return;
+    }
+    let required =
+        std::env::var_os("PROPTASTIC_TEST_FEATURES").is_some_and(|value| value == "required");
+    assert!(
+        !required,
+        "PROPTASTIC_TEST_FEATURES=required, and this build has no {}: run the tests with every \
+         feature, `just test --all-features`",
+        off.join(", ")
+    );
+    println!(
+        "skipped, their features off in this build: {}",
+        off.join(", ")
+    );
+}
+
+/// The scalars this build draws by type behind a feature, each with its feature.
+fn drawn_behind_features() -> BTreeMap<String, String> {
+    let drawn: Vec<(&str, &str)> = vec![
+        #[cfg(feature = "num-bigint")]
+        {
+            let _: num_bigint::BigInt = drawn(any(), "");
+            ("num_bigint::BigInt", "num-bigint")
+        },
+        #[cfg(feature = "rust_decimal")]
+        {
+            let _: rust_decimal::Decimal = drawn(any(), "");
+            ("rust_decimal::Decimal", "rust_decimal")
+        },
+    ];
+    drawn
+        .into_iter()
+        .map(|(scalar, feature)| (scalar.to_string(), feature.to_string()))
+        .collect()
+}
+
+/// The library's features, as its `Cargo.toml` declares them: those it has built so far.
+fn features() -> BTreeSet<String> {
+    let manifest = read(&crate_dir().join("Cargo.toml"));
+    let section = manifest.split("\n[features]\n").nth(1).unwrap_or_default();
+    let body = section.split("\n[").next().unwrap_or_default();
+    body.lines()
+        .filter_map(|line| line.split_once(" = "))
+        .map(|(name, _)| name.trim().to_string())
+        .collect()
+}
+
 fn schema_file(name: &str) -> PathBuf {
     crate_dir().join(format!("../proptastic-files/tests/schema/{name}-v1.json"))
 }
