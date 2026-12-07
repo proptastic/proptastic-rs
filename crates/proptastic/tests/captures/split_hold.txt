@@ -15,7 +15,10 @@ split_hold failed after 1 try (seed 0x1)
          locks and unlocks "coins"
                                           locks and unlocks
   pin it:
-    .example([thread([step("deposit", 1_i64)]), thread([step("deposit_in_two", 1_i64)])])
+    .example([
+        proptastic::thread([proptastic::step("deposit", 1_i64)]),
+        proptastic::thread([proptastic::step("deposit_in_two", 1_i64)]),
+    ])
     // typed pins come from #[step_builder]
   saved:
     $DIR/events/proptastic__races_wallet__split_hold-03a091ee.json
