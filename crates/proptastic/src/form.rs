@@ -94,6 +94,36 @@ impl Form {
         }
     }
 
+    /// This tuple, each item after the comment `comment` gives for its place, if any: a pin
+    /// line's draws named, `(/* amount */ 100_u32, 1_u8)`. Anything but brackets around items is
+    /// returned as it is.
+    pub(crate) fn commented(self, comment: impl Fn(usize) -> Option<String>) -> Self {
+        match self.0 {
+            Node::Items {
+                open,
+                items,
+                close,
+                spaced,
+            } => {
+                let items =
+                    items
+                        .into_iter()
+                        .enumerate()
+                        .map(|(place, item)| match comment(place) {
+                            Some(comment) => Self::field(comment, item),
+                            None => item,
+                        });
+                Self(Node::Items {
+                    open,
+                    items: items.collect(),
+                    close,
+                    spaced,
+                })
+            }
+            node => Self(node),
+        }
+    }
+
     /// On one line, however long.
     pub fn flat(&self) -> String {
         match &self.0 {

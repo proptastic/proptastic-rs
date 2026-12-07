@@ -111,6 +111,7 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
             stateful: self.stateful,
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
+            names: Vec::new(),
             at: self.at,
         })
     }

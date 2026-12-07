@@ -7,5 +7,5 @@ half_the_longer_baskets_hold_twenty covered too little in 3,200 tries (seed 0x5e
   classify                tries
   twenty items or more    1,239   38.7%  ███████▊
 
-  sizes          p50   p90   p99
-  the value       14    49    93
+  sizes       p50   p90   p99
+  basket       14    49    93

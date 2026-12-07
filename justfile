@@ -99,6 +99,14 @@ docs-output:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs -p sort
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
+# Writes the fuzzing page's Rust figures again, from real searches of its reader in a crate of its
+# own (crates/proptastic-cli/tests/searches.rs): ten million random tries, so minutes, then the
+# export that carries them to the docs site
+[group('contract')]
+docs-searches:
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test searches -- --ignored
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
+
 # Checks the CLI and the library against proptastic's contract at its pin, and says what the
 # contract has yet to mark implemented for Rust
 [group('contract')]

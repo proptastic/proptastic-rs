@@ -50,6 +50,14 @@ impl Run {
         self
     }
 
+    /// With its draws' names, one for each draw, none where a draw has none (decision 141): the
+    /// failure, `fails for any` and the sizes table name a draw by them.
+    pub(crate) fn named(mut self, names: Vec<Option<String>>) -> Self {
+        self.sizes.get_mut().named(names.clone());
+        self.names = names;
+        self
+    }
+
     /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
     /// keeping the scores it says when it runs and isn't discarded.
     pub(super) async fn one<T>(

@@ -1,11 +1,12 @@
 //! [`Domain`], what a property's inputs are drawn from, with `.map`, `.filter`, `.flat_map`,
-//! `.edges` and `.written_as`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
+//! `.edges`, `.written_as` and `.named`; [`IntoDomain`], what goes where a domain goes: a domain, a range or a tuple of them.
 
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
 use crate::domains::{
-    Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple, WrittenAs, WrittenRange,
+    Doubles, Edges, Excluding, Filter, FlatMap, Integers, Labelled, Map, Tuple, WrittenAs,
+    WrittenRange,
 };
 use crate::explain::Apart;
 use crate::form::Form;
@@ -40,6 +41,28 @@ pub trait Domain<T> {
         Self: Sized,
     {
         Filter::new(self, keep)
+    }
+
+    /// This domain without `values`, told apart by `PartialEq`, as an array, a slice, a `Vec` or a
+    /// set ([`IntoExcluding`](crate::IntoExcluding)): `integers::<i32>().excluding([0])`. A value
+    /// the domain can't draw is no matter. [`integers`](crate::integers) and
+    /// [`elements`](crate::elements) step over the values by their index, so none is ever drawn and
+    /// a shrink never lands on one; any other domain rejects one as [`filter`](Domain::filter)
+    /// does, and the discard health check counts it (decision 92).
+    ///
+    /// ```
+    /// use proptastic::{Domain, booleans, for_all};
+    ///
+    /// for_all(booleans().excluding([false]))
+    ///     .id("only_true_is_left")
+    ///     .check(|value| assert!(value));
+    /// ```
+    fn excluding(self, values: impl crate::IntoExcluding<T>) -> Excluding<Self, T>
+    where
+        Self: Sized,
+        T: PartialEq,
+    {
+        Excluding::new(self, values.into_excluded())
     }
 
     /// A value from the domain that this one's value picks, for when one value decides another's
@@ -112,6 +135,48 @@ pub trait Domain<T> {
         WrittenAs::new(self, form)
     }
 
+    /// This domain, its draw named `label` wherever a failure names a draw: the counterexample
+    /// line, `amount = 100`; `fails for any`; the sizes table; and the block comment before its
+    /// value in the pin line, `.example((/* amount */ 100_u32, /* note */ "".to_string()))`, when
+    /// there are several draws (decision 141). A label is for output only: a pin passes values by
+    /// place, so it needn't be a Rust name, and it wins over the name
+    /// [`#[proptastic::property]`](crate::property) reads from the check's closure.
+    ///
+    /// It draws as this domain does, from the same choices, so no seed, id, corpus entry or
+    /// shrink changes. Say it last: [`edges`](Domain::edges) and [`written_as`](Domain::written_as)
+    /// keep the label, and the last label said wins, but a domain made from this one by
+    /// [`map`](Domain::map), [`filter`](Domain::filter) or [`flat_map`](Domain::flat_map) draws
+    /// something else and has no name. A step's arguments name nothing, as steps name their own.
+    ///
+    /// It panics if `label` is empty, holds `*/`, which would end the pin's comment, or `/*`,
+    /// which would open another, as Rust's block comments nest, or breaks a line. A character a
+    /// value's text escapes, as a bidi control, is shown escaped, `\u{202e}`.
+    ///
+    /// ```
+    /// use proptastic::{Domain, for_all, integers, strings};
+    ///
+    /// for_all((
+    ///     integers::<u32>().at_most(1_000).named("amount in cents"),
+    ///     strings().named("note"),
+    /// ))
+    /// .id("a_note_is_any_length")
+    /// .check(|(cents, note)| assert!(cents <= 1_000 || note.is_empty()));
+    /// ```
+    #[track_caller]
+    fn named(self, label: &str) -> Labelled<Self>
+    where
+        Self: Sized,
+    {
+        Labelled::new(self, label)
+    }
+
+    /// Each draw's label, as [`named`](Domain::named) gave it: one for each of its
+    /// [`draws`](Domain::draws), none where none was given.
+    #[doc(hidden)]
+    fn labels(&self) -> Vec<Option<String>> {
+        vec![None; self.draws()]
+    }
+
     /// How much this domain weighs in a [`one_of`](crate::one_of): 1, unless
     /// [`weighted`](crate::weighted) says.
     #[doc(hidden)]
@@ -169,6 +234,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
         (**self).draws()
     }
 
+    fn labels(&self) -> Vec<Option<String>> {
+        (**self).labels()
+    }
+
     fn draw_apart(&self, apart: &mut Apart) -> T {
         (**self).draw_apart(apart)
     }
@@ -193,6 +262,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn draws(&self) -> usize {
         (**self).draws()
+    }
+
+    fn labels(&self) -> Vec<Option<String>> {
+        (**self).labels()
     }
 
     fn draw_apart(&self, apart: &mut Apart) -> T {
@@ -406,6 +479,11 @@ macro_rules! tuples {
 
             fn draws(&self) -> usize {
                 [$($index),+].len()
+            }
+
+            /// Each part's label, the first of its own, as each part is one draw.
+            fn labels(&self) -> Vec<Option<String>> {
+                vec![$(self.0.$index.labels().into_iter().next().flatten()),+]
             }
 
             /// Each part from its own source, in order.

@@ -6,7 +6,7 @@ a_withdrawal_the_purse_covers_is_paid failed after 2 tries (seed 0x1)
     1. deposit(1)
     2. withdraw(1)
   pin it:
-    .example([step("deposit", 1_i64), step("withdraw", 1_i64)])
+    .example([proptastic::step("deposit", 1_i64), proptastic::step("withdraw", 1_i64)])
     // typed pins come from #[step_builder]
   failed at:
     docs/tests/stateful.rs:97:9
