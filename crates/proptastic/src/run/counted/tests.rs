@@ -534,16 +534,6 @@ impl Domain<u64> for Slow {
 }
 
 #[test]
-fn slow_drawing_only_warns() {
-    let dir = scratch();
-    let ended = for_all(Slow(Cell::new(false)))
-        .seed(0x5eed)
-        .tries(20)
-        .run(settings(&dir, &[]), |_| {});
-    assert_eq!(ended, Ok(()));
-}
-
-#[test]
 #[should_panic(
     expected = "proptastic: .allow(…) names a health check, one of filter, large or slow, not fast"
 )]
@@ -791,3 +781,6 @@ fn a_budget_that_ran_out_draws_no_more_tries_for_a_share_still_unsure() {
     assert_eq!(incomplete.unwrap().unwrap().len(), 1);
     assert_eq!((tries.count.limit, checked), (100, 0));
 }
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+mod e2e;

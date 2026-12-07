@@ -164,13 +164,14 @@ fn the_search_keeps_the_comparisons_a_check_makes_whether_it_returns_or_is_disca
 }
 
 #[test]
-fn proptastics_own_edges_guide_the_search_but_are_never_counted() {
+fn proptastics_own_edges_never_guide_the_search_nor_are_counted() {
     let dir = scratch();
     let armed = armed(&dir, 3, 200, fake::COUNTERS);
     let theirs = fake::COUNTERS - fake::OWN;
     let ended = searched(&armed, &["0/1"], |bytes| {
         fake::hit(0);
-        // proptastic's own code, compiled into the crate, takes another way for a longer input.
+        // proptastic's own code, compiled into the crate, takes another way for a longer input,
+        // as it may for where its memory falls.
         if bytes.len() == 2 {
             fake::hit(theirs);
         }
@@ -178,7 +179,22 @@ fn proptastics_own_edges_guide_the_search_but_are_never_counted() {
     let progress = ended.progress;
     assert_eq!(progress.edges, 1);
     assert_eq!(progress.loaded, theirs as u64);
-    assert!(progress.features >= 2, "{progress:?}");
+    assert_eq!((progress.features, progress.kept), (1, 1), "{progress:?}");
+}
+
+#[test]
+fn a_check_of_an_address_is_counted_but_never_guides_the_search() {
+    let dir = scratch();
+    let armed = armed(&dir, 3, 200, fake::COUNTERS);
+    let check = fake::COUNTERS - fake::OWN - fake::ADDRESS_CHECKS;
+    let ended = searched(&armed, &["0/1"], |bytes| {
+        fake::hit(0);
+        // core's check of whether two ranges overlap goes one way or the other as memory falls.
+        fake::hit(check + bytes.len() % 2);
+    });
+    let progress = ended.progress;
+    assert_eq!(progress.edges, 3, "{progress:?}");
+    assert_eq!((progress.features, progress.kept), (1, 1), "{progress:?}");
 }
 
 #[test]
@@ -278,28 +294,6 @@ fn a_stopped_search_ends_as_if_its_time_were_up() {
     assert!(ended.failed.is_none());
     // What was kept before, it still runs.
     assert_eq!(ended.progress.tries, 1);
-}
-
-#[test]
-fn a_search_ends_when_its_budget_is_spent_and_says_how_it_goes_each_second() {
-    let dir = scratch();
-    let settings = settings(&dir, &[("PROPTASTIC_BUDGET", "1500ms")]);
-    fake::said();
-    fake::stop(false);
-    let armed = fake::armed("a search", 3, &settings, fake::COUNTERS, dir.join("fuzz"));
-    assert_eq!(armed.most, None);
-    let ended = searched(&armed, &[], |_| {
-        fake::hit(0);
-        std::thread::sleep(Duration::from_millis(5));
-    });
-    let said = fake::said();
-    assert_eq!(said.len(), 1, "{said:?}");
-    let counts: Vec<&str> = said[0].split('\t').collect();
-    assert_eq!(counts[0], "PROGRESS");
-    assert_eq!(counts[2], counts[1], "every try was valid");
-    assert_eq!(counts[3..], ["1", "1", "1", "60"]);
-    // A sleep runs long on some systems, so only that it ran on, not how far.
-    assert!(ended.progress.tries > 10, "{:?}", ended.progress);
 }
 
 #[test]
@@ -653,21 +647,6 @@ fn the_corpus_runs_in_a_search_after_what_the_last_search_kept() {
 }
 
 #[test]
-fn stdio_stops_on_a_stop_line_its_thread_reads_and_starts_its_first_answer_on_a_line() {
-    let stdio = armed::Stdio::listening_to(std::io::Cursor::new(b"STOP\n".to_vec()));
-    let clock = std::time::Instant::now();
-    while !stdio.stopping() && clock.elapsed() < Duration::from_secs(10) {
-        std::thread::yield_now();
-    }
-    assert!(stdio.stopping());
-    let unstopped = armed::Stdio::listening_to(std::io::Cursor::new(Vec::new()));
-    std::thread::sleep(Duration::from_millis(20));
-    assert!(!unstopped.stopping());
-    assert_eq!(armed::answer(true, &["A", "b"]), "\nA\tb\n");
-    assert_eq!(armed::answer(false, &["A", "b"]), "A\tb\n");
-}
-
-#[test]
 fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is() {
     let read = |variables: &[(&str, &str)]| {
         let map: HashMap<&str, &str> = variables.iter().copied().collect();
@@ -716,3 +695,6 @@ fn a_search_with_nothing_compared_draws_its_changes_alone() {
 /// What the 400 inputs of `a_search_with_nothing_compared_draws_its_changes_alone` were: their
 /// bytes, and their sum.
 const UNCOMPARED: (usize, u64) = (5_666, 419_922);
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+mod e2e;

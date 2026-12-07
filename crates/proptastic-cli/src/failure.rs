@@ -216,9 +216,51 @@ pub fn internal(panic: &std::panic::PanicHookInfo<'_>) -> Failure {
     ))
 }
 
+/// Says each panic from here on as a bug in proptastic, on stderr, and exits with its status, 4.
+pub fn panics_said_as_bugs() {
+    std::panic::set_hook(Box::new(|panic| {
+        std::process::exit(said_as_bug(panic, &mut std::io::stderr()));
+    }));
+}
+
+/// Writes `panic` to `out` as a bug in proptastic: the status the command exits with.
+fn said_as_bug(panic: &std::panic::PanicHookInfo<'_>, out: &mut dyn std::io::Write) -> i32 {
+    let bug = internal(panic);
+    let _ = out.write_all(bug.rendered().as_bytes());
+    i32::from(bug.code.exit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Set in the process [`e2e::a_panic_is_said_as_a_bug_and_exits_4`] starts, to panic in it.
+    const PANICKING: &str = "PROPTASTIC_CLI_TEST_PANICS";
+
+    #[test]
+    fn a_panic_said_as_a_bug_is_written_in_full_with_its_status() {
+        // The hook this thread's panic goes through, put back as it was once it's caught.
+        let written = std::sync::Arc::new(std::sync::Mutex::new((Vec::new(), 0)));
+        let into = std::sync::Arc::clone(&written);
+        let before = std::panic::take_hook();
+        let this = std::thread::current().id();
+        std::panic::set_hook(Box::new(move |panic| {
+            if std::thread::current().id() == this {
+                let mut written = into.lock().unwrap();
+                let (out, status) = &mut *written;
+                *status = said_as_bug(panic, out);
+            }
+        }));
+        let caught = std::panic::catch_unwind(|| panic!("a bug of proptastic's"));
+        drop(std::panic::take_hook());
+        std::panic::set_hook(before);
+        assert!(caught.is_err());
+        let (out, status) = &*written.lock().unwrap();
+        let said = String::from_utf8_lossy(out);
+        assert_eq!(*status, 4);
+        assert!(said.starts_with("proptastic: "), "{said}");
+        assert!(said.contains("a bug of proptastic's"), "{said}");
+    }
 
     #[test]
     fn each_code_has_a_name_of_its_own() {
@@ -277,4 +319,7 @@ mod tests {
             assert_eq!(code.exit(), exit, "{}", code.name());
         }
     }
+
+    /// The tests that start a process or wait on the clock: the end-to-end tier.
+    mod e2e;
 }

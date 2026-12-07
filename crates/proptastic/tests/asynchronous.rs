@@ -30,23 +30,6 @@ impl Totals {
     }
 }
 
-#[tokio::test]
-async fn on_one_thread_the_check_awaits_what_it_borrows() {
-    let totals = Totals::default();
-    let tries = Cell::new(0_u32);
-    for_all(lists(integers::<u32>().at_most(99)))
-        .tries(50)
-        .check_async(async |values| {
-            let before = *totals.kept.lock().await;
-            tokio::time::sleep(Duration::from_millis(1)).await;
-            let after = totals.add(&values).await;
-            tries.set(tries.get() + 1);
-            assert!(after >= before);
-        })
-        .await;
-    assert!(tries.get() >= 1);
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn on_workers_the_check_awaits_tasks_it_spawned() {
     let shared = Rc::new(Cell::new(0_u32));
@@ -461,3 +444,7 @@ fn tasks_played_alone_find_two_locks_taken_in_opposite_orders() {
 fn tasks_that_hold_their_lock_pass_played_alone() {
     for_all(counted(false)).tasks(2).tries(10).check();
 }
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+#[path = "asynchronous/e2e.rs"]
+mod e2e;

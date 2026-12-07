@@ -62,7 +62,7 @@ fn each_range_draws_as_the_domain_it_becomes() {
     clippy::reversed_empty_ranges,
     reason = "an empty range is what's refused"
 )]
-fn a_backward_range_is_refused_as_written() {
+fn a_range_written_backward_is_refused() {
     let refused = std::panic::catch_unwind(|| {
         (10..=1_i64).drawn(&mut Source::random(1), None::<&Drawing<'_, ()>>)
     })

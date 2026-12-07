@@ -1,4 +1,4 @@
-# A crate under test for `tests/armed.rs`, which runs `proptastic fuzz` on it with the real cargo:
+# A crate under test for `tests/e2e/armed.rs`, which runs `proptastic fuzz` on it with the real cargo:
 # a header reader with a bug behind four magic bytes, which random tries miss and a search guided
 # by its branches finds. A workspace of its own, so it's built only there. Its binary doesn't
 # depend on the library, so built with coverage counters beside the tests it needs the probes

@@ -675,6 +675,27 @@ pub fn seed() -> u64 {
 mod tests {
     use super::*;
 
+    /// A group whose worker is `sh -c script`, run in a scratch directory of its own, `name`.
+    #[cfg(unix)]
+    fn group_of(name: &str, script: &str) -> (Group, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("proptastic-guided-{}-{name}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let group = Group {
+            module: Module {
+                dir: dir.clone(),
+                files: dir.join("files"),
+                path: ":".to_string(),
+            },
+            task: None,
+            command: ["sh", "-c", script].map(str::to_string).to_vec(),
+            shown: String::new(),
+            on: String::new(),
+        };
+        (group, dir)
+    }
+
     #[test]
     fn a_worker_takes_the_tries_when_its_ready_says_so() {
         for (ready, takes) in [
@@ -715,4 +736,7 @@ mod tests {
             Some((job.id.clone(), Some("c0ffee".to_string())))
         );
     }
+
+    /// The tests that start a process or wait on the clock: the end-to-end tier.
+    mod e2e;
 }

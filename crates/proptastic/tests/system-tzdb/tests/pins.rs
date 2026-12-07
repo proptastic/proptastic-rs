@@ -1,6 +1,6 @@
 //! A pin resolves a zone against the copy of the tz database its value was drawn from, jiff's
-//! bundled copy, whatever the system's says (decision 168, R44). `tests/zones.rs` runs it with a
-//! `TZDIR`, the system copy jiff's global database reads first, that holds a London with Tokyo's
+//! bundled copy, whatever the system's says (decision 168, R44). `tests/e2e/zones.rs` runs it with
+//! a `TZDIR`, the system copy jiff's global database reads first, that holds a London with Tokyo's
 //! rules, so a pin read through `TimeZone::get` or `.parse()` would replay another value.
 
 use std::cell::RefCell;
@@ -19,7 +19,7 @@ fn midsummer() -> Timestamp {
 }
 
 #[test]
-#[ignore = "run by proptastic's tests/zones.rs, under a system copy of its own"]
+#[ignore = "run by proptastic's tests/e2e/zones.rs, under a system copy of its own"]
 fn pins_read_the_bundled_copy() {
     // jiff's global database is the system's copy here, whose London keeps Tokyo's rules.
     let system = TimeZone::get("Europe/London").unwrap();

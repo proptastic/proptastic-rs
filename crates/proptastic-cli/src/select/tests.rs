@@ -202,6 +202,11 @@ fn a_line_is_the_forall_on_it_by_a_path_ending_in_the_manifests() {
     );
     let both = chosen(&known, &["sortIsOrdered"], &["Outer.java:9"], &[]).unwrap();
     assert_eq!(both.len(), 2);
+    // A property named and on a line given too, or on a line given twice, is chosen once.
+    let once = chosen(&known, &["sortIsOrdered"], &["SortTest.java:44"], &[]).unwrap();
+    assert_eq!(ids(&once), ["com.example.SortTest#sortIsOrdered()"]);
+    let twice = chosen(&known, &[], &["SortTest.java:44", "SortTest.java:44"], &[]).unwrap();
+    assert_eq!(ids(&twice), ["com.example.SortTest#sortIsOrdered()"]);
 }
 
 #[test]

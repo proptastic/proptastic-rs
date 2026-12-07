@@ -29,7 +29,7 @@ plain test binaries instead, and its first line says why.
 Each output below was captured from a real search of a header reader (Gradle, JDK 25) that
 divides by a count of blocks only the magic bytes `CA FE BA BE` reach: proptastic's own
 [`codec.HeaderReader`](https://github.com/proptastic/proptastic/tree/main/agent/src/test/java/codec),
-which its docs' fuzzing page searches too. `tests/fuzz.rs` holds the command to it, replaying what
+which its docs' fuzzing page searches too. `tests/e2e/fuzz.rs` holds the command to it, replaying what
 that search's worker said and left.
 
 ## A counterexample
@@ -70,22 +70,23 @@ searched 1.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · no
 
 Every search's seed comes from one seed, `--seed`'s, or one drawn at random when it isn't given;
 the first line and the summary both say it. Each worker draws its own searches' seeds from it, in
-turn, so the same seed searches the same way again: on the same build, in the same place, from
-the same corpus and `.proptastic/fuzz/`, with the same `--workers`, and with `--tries` rather than
-`--for` as its limit. `--tries` alone searches each
-property once, for that many tries, and then fuzz ends.
+turn, so the same seed searches the same way again: on the same build, from the same corpus and
+`.proptastic/fuzz/`, with the same `--workers`, and with `--tries` rather than `--for` as its
+limit. `--tries` alone searches each property once, for that many tries, and then fuzz ends.
 
 ```sh
 proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 ```
 
 What can still change it: the branches a search reaches move with the machine, the compiler and
-any commit of your code or proptastic's, and on a Cargo workspace with where the search's memory
-falls, which a path or a setting of another length can move; and what a search keeps is what it
-changes next. Each
+any commit of your code or proptastic's, and what a search keeps is what it changes next. Each
 search writes `.proptastic/fuzz/`, so a second starts from what the first kept; time limits cut a
 search wherever it is; and with more than one worker, a counterexample one finds stops the others
-wherever they are. A find's `Next:` line says how to search the same way again, once it's fixed.
+wherever they are. On a Cargo workspace a search is guided only by the branches it counts, never
+proptastic's own code nor core's checks of an address, which branch on where the process's memory
+falls; where the test binary's symbols can't be read, as on Windows, every branch guides it, so
+there a path or a setting of another length can move it too. A find's `Next:` line says how to
+search the same way again, once it's fixed.
 
 ## Stopping it
 

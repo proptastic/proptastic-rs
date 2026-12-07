@@ -1,7 +1,7 @@
 //! Telling proptastic's functions from the person's by their mangled names, and the PC table's
 //! entries by the functions that hold them.
 
-use super::{ANCHOR, attributable, counted, is_proptastics, owned_in};
+use super::{ANCHOR, attributable, checks_addresses, counted, is_proptastics, owned_in};
 use crate::counters::Pc;
 use crate::symbols::{Function, Symbols};
 
@@ -91,14 +91,36 @@ fn an_entry_counts_unless_the_linker_dropped_it_or_proptastic_holds_it() {
     let symbols = Symbols::new(vec![
         function("_RNvCs1_5codec4read", 0x1000, 0x1100),
         function("_RNvCs1_10proptastic5check", 0x2000, 0x2100),
+        function(OVERLAP, 0x3000, 0x3100),
     ]);
     // Loaded 0x5000 past where its symbols say.
-    let pcs = [pc(0x6010), pc(0x7010), pc(0x9000), pc(0), pc(1)];
+    let pcs = [pc(0x6010), pc(0x7010), pc(0x9000), pc(0), pc(1), pc(0x8010)];
 
-    assert_eq!(
-        counted(&pcs, &symbols, 0x5000),
-        [true, false, true, false, false]
-    );
+    let owned = counted(&pcs, &symbols, 0x5000);
+    assert_eq!(owned.counted, [true, false, true, false, false, true]);
+    // core's check of an overlap counts, but guides no search.
+    assert_eq!(owned.guides, [true, false, true, false, false, false]);
+}
+
+/// `core::ub_checks::maybe_is_nonoverlapping::runtime`, compiled into the crate `header`.
+const OVERLAP: &str =
+    "_RNvNvNtCskADBYZwJmSU_4core9ub_checks23maybe_is_nonoverlapping7runtimeCs7OTscIstOoC_6header";
+
+#[test]
+fn cores_checks_of_an_address_are_told_apart() {
+    assert!(checks_addresses(OVERLAP));
+    // core::slice::raw::from_raw_parts::precondition_check, and the same in the legacy mangling.
+    assert!(checks_addresses(
+        "_RNvNvNtNtCs1_4core5slice3raw14from_raw_parts18precondition_check"
+    ));
+    assert!(checks_addresses(
+        "_ZN4core9ub_checks23maybe_is_nonoverlapping7runtime17h0123456789abcdefE"
+    ));
+    // codec's own check, and core's code that isn't one.
+    assert!(!checks_addresses("_RNvCs1_5codec18precondition_check"));
+    assert!(!checks_addresses(
+        "_RINvNtCs8uu_4core3ptr13drop_in_placeNtCs1_5codec6HeaderEB4_"
+    ));
 }
 
 /// A file of its own for one test, removed when it ends.
@@ -168,7 +190,8 @@ fn a_test_binary_says_which_of_its_entries_count() {
     let pcs = [pc(ours), pc(theirs), pc(usize::MAX), pc(0)];
 
     let owned = owned_in(&here, &pcs, anchor as u64).unwrap();
-    assert_eq!(owned, [false, true, true, false]);
+    assert_eq!(owned.counted, [false, true, true, false]);
+    assert_eq!(owned.guides, owned.counted);
     assert!(Symbols::read(&here).unwrap().address(ANCHOR).is_some());
 }
 

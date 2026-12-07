@@ -1,3 +1,3 @@
  Reports  target/proptastic/report/report.json · target/proptastic/report/index.html
 
-searched 4.2s · 20,000 tries · 82 of 695 branches in codec · seed 0x5eed · nothing found
+searched 9.0s · 20,000 tries · 47 of 671 branches in codec · seed 0x5eed · nothing found
