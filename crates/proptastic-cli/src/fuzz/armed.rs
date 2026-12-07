@@ -6,7 +6,7 @@
 //! The build is cargo's, `cargo test --no-run` of each property's package and target alone, with
 //! proptastic itself as its `RUSTC_WORKSPACE_WRAPPER` ([`wrap`]): the probes' wrapper rules add
 //! sanitizer coverage at level 3, with inline 8-bit counters, the PC table and trace-compares, to
-//! the workspace's own crates, never to build scripts, proc macros or `proptastic-probes` (E22).
+//! the workspace's own crates, never to proptastic's own, build scripts or proc macros (E22).
 //! It has a target directory of its own, `target/proptastic/fuzz`, as cargo fingerprints the
 //! wrapper's path but not what it adds. A binary cargo builds beside the tests that doesn't
 //! depend on the library is handed the probes' rlib to link, built first and found in cargo's

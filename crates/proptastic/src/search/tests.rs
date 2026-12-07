@@ -9,6 +9,7 @@ use proptastic_files::{counterexamples, events, fuzz};
 use super::armed::{Answers, Arming};
 use super::probes::Probes;
 use super::*;
+use crate::checker::{Synchronous, now};
 use crate::run::checked;
 use crate::settings::Settings;
 use crate::{Domain, for_all, integers, lists};
@@ -89,9 +90,11 @@ fn searched(armed: &Armed, seeds: &[&str], mut check: impl FnMut(Vec<u8>)) -> En
         .map(|text| Choices::parse(text).unwrap())
         .collect();
     let domain = lists(integers::<u8>());
-    Search::new(armed).run(&seeds, |source, before| {
-        checked(source, &domain, &mut check, before)
-    })
+    let mut check = Synchronous(&mut check);
+    let each = async |source: &mut Source, before: &dyn Fn()| {
+        checked(source, &domain, &mut check, before).await
+    };
+    now(Search::new(armed).run(&seeds, each))
 }
 
 /// The id the properties in these tests have.
@@ -151,10 +154,11 @@ fn an_input_a_filter_rejected_is_kept_for_what_it_reached_but_isnt_valid() {
     let dir = scratch();
     let armed = armed(&dir, 3, 50, fake::COUNTERS);
     let domain = integers::<u8>().filter(|byte| *byte > 200);
-    let ended = Search::new(&armed).run(&[], |source, before| {
+    let each = async |source: &mut Source, before: &dyn Fn()| {
         fake::hit(0);
-        checked(source, &domain, &mut |_| (), before)
-    });
+        checked(source, &domain, &mut Synchronous(|_| ()), before).await
+    };
+    let ended = now(Search::new(&armed).run(&[], each));
     let progress = ended.progress;
     assert_eq!(progress.tries, 50);
     assert!(progress.valid < 50, "{progress:?}");
