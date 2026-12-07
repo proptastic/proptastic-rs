@@ -65,6 +65,11 @@ fn a_value_left_out_is_never_drawn_and_a_value_out_of_range_is_no_matter() {
     let words = elements(["a", "b", "c"]).excluding(["b", "z"]);
     let drawn: BTreeSet<&str> = sampled(words, 1, 200).into_iter().collect();
     assert_eq!(drawn, BTreeSet::from(["a", "c"]));
+    let repeated = integers::<u8>().at_most(3).excluding([1, 1]);
+    assert_eq!(
+        replayed(repeated, &u64::MAX.to_string()),
+        (3, "2/2".to_string())
+    );
     let twice = integers::<i32>().excluding([0]).excluding([1]);
     assert_eq!(replayed(twice, "").0, -1);
 }

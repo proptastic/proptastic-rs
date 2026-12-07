@@ -3,10 +3,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::combinators::FILTER_ATTEMPTS;
-use crate::attempt::reject;
+use super::combinators::filtered;
 use crate::domain::writes_through;
-use crate::spans::Label;
 use crate::{Domain, Source, Writes};
 
 /// What `.excluding(…)` takes: the values to leave out, as an array, `[0, 7]`, a slice, a `Vec`, a
@@ -63,19 +61,10 @@ impl<D, T> Excluding<D, T> {
 }
 
 impl<T: PartialEq, D: Domain<T>> Domain<T> for Excluding<D, T> {
-    /// In a filter's span, each value drawn in an attempt's.
+    /// As a filter draws, a value left out rejected.
     fn draw(&self, source: &mut Source) -> T {
-        let filter = source.open(Label::Filter);
-        for _ in 0..FILTER_ATTEMPTS {
-            let value = source.draw_in(Label::Attempt, &self.domain);
-            let kept = !self.out.contains(&value);
-            crate::health::filtered(kept);
-            if kept {
-                source.close(filter);
-                return value;
-            }
-        }
-        reject("`.excluding(…)`")
+        let keep = |value: &T| !self.out.contains(value);
+        filtered(source, &self.domain, &keep, "`.excluding(…)`")
     }
 }
 
