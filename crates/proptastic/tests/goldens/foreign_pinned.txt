@@ -1,6 +1,6 @@
 too slow
 
 foreign_pinned failed on example 1 of 1
-  counterexample: 200ms
-       failed at: crates/proptastic/tests/report/foreign.rs:50:26
+  counterexample: PT0.2S
+       failed at: crates/proptastic/tests/report/foreign.rs:49:26
            saved: $DIR/events/proptastic__report_foreign__foreign_pinned-32bf3694.json

@@ -88,3 +88,23 @@ fn the_shares_are_the_catalogue_s() {
         ],
     );
 }
+
+/// An offset is written as Java's `ZoneOffset` writes it (decision 117): UTC's `Z`, never `+00`;
+/// whole hours with their minutes, `+05:00`; and seconds where it has them, as a zone's local mean
+/// time does.
+#[cfg(feature = "jiff")]
+#[test]
+fn an_offset_is_written_as_java_s_zone_offset_writes_it() {
+    for (seconds, java) in [
+        (0, "Z"),
+        (5 * 3_600, "+05:00"),
+        (19_800, "+05:30"),
+        (-12_600, "-03:30"),
+        (-18 * 3_600, "-18:00"),
+        (20_476, "+05:41:16"),
+        (-30, "-00:00:30"),
+        (1, "+00:00:01"),
+    ] {
+        assert_eq!(offset_text(seconds), java, "{seconds}");
+    }
+}
