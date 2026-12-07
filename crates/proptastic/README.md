@@ -65,6 +65,17 @@ you use, and the `paths` module behind a feature of its own:
 cargo add proptastic --dev --features uuid,rust_decimal
 ```
 
+Steps raced on tasks, `.tasks(n)`, see inside your code's own `tokio::sync` and `tokio::spawn`
+when it takes `proptastic::tokio`'s in their place under `cfg(proptastic)`, as it takes
+`proptastic::sync` for std's: each lock, send or receive that awaits is a point where another task
+may go on, and a task it spawns is played beside the steps'. That's the `tokio` feature, which
+starts no runtime of its own:
+
+```toml
+[target.'cfg(proptastic)'.dependencies]
+proptastic = { version = "1.1", features = ["tokio"] }
+```
+
 - [Documentation](https://docs.proptastic.io/)
 - [API reference](https://docs.rs/proptastic)
 - [The command line and the other crates](https://github.com/proptastic/proptastic-rs)
