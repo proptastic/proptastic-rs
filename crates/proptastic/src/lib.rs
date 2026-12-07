@@ -43,6 +43,13 @@
 //!            saved: target/proptastic/events/sort_keeps_size-1a2b3c4d.json
 //! ```
 //!
+//! A closure's parameter names can't be read when it runs, so the input is shown bare unless its
+//! draws are named: [`#[proptastic::property]`](macro@property) beside `#[test]` reads them from
+//! the check's pattern as the test is compiled, `|(sku, quantity)|`, and
+//! [`.named("sku")`](Domain::named) on a domain gives one a label, which wins. Then the input
+//! reads `sku = "AAA-0000", quantity = 0`, and the pin line names each value in a comment,
+//! `.example((/* sku */ "AAA-0000".to_string(), /* quantity */ 0_u32))`.
+//!
 //! On the test's own terminal it's in colour, and plain anywhere else (`PROPTASTIC_COLOR`);
 //! `PROPTASTIC_AGENT=1` fences it as data under a verdict and rules for a coding agent.
 //!
@@ -158,6 +165,8 @@ pub use handles::Pool;
 pub use handles::{Handles, Kept, handle, handles};
 pub use json::Set;
 pub use model::{LeanModel, Model, command, lean};
+#[doc(hidden)]
+pub use property::DrawNames;
 pub use property::{Property, for_all};
 pub use proptastic_files::choices::{Choice, Choices};
 /// Derives [`Arbitrary`](trait@Arbitrary) for a struct or an enum, and a field token for each of a
@@ -165,6 +174,44 @@ pub use proptastic_files::choices::{Choice, Choices};
 pub use proptastic_macros::Arbitrary;
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
 pub use proptastic_macros::SourceForm;
+/// Names a test's draws by its check closure's pattern, read as the test is compiled, since a
+/// closure's parameter names can't be read when it runs (E8, decision 141). It goes beside
+/// `#[test]`. A failure then names each draw where it names one: the counterexample line,
+/// `sku = "AAA-0000", quantity = 0`; `fails for any`; the sizes table; the event the CLI reads;
+/// and the pin line, `.example((/* sku */ "AAA-0000".to_string(), /* quantity */ 0_u32))`.
+///
+/// `.check(|sku| …)` names its one draw; `.check(|(sku, quantity)| …)` each part of a tuple of
+/// draws; a part that isn't a plain name, `_` or `&x`, names nothing, nor does a pattern whose
+/// parts aren't one for each draw. A `.named(…)` label on a draw's domain wins over the
+/// attribute's name. It changes nothing but the names: each `.check(…)` is the same call, so ids,
+/// streams and seeds are as they were, and a test's other `.check(…)` calls are left alone.
+///
+/// ```
+/// use proptastic::{Domain, for_all, integers, strings};
+///
+/// #[proptastic::property]
+/// fn a_line_keeps_its_sku() {
+///     for_all((strings(), integers::<u32>().at_most(99)))
+///         .id("a_line_keeps_its_sku")
+///         .check(|(sku, quantity)| assert!(quantity < 100 || sku.is_empty()));
+/// }
+/// # a_line_keeps_its_sku();
+/// ```
+///
+/// It takes no arguments:
+///
+/// ```compile_fail
+/// #[proptastic::property(sku)]
+/// fn named_by_hand() {}
+/// ```
+///
+/// And goes on a function:
+///
+/// ```compile_fail
+/// #[proptastic::property]
+/// struct Line;
+/// ```
+pub use proptastic_macros::property;
 /// Makes typed steps of a trait's methods (decisions 38 and 105): on `trait Banking`, it writes
 /// `BankingSteps` beside it, the steps, with a method for each of the trait's that takes an
 /// [`Argument`] for each of its arguments, a domain or `from_state(…)`, and calls it on the state;
