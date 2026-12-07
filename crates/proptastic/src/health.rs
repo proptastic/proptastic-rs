@@ -217,6 +217,25 @@ pub(crate) fn nondeterministic(what: &str, first: &str, then: &str) -> String {
     )
 }
 
+thread_local! {
+    /// What [`warn`] said on this thread, for a test to read back.
+    #[cfg(test)]
+    static WARNED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Says `warning` on stderr: a health check that only warns.
+pub(crate) fn warn(warning: &str) {
+    #[cfg(test)]
+    WARNED.with(|warned| warned.borrow_mut().push(warning.to_string()));
+    eprintln!("{warning}");
+}
+
+/// What [`warn`] said on this thread since it was last asked.
+#[cfg(test)]
+pub(crate) fn warned() -> Vec<String> {
+    WARNED.with(|warned| warned.take())
+}
+
 /// `run`, a try run again for `nondeterministic`: what counts the run's tries, a model's outcomes
 /// among them, leaves it out.
 pub(crate) async fn again<T>(run: impl Future<Output = T>) -> T {

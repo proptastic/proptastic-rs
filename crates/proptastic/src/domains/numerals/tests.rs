@@ -71,7 +71,7 @@ fn only_text_the_plain_path_draws_has_plain_choices() {
     );
     for text in EDGES
         .iter()
-        .chain(&["+5", "1.2345", "1.x", "007", "1.", ""])
+        .chain(&["+5", "1.2345", "1.x", "1.2x", "007", "1.", ""])
     {
         assert_eq!(domain.plain_choices(&(*text).to_string()), None, "{text:?}");
     }

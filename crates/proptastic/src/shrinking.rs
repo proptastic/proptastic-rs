@@ -53,7 +53,7 @@ pub(crate) async fn shrunk<T>(
             if then != outcome {
                 warned = true;
                 let what = format!("shrink candidate {ran}");
-                eprintln!("{}", health::nondeterministic(&what, outcome, then));
+                health::warn(&health::nondeterministic(&what, outcome, then));
             }
         }
         let (failed, drawn) = tried?;

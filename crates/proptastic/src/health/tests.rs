@@ -245,3 +245,15 @@ fn a_failure_says_each_check_then_what_to_do() {
          discarding the rest\n  ! or say why it's fine: .allow(\"filter\", \"…\")"
     );
 }
+
+/// Decision 160: up to 10 places, spread evenly, the first first.
+#[test]
+fn the_tries_run_again_are_spread_evenly_up_to_10() {
+    assert_eq!(
+        spread(25).collect::<Vec<_>>(),
+        [0, 2, 5, 7, 10, 12, 15, 17, 20, 22]
+    );
+    assert_eq!(spread(3).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(spread(0).count(), 0);
+    assert!(CHECKS.contains(&"nondeterministic"));
+}

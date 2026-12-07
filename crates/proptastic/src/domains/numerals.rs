@@ -72,12 +72,10 @@ impl Domain<String> for Numerals {
     /// Whether it's an edge, and which; or the whole number, whether a point follows, how many
     /// digits after it, less one, and each digit.
     fn draw(&self, source: &mut Source) -> String {
-        let mark = source.mark();
+        // No edge is text the plain path draws, so an edge shrinks among the edges alone.
         if source.edge(EDGE) {
             let at = source.even(EDGES.len() as u64 - 1) as usize;
-            let edge = EDGES[at].to_string();
-            source.plainly(mark, self, &edge, self.plain_choices(&edge));
-            return edge;
+            return EDGES[at].to_string();
         }
         let mut text = self.whole.draw(source).to_string();
         if source.flag(FRACTION) {
@@ -102,7 +100,8 @@ impl Domain<String> for Numerals {
             return None;
         }
         let mut choices = vec![0];
-        choices.extend(self.whole.plain_choices(&number)?);
+        // Every `i64` is in the whole number's range, so it has its choices.
+        choices.extend(self.whole.plain_choices(&number).unwrap_or_default());
         let Some(fraction) = fraction else {
             choices.push(0);
             return Some(choices);

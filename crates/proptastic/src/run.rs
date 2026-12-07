@@ -475,29 +475,24 @@ impl Run {
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete, followed));
         // After the pass is counted, said and written, so the runs again change none of it.
-        self.again(&tries.passed, domain, check).await;
+        self.again(&tries, domain, check).await;
         Ok(random(&tries))
     }
 
     /// `nondeterministic`: up to 10 of the random tries that passed, spread evenly over them, run
     /// again from their own choices; the first that fails then is warned of, on stderr, and the run
     /// passes as it did. None once the budget has run out, or where it's allowed (decision 160).
-    async fn again<T>(
-        &self,
-        passed: &[(u32, Choices)],
-        domain: &impl Domain<T>,
-        check: &mut impl Checker<T>,
-    ) {
-        if self.allows("nondeterministic") || spent(self.budget, self.clock.elapsed()) {
+    async fn again<T>(&self, tries: &Tries, domain: &impl Domain<T>, check: &mut impl Checker<T>) {
+        if self.allows("nondeterministic") || tries.ran_out {
             return;
         }
-        for at in health::spread(passed.len()) {
-            let (number, choices) = &passed[at];
+        for at in health::spread(tries.passed.len()) {
+            let (number, choices) = &tries.passed[at];
             let mut source = Source::replay(choices);
             let outcome = health::again(tried(&mut source, domain, check)).await;
             if matches!(outcome, Outcome::Failed(_)) {
                 let what = format!("try {}", grouped(u64::from(*number)));
-                eprintln!("{}", health::nondeterministic(&what, "passed", "failed"));
+                health::warn(&health::nondeterministic(&what, "passed", "failed"));
                 return;
             }
         }
