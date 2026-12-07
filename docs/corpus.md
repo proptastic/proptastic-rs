@@ -13,7 +13,7 @@ the directories no property uses any more, the entries a change of domains made 
 entries a minimal cover doesn't need, and anything past 16 a property.
 
 Each output below was captured from a real run of the calendar sample (Gradle), and
-`tests/corpus.rs` holds the command to it.
+`tests/e2e/corpus.rs` holds the command to it.
 
 ## What's kept
 

@@ -82,31 +82,6 @@ fn only_the_names_themselves_are_left_out() {
 }
 
 #[test]
-fn rustc_runs_with_the_flags_after_an_instrumented_crates_arguments() {
-    let command = rustc(args("rustc --crate-name parser --crate-type lib")).unwrap();
-
-    assert_eq!(command.get_program(), "rustc");
-    let given: Vec<_> = command.get_args().collect();
-    assert_eq!(
-        given[..4],
-        ["--crate-name", "parser", "--crate-type", "lib"]
-    );
-    assert_eq!(given[4..], FLAGS);
-}
-
-#[test]
-fn rustc_runs_as_it_was_for_a_crate_left_out() {
-    let command = rustc(args("rustc -vV")).unwrap();
-
-    assert_eq!(command.get_args().collect::<Vec<_>>(), ["-vV"]);
-}
-
-#[test]
-fn without_rustc_there_is_nothing_to_run() {
-    assert!(rustc(args("")).is_none());
-}
-
-#[test]
 fn an_instrumented_binary_is_handed_the_probes_rlib_to_link() {
     let rlib = Path::new("/t/debug/deps/libproptastic_probes-2.rlib");
     assert_eq!(
@@ -124,3 +99,6 @@ fn an_instrumented_binary_is_handed_the_probes_rlib_to_link() {
         assert_eq!(link_arg(&args(left), rlib), None, "{left}");
     }
 }
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+mod e2e;

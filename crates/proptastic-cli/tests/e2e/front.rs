@@ -66,3 +66,23 @@ fn fuzz_before_any_run_says_to_run_first_with_its_edition() {
     assert_eq!(event["edition"], "java");
     std::fs::remove_dir_all(gradle).ok();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_panic_is_said_as_proptastics_bug_with_where_to_report_it_and_exits_4() {
+    use std::os::unix::ffi::OsStrExt as _;
+    // An argument that isn't UTF-8 panics as the words are read, a panic no input should reach:
+    // the hook says it as proptastic's bug.
+    let bytes = std::ffi::OsStr::from_bytes(b"run \xff");
+    let panicked = Command::new(env!("CARGO_BIN_EXE_proptastic"))
+        .arg(bytes)
+        .output()
+        .unwrap();
+    let said = text(&panicked.stderr);
+    assert_eq!(panicked.status.code(), Some(4), "{said}");
+    assert!(said.starts_with("proptastic: "), "{said}");
+    assert!(
+        said.contains("https://github.com/proptastic/proptastic-rs/issues"),
+        "{said}"
+    );
+}

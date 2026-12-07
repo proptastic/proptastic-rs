@@ -248,31 +248,31 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
 pub const HELD: &[(&str, &str)] = &[
     (
         "C1",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C2",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C3",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C4",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C5",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C6",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "C7",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
         "E1",
@@ -292,7 +292,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E4",
-        "tests/files.rs#the_files_go_to_the_target_directory_the_binary_is_in",
+        "tests/files/e2e.rs#the_files_go_to_the_target_directory_the_binary_is_in",
     ),
     (
         "E5",
@@ -302,7 +302,10 @@ pub const HELD: &[(&str, &str)] = &[
         "E6",
         "src/source_form/tests.rs#a_string_is_quoted_and_owned_in_source",
     ),
-    ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
+    (
+        "E7",
+        "tests/report/e2e.rs#what_a_reader_can_t_see_is_escaped",
+    ),
     // Each part: a pin put into a chain, laid out as rustfmt lays it, and refused where it can't
     // go. The pin is the CLI's, in its own crate.
     (
@@ -311,7 +314,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E20",
-        "../proptastic-pin/src/rust/layout/tests.rs#each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens",
+        "../proptastic-pin/src/rust/layout/tests/e2e.rs#each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens",
     ),
     (
         "E20",
@@ -319,7 +322,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E8",
-        "tests/report.rs#the_attribute_names_each_draw_where_a_failure_names_one",
+        "tests/report/e2e.rs#the_attribute_names_each_draw_where_a_failure_names_one",
     ),
     (
         "E9",
@@ -347,7 +350,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E17",
-        "tests/report.rs#a_string_long_in_bytes_shrinks_to_everyday_characters",
+        "tests/report/e2e.rs#a_string_long_in_bytes_shrinks_to_everyday_characters",
     ),
     (
         "E21",
@@ -380,7 +383,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E31",
-        "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
+        "src/models/tests/e2e.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
     ),
     (
         "E32",
@@ -437,7 +440,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R51",
-        "../proptastic-cli/src/fuzz/armed/processes/tests/fakes.rs#a_binary_that_cant_tell_proptastics_branches_apart_has_its_count_said_to_be_its_own",
+        "../proptastic-cli/src/fuzz/armed/processes/tests/fakes/e2e.rs#a_binary_that_cant_tell_proptastics_branches_apart_has_its_count_said_to_be_its_own",
     ),
     (
         "R9",
@@ -449,7 +452,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R6",
-        "tests/report.rs#a_failure_shows_its_input_its_pin_where_it_failed_and_its_event",
+        "tests/report/e2e.rs#a_failure_shows_its_input_its_pin_where_it_failed_and_its_event",
     ),
     (
         "R7",
@@ -469,7 +472,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R21",
-        "src/threads/tests.rs#a_thread_stuck_where_proptastic_can_t_see_fails_saying_so",
+        "src/threads/tests/e2e.rs#a_thread_stuck_where_proptastic_can_t_see_fails_saying_so",
     ),
     (
         "E12",
@@ -485,7 +488,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "E14",
-        "tests/races.rs#a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned",
+        "tests/races/e2e.rs#a_step_that_panics_holding_a_lock_names_the_lock_it_poisoned",
     ),
     (
         "E19",
@@ -505,7 +508,12 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R31",
-        "tests/report.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
+        "tests/report/e2e.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
+    ),
+    // R52: no `.ambient()`; a zoned value is drawn in each zone of `zones()` instead.
+    (
+        "R52",
+        "src/zones/tests.rs#a_zoned_date_time_draws_from_its_choices_as_java_s_edition_does",
     ),
     (
         "R33",
@@ -521,11 +529,11 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R36",
-        "tests/report.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
+        "tests/report/e2e.rs#an_async_check_fails_as_a_sync_one_does_from_the_same_seed",
     ),
     (
         "R37",
-        "tests/report.rs#async_steps_shrink_and_pin_as_steps_that_return_do",
+        "tests/report/e2e.rs#async_steps_shrink_and_pin_as_steps_that_return_do",
     ),
     (
         "R38",
@@ -534,11 +542,11 @@ pub const HELD: &[(&str, &str)] = &[
     // Each half: a try still waiting, and a play of tasks.
     (
         "R39",
-        "src/property/tests/asynchronous.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
+        "src/property/tests/asynchronous/e2e.rs#a_try_still_waiting_when_its_time_is_up_fails_as_stuck_and_shrinks",
     ),
     (
         "R39",
-        "src/threads/tasks/tests.rs#within_a_runtime_a_play_still_waiting_after_its_wait_fails_as_stuck",
+        "src/threads/tasks/tests/e2e.rs#within_a_runtime_a_play_still_waiting_after_its_wait_fails_as_stuck",
     ),
     // Each half: a deadlock among tasks, and a schedule that can't be replayed.
     (

@@ -58,7 +58,7 @@ pub mod wrapper;
 
 pub use compares::{Compare, arm_compares, take_compares};
 pub use counters::{Pc, counters, edges, init_calls, loaded, pc_table, reached, reset};
-pub use counters::{snapshot, snapshot_into};
+pub use counters::{leave_out_unguiding, snapshot, snapshot_into};
 pub use features::{Features, bucket};
-pub use owned::{attributable, is_proptastics};
+pub use owned::{attributable, checks_addresses, is_proptastics};
 pub use symbols::Symbols;

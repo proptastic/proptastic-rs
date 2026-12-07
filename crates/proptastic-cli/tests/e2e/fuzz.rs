@@ -542,6 +542,25 @@ fn a_round_that_finds_a_counterexample_ends_the_search() {
     );
     assert_eq!(broken.status.code(), Some(3), "{}", stderr(&broken));
     assert!(stderr(&broken).contains("the build failed in a round, and no property did"));
+    // The search ends at the round that failed: the build ran once, not again for its time.
+    let rounds = std::fs::read_to_string(dir.join("host-env.txt")).unwrap();
+    assert_eq!(rounds.lines().count(), 1, "{rounds}");
+}
+
+#[test]
+fn a_heartbeat_says_the_round_searching_now() {
+    let dir = project("round-heartbeat", "17");
+    let beats = proptastic(
+        &dir,
+        &["fuzz", "--for=2s", "--only=aShortHeaderIsNone"],
+        &[("FAKE_SLEEP", "0.3"), ("PROPTASTIC_HEARTBEAT", "1ms")],
+    );
+    let said = stderr(&beats);
+    assert!(
+        said.lines()
+            .any(|line| line.starts_with("fuzz: searching ") && line.contains(" · a round of ")),
+        "{said}"
+    );
 }
 
 #[test]

@@ -15,6 +15,8 @@ use serde_json::Value;
 
 /// The layers, top first; a crate may use those in the layers below its own.
 const LAYERS: &[&[&str]] = &[
+    // The repository's own tasks (`cargo xtask`), which read the code and use none of it.
+    &["xtask"],
     // The docs' code, as a reader's tests: the library's users.
     &["docs", "sort"],
     &["proptastic-cli"],

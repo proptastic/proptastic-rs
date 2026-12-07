@@ -1,5 +1,5 @@
 # The fuzzing page's header reader, docs/src/header.rs, as a crate of its own, which
-# `tests/searches.rs` searches from fixed seeds to write the page's Rust figures: its src/lib.rs
+# `tests/e2e/searches.rs` searches from fixed seeds to write the page's Rust figures: its src/lib.rs
 # is copied from docs/src/header.rs each time, so the page's code is what's searched. A workspace
 # of its own, so it's built only there.
 [package]
