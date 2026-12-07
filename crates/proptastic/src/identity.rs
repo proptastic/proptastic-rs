@@ -110,11 +110,12 @@ fn spaced(binary: Option<&str>, path: &str) -> String {
 }
 
 /// The name of a thread a property runs on, as [`Identity::of`] reads it: a test's path, as
-/// libtest names the thread it runs the test on, or `main`, a doctest's; none for any other, a
+/// libtest names the thread it runs the test on, or `main`, a doctest's, which is one too; none for
+/// any other, a
 /// thread the test started or a runtime's worker, `tokio-rt-worker`, which a property in a task
 /// the test spawned runs on (decision 139).
 pub(crate) fn tested(thread: Option<&str>) -> Option<&str> {
-    thread.filter(|name| *name == MAIN || is_a_path(name))
+    thread.filter(|name| is_a_path(name))
 }
 
 /// Whether `name` is a Rust path, its parts identifiers between `::`, as a test's is.

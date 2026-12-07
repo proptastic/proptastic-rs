@@ -5,7 +5,7 @@
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::task::{Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -73,10 +73,9 @@ fn timer() -> &'static Timer {
     static TIMER: OnceLock<Timer> = OnceLock::new();
     TIMER.get_or_init(|| {
         // A thread that can't be started wakes no try: a stuck one then waits, as a sync one does.
-        let started = thread::Builder::new()
+        let _detached = thread::Builder::new()
             .name("proptastic-deadlines".into())
             .spawn(|| timer().run());
-        drop(started);
         Timer {
             deadlines: Mutex::new(Vec::new()),
             added: Condvar::new(),
@@ -86,41 +85,50 @@ fn timer() -> &'static Timer {
 
 impl Timer {
     fn add(&self, when: Instant, due: Weak<Due>) {
-        if let Ok(mut deadlines) = self.deadlines.lock() {
-            deadlines.push((when, due));
-            self.added.notify_one();
-        }
+        self.locked().push((when, due));
+        self.added.notify_one();
+    }
+
+    /// The deadlines, locked. Nothing panics holding them, so none is ever poisoned; if one were,
+    /// the deadlines in it are still whole.
+    fn locked(&self) -> MutexGuard<'_, Vec<(Instant, Weak<Due>)>> {
+        self.deadlines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Waits for each deadline in turn, for as long as the process runs, waking each try still
     /// waiting as its deadline passes.
     fn run(&self) {
-        while let Some(passed) = self.passed() {
-            for due in passed.iter().filter_map(Weak::upgrade) {
+        loop {
+            for due in self.passed().iter().filter_map(Weak::upgrade) {
                 due.pass();
             }
         }
     }
 
-    /// The deadlines that have passed, taken out, once one has: none if a thread panicked holding
-    /// the lock, which nothing that holds it can.
-    fn passed(&self) -> Option<Vec<Weak<Due>>> {
-        let mut deadlines = self.deadlines.lock().ok()?;
+    /// The deadlines that have passed, taken out, once one has.
+    fn passed(&self) -> Vec<Weak<Due>> {
+        let mut deadlines = self.locked();
         loop {
             let now = Instant::now();
             let (passed, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut *deadlines)
                 .into_iter()
-                .partition(|(when, _)| *when <= now);
+                .partition(|(when, _)| when.saturating_duration_since(now).is_zero());
             *deadlines = waiting;
             if !passed.is_empty() {
-                return Some(passed.into_iter().map(|(_, due)| due).collect());
+                return passed.into_iter().map(|(_, due)| due).collect();
             }
             deadlines = match deadlines.iter().map(|(when, _)| *when).min() {
                 Some(nearest) => {
                     let left = nearest.saturating_duration_since(now);
-                    self.added.wait_timeout(deadlines, left).ok()?.0
+                    let waited = self.added.wait_timeout(deadlines, left);
+                    waited.unwrap_or_else(PoisonError::into_inner).0
                 }
-                None => self.added.wait(deadlines).ok()?,
+                None => self
+                    .added
+                    .wait(deadlines)
+                    .unwrap_or_else(PoisonError::into_inner),
             };
         }
     }

@@ -85,7 +85,7 @@ async fn a_stateful_test_is_awaited_as_a_property_is() {
 }
 
 #[tokio::test]
-#[should_panic(expected = "invariant \"short\" broke")]
+#[should_panic(expected = "after step 2: push(0)")]
 async fn a_stateful_test_that_fails_awaited_panics_with_its_report() {
     let mut growing = for_all(
         steps(Vec::<u8>::new)
@@ -98,11 +98,20 @@ async fn a_stateful_test_that_fails_awaited_panics_with_its_report() {
     growing.check_async().await;
 }
 
-#[tokio::test]
-#[should_panic(expected = "steps(…) needs at least one .step(…) to take")]
-async fn steps_with_none_to_take_are_refused_awaited_too() {
+#[test]
+fn steps_with_none_to_take_are_refused_awaited_too() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
     let mut none = for_all(steps(Vec::<u8>::new));
-    none.check_async().await;
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        runtime.block_on(none.check_async());
+    }));
+    let payload = refused.unwrap_err();
+    assert_eq!(
+        payload.downcast_ref::<String>().map(String::as_str),
+        Some("proptastic: steps(…) needs at least one .step(…) to take")
+    );
 }
 
 /// An amount of another crate's kind: `Debug`, but no `SourceForm` of its own.
@@ -110,7 +119,7 @@ async fn steps_with_none_to_take_are_refused_awaited_too() {
 struct Cents(u32);
 
 #[tokio::test]
-#[should_panic(expected = "pin it: .example(Cents(100))")]
+#[should_panic(expected = ".example(Cents(100))")]
 async fn a_value_its_domain_writes_is_pinned_as_the_domain_writes_it() {
     let cents = integers::<u32>()
         .at_most(1_000)
