@@ -40,6 +40,9 @@ pub struct Source {
     /// Each integer drawn in one choice: where the choice is, and how its range turns a number
     /// into it, for a search's dictionary (decision 71).
     encodings: Vec<(usize, Whole)>,
+    /// Whether a value drawn so far is in a region zone, whose rules come from the tz database,
+    /// so a failure names the database's version (decision 91).
+    region_zones: bool,
 }
 
 impl Source {
@@ -81,6 +84,7 @@ impl Source {
             checking: false,
             sizes: Drawing::default(),
             encodings: Vec::new(),
+            region_zones: false,
         }
     }
 
@@ -142,6 +146,26 @@ impl Source {
     /// number into it.
     pub(crate) fn encodings(&self) -> &[(usize, Whole)] {
         &self.encodings
+    }
+
+    /// Says a value was drawn in a region zone, so a failure names the tz database's version.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn drew_region_zone(&mut self) {
+        self.region_zones = true;
+    }
+
+    /// Whether any value drawn from this source was in a region zone (decision 91).
+    pub(crate) fn drew_region_zones(&self) -> bool {
+        self.region_zones
+    }
+
+    /// The values of the choices drawn from `mark` on.
+    #[cfg(feature = "jiff")]
+    pub(crate) fn since(&self, mark: usize) -> Vec<u64> {
+        self.drawn[mark..]
+            .iter()
+            .map(|choice| choice.value)
+            .collect()
     }
 
     /// Where the next choice goes: the place a draw starts.

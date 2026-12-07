@@ -37,6 +37,8 @@ mod times;
 mod uuids;
 mod whole;
 mod written_range;
+#[cfg(feature = "jiff")]
+mod zoned;
 
 pub use crate::arbitrary::Any;
 #[cfg(feature = "num-bigint")]
@@ -67,6 +69,10 @@ pub(crate) use strings::{BOUND as CHARACTER_BOUND, Characters, EVERYDAY, char_at
 pub use times::{TimeOfDay, Times, times};
 #[cfg(feature = "uuid")]
 pub use uuids::{Uuids, uuids};
+#[cfg(feature = "jiff")]
+pub use zoned::{InZones, Zone};
+#[cfg(feature = "zones")]
+pub(crate) use zoned::{is_region, sealed::Placed};
 
 // What `any::<T>()` draws its collections and enums by, as these domains draw theirs.
 pub(crate) use picks::drawn as picked;

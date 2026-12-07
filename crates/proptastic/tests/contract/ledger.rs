@@ -4,10 +4,7 @@
 
 /// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
 /// is built fails until it's taken off.
-pub const UNBUILT_WORDS: &[(&str, &str)] = &[
-    ("in_zones", "the value types, PD7 (E24)"),
-    ("zones", "the value types, PD7 (E24)"),
-];
+pub const UNBUILT_WORDS: &[(&str, &str)] = &[];
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
@@ -201,6 +198,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "Urls",
         Some("R8"),
         "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
+    ),
+    (
+        "Zones",
+        Some("R8"),
+        "what `zones()` returns, in `proptastic::zones`",
     ),
     // Modules.
     (
