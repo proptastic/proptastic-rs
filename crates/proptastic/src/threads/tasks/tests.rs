@@ -1025,3 +1025,76 @@ async fn inside_a_current_thread_runtime_a_budget_run_out_says_the_wake_may_be_d
     let failure = played(adding(), 2, |chain| chain.tries(100)).unwrap_err();
     assert!(failure.contains(alone::HEDGE), "{failure}");
 }
+
+/// `tasks`, played alone on one schedule by the executor itself: how it ended, if not with every
+/// task done.
+fn played_alone(tasks: Vec<executor::Task<'_>>) -> Option<super::super::schedule::Ended> {
+    let log = RefCell::new(executor::Log::default());
+    let mut choosing = Choosing::new(Explorer::new(0), Vec::new());
+    crate::checker::now(executor::Playing::new(tasks, true, &log, &mut choosing))
+}
+
+#[test]
+fn played_alone_tasks_that_go_on_at_a_second_look_were_late_and_end() {
+    alone::begun();
+    alone::scheduled();
+    let tasks: Vec<executor::Task<'_>> = vec![
+        Box::pin(async {
+            deferred().await;
+        }),
+        Box::pin(async {
+            deferred().await;
+        }),
+    ];
+    assert!(played_alone(tasks).is_none());
+    assert!(alone::late());
+    assert!(!alone::unwoken());
+}
+
+#[test]
+fn played_alone_tasks_still_waiting_at_a_second_look_are_a_deadlock() {
+    alone::begun();
+    alone::scheduled();
+    let tasks: Vec<executor::Task<'_>> = vec![Box::pin(std::future::pending())];
+    let ended = played_alone(tasks);
+    assert!(
+        matches!(&ended, Some(super::super::schedule::Ended::Deadlock(_))),
+        "{ended:?}"
+    );
+    assert!(!alone::late());
+    assert!(alone::unwoken());
+}
+
+#[test]
+fn a_check_after_one_that_was_late_starts_clean() {
+    let refused = played(late(), 1, pinned(named(&[&["deferred"]])));
+    assert_eq!(refused.unwrap_err(), alone::REFUSED);
+    assert!(played(adding(), 1, |chain| chain.tries(3)).is_ok());
+}
+
+#[tokio::test]
+async fn within_a_runtime_a_task_that_wakes_itself_often_isn_t_said_to_spin() {
+    let busy = shared_steps(|| ()).step_async("busy", (), async |(): &(), ()| {
+        let mut polls = 0;
+        std::future::poll_fn(|cx| {
+            polls += 1;
+            if polls > alone::MOST_SPINS {
+                return Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        })
+        .await;
+    });
+    let claim = awaited(busy, 1, pinned(named(&[&["busy"]]))).await;
+    assert!(claim.is_ok(), "{claim:?}");
+}
+
+#[tokio::test]
+async fn within_a_runtime_a_failure_never_says_a_wake_may_have_been_deferred() {
+    alone::scheduled();
+    alone::saw_unwoken();
+    let pin = pinned(named(&[&["add"], &["read_then_write"]]));
+    let failure = awaited(counting(), 2, pin).await.unwrap_err();
+    assert!(failure.starts_with(LOST), "{failure}");
+}
