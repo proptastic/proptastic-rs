@@ -136,6 +136,7 @@ mod handles;
 mod health;
 mod how_sure;
 mod identity;
+mod laws;
 pub mod internet;
 pub mod json;
 mod log;
@@ -206,6 +207,7 @@ pub use form::Form;
 pub use handles::Pool;
 pub use handles::{Handles, Kept, handle, handles};
 pub use json::Set;
+pub use laws::{Laws, equality_laws, order_laws};
 pub use model::{LeanModel, Model, command, lean};
 #[doc(hidden)]
 pub use property::DrawNames;

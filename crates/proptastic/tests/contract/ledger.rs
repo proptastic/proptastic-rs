@@ -10,20 +10,12 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "Java only (decision 162): a default locale and time zone are the JVM's",
     ),
     (
-        "equality_laws",
-        "equality's laws as one word, EC6 (decision 151), for 1.1.0",
-    ),
-    (
         "lone_surrogates",
         "Java only (decision 163): Rust's `String` and `char` can't hold one",
     ),
     (
         "numerals",
         "text that looks like a number, EC11 (decision 154), for 1.1.0",
-    ),
-    (
-        "order_laws",
-        "a comparator's laws as one word, EC2 (decision 150), for 1.1.0",
     ),
 ];
 
@@ -134,6 +126,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     ("Field", Some("E25"), "a field token, `Trade::QUANTITY`"),
     ("Form", Some("R3"), "the literal a `SourceForm` writes"),
+    (
+        "Laws",
+        None,
+        "what `order_laws` and `equality_laws` return: a property whose check is the laws, as `for_all` returns a `Property` (decisions 150 and 151)",
+    ),
     (
         "Hosts",
         Some("R8"),

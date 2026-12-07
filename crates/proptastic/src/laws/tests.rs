@@ -1,0 +1,303 @@
+use std::collections::HashMap;
+use std::hash::Hasher;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering as Counting};
+
+use super::*;
+use crate::domains::replayed;
+use crate::{doubles, integers, strings};
+
+/// A fresh directory for one run's files.
+fn scratch() -> PathBuf {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "proptastic-laws-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Counting::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// Settings that write to `dir`, replay nothing and keep no corpus.
+fn settings(dir: &Path) -> Result<Settings, String> {
+    let map: HashMap<String, String> = HashMap::from([
+        (
+            "PROPTASTIC_DIR".into(),
+            dir.join("out").display().to_string(),
+        ),
+        ("PROPTASTIC_CORPUS".into(), "off".into()),
+        ("PROPTASTIC_REPLAY".into(), "false".into()),
+    ]);
+    Settings::read(&|name| map.get(name).cloned())
+}
+
+/// What `laws` failed with, run from a fresh directory.
+fn failed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> String {
+    let dir = scratch();
+    let failure = laws.seed(0x5eed).run(settings(&dir)).unwrap_err();
+    let _ = std::fs::remove_dir_all(&dir);
+    failure
+}
+
+/// Whether `laws` pass, run from a fresh directory.
+fn passed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> bool {
+    let dir = scratch();
+    let ended = laws.seed(0x5eed).tries(400).run(settings(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    ended.is_ok()
+}
+
+/// An order by `<` and `>` alone, which calls NaN level with everything.
+fn by_less_and_greater(x: &f64, y: &f64) -> Ordering {
+    if x < y {
+        Ordering::Less
+    } else if x > y {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+#[test]
+fn a_total_order_keeps_every_law() {
+    assert!(passed(order_laws(integers::<i64>(), Ord::cmp)));
+    assert!(passed(order_laws(strings(), String::cmp)));
+    assert!(passed(order_laws(doubles::<f64>(), f64::total_cmp)));
+    assert!(passed(equality_laws(strings())));
+    assert!(passed(equality_laws(integers::<u8>())));
+}
+
+/// Decision 150: NaN, from `doubles()`'s own edges, breaks an order by `<` and `>`: level with
+/// `b`, `a` is put another way from `c`.
+#[test]
+fn an_order_by_less_and_greater_breaks_on_nan() {
+    let failure = failed(order_laws(doubles::<f64>(), by_less_and_greater));
+    assert!(failure.starts_with("transitive: "), "{failure}");
+    assert!(failure.contains("NaN"), "{failure}");
+    assert!(failure.contains("a = "), "{failure}");
+    assert!(failure.contains(", b = "), "{failure}");
+    assert!(failure.contains(", c = "), "{failure}");
+}
+
+#[test]
+fn each_order_law_is_named_where_it_breaks() {
+    let always_less = |_: &u8, _: &u8| Ordering::Less;
+    let failure = failed(order_laws(integers::<u8>(), always_less));
+    assert!(
+        failure.starts_with("reflexive: comparing a with itself gave Less, not Equal"),
+        "{failure}"
+    );
+    let same_or_less = |x: &u8, y: &u8| if x == y { Ordering::Equal } else { Ordering::Less };
+    let failure = failed(order_laws(integers::<u8>(), same_or_less));
+    assert!(failure.starts_with("antisymmetric: comparing "), "{failure}");
+    assert!(failure.contains("gave Less, but "), "{failure}");
+    // Every pair either way: none of these is transitive, but each is antisymmetric.
+    let rock_paper_scissors = |x: &u8, y: &u8| match (x % 3 + 3 - y % 3) % 3 {
+        0 => Ordering::Equal,
+        1 => Ordering::Greater,
+        _ => Ordering::Less,
+    };
+    let failure = failed(order_laws(integers::<u8>(), rock_paper_scissors));
+    assert!(failure.starts_with("transitive: a is "), "{failure}");
+}
+
+#[test]
+fn each_order_law_says_what_broke_it() {
+    let values = [&1_u8, &2, &3];
+    assert_eq!(reflexive(u8::cmp, values), None);
+    let never_equal = |x: &u8, y: &u8| if x < y { Ordering::Less } else { Ordering::Greater };
+    assert_eq!(
+        reflexive(never_equal, values),
+        Some("reflexive: comparing a with itself gave Greater, not Equal".to_string())
+    );
+    let lopsided = |x: &u8, y: &u8| if *x == 2 { Ordering::Less } else { x.cmp(y) };
+    assert_eq!(
+        antisymmetric(lopsided, values),
+        Some("antisymmetric: comparing b with c gave Less, but c with b gave Greater".to_string())
+    );
+    assert_eq!(antisymmetric(u8::cmp, values), None);
+    let cycle = |x: &u8, y: &u8| match (x, y) {
+        (1, 3) => Ordering::Greater,
+        (3, 1) => Ordering::Less,
+        _ => x.cmp(y),
+    };
+    assert_eq!(
+        transitive(cycle, values),
+        Some("transitive: a is before b and b before c, but comparing a with c gave Greater".into())
+    );
+    let down = [&3_u8, &2, &1];
+    let flat = |x: &u8, y: &u8| if (x, y) == (&3, &1) { Ordering::Equal } else { x.cmp(y) };
+    assert_eq!(
+        transitive(flat, down),
+        Some("transitive: a is after b and b after c, but comparing a with c gave Equal".into())
+    );
+    assert_eq!(transitive(u8::cmp, [&1_u8, &1, &2]), None);
+    let parity = |x: &u8, y: &u8| (x % 2).cmp(&(y % 2)).then(Ordering::Equal);
+    let odd_level = [&1_u8, &3, &2];
+    let by_value_from_c = |x: &u8, y: &u8| match (x, y) {
+        (1, 2) => Ordering::Less,
+        (3, 2) => Ordering::Greater,
+        _ => parity(x, y),
+    };
+    assert_eq!(
+        transitive(by_value_from_c, odd_level),
+        Some(
+            "transitive: a is level with b, but comparing a with c gave Less and b with c gave \
+             Greater"
+                .into()
+        )
+    );
+}
+
+/// The fourth law only warns, naming the pair, and the run passes: an order by length tells apart
+/// less than `==`.
+#[test]
+fn consistent_with_equals_only_warns() {
+    let by_length = |x: &String, y: &String| x.len().cmp(&y.len());
+    let order = Order(by_length);
+    let (ab, ba) = ("ab".to_string(), "ba".to_string());
+    let warning = order.warned(&ab, &ba, &ab).unwrap();
+    assert_eq!(
+        warning,
+        "! consistent with equals: comparing \"ab\" with \"ba\" compares them as Equal, but == \
+         tells them apart, so a BTreeSet or BTreeMap ordered so keeps only one of them"
+    );
+    assert_eq!(order.broken(&ab, &ba, &ab), None);
+    let one = "a".to_string();
+    assert_eq!(order.warned(&one, &one, &one), None);
+    let apart = Order(|_: &String, _: &String| Ordering::Less);
+    let warning = apart.warned(&one, &one, &one).unwrap();
+    assert!(warning.contains("tells them apart, but == says they're equal"), "{warning}");
+    assert!(passed(order_laws(strings(), by_length)));
+}
+
+/// A value that equals any other, but hashes as itself: equal values, two hashes.
+#[derive(Debug)]
+struct Loose(u8);
+
+impl PartialEq for Loose {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Loose {}
+
+impl Hash for Loose {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u8(self.0);
+    }
+}
+
+/// A value whose `==` looks only one way: it equals any larger.
+#[derive(Debug, Hash)]
+struct Leaning(u8);
+
+impl PartialEq for Leaning {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 <= other.0
+    }
+}
+
+impl Eq for Leaning {}
+
+/// A value that equals itself only when it's even.
+#[derive(Debug, Hash)]
+struct Odd(u8);
+
+impl PartialEq for Odd {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.0 % 2 == 0
+    }
+}
+
+impl Eq for Odd {}
+
+/// A value equal to the next number up or down.
+#[derive(Debug, Hash)]
+struct Near(u8);
+
+impl PartialEq for Near {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.abs_diff(other.0) <= 1
+    }
+}
+
+impl Eq for Near {}
+
+#[test]
+fn each_equality_law_is_named_where_it_breaks() {
+    let broken = |a, b, c| Equality.broken(&a, &b, &c);
+    assert_eq!(
+        broken(Odd(2), Odd(3), Odd(2)),
+        Some("reflexive: b doesn't equal itself".to_string())
+    );
+    assert_eq!(
+        broken(Leaning(1), Leaning(2), Leaning(2)),
+        Some("symmetric: a equals b, but b doesn't equal a".to_string())
+    );
+    assert_eq!(
+        broken(Leaning(2), Leaning(2), Leaning(1)),
+        Some("symmetric: b doesn't equal c, but c does equal b".to_string())
+    );
+    assert_eq!(
+        broken(Near(1), Near(2), Near(3)),
+        Some("transitive: a equals b and b equals c, but a doesn't equal c".to_string())
+    );
+    let hash = broken(Loose(1), Loose(1), Loose(2)).unwrap();
+    assert!(hash.starts_with("hash: b equals c, but b hashes to 0x"), "{hash}");
+    assert!(hash.contains(" and c to 0x"), "{hash}");
+    assert_eq!(broken(Near(1), Near(1), Near(1)), None);
+    assert_eq!(hashed(&"x"), hashed(&"x"));
+}
+
+/// Decisions 150 and 151: `b` is drawn again from `a`'s own choices after a set flag, and `c`
+/// from `b`'s, a set flag taking no choices of the value's own; lowering it draws the value alone.
+#[test]
+fn a_flag_draws_the_next_value_again_from_the_one_before() {
+    let triples = Triples(integers::<u8>());
+    assert_eq!(replayed(&triples, "7 1 0 9"), ((7, 7, 9), "7/255 1/1 0/1 9/255".into()));
+    assert_eq!(replayed(&triples, "7 0 8 1"), ((7, 8, 8), "7/255 0/1 8/255 1/1".into()));
+    assert_eq!(replayed(&triples, "7 1 1"), ((7, 7, 7), "7/255 1/1 1/1".into()));
+    // `c` from `b`'s own choices, where `b` took some.
+    assert_eq!(replayed(&triples, "7 0 8 1"), ((7, 8, 8), "7/255 0/1 8/255 1/1".into()));
+    assert_eq!(
+        replayed(&triples, "7 0 8 0 9"),
+        ((7, 8, 9), "7/255 0/1 8/255 0/1 9/255".into())
+    );
+    assert!(triples.several());
+    assert_eq!(triples.draws(), 3);
+    assert_eq!(
+        triples.labels(),
+        [Some("a".to_string()), Some("b".into()), Some("c".into())]
+    );
+}
+
+/// At random, about one try in 4 draws `b` equal to `a`, as an independent draw seldom is.
+#[test]
+fn at_random_equal_values_are_common() {
+    let drawn = crate::domains::sampled(Triples(integers::<u64>()), 0x5eed, 4_000);
+    let equal = drawn.iter().filter(|(a, b, _)| a == b).count();
+    assert!((900..1_300).contains(&equal), "{equal}");
+}
+
+/// A pin passes three values, and the property's words work on it.
+#[test]
+fn the_property_s_words_work_on_the_laws() {
+    let always_less = |_: &u8, _: &u8| Ordering::Less;
+    let failure = failed(
+        order_laws(integers::<u8>(), always_less)
+            .example((1, 2, 3))
+            .via("issue 9"),
+    );
+    assert!(failure.contains("issue 9"), "{failure}");
+    let dir = scratch();
+    let none = order_laws(integers::<u8>(), always_less)
+        .tries(0)
+        .id("no_tries")
+        .allow("filter", "nothing is filtered")
+        .run(settings(&dir));
+    assert_eq!(none, Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
