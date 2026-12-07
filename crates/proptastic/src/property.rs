@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::RandomState;
 use std::fmt::Debug;
+use std::future::poll_fn;
 use std::hash::{BuildHasher, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
@@ -451,11 +452,18 @@ impl<T, D: Domain<T>> Chain<T, D> {
 /// A run begun: its settings, and the run, which knows who it is; or why it can't run.
 pub(crate) type Begun = Result<(Settings, Run), String>;
 
-/// `run`, a property's, panicking with its failure once it's awaited, as `.check` panics.
-async fn checked(run: impl Future<Output = Result<u32, String>>) {
-    if let Err(failure) = run.await {
-        panic!("{failure}");
-    }
+/// `run`, a property's, panicking with its failure once it's awaited, as `.check` panics. On the
+/// heap, and not an `async fn`, which would hold `run` twice, its argument and the future it awaits:
+/// a debug build polls a future on the stack, and a run's is the largest there is.
+fn checked(run: impl Future<Output = Result<u32, String>>) -> impl Future<Output = ()> {
+    let mut run = Box::pin(run);
+    poll_fn(move |cx| {
+        run.as_mut().poll(cx).map(|ran| {
+            if let Err(failure) = ran {
+                panic!("{failure}");
+            }
+        })
+    })
 }
 
 impl<T, D> Chain<T, D> {
