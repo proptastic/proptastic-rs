@@ -398,6 +398,8 @@ fn messages_from_two_tasks_come_out_of_a_channel_in_either_order() {
          1. close()\n    \
          1. open()"
     );
+    // The file as rustc was given it, with the system's separators.
+    let at = at.replace('\\', "/");
     assert!(
         at.starts_with("crates/proptastic/src/threads/tasks/tests.rs:"),
         "{at}"
