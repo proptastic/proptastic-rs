@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 60.0
+ right: 61.0
+
+an_imported_cell_exports_as_it_was failed after 403 tries (seed 0x5eed)
+  shrunk counterexample: 60.0
+                 pin it: .example(60.0_f64)
+              failed at: docs/tests/dates.rs:213:13
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact an_imported_cell_exports_as_it_was
+                  saved: target/proptastic/events/docs__dates_an_imported_cell_exports_as_it_was-a2a77fed.json

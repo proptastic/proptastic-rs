@@ -8,12 +8,16 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use docs::business_calendar::BusinessCalendar;
+use docs::cells::{DateSystem, export_date, from_serial, import_date, to_serial};
 use docs::certificates::valid_to;
-use jiff::ToSpan;
-use jiff::civil::{Date, DateTime, Time, Weekday, date};
+use jiff::civil::{Date, DateTime, Time, Weekday, date, datetime};
 use jiff::tz::Offset;
+use jiff::{SignedDuration, ToSpan};
 use proptastic::domains::Dates;
-use proptastic::{date_times, dates, for_all, integers, offsets, times};
+use proptastic::serials::Serial;
+use proptastic::{
+    Domain, date_times, dates, durations, elements, for_all, integers, lists, offsets, times,
+};
 use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
@@ -34,6 +38,12 @@ fn a_year_on_by_the_calendar_is_valid() {
         let expires = issued + 1.year();
         assert_eq!(expires.year(), issued.year() + 1);
     });
+}
+
+/// jiff's times can't hold second 60, as the page says of a leap second.
+#[test]
+fn no_time_holds_second_sixty() {
+    assert!(Time::new(23, 59, 60, 0).is_err());
 }
 
 /// A year on from the leap day, by the calendar, is 28 February, as the page says.
@@ -166,6 +176,75 @@ fn a_trade_settles_on_the_next_business_day() {
 }
 // end snippet
 
+// snippet: stopwatch
+/// Times a run by adding up the clock's ticks.
+fn elapsed(ticks: &[SignedDuration]) -> SignedDuration {
+    let mut now = SignedDuration::ZERO;
+    for tick in ticks {
+        now += *tick;
+    }
+    now
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: clock-backwards
+#[test]
+fn a_run_never_takes_less_than_nothing() {
+    let second = SignedDuration::from_secs(1);
+    let ticks = durations::<SignedDuration>()
+        .at_least(-second)
+        .at_most(second);
+    for_all(lists(ticks).of_size(..=10)).check(|readings| {
+        let took = elapsed(&readings);
+        assert!(took >= SignedDuration::ZERO, "took {took:?}");
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: importing-cells
+#[test]
+fn an_imported_cell_exports_as_it_was() {
+    for_all(dates::<Date>().in_serials(Serial::Excel1900))
+        .tries(1_000)
+        .check(|serial| {
+            let day = import_date(serial);
+            assert_eq!(serial, export_date(day));
+        });
+}
+// end snippet
+
+// snippet: serial-round-trip
+fn to_the_millisecond() -> impl Domain<DateTime> {
+    let first = datetime(1904, 1, 1, 0, 0, 0, 0);
+    date_times::<DateTime>()
+        .at_least(first)
+        .every(Duration::from_millis(1))
+}
+
+#[test]
+fn a_cells_date_round_trips() {
+    let systems = elements([DateSystem::Excel1900, DateSystem::Excel1904]);
+    for_all((to_the_millisecond(), systems)).check(|(time, system)| {
+        let serial = to_serial(time, system);
+        assert_eq!(time, from_serial(serial, system));
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: serial-nanoseconds
+#[test]
+fn a_cells_date_round_trips_to_the_nanosecond() {
+    let first = datetime(1904, 1, 1, 0, 0, 0, 0);
+    for_all(date_times::<DateTime>().at_least(first)).check(|time| {
+        let serial = to_serial(time, DateSystem::Excel1900);
+        assert_eq!(time, from_serial(serial, DateSystem::Excel1900));
+    });
+}
+// end snippet
+
 /// What the page's failures print.
 #[test]
 fn the_failures_are_the_pages() {
@@ -187,6 +266,24 @@ fn the_failures_are_the_pages() {
             Failing {
                 name: "there-and-back",
                 test: "stepping_there_and_back_returns",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "clock-backwards",
+                test: "a_run_never_takes_less_than_nothing",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "importing-cells",
+                test: "an_imported_cell_exports_as_it_was",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "serial-nanoseconds",
+                test: "a_cells_date_round_trips_to_the_nanosecond",
                 seed: "0x5eed",
                 under: &[],
             },

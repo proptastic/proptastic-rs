@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: 2001-01-01T00:00:00.000000001
+ right: 2001-01-01T00:00:00
+
+a_cells_date_round_trips_to_the_nanosecond failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: 2001-01-01T00:00:00.000000001
+                 pin it: .example(DateTime::constant(2001, 1, 1, 0, 0, 0, 1))
+              failed at: docs/tests/dates.rs:243:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_cells_date_round_trips_to_the_nanosecond
+                  saved: target/proptastic/events/docs__dates_a_cells_date_round_trips_to_the_nanosecond-37f45f19.json

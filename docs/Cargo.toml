@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 # The pages' own types derive `SourceForm`, so a failure writes them as Rust.
-proptastic = { path = "../crates/proptastic", features = ["jiff", "paths", "uuid"] }
+proptastic = { path = "../crates/proptastic", features = ["jiff", "paths", "serials", "uuid"] }
 # A model's values come to it as JSON (`.follows`), and its binary reads them.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
