@@ -57,10 +57,15 @@ pub(crate) struct Dictionary {
 impl Dictionary {
     /// Counts what one input's comparisons kept, each value once: the constant a comparison with
     /// one was made with, else both sides. A constant the code compares with comes up input after
-    /// input while the input's own side changes, so the most compared are worth most.
+    /// input while the input's own side changes, so the most compared are worth most. A comparison
+    /// of a value with itself is passed already, and has nothing to offer, as the Java edition's
+    /// `Compares` keeps none: a debug build's overflow checks, and a length checked against the
+    /// length it is, would otherwise come up every input and push the values a branch waits for
+    /// out of the [`TOP`].
     pub(crate) fn add(&mut self, compares: &[Compare]) {
         let mut values = BTreeSet::new();
-        for compare in compares.iter().filter(|compare| compare.width > 0) {
+        let differing = |compare: &&Compare| compare.width > 0 && compare.left != compare.right;
+        for compare in compares.iter().filter(differing) {
             let at = |bits| Compared {
                 bits,
                 width: compare.width,

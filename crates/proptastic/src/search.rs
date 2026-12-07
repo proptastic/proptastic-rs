@@ -108,21 +108,21 @@ impl<'a> Search<'a> {
     /// through `run`, until the search ends. `run` draws the input, then calls the hook it's
     /// handed just before the check: the comparisons are the check's, not those of the draw's
     /// generic code, which is compiled into the user's crate and instrumented with it.
-    pub(crate) fn run(
+    pub(crate) async fn run(
         mut self,
         seeds: &[Choices],
-        mut run: impl FnMut(&mut Source, &dyn Fn()) -> Outcome,
+        mut run: impl AsyncFnMut(&mut Source, &dyn Fn()) -> Outcome,
     ) -> Ended {
         let started = Instant::now();
         let mut said = started;
         for seed in seeds {
-            if let Some(failed) = self.one(Source::replay(seed), &mut run) {
+            if let Some(failed) = self.one(Source::replay(seed), &mut run).await {
                 return self.ended(Some(failed));
             }
         }
         while !self.over(started) {
             let next = self.next();
-            if let Some(failed) = self.one(next, &mut run) {
+            if let Some(failed) = self.one(next, &mut run).await {
                 return self.ended(Some(failed));
             }
             if said.elapsed() >= PROGRESS {
@@ -162,14 +162,14 @@ impl<'a> Search<'a> {
     /// Runs one input; what it failed with, if it did, else none, keeping it if it reached a
     /// feature none before it did: its draw's and its check's, as a filter's rejection is kept for
     /// what it reached too.
-    fn one(
+    async fn one(
         &mut self,
         mut source: Source,
-        run: &mut impl FnMut(&mut Source, &dyn Fn()) -> Outcome,
+        run: &mut impl AsyncFnMut(&mut Source, &dyn Fn()) -> Outcome,
     ) -> Option<(Choices, Failure)> {
         let probes = &self.armed.probes;
         probes.reset();
-        let outcome = run(&mut source, &|| probes.arm_compares(true));
+        let outcome = run(&mut source, &|| probes.arm_compares(true)).await;
         probes.snapshot_into(&mut self.counts);
         let compares = probes.take_compares();
         probes.arm_compares(false);
