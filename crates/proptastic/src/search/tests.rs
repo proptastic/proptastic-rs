@@ -91,8 +91,8 @@ fn searched(armed: &Armed, seeds: &[&str], mut check: impl FnMut(Vec<u8>)) -> En
         .collect();
     let domain = lists(integers::<u8>());
     let mut check = Synchronous(&mut check);
-    let each = async |source: &mut Source, before: &dyn Fn()| {
-        checked(source, &domain, &mut check, before).await
+    let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
+        checked(source, &domain, &mut check, watch).await
     };
     now(Search::new(armed).run(&seeds, each))
 }
@@ -154,9 +154,9 @@ fn an_input_a_filter_rejected_is_kept_for_what_it_reached_but_isnt_valid() {
     let dir = scratch();
     let armed = armed(&dir, 3, 50, fake::COUNTERS);
     let domain = integers::<u8>().filter(|byte| *byte > 200);
-    let each = async |source: &mut Source, before: &dyn Fn()| {
+    let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
         fake::hit(0);
-        checked(source, &domain, &mut Synchronous(|_| ()), before).await
+        checked(source, &domain, &mut Synchronous(|_| ()), watch).await
     };
     let ended = now(Search::new(&armed).run(&[], each));
     let progress = ended.progress;

@@ -105,13 +105,14 @@ impl<'a> Search<'a> {
     }
 
     /// Searches from `seeds`, the inputs kept before and the corpus's entries, running each input
-    /// through `run`, until the search ends. `run` draws the input, then calls the hook it's
-    /// handed just before the check: the comparisons are the check's, not those of the draw's
-    /// generic code, which is compiled into the user's crate and instrumented with it.
+    /// through `run`, until the search ends. `run` draws the input, then tells the watch it's
+    /// handed `true` just before the check itself runs and `false` once it returns: the comparisons
+    /// are the check's, not those of the draw's generic code or the try's own futures, which are
+    /// compiled into the user's crate and instrumented with it.
     pub(crate) async fn run(
         mut self,
         seeds: &[Choices],
-        mut run: impl AsyncFnMut(&mut Source, &dyn Fn()) -> Outcome,
+        mut run: impl AsyncFnMut(&mut Source, &dyn Fn(bool)) -> Outcome,
     ) -> Ended {
         let started = Instant::now();
         let mut said = started;
@@ -165,13 +166,23 @@ impl<'a> Search<'a> {
     async fn one(
         &mut self,
         mut source: Source,
-        run: &mut impl AsyncFnMut(&mut Source, &dyn Fn()) -> Outcome,
+        run: &mut impl AsyncFnMut(&mut Source, &dyn Fn(bool)) -> Outcome,
     ) -> Option<(Choices, Failure)> {
         let probes = &self.armed.probes;
         probes.reset();
-        let outcome = run(&mut source, &|| probes.arm_compares(true)).await;
+        // The check's comparisons, taken when it returns; a check that panics leaves its own and
+        // its unwinding's to be taken after.
+        let checks = std::cell::RefCell::new(Vec::new());
+        let watch = |checking: bool| {
+            if !checking {
+                checks.borrow_mut().extend(probes.take_compares());
+            }
+            probes.arm_compares(checking);
+        };
+        let outcome = run(&mut source, &watch).await;
         probes.snapshot_into(&mut self.counts);
-        let compares = probes.take_compares();
+        let mut compares = checks.take();
+        compares.extend(probes.take_compares());
         probes.arm_compares(false);
         self.dictionary.add(&compares);
         self.tries += 1;
