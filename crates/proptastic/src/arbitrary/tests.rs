@@ -190,7 +190,11 @@ fn a_vec_of_u16_by_type_leans_to_an_unpaired_surrogate() {
     let found = std::iter::repeat_with(|| {
         let mark = source.mark();
         let units = source.draw(any::<Vec<u16>>());
-        (units, source.since(mark))
+        let values: Vec<u64> = source.choices().choices()[mark..]
+            .iter()
+            .map(|choice| choice.value)
+            .collect();
+        (units, values)
     })
     .find(|(units, _)| units.as_slice() == [0x61, 0xD83D])
     .unwrap();

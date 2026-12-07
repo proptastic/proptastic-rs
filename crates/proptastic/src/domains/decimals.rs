@@ -208,7 +208,7 @@ impl Decimals {
         let at = |unscaled: Option<i128>, scale: u32| {
             unscaled.and_then(|unscaled| Decimal::try_from_i128_with_scale(unscaled, scale).ok())
         };
-        let shifted = |places: u32| unscaled.checked_mul(10_i128.checked_pow(places)?);
+        let shifted = |places: u32| unscaled.checked_mul(10_i128.pow(places));
         let tie = unscaled * 10 + 5;
         let edge = match kind {
             0 => at(Some(0), self.places),
@@ -229,10 +229,10 @@ impl Decimals {
 }
 
 /// The unscaled value just below the unscaled `tie` once `more` places come after it: `12499` from
-/// `125`, two places more, so `1.2499` just below `1.25`, its digits, a 4, then 9s. None past 128
-/// bits.
+/// `125`, two places more, so `1.2499` just below `1.25`, its digits, a 4, then 9s; `more` is at
+/// most 28, a `Decimal`'s most places. None past 128 bits.
 fn just_below(tie: i128, more: u32) -> Option<i128> {
-    Some(tie.checked_mul(10_i128.checked_pow(more)?)? - 1)
+    Some(tie.checked_mul(10_i128.pow(more))? - 1)
 }
 
 /// The unscaled values at `scale` the bounds allow, none when there are none. Refused when one

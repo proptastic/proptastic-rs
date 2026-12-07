@@ -238,3 +238,25 @@ fn at_random_a_width_comes_up() {
         .count();
     assert!((20..70).contains(&past), "{past}");
 }
+
+/// Each number in range has the index `at` draws it from, the origin's 0 and the far end's the
+/// span; one outside has none.
+#[test]
+fn each_number_s_index_draws_it_and_one_outside_has_none() {
+    for (low, high) in [(-5, 3), (-2, 6), (10, 13), (-13, -10)] {
+        let domain = big_integers().at_least(low).at_most(high);
+        let mut indices = Vec::new();
+        for number in -20..=20 {
+            let index = domain.index_of(&BigInt::from(number));
+            assert_eq!(index.is_some(), (low..=high).contains(&number), "{number}");
+            if let Some(index) = index {
+                assert_eq!(domain.at(index.clone()), BigInt::from(number));
+                indices.push(index);
+            }
+        }
+        indices.sort();
+        let all: Vec<BigUint> = (0..indices.len() as u32).map(BigUint::from).collect();
+        assert_eq!(indices, all, "{low}..={high}");
+        assert_eq!(indices.last(), Some(&domain.span));
+    }
+}

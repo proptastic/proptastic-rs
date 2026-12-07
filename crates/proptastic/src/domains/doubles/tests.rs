@@ -113,6 +113,9 @@ fn a_range_keeps_the_edges_inside_it_and_one_with_none_draws_no_flag() {
         ]
     );
     assert_eq!(replayed(cents, "0 0 1 9").1, "0/2 0/1 1/1 7/7");
+    let to_half = doubles::<f64>().at_least(0.25).at_most(0.5);
+    assert_eq!(replayed(to_half.clone(), "0 1 2").0, 0.5);
+    assert_eq!(replayed(to_half, "0 1 9").1, format!("0/{UNIT} 1/1 3/3"));
     let large = doubles::<f64>().at_least(1_000.0).at_most(2_000.0);
     assert_eq!(replayed(large, "0 0 1").1, "0/2 0/1000");
     assert_eq!(

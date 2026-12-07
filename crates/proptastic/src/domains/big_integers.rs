@@ -156,11 +156,8 @@ impl BigIntegers {
     /// The index of `number`, the inverse of [`at`](Self::at); none outside the range.
     fn index_of(&self, number: &BigInt) -> Option<BigUint> {
         let above = *number > self.origin;
-        let out = magnitude(if above {
-            number - &self.origin
-        } else {
-            &self.origin - number
-        });
+        // A magnitude, however the difference's sign falls.
+        let out = magnitude(number - &self.origin);
         let index = if out <= self.near {
             if above {
                 out * 2_u32 - 1_u32
@@ -198,7 +195,7 @@ impl Domain<BigInt> for BigIntegers {
     }
 }
 
-/// A difference known not to be negative, as its magnitude.
+/// A number's magnitude, its sign dropped.
 fn magnitude(number: BigInt) -> BigUint {
     number.into_parts().1
 }

@@ -310,3 +310,17 @@ fn a_width_is_the_plain_choice_its_number_takes() {
     assert_eq!(i32s.plain_choices(&128), Some(vec![255]));
     assert_eq!(replayed(&i32s, "255"), (128, "255/4294967295".into()));
 }
+
+/// The near end is no width either way round: below the origin where the range reaches further
+/// above, above it where the range reaches further below.
+#[test]
+fn the_near_end_is_never_a_width_on_either_side() {
+    assert_eq!(
+        widths(&integers::<i32>().at_least(-128).at_most(300)),
+        [127, 128, 255, 256]
+    );
+    assert_eq!(
+        widths(&integers::<i32>().at_least(-300).at_most(128)),
+        [127, -128, -129]
+    );
+}

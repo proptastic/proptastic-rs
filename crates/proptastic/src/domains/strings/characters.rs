@@ -151,6 +151,20 @@ const TRIGGER: f64 = 1.0 / 8.0;
 /// What a spreadsheet reads as a formula when a cell starts with it, each as likely as another.
 const TRIGGERS: [char; 7] = ['=', '+', '-', '@', '＝', '\t', '\r'];
 
+/// Where a string's edges put the grapheme clusters: after the formula triggers, before the
+/// confusables (decision 155).
+const CLUSTERS_AT: usize = 90;
+
+/// Grapheme clusters, what a person sees as one character written as several: a family joined by
+/// zero-width joiners, a flag of two regional indicators, a thumb and a skin tone, and a keycap
+/// (decision 155). Code that cuts text by characters leaves half of one.
+const CLUSTERS: [&str; 4] = [
+    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+    "\u{1f1fa}\u{1f1f8}",
+    "\u{1f44d}\u{1f3fd}",
+    "1\u{fe0f}\u{20e3}",
+];
+
 /// The character at `index` in strings' order, `index` at most [`BOUND`].
 pub(crate) fn char_at(index: u64) -> char {
     if index < EVERYDAY {
@@ -213,6 +227,9 @@ pub(crate) struct CodePoints {
     edges: Vec<u64>,
     /// The formula triggers left in, as places in this order.
     triggers: Vec<u64>,
+    /// A string's edges, each a character's place or a cluster's places, in the contract's order:
+    /// the edge characters with the clusters among them.
+    in_strings: Vec<Vec<u64>>,
 }
 
 impl CodePoints {
@@ -224,20 +241,74 @@ impl CodePoints {
     fn skipping(skipped: Vec<u64>) -> Self {
         let edges = places_left_in(&EDGES, &skipped);
         let triggers = places_left_in(&TRIGGERS, &skipped);
+        let single = |characters: &[char]| -> Vec<Vec<u64>> {
+            places_left_in(characters, &skipped)
+                .into_iter()
+                .map(|place| vec![place])
+                .collect()
+        };
+        let clusters = CLUSTERS.iter().filter_map(|cluster| {
+            let characters: Vec<char> = cluster.chars().collect();
+            let places = places_left_in(&characters, &skipped);
+            (places.len() == characters.len()).then_some(places)
+        });
+        let in_strings = single(&EDGES[..CLUSTERS_AT])
+            .into_iter()
+            .chain(clusters)
+            .chain(single(&EDGES[CLUSTERS_AT..]))
+            .collect();
         Self {
             skipped,
             edges,
             triggers,
+            in_strings,
         }
     }
 
-    /// A string's first character: drawn as any other, but one drawn as an edge is a formula
-    /// trigger one time in 8 (decision 152).
-    pub(crate) fn first(&self, source: &mut Source) -> char {
+    /// Where a string's next character leans, at random: one time in four to an edge, one time in
+    /// 8 of those a formula trigger when it's the first (decision 152), and a cluster written whole
+    /// where the string has room for it, `room` characters with this one: each edge that fits as
+    /// likely as another, so where a cluster doesn't, an edge character is drawn (decision 155). What it picks it writes ahead as the plain choices that draw it, a flag of
+    /// 1 before each character after the first that `flagged` says is past the least length, so
+    /// [`plain`](Self::plain) and the string's flags draw it as a plain draw would.
+    pub(crate) fn lean(
+        &self,
+        source: &mut Source,
+        first: bool,
+        room: usize,
+        flagged: impl Fn(usize) -> bool,
+    ) {
+        let fitting: Vec<&Vec<u64>> = self
+            .in_strings
+            .iter()
+            .filter(|edge| edge.len() <= room)
+            .collect();
+        let Some(at) = source.lean(EDGE, fitting.len()) else {
+            return;
+        };
+        if let Some(trigger) = first
+            .then(|| source.lean(TRIGGER, self.triggers.len()))
+            .flatten()
+        {
+            source.write(&[self.triggers[trigger]]);
+            return;
+        }
+        let picked = fitting[at];
+        let mut choices = vec![picked[0]];
+        for (after, &place) in picked.iter().enumerate().skip(1) {
+            if flagged(after) {
+                choices.push(1);
+            }
+            choices.push(place);
+        }
+        source.write(&choices);
+    }
+
+    /// A character of this order drawn plainly, leaning only to small places and the last, as any
+    /// choice does: what a string draws after [`lean`](Self::lean).
+    pub(crate) fn plain(&self, source: &mut Source) -> char {
         let bound = BOUND - self.skipped.len() as u64;
-        let leaning = (self.triggers.as_slice(), TRIGGER);
-        let index = source.choice_or_leaning(bound, &self.edges, EDGE, leaning);
-        char_at(self.place_at(index))
+        char_at(self.place_at(source.choice(bound)))
     }
 
     /// This order without `left_out` as well.
@@ -302,16 +373,13 @@ impl Letters {
     }
 }
 
-/// A string's first character from [`Letters`], which leans to the formula triggers where it's
-/// every character, and draws as any other from an alphabet, which leans to none.
-pub(crate) struct First<'a>(pub(crate) &'a Letters);
+/// A string's character from every character, drawn plainly after its lean: see
+/// [`CodePoints::lean`].
+pub(crate) struct Plainly<'a>(pub(crate) &'a CodePoints);
 
-impl Domain<char> for First<'_> {
+impl Domain<char> for Plainly<'_> {
     fn draw(&self, source: &mut Source) -> char {
-        match self.0 {
-            Letters::All(all) => all.first(source),
-            alphabet => alphabet.draw(source),
-        }
+        self.0.plain(source)
     }
 }
 

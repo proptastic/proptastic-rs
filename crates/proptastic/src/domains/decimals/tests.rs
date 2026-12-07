@@ -192,6 +192,11 @@ fn the_later_edges_are_ties_further_along_below_negative_and_a_hundred_times() {
         "1/1 4/7 1/4 23/18446744073709551615 1/1"
     );
     assert_eq!(drawn("1 5 1 23"), "1.2499");
+    // Only a tie further along takes a place's choice.
+    assert_eq!(
+        replayed(four.clone(), "1 5 1 23 1").1,
+        "1/1 5/7 1/4 23/18446744073709551615"
+    );
     assert_eq!(drawn("1 6 1 23"), "-1.25");
     assert_eq!(drawn("1 7 1 23"), "1200");
     assert_eq!(drawn("1 7 0 1"), "100");
@@ -204,6 +209,22 @@ fn the_later_edges_are_ties_further_along_below_negative_and_a_hundred_times() {
     assert_eq!(drawn_from(&cents, "1 4 1 23"), "1.2");
     assert_eq!(drawn_from(&cents, "1 5 1 23"), "1.24");
     assert_eq!(drawn_from(&cents, "1 5 2 23"), "0.12");
+    // At the most places but two, the place's choice is the one place there is.
+    let three = decimals().places(3);
+    assert_eq!(
+        replayed(three.clone(), "1 4 1 23 5").1,
+        "1/1 4/7 1/3 23/18446744073709551615 0/0"
+    );
+    assert_eq!(drawn_from(&three, "1 4 1 23"), "1.205");
+    // Past 128 bits, the value drawn: the widest unscaled value, 28 places along.
+    let most = decimals().places(28);
+    let widest = format!("1 4 0 {}", u64::MAX - 2);
+    assert_eq!(
+        drawn_from(&most, &format!("{widest} 26")),
+        "9223372036854775807"
+    );
+    let widest = format!("1 5 0 {}", u64::MAX - 2);
+    assert_eq!(drawn_from(&most, &widest), "9223372036854775807");
     // Past the bounds, the value drawn.
     let positive = decimals().at_least(Decimal::ZERO).places(2);
     assert_eq!(drawn_from(&positive, "1 6 1 3"), "0.3");

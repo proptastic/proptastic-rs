@@ -181,6 +181,19 @@ fn the_edges_are_the_times_where_clocks_and_rounding_break() {
     assert_eq!(replayed(times::<Time>(), "1 11").1, "1/1 11/11");
     let noon = times::<Time>().plain_choices(&Time::constant(12, 0, 0, 0));
     assert_eq!(noon, Some(vec![0, 43_200, 0]));
+    // An edge says the plain choices it's drawn from, so it shrinks on from them.
+    let mut source = Source::replay(&proptastic_files::choices::Choices::parse("1 5").unwrap());
+    source.draw(times::<Time>());
+    let plain = source
+        .drawn()
+        .plain
+        .map(proptastic_files::choices::Choices::from);
+    assert_eq!(
+        plain.map(|choices| choices.text().to_string()).as_deref(),
+        Some("0/0 43200/86399 0/1")
+    );
+    let afternoon = times::<Time>().at_least(Time::constant(12, 0, 0, 0));
+    assert_eq!(afternoon.plain_choices(&Time::constant(1, 0, 0, 0)), None);
 }
 
 /// A bound keeps the edges inside it and a grid those on it; with none, no flag is drawn.

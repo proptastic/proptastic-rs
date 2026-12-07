@@ -50,7 +50,6 @@ fn gathered<C: Gathered>(source: &mut Source, by_type: &ByType<'_>) -> C {
         }
         out.add(source, flag, by_type);
     }
-    source.unwrite();
     source.close(span);
     source.sized(depth, C::KIND, out.size());
     out

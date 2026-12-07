@@ -10,7 +10,7 @@ use super::sizes::{Size, Sizing, more, refuse_average};
 use crate::spans::Label;
 use crate::statistics::sizes::Kind;
 use crate::{Domain, Source};
-use characters::{CodePoints, First, Letters};
+use characters::{CodePoints, Letters, Plainly};
 
 pub(crate) use characters::{BOUND, CodePoints as Characters, EVERYDAY, char_at};
 pub use matching::Matching;
@@ -208,6 +208,17 @@ impl Strings {
         more(self.spec.sizing.average, self.least)
     }
 
+    /// The character at `at` in a string, in an element's span from `flag`: from every character,
+    /// after its lean to the edges, the triggers and the clusters; from an alphabet, as it draws.
+    fn character(&self, source: &mut Source, flag: usize, at: usize) -> char {
+        let Letters::All(all) = &self.letters else {
+            return source.draw_in_at(Label::Element, flag, &self.letters);
+        };
+        let room = self.spec.sizing.most - at;
+        all.lean(source, at == 0, room, |after| at + after >= self.least);
+        source.draw_in_at(Label::Element, flag, &Plainly(all))
+    }
+
     /// `text`, all whitespace, with the character at a drawn place drawn again from the solid
     /// letters.
     fn mended(&self, mut text: Vec<char>, source: &mut Source) -> Vec<char> {
@@ -248,11 +259,7 @@ impl Domain<String> for Strings {
             if !more {
                 break;
             }
-            let c = if text.is_empty() {
-                source.draw_in_at(Label::Element, flag, &First(&self.letters))
-            } else {
-                source.draw_in_at(Label::Element, flag, &self.letters)
-            };
+            let c = self.character(source, flag, text.len());
             blank &= WHITESPACE.contains(&c);
             text.push(c);
         }

@@ -106,28 +106,25 @@ fn the_letters_break_what_case_mapping_keeps() {
     assert!(!'ǅ'.is_uppercase() && !'ǅ'.is_lowercase());
 }
 
-/// Decision 152: a string's first character drawn as an edge is one of the seven triggers one
-/// time in 8, each as likely, and every other character leans as before.
+/// Decisions 152 and 155: the triggers, and a string's edges with the clusters after the triggers
+/// and before the confusables, each cluster's characters' places; one with a character left out is
+/// left out whole.
 #[test]
-fn a_first_character_drawn_as_an_edge_leans_to_the_formula_triggers() {
+fn a_string_s_edges_hold_the_clusters_and_its_first_character_the_triggers() {
     let all = CodePoints::all();
     let triggers: Vec<char> = all.triggers.iter().map(|&place| char_at(place)).collect();
     assert_eq!(triggers, ['=', '+', '-', '@', '＝', '\t', '\r']);
-    let mut source = crate::Source::random(9);
-    let firsts: Vec<char> = (0..16_000).map(|_| all.first(&mut source)).collect();
-    let count = |set: &[char]| firsts.iter().filter(|c| set.contains(c)).count();
-    // One in four is an edge: one in 8 of those a trigger, each of the rest one of 95.
-    // So `＝`, which no plain draw reaches, about 0.7%, and `@` about 0.8%.
-    let fullwidth = count(&['＝']);
-    assert!((70..150).contains(&fullwidth), "{fullwidth}");
-    let at = count(&['@']);
-    assert!((80..200).contains(&at), "{at}");
-    let without = all.without(&['\r']);
+    assert_eq!(all.in_strings.len(), 99);
+    let text =
+        |places: &Vec<u64>| -> String { places.iter().map(|&place| char_at(place)).collect() };
+    let clusters: Vec<String> = all.in_strings[90..94].iter().map(text).collect();
+    assert_eq!(clusters, CLUSTERS);
+    assert_eq!(text(&all.in_strings[89]), "＝");
+    assert_eq!(text(&all.in_strings[94]), "ᴮ");
+    let without = all.without(&['\r', '\u{200d}']);
     assert_eq!(without.triggers.len(), 6);
-    assert_eq!(
-        replayed(First(&Letters::All(all)), "5"),
-        ('f', "5/1112063".into())
-    );
+    assert_eq!(without.in_strings.len(), 96);
+    assert_eq!(replayed(Plainly(&all), "5"), ('f', "5/1112063".into()));
 }
 
 #[test]
