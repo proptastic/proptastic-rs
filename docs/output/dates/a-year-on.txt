@@ -1,0 +1,8 @@
+invalid date
+
+a_certificate_is_valid_for_a_year failed after 9 tries (seed 0x5eed)
+  shrunk counterexample: 2000-02-29
+                 pin it: .example(Date::constant(2000, 2, 29))
+              failed at: docs/src/certificates.rs:9:5
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_certificate_is_valid_for_a_year
+                  saved: target/proptastic/events/docs__dates_a_certificate_is_valid_for_a_year-ff03e080.json
