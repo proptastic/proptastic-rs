@@ -252,10 +252,12 @@ rev here.
   a handle (`Kept`), is what it shows and pins, resolved to its value when it's taken, from the
   run's own `handles::Pool`, which `keep` and `drop` reach through a thread-local while a step is
   taken (decision 105). When a step draws handles or from the state, the steps are drawn as the
-  run takes them (decision 106): each taken as it's drawn on a state of its own, its arguments
-  drawn again from the same choices to take there, its precondition checked before its
-  arguments, and none drawn after the run ends; the try then takes the run again on a new state,
-  as drawn. `#[step_builder]` pins its steps through `banking_step`'s functions,
+  run takes them (decisions 106 and 167): a try's draw (`Domain::draw_for_check`) draws nothing
+  but asks for the try's source (`Source::lending`), which the run lends to the check once the
+  value is drawn and takes back after it (`Source::lent`, `Source::returned`, `source::Lent`), so
+  `play` draws each step from it on the one state `start` made, its precondition checked before
+  its arguments, takes it there once, and draws none after the run ends; the spans of the steps
+  end however the run does (`source::Opened`). `#[step_builder]` pins its steps through `banking_step`'s functions,
   `deposit(account(1), 1_i64)`, and the pin line's `use` names the module from `crate` when the
   test binary is the trait's crate. Every step is taken by a future that borrows the state
   (`play::Taking`): one that returns is taken when it's called, its future ready; an async step,
@@ -264,11 +266,11 @@ rev here.
   poll (`handles::Taking`, `threads::Recording`). Steps with an async step are `Steps<S, Awaits>`,
   `Steps<S>` being `Steps<S, Returns>`, and `.check()` and `.follows(…)` ask for
   `EveryStepReturns`, whose diagnostic says to use `.check_async().await`, so the refusal is a
-  compile error. Steps drawn as the run goes are drawn by a future, `Domain::draw_waiting`, which
-  the run awaits in each try, so an async step is awaited while it's drawn, timed by the same
-  deadline as a try; `Domain::draw`, for the draws that can't wait (a corpus entry re-keyed,
-  `.exhaustively()`, the explain phase, a redraw to show), polls each step once, and one not ready
-  ends the run there.
+  compile error. Steps drawn as the run goes are drawn in the try's play, so an async step is
+  awaited before the next is drawn, timed by the try's deadline; `Domain::draw`, for the draws
+  outside a try (a corpus entry re-keyed, `.exhaustively()`, the explain phase, a redraw to show),
+  draws them on a state of its own, each drawn twice from the same choices, once to keep and once
+  to take there, polled once, and one not ready ends the run there.
 - `threads`: steps on threads (decisions 39, 40 and 109). `shared_steps` (`threads::script`) takes
   steps over a state the threads share, each `Fn(&S, …) + Send + Sync`, their arguments `Send` and
   `Clone`, as a run is played on every schedule; `.threads(n)` (`property::threaded`) draws each
@@ -293,10 +295,13 @@ rev here.
   schedule's steps that keeps real time and gives each step its ending one at a time, with Lowe's
   cache keyed by the state's `PartialEq` when the steps are `.compared()` (the `stateEquality`
   binding); `noorder` says why none fits (decision 111): what each thread saw, the orders tried,
-  the furthest four lined up, and which steps overlapped. Steps that draw handles or from the state draw on a state the first steps are taken on as
-  they're drawn; a thread's steps are drawn on it and not taken, and their handles are resolved
-  from the first steps' pool when the threads start, so what a step on a thread keeps or drops no
-  other step sees.
+  the furthest four lined up, and which steps overlapped. Steps that draw handles or from the state
+  are drawn by a try's first schedule, from the try's source lent to its check (decision 167):
+  each first step taken on the schedule's state as it's drawn (`schedule::scheduled_drawing`, and
+  `tasks::play::drawn_played` on tasks), a thread's steps drawn on it and not taken, and every
+  later schedule plays the run as drawn; their handles are resolved from the first steps' pool
+  when the threads start, so what a step on a thread keeps or drops no other step sees. Drawn
+  outside a try, the first steps are taken on a state of their own.
 - `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
   by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
   `threads::points` before what it does: a lock named by where it was made, from
@@ -394,8 +399,9 @@ rev here.
   runtime to await (R36, decision 137). What a try sets on its thread, `classify`'s labels,
   `target`'s scores and a pin line's notes, is a `Scope` entered for each poll of the try and left
   after it (`within`), so a task the check spawned, run between the polls, isn't the try's
-  (decision 138). A try's draw is a future too (`Domain::draw_waiting`), measured and caught for
-  each poll, ready at once but for steps drawn as the run goes that await. An async try still
+  (decision 138). A try's draw (`Domain::draw_for_check`) returns, and is measured and caught;
+  steps drawn as the run goes are drawn in the check, from the try's source, lent to it. An async
+  try still
   waiting after 10 seconds of the wall clock is dropped and fails as stuck (R39): `deadline` keeps
   one thread for the process that wakes each try at its deadline, so it needs no runtime, and a
   paused runtime's clock can't hide it. The test's identity and the wait are read where

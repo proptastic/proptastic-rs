@@ -14,7 +14,6 @@ use crate::run::Example;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
 use crate::steps::{EveryStepReturns, Run, Steps, Watch};
-use crate::stuck;
 use crate::tla::Spec;
 
 // These take `&mut self`, so that method lookup, which tries `self` first, finds a plain property's
@@ -75,7 +74,6 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     ) -> impl Future<Output = Result<u32, String>> {
         let mut chain = self.0;
         chain.stateful = true;
-        chain.domain = chain.domain.stuck_after(stuck::wait());
         let steps = chain.domain.ready();
         let begun = chain.begun(settings);
         let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));

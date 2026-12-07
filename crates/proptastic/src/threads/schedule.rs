@@ -17,17 +17,20 @@ use std::panic;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use super::Threaded;
 use super::explorer::Explorer;
 use super::interleaving::Event;
 use super::locks::{Locks, View};
 use super::points::Ident;
 use super::pool;
-use super::script::{Job, SharedSteps, Took};
+use super::script::{Drawn, Job, SharedSteps, Took};
+use super::{Parts, Threaded, drawn_taking};
+use crate::argument::Drawing;
 #[cfg(test)]
 use crate::attempt::Outcome;
 use crate::attempt::{Failure, caught};
+use crate::checker::now;
 use crate::handles::{Kept, Pool};
+use crate::source::Lent;
 use crate::stuck;
 
 /// What a lock let go as a panic unwinds does: poisons it, as std's does.
@@ -170,6 +173,73 @@ pub(crate) fn scheduled<S: Send + Sync + 'static>(
     let state = Arc::new((steps.start)());
     let pool = Pool::default();
     let (first, ended) = taken_first(steps, run, &state, &pool);
+    let begun = Begun {
+        state,
+        pool,
+        first,
+        ended,
+    };
+    on_threads(steps, run, begun, explorer)
+}
+
+/// Runs a try's first schedule, the one `explorer` picks, drawing its run of `steps` on `count`
+/// threads from `lent`'s source as it goes (decision 167): each first step taken on this thread as
+/// it's drawn, so the steps after it draw from what it left, then the threads'. Gives the run as
+/// drawn, what the schedule did, and the explorer back for the next schedule.
+pub(crate) fn scheduled_drawing<S: Send + Sync + 'static>(
+    steps: &SharedSteps<S>,
+    count: usize,
+    lent: &Lent,
+    explorer: Explorer,
+) -> (Threaded<S>, Scheduled<S>, Explorer) {
+    let state = Arc::new((steps.start)());
+    let pool = Pool::default();
+    let mut first = First::default();
+    let mut ended = None;
+    let mut parts = Parts::new(count);
+    let drawing = Drawing {
+        state: &*state,
+        pool: &pool,
+    };
+    let take = async |index, drawn: &Drawn<S>| {
+        ended = taken(steps, index, drawn, &drawing, &mut first);
+        ended.is_none()
+    };
+    now(drawn_taking(&mut parts, steps, lent, Some(&drawing), take));
+    let run = parts.run();
+    let begun = Begun {
+        state,
+        pool,
+        first,
+        ended,
+    };
+    let (scheduled, explorer) = on_threads(steps, &run, begun, explorer);
+    (run, scheduled, explorer)
+}
+
+/// A schedule once its first steps are taken: its state, the handles they kept, the steps it took,
+/// and how it ended if one failed or broke an invariant.
+struct Begun<S> {
+    state: Arc<S>,
+    pool: Pool,
+    first: First,
+    ended: Option<Ended>,
+}
+
+/// Runs the threads' steps of `run` on the schedule `explorer` picks, once `begun` took the first
+/// steps, unless one of them ended it. Gives what it did, and the explorer back.
+fn on_threads<S: Send + Sync + 'static>(
+    steps: &SharedSteps<S>,
+    run: &Threaded<S>,
+    begun: Begun<S>,
+    explorer: Explorer,
+) -> (Scheduled<S>, Explorer) {
+    let Begun {
+        state,
+        pool,
+        first,
+        ended,
+    } = begun;
     if ended.is_some() {
         let scheduled = Scheduled {
             calls: Vec::new(),
@@ -214,26 +284,40 @@ fn taken_first<S: 'static>(
     pool: &Pool,
 ) -> (First, Option<Ended>) {
     let mut first = First::default();
+    let on = Drawing { state, pool };
     for (index, drawn) in run.first.iter().enumerate() {
-        let (took, kept) = pool.taking(|| steps.job(drawn, pool)(state));
-        if took == Took::Skipped {
-            continue;
-        }
-        first.taken.push(index);
-        first.kept.push(kept);
-        let number = first.taken.len();
-        if let Took::Failed(failure) = took {
-            return (first, Some(Ended::FirstFailed { number, failure }));
-        }
-        let broken = steps
-            .invariants
-            .iter()
-            .position(|invariant| !(invariant.holds)(state));
-        if let Some(invariant) = broken {
-            return (first, Some(Ended::FirstBroke { number, invariant }));
+        if let Some(ended) = taken(steps, index, drawn, &on, &mut first) {
+            return (first, Some(ended));
         }
     }
     (first, None)
+}
+
+/// Takes the first step `drawn`, at `index` among the first steps, on `on`'s state, keeping its
+/// handles in `on`'s pool, and notes it in `first` unless it was skipped: how the schedule ended,
+/// if it failed or broke an invariant.
+fn taken<S: 'static>(
+    steps: &SharedSteps<S>,
+    index: usize,
+    drawn: &Drawn<S>,
+    on: &Drawing<'_, S>,
+    first: &mut First,
+) -> Option<Ended> {
+    let (took, kept) = on.pool.taking(|| steps.job(drawn, on.pool)(on.state));
+    if took == Took::Skipped {
+        return None;
+    }
+    first.taken.push(index);
+    first.kept.push(kept);
+    let number = first.taken.len();
+    if let Took::Failed(failure) = took {
+        return Some(Ended::FirstFailed { number, failure });
+    }
+    let invariant = steps
+        .invariants
+        .iter()
+        .position(|invariant| !(invariant.holds)(on.state))?;
+    Some(Ended::FirstBroke { number, invariant })
 }
 
 impl Shared {

@@ -177,6 +177,16 @@ pub(crate) struct Drawn<S> {
     body: Rc<Made<S>>,
 }
 
+impl<S> Clone for Drawn<S> {
+    fn clone(&self) -> Self {
+        Self {
+            kind: self.kind,
+            said: self.said.clone(),
+            body: Rc::clone(&self.body),
+        }
+    }
+}
+
 /// How a step is made again for a schedule, each handle its value from a pool.
 type Made<S> = dyn Fn(&Pool) -> Option<Body<S>>;
 

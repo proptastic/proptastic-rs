@@ -241,3 +241,66 @@ fn steps_that_draw_only_from_domains_draw_ahead_on_threads() {
     }
     assert!(first > 0);
 }
+
+/// Slots opened in turn, and the starts and the takes of the steps on them counted outside them.
+struct Slots {
+    opened: AtomicUsize,
+}
+
+/// Steps drawn as the run goes, on slots: `open` keeps one, `use` draws one kept. Each start and
+/// each take is counted in `counted`, which outlives `start`.
+fn slots(counted: &Arc<[AtomicUsize; 2]>) -> SharedSteps<Slots> {
+    let kept = handles::<usize>("slot");
+    let keeping = kept.clone();
+    let (starts, opens, uses) = (
+        Arc::clone(counted),
+        Arc::clone(counted),
+        Arc::clone(counted),
+    );
+    shared_steps(move || {
+        starts[0].fetch_add(1, Ordering::SeqCst);
+        Slots {
+            opened: AtomicUsize::new(0),
+        }
+    })
+    .step("open", (), move |slots: &Slots, ()| {
+        opens[1].fetch_add(1, Ordering::SeqCst);
+        keeping.keep(slots.opened.fetch_add(1, Ordering::SeqCst));
+    })
+    .step("use", kept, move |_: &Slots, _slot| {
+        uses[1].fetch_add(1, Ordering::SeqCst);
+    })
+}
+
+/// The starts and the takes `counted` counted while `run` ran, from none.
+fn counting(counted: &[AtomicUsize; 2], run: impl FnOnce()) -> (usize, usize) {
+    counted
+        .iter()
+        .for_each(|count| count.store(0, Ordering::SeqCst));
+    run();
+    let [starts, takes] = counted;
+    (starts.load(Ordering::SeqCst), takes.load(Ordering::SeqCst))
+}
+
+#[test]
+fn a_try_starts_and_takes_only_what_its_schedules_do() {
+    // Decision 167: the try's first schedule draws the run as it takes the first steps, so the
+    // try starts and takes exactly what playing its run, drawn already, does, and no more.
+    let counted = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+    let threads = Threads::new(slots(&counted), 2).unwrap();
+    let mut first = 0;
+    for seed in 0..20 {
+        let mut source = Source::random(seed);
+        let tried = counting(&counted, || {
+            let run = threads.draw_for_check(&mut source);
+            let lent = source.lent();
+            threads.play(run, &mut Searched::default());
+            source.returned(lent);
+        });
+        let drawn = threads.draw(&mut Source::replay(&source.choices()));
+        first += drawn.first.len();
+        let played = counting(&counted, || threads.play(drawn, &mut Searched::default()));
+        assert_eq!(tried, played, "seed {seed}");
+    }
+    assert!(first > 0);
+}

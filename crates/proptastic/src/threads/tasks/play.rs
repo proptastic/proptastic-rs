@@ -3,19 +3,22 @@
 //! what it did, as threads' schedules say it, so threads' judge judges it.
 
 use std::cell::RefCell;
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use super::super::Threaded;
 use super::super::schedule::{Ended, Scheduled};
 use super::super::script::Waiting;
-use super::super::script::{SharedSteps, Took};
+use super::super::script::{Drawn, SharedSteps, Took};
+use super::super::{Parts, Threaded, drawn_taking};
 use super::executor::{Choosing, Log, Playing, Task, named};
-use super::{Mode, on_its_own};
+use super::{Mode, Tasks, on_its_own};
+use crate::argument::Drawing;
 use crate::checker::within;
 use crate::handles::{Kept, Pool};
+use crate::source::Lent;
 use crate::stuck;
 
 /// The first steps a schedule took, by their place among the first steps drawn, and the handles
@@ -45,23 +48,99 @@ pub(super) async fn played<S: 'static>(
     let mut first = First::default();
     let play = Play {
         steps,
-        run,
         state: &state,
         pool: &pool,
         log: &log,
     };
-    let ended = match mode {
-        Mode::Alone => play.ended(&mut first, &mut choosing, true).await,
-        Mode::Within(wait) => {
-            let playing = play.ended(&mut first, &mut choosing, false);
-            match crate::checker::deadline::unless_stuck(wait, playing).await {
-                Some(ended) => ended,
-                None => Some(Ended::Stuck(stuck(&choosing.waiting(), wait))),
-            }
-        }
+    let playing = Box::pin(play.ended(run, &mut first, &mut choosing, mode == Mode::Alone));
+    let ended = within_its_wait(playing, mode)
+        .await
+        .unwrap_or_else(|wait| stuck_after(&choosing, wait));
+    let scheduled = scheduled(state, log, first, ended);
+    (scheduled, choosing)
+}
+
+/// Plays a try's first schedule of `tasks`' steps, the one `choosing` picks, as `mode` says,
+/// drawing its run from `lent`'s source as it goes (decision 167): each first step taken as it's
+/// drawn, so the steps after it draw from what it left, then the tasks'. Gives the run as drawn,
+/// what the schedule did, and the picks, for the next schedule.
+pub(super) async fn drawn_played<S: 'static>(
+    tasks: &Tasks<S>,
+    lent: &Lent,
+    mut choosing: Choosing,
+    mode: Mode,
+) -> (Threaded<S>, Scheduled<S>, Choosing) {
+    if let Mode::Within(_) = mode {
+        yielded().await;
+    }
+    let steps = &tasks.steps;
+    let state = Arc::new((steps.start)());
+    let pool = Pool::default();
+    let log = RefCell::new(Log::default());
+    let mut first = First::default();
+    let mut parts = Parts::new(tasks.count);
+    let play = Play {
+        steps,
+        state: &state,
+        pool: &pool,
+        log: &log,
     };
+    let alone = mode == Mode::Alone;
+    let playing = Box::pin(async {
+        let drawing = Drawing {
+            state: &*state,
+            pool: &pool,
+        };
+        let mut ended = None;
+        let take = async |index, drawn: &Drawn<S>| {
+            ended = play.taken(index, drawn, &mut first, alone).await;
+            ended.is_none()
+        };
+        drawn_taking(&mut parts, steps, lent, Some(&drawing), take).await;
+        if ended.is_some() {
+            return ended;
+        }
+        let run = parts.run();
+        Playing::new(play.tasks(&run), alone, &log, &mut choosing).await
+    });
+    let ended = within_its_wait(playing, mode)
+        .await
+        .unwrap_or_else(|wait| stuck_after(&choosing, wait));
+    let scheduled = scheduled(state, log, first, ended);
+    (parts.run(), scheduled, choosing)
+}
+
+/// How `playing` ended, as `mode` says: alone, as it ends; within a runtime, as it ends unless
+/// it's still waiting after its wait, which it gives. The play is on the heap, as it holds every
+/// part of the schedule.
+async fn within_its_wait(
+    playing: Pin<Box<dyn Future<Output = Option<Ended>> + '_>>,
+    mode: Mode,
+) -> Result<Option<Ended>, Duration> {
+    match mode {
+        Mode::Alone => Ok(playing.await),
+        Mode::Within(wait) => crate::checker::deadline::unless_stuck(wait, playing)
+            .await
+            .ok_or(wait),
+    }
+}
+
+/// How a play that was still waiting after `wait` ended: stuck, the tasks `choosing` says were
+/// waiting named.
+fn stuck_after(choosing: &Choosing, wait: Duration) -> Option<Ended> {
+    Some(Ended::Stuck(stuck(&choosing.waiting(), wait)))
+}
+
+/// What a schedule did, as threads' schedules say it: the steps the tasks took and their events,
+/// from `log`, the state they left, how it `ended`, and the `first` steps it took.
+fn scheduled<S>(
+    state: Arc<S>,
+    log: RefCell<Log>,
+    first: First,
+    ended: Option<Ended>,
+) -> Scheduled<S> {
     let log = log.into_inner();
-    let scheduled = Scheduled {
+    Scheduled {
         calls: log.calls,
         events: log.events,
         state,
@@ -69,8 +148,7 @@ pub(super) async fn played<S: 'static>(
         first: first.taken,
         kept: first.kept,
         locks: 0,
-    };
-    (scheduled, choosing)
+    }
 }
 
 /// Lets the runtime polling this run other tasks, and this one again: a poll that wakes itself
@@ -106,78 +184,80 @@ pub(super) fn stuck(waiting: &[usize], wait: Duration) -> String {
     )
 }
 
-/// One schedule's play: its steps and run, the state and the first steps' handles, and the log
-/// the tasks share with the executor.
+/// One schedule's play: its steps, the state and the first steps' handles, and the log the tasks
+/// share with the executor.
 struct Play<'a, S> {
     steps: &'a SharedSteps<S>,
-    run: &'a Threaded<S>,
     state: &'a S,
     pool: &'a Pool,
     log: &'a RefCell<Log>,
 }
 
 impl<'a, S: 'static> Play<'a, S> {
-    /// Takes the first steps, then plays the tasks, `alone` or within a runtime: how the schedule
-    /// ended, if not with every task done.
+    /// Takes `run`'s first steps, then plays its tasks, `alone` or within a runtime: how the
+    /// schedule ended, if not with every task done.
     async fn ended(
         &self,
+        run: &Threaded<S>,
         first: &mut First,
         choosing: &mut Choosing,
         alone: bool,
     ) -> Option<Ended> {
-        if let Some(ended) = self.taken_first(first, alone).await {
-            return Some(ended);
-        }
-        let tasks = self.tasks();
-        Playing::new(tasks, alone, self.log, choosing).await
-    }
-
-    /// The first steps, one at a time, keeping their handles in the pool, each invariant checked
-    /// after each taken: how the schedule ended if one failed, broke an invariant, or, played
-    /// alone, waited for a wake no step gives.
-    async fn taken_first(&self, first: &mut First, alone: bool) -> Option<Ended> {
-        for (index, drawn) in self.run.first.iter().enumerate() {
-            let mut taking = self.pool.taking_polls();
-            let job = self.steps.waiting(drawn, self.pool);
-            let step = within(&mut taking, job(self.state));
-            let took = if alone {
-                on_its_own(step)
-            } else {
-                Some(step.await)
-            };
-            let kept = taking.kept();
-            let number = first.taken.len() + 1;
-            let took = match took {
-                Some(Took::Skipped) => continue,
-                Some(took) => took,
-                None => {
-                    return Some(Ended::Deadlock(format!(
-                        "step {number} of the first steps waits for a wake no step will give"
-                    )));
-                }
-            };
-            first.taken.push(index);
-            first.kept.push(kept);
-            if let Took::Failed(failure) = took {
-                return Some(Ended::FirstFailed { number, failure });
-            }
-            let broken = self
-                .steps
-                .invariants
-                .iter()
-                .position(|invariant| !(invariant.holds)(self.state));
-            if let Some(invariant) = broken {
-                return Some(Ended::FirstBroke { number, invariant });
+        for (index, drawn) in run.first.iter().enumerate() {
+            if let Some(ended) = self.taken(index, drawn, first, alone).await {
+                return Some(ended);
             }
         }
-        None
+        Playing::new(self.tasks(run), alone, self.log, choosing).await
     }
 
-    /// Each task's steps, ready to take, each handle its value as the first steps left it.
-    fn tasks(&self) -> Vec<Task<'a>> {
+    /// Takes the first step `drawn`, at `index` among the first steps, keeping its handles in the
+    /// pool, and notes it in `first` unless it was skipped: how the schedule ended if it failed,
+    /// broke an invariant, or, played `alone`, waited for a wake no step gives.
+    async fn taken(
+        &self,
+        index: usize,
+        drawn: &Drawn<S>,
+        first: &mut First,
+        alone: bool,
+    ) -> Option<Ended> {
+        let mut taking = self.pool.taking_polls();
+        let job = self.steps.waiting(drawn, self.pool);
+        let step = within(&mut taking, job(self.state));
+        let took = if alone {
+            on_its_own(step)
+        } else {
+            Some(step.await)
+        };
+        let kept = taking.kept();
+        let number = first.taken.len() + 1;
+        let took = match took {
+            Some(Took::Skipped) => return None,
+            Some(took) => took,
+            None => {
+                return Some(Ended::Deadlock(format!(
+                    "step {number} of the first steps waits for a wake no step will give"
+                )));
+            }
+        };
+        first.taken.push(index);
+        first.kept.push(kept);
+        if let Took::Failed(failure) = took {
+            return Some(Ended::FirstFailed { number, failure });
+        }
+        let invariant = self
+            .steps
+            .invariants
+            .iter()
+            .position(|invariant| !(invariant.holds)(self.state))?;
+        Some(Ended::FirstBroke { number, invariant })
+    }
+
+    /// Each of `run`'s tasks' steps, ready to take, each handle its value as the first steps left
+    /// it.
+    fn tasks(&self, run: &Threaded<S>) -> Vec<Task<'a>> {
         let (state, log) = (self.state, self.log);
-        self.run
-            .threads
+        run.threads
             .iter()
             .enumerate()
             .map(|(index, drawn)| {

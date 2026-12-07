@@ -158,7 +158,7 @@ pub(crate) fn now<F: Future>(future: F) -> F::Output {
 }
 
 /// `future`, pinned where it is and polled once under a waker that does nothing: whether it's ready
-/// yet, as a test looks, or as a step drawn where drawing can't wait is taken.
+/// yet, as a test looks, or as a step drawn outside a try, where drawing can't wait, is taken.
 pub(crate) fn polled_once<F: Future>(future: F) -> Poll<F::Output> {
     let mut future = std::pin::pin!(future);
     future

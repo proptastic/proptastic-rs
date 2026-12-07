@@ -19,11 +19,13 @@
 //! too. Nothing but the 10 seconds depends on time, so the same seed gives the same report, byte
 //! for byte.
 //!
-//! Steps that draw handles or from the state (decisions 105, 106 and 109) draw on a state the
-//! first steps are taken on as they're drawn, so a step drawn after them, first or on a thread,
-//! draws from what they left; a thread's steps are drawn on it and not taken. Each schedule takes
-//! the first steps keeping their handles, and each thread's step takes its handles' values as the
-//! first steps left them: what a step on a thread keeps or drops, no other step sees.
+//! Steps that draw handles or from the state (decisions 105, 106 and 109) are drawn as a try's
+//! first schedule plays them, from the try's own source (decision 167): the first steps each taken
+//! on the schedule's state as they're drawn, so a step drawn after them, first or on a thread,
+//! draws from what they left; a thread's steps drawn on it and not taken. Every later schedule
+//! begins with `start` and takes the first steps again, as every schedule does, keeping their
+//! handles, and each thread's step takes its handles' values as the first steps left them: what a
+//! step on a thread keeps or drops, no other step sees.
 
 mod explorer;
 mod interleaving;
@@ -44,17 +46,18 @@ use std::panic;
 pub(crate) use interleaving::Interleaving;
 pub(crate) use recorded::Recording;
 pub use recorded::record;
-use schedule::{Ended, Scheduled, scheduled};
+use schedule::{Ended, Scheduled, scheduled, scheduled_drawing};
 pub use script::{SharedSteps, shared_steps};
 pub(crate) use searched::Searched;
 pub use tasks::{Tasks, task};
 
 use crate::argument::Drawing;
-use crate::attempt::{Failure, Place, Traced};
+use crate::attempt::{Failure, Place, Traced, caught};
 use crate::checker::{now, within};
 use crate::handles::Pool;
 use crate::report::{Shown, Shows, WIDTH_BY_DEFAULT};
 use crate::run::counted;
+use crate::source::{Lent, Opened};
 use crate::source_form::quoted;
 use crate::spans::Label;
 use crate::steps::{Played, Step};
@@ -126,10 +129,14 @@ impl<S> Clone for Threads<S> {
 }
 
 /// A try's steps on threads, as drawn or pinned: those taken first, on one thread, then each
-/// thread's. A run is played on every schedule, each time from the same arguments.
+/// thread's. A run is played on every schedule, each time from the same arguments. Steps that draw
+/// from what the run has done are drawn as the try's first schedule plays them, from the try's own
+/// source, lent to its check.
 pub struct Threaded<S> {
     first: Vec<Drawn<S>>,
     threads: Vec<Vec<Drawn<S>>>,
+    /// The try's source, when the first schedule draws the steps as it plays them.
+    lent: Option<Lent>,
 }
 
 /// A run with no interleaving to show: how many steps it drew, first and on each thread.
@@ -260,7 +267,11 @@ fn pinned<S: 'static>(
         .into_iter()
         .map(|part| steps.pinned(part.steps))
         .collect();
-    Threaded { first, threads }
+    Threaded {
+        first,
+        threads,
+        lent: None,
+    }
 }
 
 impl<S: Send + Sync + 'static> Threads<S> {
@@ -269,6 +280,14 @@ impl<S: Send + Sync + 'static> Threads<S> {
     /// schedule within it, the fewer preemptions' among them, so a run that reaches the cap partway
     /// through a bound has searched in full only the bound before it.
     pub(crate) fn play(&self, run: Threaded<S>, searched: &mut Searched) {
+        let (run, mut drawing) = match &run.lent {
+            Some(lent) => {
+                let (run, first, back) =
+                    scheduled_drawing(&self.steps, self.count, lent, Explorer::new(0));
+                (run, Some((first, back)))
+            }
+            None => (run, None),
+        };
         let mut schedules = 0;
         let mut checked = HashSet::new();
         let mut full = Bound {
@@ -276,7 +295,8 @@ impl<S: Send + Sync + 'static> Threads<S> {
             schedules: 0,
         };
         for bound in 0..=BOUND {
-            match self.within(&run, bound, &mut schedules, &mut checked) {
+            let first = drawing.take();
+            match self.within(&run, bound, (&mut schedules, &mut checked), first) {
                 Ok(within) => {
                     full = Bound {
                         bound: Some(bound),
@@ -293,14 +313,14 @@ impl<S: Send + Sync + 'static> Threads<S> {
     }
 
     /// Plays `run` on every schedule with up to `bound` preemptions, each counted in `schedules`,
-    /// each history `checked` once: how many there were, or, once the count passes the cap, how
-    /// many ran.
+    /// each history `checked` once, the first of them `first` when it was played already, as it
+    /// drew the run: how many there were, or, once the count passes the cap, how many ran.
     fn within(
         &self,
         run: &Threaded<S>,
         bound: usize,
-        schedules: &mut usize,
-        checked: &mut HashSet<String>,
+        (schedules, checked): (&mut usize, &mut HashSet<String>),
+        mut first: Option<(Scheduled<S>, Explorer)>,
     ) -> Result<u64, u64> {
         let mut explorer = Explorer::new(bound);
         let mut within = 0;
@@ -310,7 +330,10 @@ impl<S: Send + Sync + 'static> Threads<S> {
             if *schedules > MOST_SCHEDULES {
                 return Err(within);
             }
-            let (result, back) = scheduled(&self.steps, run, explorer);
+            let (result, back) = match first.take() {
+                Some(played) => played,
+                None => scheduled(&self.steps, run, explorer),
+            };
             now(judge.judged(result, checked));
             within += 1;
             explorer = back;
@@ -520,85 +543,167 @@ fn place(at: &std::panic::Location<'_>) -> Place {
     }
 }
 
-/// The runs: steps drawn one after another, as a stateful run's are, each with the part it's in
-/// drawn before it, 0 for the first steps, else its thread's number (decision 109). Steps that
-/// draw from what the run has done draw on a state the first steps are taken on as they're
-/// drawn; a thread's are drawn on it too, and not taken.
-fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) -> Threaded<S> {
-    let mut parts: Vec<Vec<Drawn<S>>> = (0..=count).map(|_| Vec::new()).collect();
-    let average = AVERAGE * (count + 1) as f64;
-    let another = average / (average + 1.0);
-    let mut first = steps.as_it_goes().then(|| FirstDrawing::new(steps));
-    let span = source.open(Label::Steps);
-    for _ in 0..LONGEST * (count + 1) {
+/// A run's parts as they're drawn: steps drawn one after another, as a stateful run's are, each
+/// with the part it's in drawn before it, 0 for the first steps, else its thread's number (decision
+/// 109); a step drawn for a full part, not kept.
+struct Parts<S> {
+    parts: Vec<Vec<Drawn<S>>>,
+    another: f64,
+    left: usize,
+}
+
+impl<S: 'static> Parts<S> {
+    /// No parts drawn yet, of a run on `count` threads or tasks.
+    fn new(count: usize) -> Self {
+        let average = AVERAGE * (count + 1) as f64;
+        Self {
+            parts: (0..=count).map(|_| Vec::new()).collect(),
+            another: average / (average + 1.0),
+            left: LONGEST * (count + 1),
+        }
+    }
+
+    /// The next step, drawn from `source`, with what the first steps did, `drawing`, when the
+    /// steps draw from it: the part it's kept in, or none for a full part; none at all once the
+    /// flag says stop.
+    fn drawn(
+        &mut self,
+        steps: &SharedSteps<S>,
+        source: &mut Source,
+        drawing: Option<&Drawing<'_, S>>,
+    ) -> Option<Option<usize>> {
+        self.left = self.left.checked_sub(1)?;
         let flag = source.mark();
-        if !source.flag(another) {
-            break;
+        if !source.flag(self.another) {
+            return None;
         }
         // A step's span is its flag, its part, its pick and its arguments, deleted as one.
         let step = source.open_at(Label::Step, flag);
-        let part = source.choice(count as u64) as usize;
-        let drawing = first.as_ref().map(FirstDrawing::drawing);
-        let drawn = steps.drawn(source, drawing.as_ref(), part == 0);
+        let part = source.choice((self.parts.len() - 1) as u64) as usize;
+        let drawn = steps.drawn(source, drawing, part == 0);
         source.close(step);
-        if parts[part].len() < LONGEST {
-            if let (0, Some(first)) = (part, first.as_mut()) {
-                first.take(steps, &drawn);
-            }
-            parts[part].push(drawn);
+        let kept = self.parts[part].len() < LONGEST;
+        if kept {
+            self.parts[part].push(drawn);
         }
+        Some(kept.then_some(part))
     }
-    source.close(span);
-    let first = parts.remove(0);
-    Threaded {
-        first,
-        threads: parts,
+
+    /// The first step drawn last, by its place among the first steps.
+    fn last_first(&self) -> Option<(usize, &Drawn<S>)> {
+        let first = &self.parts[0];
+        first.last().map(|drawn| (first.len() - 1, drawn))
+    }
+
+    /// The run these parts are, as drawn so far.
+    fn run(&self) -> Threaded<S> {
+        let mut parts = self.parts.iter().map(|part| part.to_vec());
+        Threaded {
+            first: parts.next().unwrap_or_default(),
+            threads: parts.collect(),
+            lent: None,
+        }
     }
 }
 
-/// The state the first steps are taken on as they're drawn, until one fails, and the handles they
-/// kept.
-struct FirstDrawing<S> {
-    state: S,
-    pool: Pool,
-    failed: bool,
+/// The steps of `run`, drawn into `parts` from the source `lent` has, in the span of the steps:
+/// each on `drawing`'s state and handles when the steps draw from what the run has done, and each
+/// first step handed to `take` as it's drawn, by its place among the first steps, until `take`
+/// says none is taken after it, as when one failed.
+async fn drawn_taking<S: 'static>(
+    parts: &mut Parts<S>,
+    steps: &SharedSteps<S>,
+    lent: &Lent,
+    drawing: Option<&Drawing<'_, S>>,
+    mut take: impl AsyncFnMut(usize, &Drawn<S>) -> bool,
+) {
+    let _steps = Opened::new(
+        lent,
+        lent.drawn(|source| source.open(Label::Steps)).flatten(),
+    );
+    let mut taking = drawing.is_some();
+    while let Some(kept) = lent
+        .drawn(|source| parts.drawn(steps, source, drawing))
+        .flatten()
+    {
+        if let (true, Some(0), Some((index, drawn))) = (taking, kept, parts.last_first()) {
+            taking = take(index, drawn).await;
+        }
+    }
 }
 
-impl<S: 'static> FirstDrawing<S> {
-    /// A new state of `steps`, with no handles kept.
-    fn new(steps: &SharedSteps<S>) -> Self {
-        Self {
-            state: (steps.start)(),
-            pool: Pool::default(),
-            failed: false,
-        }
-    }
+/// The runs, drawn outside a try, as a corpus entry is read again: steps that draw from what the
+/// run has done draw on a state the first steps are taken on as they're drawn, on a state of its
+/// own, and a thread's are drawn on it too, and not taken. Drawing here can't wait, so an async
+/// first step left waiting with no wake ends the taking there, as a failure does, and so does an
+/// invariant broken.
+fn drawn<S: 'static>(steps: &SharedSteps<S>, count: usize, source: &mut Source) -> Threaded<S> {
+    let state = steps.as_it_goes().then(|| (steps.start)());
+    let pool = Pool::default();
+    let drawing = state.as_ref().map(|state| Drawing { state, pool: &pool });
+    let mut parts = Parts::new(count);
+    let lent = source.lent_here();
+    let take = async |_, drawn: &Drawn<S>| match &drawing {
+        Some(drawing) => taken_alone(steps, drawn, drawing),
+        None => false,
+    };
+    now(drawn_taking(
+        &mut parts,
+        steps,
+        &lent,
+        drawing.as_ref(),
+        take,
+    ));
+    source.returned(Some(lent));
+    parts.run()
+}
 
-    /// What a step drawn now draws from.
-    fn drawing(&self) -> Drawing<'_, S> {
-        Drawing {
-            state: &self.state,
-            pool: &self.pool,
-        }
-    }
-
-    /// Takes the first step `drawn`, unless one before it failed: its failure comes up when the
-    /// run is played, and the steps after it draw on the state it left. Drawing can't wait, so an
-    /// async step left waiting with no wake ends the taking there, as a failure does.
-    fn take(&mut self, steps: &SharedSteps<S>, drawn: &Drawn<S>) {
-        if self.failed {
-            return;
-        }
-        let mut taking = self.pool.taking_polls();
-        let job = steps.waiting(drawn, &self.pool);
-        let took = tasks::on_its_own(within(&mut taking, job(&self.state)));
-        self.failed = !matches!(took, Some(took) if !matches!(took, Took::Failed(_)));
-    }
+/// Takes the first step `drawn` on `drawing`'s state outside a try, keeping its handles in its
+/// pool: whether a step after it is taken too, as it isn't after one that fails, waits with no
+/// wake, or breaks an invariant.
+fn taken_alone<S: 'static>(
+    steps: &SharedSteps<S>,
+    drawn: &Drawn<S>,
+    drawing: &Drawing<'_, S>,
+) -> bool {
+    let mut taking = drawing.pool.taking_polls();
+    let job = steps.waiting(drawn, drawing.pool);
+    let took = tasks::on_its_own(within(&mut taking, job(drawing.state)));
+    let went_on = matches!(took, Some(took) if !matches!(took, Took::Failed(_)));
+    went_on
+        && caught(|| {
+            steps
+                .invariants
+                .iter()
+                .all(|invariant| (invariant.holds)(drawing.state))
+        })
+        .unwrap_or(false)
 }
 
 impl<S: 'static> Domain<Threaded<S>> for Threads<S> {
     fn draw(&self, source: &mut Source) -> Threaded<S> {
         drawn(&self.steps, self.count, source)
+    }
+
+    fn draw_for_check(&self, source: &mut Source) -> Threaded<S> {
+        drawn_for_check(&self.steps, self.count, source)
+    }
+}
+
+/// A try's run of `steps` on `count` threads or tasks, for its check: drawn now, or, when a step
+/// draws from what the run has done, drawn by the try's first schedule from the try's source.
+fn drawn_for_check<S: 'static>(
+    steps: &SharedSteps<S>,
+    count: usize,
+    source: &mut Source,
+) -> Threaded<S> {
+    if !steps.as_it_goes() {
+        return drawn(steps, count, source);
+    }
+    Threaded {
+        first: Vec::new(),
+        threads: Vec::new(),
+        lent: Some(source.lending()),
     }
 }
 
