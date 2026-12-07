@@ -3,36 +3,32 @@
 
 use proptastic_files::choices::Choice;
 
-use crate::attempt::{CheckResult, Failure, Outcome};
+use crate::attempt::{Failure, Outcome};
 use crate::bug::Bug;
+use crate::checker::{Checker, within};
 use crate::found::Found;
 use crate::run::tried;
 use crate::shrink::{BUDGET, shrink};
-use crate::source_form::written::writing;
+use crate::source_form::written::Writing;
+use crate::typed::Typed;
 use crate::{Domain, Source};
 
 /// `found`, replayed once, then, when `shrinking`, shrunk to the smallest input that fails the same
 /// way: its choices, its failure and the steps shrinking took. An input that passes when it runs
 /// again is flaky and isn't shrunk, as shrinking would chase noise (decision 18); a shrunk input
 /// that doesn't fail the same way when it runs again is dropped for the one found.
-pub(crate) fn shrunk<T, R: CheckResult>(
+pub(crate) async fn shrunk<T>(
     found: Found,
     shrinking: bool,
     domain: &impl Domain<T>,
-    check: &mut impl FnMut(T) -> R,
+    check: &mut impl Checker<T>,
 ) -> Found {
     let bug = Bug::of(&found.failure);
-    let mut trial = |candidate: &[Choice]| {
-        let mut source = Source::spanned(candidate);
-        match tried(&mut source, domain, check) {
-            Outcome::Failed(failure) => Some((failure, source.drawn())),
-            _ => None,
-        }
-    };
     // Replayed keeping each draw's span, which a random try doesn't, for the shrinker: the same
     // choices however it failed this time, which the shrinker's test judges. Writing, as a
     // stateful test's failure shows the steps it took from it when it isn't shrunk.
-    let Some((replayed, start)) = writing(|| trial(found.choices.choices())) else {
+    let replay = trial(domain, check, found.choices.choices());
+    let Some((replayed, start)) = within(&mut Writing::new(), replay).await else {
         return Found {
             flaky: true,
             ..found
@@ -41,14 +37,15 @@ pub(crate) fn shrunk<T, R: CheckResult>(
     if !shrinking {
         return written_steps(found, replayed);
     }
-    let mut test = |candidate: &[Choice]| {
-        let (failed, drawn) = trial(candidate)?;
+    let mut test = async |candidate: &[Choice]| {
+        let (failed, drawn) = trial(domain, check, candidate).await?;
         Bug::of(&failed).same(&bug).then_some(drawn)
     };
-    let result = shrink(start, &mut test, BUDGET);
+    let result = shrink(start, &mut test, BUDGET).await;
     let smallest = result.choices.kept();
     // Writing, as this is the run a stateful test's failure shows its steps from.
-    match writing(|| trial(smallest.choices())) {
+    let again = trial(domain, check, smallest.choices());
+    match within(&mut Writing::new(), again).await {
         Some((failure, _)) if Bug::of(&failure).same(&bug) => Found {
             choices: smallest,
             failure,
@@ -57,6 +54,20 @@ pub(crate) fn shrunk<T, R: CheckResult>(
             ..found
         },
         _ => found,
+    }
+}
+
+/// One try of `check` on what `candidate` draws, keeping each draw's span: how it failed and what
+/// it drew, if it failed.
+async fn trial<T>(
+    domain: &impl Domain<T>,
+    check: &mut impl Checker<T>,
+    candidate: &[Choice],
+) -> Option<(Failure, Typed)> {
+    let mut source = Source::spanned(candidate);
+    match tried(&mut source, domain, check).await {
+        Outcome::Failed(failure) => Some((failure, source.drawn())),
+        _ => None,
     }
 }
 

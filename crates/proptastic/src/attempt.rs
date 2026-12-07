@@ -8,8 +8,11 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::fmt::{self, Debug, Display};
+use std::future::{Future, poll_fn};
 use std::panic::{self, AssertUnwindSafe};
+use std::pin::pin;
 use std::sync::Once;
+use std::task::Poll;
 
 use crate::steps::Played;
 
@@ -143,7 +146,12 @@ thread_local! {
 
 /// Runs `check` as one try, its panic caught and not printed.
 pub(crate) fn attempt<R: CheckResult>(check: impl FnOnce() -> R) -> Outcome {
-    match caught(check) {
+    judged(caught(check))
+}
+
+/// How a try went, from what its check returned or how it ended.
+pub(crate) fn judged<R: CheckResult>(returned: Result<R, Outcome>) -> Outcome {
+    match returned {
         Ok(returned) => returned.failure().map_or(Outcome::Passed, |message| {
             Outcome::Failed(Failure::said(message))
         }),
@@ -159,19 +167,41 @@ pub(crate) fn caught<T>(run: impl FnOnce() -> T) -> Result<T, Outcome> {
     let result = panic::catch_unwind(AssertUnwindSafe(run));
     INSIDE_A_TRY.with(|inside| inside.set(outer));
     let at = PANICKED_AT.with(RefCell::take);
-    result.map_err(|payload| {
-        if let Some(Rejected(by)) = payload.downcast_ref::<Rejected>() {
-            return Outcome::Discarded(by);
-        }
-        match payload.downcast::<Traced>() {
-            Ok(traced) => Outcome::Failed(traced.0),
-            Err(payload) => Outcome::Failed(Failure {
-                message: message(payload.as_ref()),
-                at,
-                steps: None,
-            }),
+    result.map_err(|payload| ended(payload, at))
+}
+
+/// Runs `future` as part of a try, as [`caught`] runs a closure: inside the try for each poll, and
+/// quiet if a poll panics, so it's caught on whichever poll raises it, on whichever thread.
+pub(crate) async fn caught_polls<F: Future>(future: F) -> Result<F::Output, Outcome> {
+    quiet_hook();
+    let mut future = pin!(future);
+    poll_fn(|cx| {
+        let outer = INSIDE_A_TRY.with(|inside| inside.replace(true));
+        let polled = panic::catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx)));
+        INSIDE_A_TRY.with(|inside| inside.set(outer));
+        let at = PANICKED_AT.with(RefCell::take);
+        match polled {
+            Ok(Poll::Pending) => Poll::Pending,
+            Ok(Poll::Ready(output)) => Poll::Ready(Ok(output)),
+            Err(payload) => Poll::Ready(Err(ended(payload, at))),
         }
     })
+    .await
+}
+
+/// How a try that unwound with `payload`, its panic raised `at`, ends: discarded, or failed.
+fn ended(payload: Box<dyn Any + Send>, at: Option<Place>) -> Outcome {
+    if let Some(Rejected(by)) = payload.downcast_ref::<Rejected>() {
+        return Outcome::Discarded(by);
+    }
+    match payload.downcast::<Traced>() {
+        Ok(traced) => Outcome::Failed(traced.0),
+        Err(payload) => Outcome::Failed(Failure {
+            message: message(payload.as_ref()),
+            at,
+            steps: None,
+        }),
+    }
 }
 
 /// Installs, once for the process, the hook that keeps a try's panic quiet, noting where it was
