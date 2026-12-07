@@ -272,6 +272,7 @@ fn source_is_tokens_its_comments_blanked() {
     );
     assert_eq!(tokens::uncommented("(* open"), "(* open");
     let texts: Vec<String> = tokens::of("A == \\E x \\in {1} : <<\"s\\\"\">> /\\ x' >= 12\n  é")
+        .unwrap()
         .into_iter()
         .map(|token| token.text)
         .collect();
@@ -299,7 +300,7 @@ fn source_is_tokens_its_comments_blanked() {
             "é"
         ]
     );
-    let tokens = tokens::of("a\n  b c\n\"open");
+    let tokens = tokens::of("a\n  b c\n\"open").unwrap();
     let places: Vec<(usize, usize, bool)> = tokens
         .iter()
         .map(|token| (token.line, token.column, token.first))
@@ -316,8 +317,24 @@ fn source_is_tokens_its_comments_blanked() {
     );
     assert_eq!((tokens[1].start, tokens[1].end), (4, 5));
     assert!(tokens[0].identifier() && !tokens[3].identifier());
-    assert!(tokens::of("_x").first().unwrap().identifier());
-    assert_eq!(tokens::of("\\ x")[0].text, "\\");
+    assert!(tokens::of("_x").unwrap().first().unwrap().identifier());
+    assert_eq!(tokens::of("\\ x").unwrap()[0].text, "\\");
+}
+
+#[test]
+fn a_token_of_no_characters_ends_the_read_naming_where() {
+    let nothing = |_: &str| 0;
+    assert_eq!(
+        tokens::read("ab\n  cd", nothing),
+        Err("the spec can't be read past byte 0, `a`: no token there takes a character".into())
+    );
+    let one_then_nothing = |rest: &str| usize::from(!rest.starts_with('c'));
+    assert_eq!(
+        tokens::read("ab\n  cd", one_then_nothing),
+        Err("the spec can't be read past byte 5, `c`: no token there takes a character".into())
+    );
+    let spec = "---- MODULE S ----\nNext == A\n====\n";
+    assert!(of(spec, CONFIG).is_ok());
 }
 
 #[test]
@@ -354,8 +371,8 @@ fn an_item_goes_on_over_lines_indented_past_its_bullet() {
     let init = of(DESK, "INIT My_Init\nNEXT Next\n").unwrap();
     assert!(init.module.contains("FollowedInit == My_Init /\\"));
     assert_eq!(rewritten("INIT My_Init"), "INIT FollowedInit");
-    assert!(tokens::of("a1")[0].identifier());
-    assert_eq!(tokens::of("_x")[0].text, "_x");
+    assert!(tokens::of("a1").unwrap()[0].identifier());
+    assert_eq!(tokens::of("_x").unwrap()[0].text, "_x");
     assert_eq!(tokens::uncommented("(* a * b *)x"), "           x");
 }
 

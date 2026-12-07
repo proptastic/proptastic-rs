@@ -55,8 +55,15 @@ pub(crate) fn uncommented(source: &str) -> String {
 /// The operators of more than one character a token can be, longest first.
 const OPERATORS: [&str; 5] = ["\\/", "/\\", "<<", ">>", "=="];
 
-/// Every token of `source`, which has no comments.
-pub(crate) fn of(source: &str) -> Vec<Token> {
+/// Every token of `source`, which has no comments; or, where a token would take no characters,
+/// why it can't be read, naming the byte it stopped at.
+pub(crate) fn of(source: &str) -> Result<Vec<Token>, String> {
+    read(source, token_length)
+}
+
+/// Every token of `source`, each as long as `length` says: a token of no characters would leave
+/// the reader where it was, taking that token for ever, so it ends the read, an error.
+pub(super) fn read(source: &str, length: fn(&str) -> usize) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let (mut line, mut line_start, mut last_line) = (1, 0, 0);
     let mut at = 0;
@@ -69,7 +76,12 @@ pub(crate) fn of(source: &str) -> Vec<Token> {
             at += c.len_utf8();
             continue;
         }
-        let length = token_length(&source[at..]);
+        let length = length(&source[at..]);
+        if length == 0 {
+            return Err(format!(
+                "the spec can't be read past byte {at}, `{c}`: no token there takes a character"
+            ));
+        }
         tokens.push(Token {
             text: source[at..at + length].to_string(),
             start: at,
@@ -81,7 +93,7 @@ pub(crate) fn of(source: &str) -> Vec<Token> {
         last_line = line;
         at += length;
     }
-    tokens
+    Ok(tokens)
 }
 
 /// How long the token at the start of `rest` is: an operator, a `\` word, a name, digits, a string,
