@@ -53,7 +53,7 @@ pub fn corpus(asked: &Asked<'_>) -> Result<Answer, Failure> {
         )));
     }
     let host = run::host(asked.project, asked.environment, false)?;
-    let known = run::owned(host.as_ref(), run::known(&host.registered())?);
+    let known = run::owned(host.as_ref(), run::known(&host.ran())?);
     if known.is_empty() {
         return Ok(done(format!(
             "proptastic knows no property here yet, so it can't tell whose inputs are whose: a \

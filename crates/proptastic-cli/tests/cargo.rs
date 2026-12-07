@@ -176,8 +176,15 @@ fn afresh() -> std::fs::File {
     let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
     lock.lock().unwrap();
     std::fs::remove_dir_all(target().join("proptastic")).ok();
+    std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
     std::fs::remove_dir_all(target().join("corpus")).ok();
     lock
+}
+
+/// A target directory of its own inside the fixture's, as cargo-llvm-cov builds in
+/// `target/llvm-cov-target`: marked as cargo marks one, with rustc's file at its root.
+fn coverage_target() -> PathBuf {
+    target().join("llvm-cov-target")
 }
 
 #[test]
@@ -259,16 +266,12 @@ fn written_after_the_manifest(id: &str, source: &Path) {
 #[test]
 fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered() {
     let _held = afresh();
-    answered(
-        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
-        0,
-    );
-    let source = fixture().join("bank/tests/transfers.rs");
+    let copy = Removed(copied("written-after"));
+    let bank = &copy.0;
+    answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
+    let source = bank.join("bank/tests/transfers.rs");
     written_after_the_manifest(TRANSFER, &source);
-    let said = answered(
-        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
-        0,
-    );
+    let said = answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
     holds(&said, " Properties  ✓ 3 passed (3)\n");
     holds(
         &said,
@@ -276,10 +279,7 @@ fn a_property_written_after_the_manifest_runs_with_its_binary_and_is_registered(
     );
     holds(&said, &format!("registered 1 new property: {TRANSFER}"));
 
-    let after = answered(
-        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
-        0,
-    );
+    let after = answered(&proptastic(bank, &["run", "--format=concise"], &[]), 0);
     holds(
         &after,
         "-- --exact tests::a_fee_is_never_more_than_the_amount",
@@ -562,32 +562,25 @@ fn layouts_registered() -> Vec<(String, String, String)> {
 #[test]
 fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
     let _held = afresh();
-    let first = answered(
-        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
-        0,
-    );
+    let copy = Removed(layouts_copied("named-by-binary"));
+    let layouts = &copy.0;
+    let first = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(
         &first,
         "registered 4 properties; later runs run only those\n",
     );
     assert_eq!(registered(), layouts_registered());
 
-    let again = answered(
-        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
-        0,
-    );
+    let again = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(&again, " Properties  ✓ 4 passed (4)\n");
     for selected in ["--test tests", "--lib", "--bin hexdump"] {
         holds(&again, selected);
     }
     assert!(!again.contains("didn't run"), "{again}");
 
-    let source = layouts().join("dates/tests/integration/properties.rs");
+    let source = layouts.join("dates/tests/integration/properties.rs");
     written_after_the_manifest(MONTH, &source);
-    let added = answered(
-        &proptastic(&layouts(), &["run", "--format=concise"], &[]),
-        0,
-    );
+    let added = answered(&proptastic(layouts, &["run", "--format=concise"], &[]), 0);
     holds(&added, &format!("registered 1 new property: {MONTH}"));
     assert_eq!(registered(), layouts_registered());
 
@@ -597,7 +590,7 @@ fn a_property_is_named_by_its_test_binary_and_runs_again_by_that_name() {
     std::fs::remove_dir_all(target().join("proptastic")).unwrap();
     let nextest = [("PATH", path.as_str())];
     let first = answered(
-        &proptastic(&layouts(), &["run", "--format=concise"], &nextest),
+        &proptastic(layouts, &["run", "--format=concise"], &nextest),
         0,
     );
     holds(&first, "Ran  cargo nextest run");
@@ -904,12 +897,25 @@ fn nextest_exits_1_on_a_failure_and_replays_it() {
 /// A copy of the fixture, called `name`, in the fixture's target directory, for a case that edits
 /// its sources: its packages take the library by its whole path, as the copy is elsewhere.
 fn copied(name: &str) -> PathBuf {
+    copied_from(&fixture(), &["bank", "teller"], name)
+}
+
+/// A copy of `cargo-layouts`, called `name`, as [`copied`] makes one of the bank.
+fn layouts_copied(name: &str) -> PathBuf {
+    copied_from(&layouts(), &["dates", "hexdump"], name)
+}
+
+/// A copy of the workspace at `from`, called `name`, in the fixtures' target directory, its
+/// `packages` taking the library by its whole path. A case that edits a fixture's sources edits a
+/// copy, so the tests never write in the directory they run in, where a mutation run's workers
+/// side by side would see each other's writes.
+fn copied_from(from: &Path, packages: &[&str], name: &str) -> PathBuf {
     let dir = target().join(name);
     std::fs::remove_dir_all(&dir).ok();
-    copy(&fixture(), &dir);
+    copy(from, &dir);
     let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../proptastic");
     let library = std::fs::canonicalize(library).unwrap();
-    for package in ["bank", "teller"] {
+    for package in packages {
         let manifest = dir.join(package).join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest)
             .unwrap()
@@ -917,6 +923,17 @@ fn copied(name: &str) -> PathBuf {
         std::fs::write(manifest, text).unwrap();
     }
     dir
+}
+
+/// A copy of a fixture, removed once dropped, however the case ends. The cases share one target
+/// directory, and cargo takes a copy's build for the next copy of the same package unless the
+/// files the build was made from are gone.
+struct Removed(PathBuf);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -1228,6 +1245,108 @@ fn explain_says_what_a_rust_run_left_and_finds_its_for_all() {
     let teller = answered(&proptastic(&fixture().join("teller"), &["explain"], &[]), 0);
     assert!(!teller.contains("a_fee"), "{teller}");
     holds(&teller, "tests::a_receipt_shows_the_amount");
+}
+
+/// The bank library's test binary, as cargo built it for the fixture's runs.
+fn bank_tests() -> PathBuf {
+    let mut command = Command::new("cargo");
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            command.env_remove(name);
+        }
+    }
+    let built = command
+        .args([
+            "test",
+            "--no-run",
+            "-p",
+            "bank",
+            "--lib",
+            "--message-format=json",
+        ])
+        .current_dir(fixture())
+        .env("CARGO_HOME", home_without_nextest())
+        .env("PATH", path_without_nextest())
+        .env("CARGO_TARGET_DIR", target())
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    let executable = json_lines(&built.stdout)
+        .into_iter()
+        .find_map(|line| Some(line["executable"].as_str()?.to_string()));
+    PathBuf::from(executable.unwrap())
+}
+
+/// proptastic-rs#152: `cargo llvm-cov` builds and runs the tests in a target directory of its own,
+/// `target/llvm-cov-target`, so a failure it finds is saved there. `example` and `explain` read
+/// it where the tests ran, as the later of the two runs. The bank's tests run here as
+/// cargo-llvm-cov runs them, their binary in its directory, with no `CARGO_TARGET_DIR`.
+#[test]
+fn example_and_explain_read_a_coverage_run_where_its_tests_ran() {
+    let _held = afresh();
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    let deps = coverage_target().join("debug").join("deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(coverage_target().join("CACHEDIR.TAG"), "").unwrap();
+    std::fs::write(coverage_target().join(".rustc_info.json"), "{}").unwrap();
+    let tests = bank_tests();
+    let covered = deps.join(tests.file_name().unwrap());
+    std::fs::copy(&tests, &covered).unwrap();
+    let mut command = Command::new(&covered);
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            command.env_remove(name);
+        }
+    }
+    let bank = fixture().join("bank");
+    let failed = command
+        .args(["--exact", "tests::a_fee_is_never_more_than_the_amount"])
+        .current_dir(&bank)
+        .env("CARGO_PKG_NAME", "bank")
+        .env("CARGO_MANIFEST_DIR", &bank)
+        .env("BANK_BROKEN", "1")
+        .output()
+        .unwrap();
+    holds(&text(&failed.stdout), "llvm-cov-target/proptastic/events/");
+    let listed = answered(&proptastic(&fixture(), &["example"], &[]), 0);
+    holds(&listed, "tests::a_fee_is_never_more_than_the_amount  0\n");
+    holds(&listed, "pin it: .example(0_i64)\n");
+    let card = answered(&proptastic(&fixture(), &["explain", FEE], &[]), 0);
+    holds(
+        &card,
+        "  ✗ FAILED  tests::a_fee_is_never_more_than_the_amount\n",
+    );
+    // A run since is where the tests last ran: it passed, and nothing is waiting.
+    answered(
+        &proptastic(&fixture(), &["run", "--format=concise"], &[]),
+        0,
+    );
+    holds(
+        &answered(&proptastic(&fixture(), &["example"], &[]), 0),
+        "nothing is waiting",
+    );
+    std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
+}
+
+/// A manifest that can't be read is said, whichever command reads what the tests left.
+#[test]
+fn a_manifest_that_cant_be_read_is_said_by_what_reads_a_run() {
+    let _held = afresh();
+    let files = target().join("proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("properties.json"), "{").unwrap();
+    for command in ["example", "explain", "corpus"] {
+        let unread = proptastic(&fixture(), &[command], &[]);
+        answered(&unread, 2);
+        holds(
+            &text(&unread.stderr),
+            "proptastic: couldn't read the manifest: ",
+        );
+    }
+    std::fs::remove_dir_all(files).ok();
 }
 
 #[test]

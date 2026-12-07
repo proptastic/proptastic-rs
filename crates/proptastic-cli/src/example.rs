@@ -51,7 +51,7 @@ pub struct Asked<'a> {
 /// Does what `asked` says: lists, pins, proposes, accepts, removes or prunes.
 pub fn example(asked: &Asked<'_>) -> Result<Answer, Failure> {
     let host = run::host(asked.project, asked.environment, false)?;
-    let known = run::known(&host.registered())?;
+    let known = run::known(&host.ran())?;
     let waiting = Waiting::read(&known, &asked.project.dir)?;
     let Some(id) = asked.words.id.as_deref() else {
         if asked.line.flag("prune") {
