@@ -494,6 +494,7 @@ fn reseeded(property: &Property<u64, Numbers>, commands: Option<&str>) -> String
     let refused = Refused::Seed {
         said: "5EED".into(),
         commands: commands.map(str::to_string),
+        shaping: rerun::Shaping::default(),
     };
     property.reseeded(refused)
 }
