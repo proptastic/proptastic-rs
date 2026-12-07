@@ -23,6 +23,7 @@ mod identifiers;
 mod integers;
 #[cfg(feature = "jiff")]
 mod jiff_types;
+mod labelled;
 #[cfg(feature = "jiff")]
 mod offsets;
 mod picks;
@@ -33,6 +34,7 @@ mod times;
 #[cfg(feature = "uuid")]
 mod uuids;
 mod whole;
+mod written_range;
 
 pub use crate::arbitrary::Any;
 #[cfg(feature = "num-bigint")]
@@ -51,6 +53,7 @@ pub use durations::{Durations, Length, durations};
 pub use excluding::{Excluding, IntoExcluding};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
+pub use labelled::Labelled;
 #[cfg(feature = "jiff")]
 pub use offsets::{Offset, Offsets, offsets};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
@@ -66,6 +69,7 @@ pub use uuids::{Uuids, uuids};
 pub(crate) use picks::drawn as picked;
 pub(crate) use sizes::{MAX, MORE};
 pub(crate) use whole::Whole;
+pub(crate) use written_range::WrittenRange;
 
 /// What `domain` draws from `text`'s choices, and the choices it drew, as their text.
 #[cfg(test)]

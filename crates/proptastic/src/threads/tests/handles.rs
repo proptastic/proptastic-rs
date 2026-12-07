@@ -71,11 +71,11 @@ fn a_handle_the_first_steps_kept_is_drawn_on_the_threads() {
         "{failure}"
     );
     assert!(
-        failure.contains("thread([step(\"withdraw\", (handle(\"account\", 1), "),
+        failure.contains("proptastic::thread([proptastic::step(\"withdraw\", (proptastic::handle(\"account\", 1), "),
         "{failure}"
     );
     assert!(
-        failure.contains("first([step(\"open\", ())]),"),
+        failure.contains("proptastic::first([proptastic::step(\"open\", ())]),"),
         "{failure}"
     );
 }

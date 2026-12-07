@@ -126,3 +126,13 @@ fn a_compile_that_cant_start_is_said_before_anything_runs() {
     );
     std::fs::remove_dir_all(root).ok();
 }
+
+#[test]
+fn a_pin_on_several_lines_is_shown_as_the_source_has_it_two_spaces_in() {
+    assert_eq!(indented("        .example(1)"), ".example(1)");
+    assert_eq!(
+        indented("        .example(vec![\n            1,\n\n        ])\n        .via(\"v\")"),
+        ".example(vec![\n      1,\n\n  ])\n  .via(\"v\")"
+    );
+    assert_eq!(indented(""), "");
+}

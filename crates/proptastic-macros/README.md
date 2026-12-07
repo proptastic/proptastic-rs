@@ -1,7 +1,7 @@
 # proptastic-macros
 
 The derives and attributes of [proptastic](https://crates.io/crates/proptastic):
-`#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]`.
+`#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` and `#[property]`.
 
 Depend on `proptastic`, not on this crate: it re-exports every macro here, and the code they write
 names `proptastic`'s own items. A procedural macro has to be a crate of its own, which is the only

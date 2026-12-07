@@ -180,7 +180,7 @@ fn steps_by_hand_mix_with_the_built_and_their_pins_note_where_typed_pins_come_fr
         message.contains(
             "  shrunk steps:\n    1. deposit(\"alice\", 1)\n    2. close()    ← Accounts { \
              balances: {\"alice\": -1}, closed: false }\n  pin it:\n    .example([deposit(\
-             \"alice\".to_string(), 1_i64), step(\"close\", ())])\n    // use \
+             \"alice\".to_string(), 1_i64), proptastic::step(\"close\", ())])\n    // use \
              crate::steps::tests::built::banking_step::*\n"
         ),
         "{message}"
@@ -245,7 +245,7 @@ fn a_built_step_pins_a_handle_as_its_reference() {
     let other = built_said("move_to", 1, &handle("branch", 1), PINS);
     assert_eq!(
         other.source.unwrap().flat(),
-        "move_to(handle(\"branch\", 1))"
+        "move_to(proptastic::handle(\"branch\", 1))"
     );
 }
 
@@ -254,14 +254,14 @@ fn a_step_by_name_uses_the_step_builder_only_where_it_names_its_handle() {
     let referenced = named_said("close", &handle("account", 1), PINS);
     assert_eq!(
         referenced.source.unwrap().flat(),
-        "step(\"close\", account(1))"
+        "proptastic::step(\"close\", account(1))"
     );
     assert_eq!(referenced.uses, Some("bank::banking_step"));
     assert!(referenced.by_name);
     let plain = named_said("close", &handle("branch", 1), PINS);
     assert_eq!(
         plain.source.unwrap().flat(),
-        "step(\"close\", handle(\"branch\", 1))"
+        "proptastic::step(\"close\", proptastic::handle(\"branch\", 1))"
     );
     assert_eq!(plain.uses, None);
 }
@@ -405,7 +405,7 @@ fn a_step_by_hand_names_a_built_handle_by_its_reference() {
     let message = failure(steps.into(), |property| property);
     assert!(
         message.contains(
-            ".example([open(), step(\"drain\", account(1))])\n    // use \
+            ".example([open(), proptastic::step(\"drain\", account(1))])\n    // use \
              crate::steps::tests::built::branching_step::*\n"
         ),
         "{message}"

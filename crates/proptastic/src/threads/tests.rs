@@ -222,7 +222,9 @@ fn check_then_act_breaks_the_invariant_and_shrinks_to_a_withdrawal_on_each_threa
     );
     assert!(!failure.contains("2. withdraw"), "{failure}");
     assert!(
-        failure.contains("\n  pin it:\n    .example([thread([step(\"withdraw\", "),
+        failure.contains(
+            "\n  pin it:\n    .example([\n        proptastic::thread([proptastic::step(\"withdraw\", "
+        ),
         "{failure}"
     );
 }
@@ -367,7 +369,10 @@ fn the_first_steps_are_taken_before_the_threads_and_shown_above_them() {
         failure.contains("\n    first\n    1. deposit("),
         "{failure}"
     );
-    assert!(failure.contains("first([step(\"deposit\", "), "{failure}");
+    assert!(
+        failure.contains("proptastic::first([proptastic::step(\"deposit\", "),
+        "{failure}"
+    );
 }
 
 /// Deposits, but of less than 100, and spending, which mustn't overdraw.

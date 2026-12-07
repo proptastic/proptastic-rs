@@ -1,0 +1,15 @@
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ any_bytes_read_as_a_header_or_none  counterexample cf8852de5
+    any_bytes_read_as_a_header_or_none failed after 3,334 tries of a search (seed 0xd202c05ef50d7657)
+      shrunk counterexample: b"\xca\xfe\xba\xbe\x00\x00".to_vec()
+                     pin it: .example(b"\xca\xfe\xba\xbe\x00\x00".to_vec())
+                  failed at: src/lib.rs:29:21
+                      rerun: proptastic run --only='codec::header any_bytes_read_as_a_header_or_none' --seed=0xd202c05ef50d7657
+                      saved: target/proptastic/events/codec__header_any_bytes_read_as_a_header_or_none-1baa6459.json
+
+ Next: proptastic example cf8852de5 · or propose: proptastic example cf8852de5 --propose --reason="<why>"
+
+ Reports  target/proptastic/report/report.json · target/proptastic/report/index.html
+
+searched 1.0s · 3,334 tries · found cf8852de5
