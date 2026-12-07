@@ -474,3 +474,38 @@ fn every_hazard_has_its_word() {
             .contains(&Hazard::Long)
     );
 }
+
+/// The spans a path drawn from `text`'s choices records, then bytes drawn after it in the same
+/// draw, as their text.
+fn spans_with_bytes_after(text: &str) -> String {
+    let choices = Choices::parse(text).unwrap();
+    let mut source = crate::Source::spanned(choices.choices());
+    let path_then_bytes = crate::domain(|source| {
+        let path = source.draw(paths());
+        (path, source.draw(crate::lists(crate::integers::<u8>())))
+    });
+    source.draw_in(crate::spans::Label::Draw, &path_then_bytes);
+    source.drawn().spans.text()
+}
+
+#[test]
+fn a_path_s_names_are_a_list_that_ends_with_its_last_name() {
+    // `a/b`, then bytes: its list ends at the flag that ends it, beside the bytes', not around it.
+    assert_eq!(
+        spans_with_bytes_after("0 0 0 0 0 1 1 0 0 0 0 1 7 0"),
+        "draw[0,14){list[1,11){element[1,5) element[5,10)} list[11,14){element[11,13)}}"
+    );
+}
+
+#[test]
+fn a_name_that_almost_holds_a_hazard_is_no_hostile_name() {
+    let unreachable = [
+        "A\u{E9}".to_string(),
+        "abcdefghie\u{301}".to_string(),
+        format!("{}A", "a".repeat(255)),
+        format!("{}\u{E9}", "a".repeat(255)),
+    ];
+    for path in unreachable {
+        assert_eq!(paths().plain_choices(&path), None, "{path:?}");
+    }
+}
