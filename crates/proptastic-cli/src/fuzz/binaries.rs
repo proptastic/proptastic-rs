@@ -5,8 +5,8 @@
 //! round's `PROPTASTIC_SEED`, the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES`
 //! past any round's reach, its share of the round as `PROPTASTIC_BUDGET`, and
 //! `PROPTASTIC_CORPUS_RECORD=true`, so its corpus runs first
-//! and what fails goes into it. With `--tries` it's one round of that many tries, with no time
-//! but `--for`'s. A process still running well past its share is stopped, and so is one running
+//! and what fails goes into it. With `--tries` and no `--for` it's one round of that many tries,
+//! untimed. A process still running well past its share is stopped, and so is one running
 //! when Ctrl-C stops the search.
 //!
 //! It runs where the coverage-guided search ([`super::armed`]) can't: the binaries built with
@@ -88,7 +88,8 @@ pub fn search(
             tries: plan.tries,
             seed: seeds.next_seed(),
         };
-        if one_round(&mut targets, round, &mut live, asked, &mut searched)? || plan.tries.is_some()
+        if one_round(&mut targets, round, &mut live, asked, &mut searched)?
+            || rounds::counted_once(plan)
         {
             break;
         }

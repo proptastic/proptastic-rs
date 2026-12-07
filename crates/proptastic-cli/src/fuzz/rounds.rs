@@ -2,8 +2,8 @@
 //! build runs the properties in rounds, as `run` runs them: each round about a minute, its
 //! `PROPTASTIC_SEED` the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES` past any
 //! round's reach, each property's `PROPTASTIC_BUDGET` its share of the round, and
-//! `PROPTASTIC_CORPUS_RECORD=true`. With `--tries` it's one round of that many tries, its time
-//! `--for`'s, or none, so the count decides. After each
+//! `PROPTASTIC_CORPUS_RECORD=true`. With `--tries` and no `--for` it's one round of that many
+//! tries, untimed, so the count decides. After each
 //! round it reads the events the round wrote: a counterexample ends the search. It isn't
 //! coverage-guided, and says so on its first line, and why.
 
@@ -56,13 +56,19 @@ pub fn search(
         });
         let seed = seeds.next_seed();
         let over = one_round(plan, host, asked, (round, seed), &mut searched)?;
-        if over || tastic_terminal::stopping() || plan.tries.is_some() {
+        if over || tastic_terminal::stopping() || counted_once(plan) {
             break;
         }
     }
     live.clear();
     searched.elapsed = began.elapsed();
     Ok(searched)
+}
+
+/// Whether the search is one round, `--tries` without `--for`: rounds after it go on only while
+/// `--for` lasts.
+pub(super) fn counted_once(plan: &Plan<'_>) -> bool {
+    plan.tries.is_some() && plan.budget.is_none()
 }
 
 /// The next round's time, `elapsed` into the search: what's left of `--for`, a slice of it round
@@ -80,11 +86,7 @@ pub(super) fn next_round(
     if left.is_zero() || left < least {
         return None;
     }
-    Some(Some(if plan.tries.is_some() {
-        left
-    } else {
-        left.min(super::SLICE)
-    }))
+    Some(Some(left.min(super::SLICE)))
 }
 
 /// One round of `round`'s time, if it has one, from `seed`: whether the search is over, by a
@@ -245,8 +247,10 @@ mod tests {
         assert_eq!(next_round(&plan(None, Some(5)), second, second), Some(None));
         let hour = Some(HOUR);
         assert_eq!(next_round(&plan(hour, None), second, second), slice);
-        let left = Some(Some(Duration::from_secs(3_599)));
-        assert_eq!(next_round(&plan(hour, Some(5)), second, second), left);
+        assert_eq!(next_round(&plan(hour, Some(5)), second, second), slice);
+        assert!(counted_once(&plan(None, Some(5))));
+        assert!(!counted_once(&plan(hour, Some(5))));
+        assert!(!counted_once(&plan(None, None)));
         let late = Duration::from_millis(3_599_500);
         assert_eq!(next_round(&plan(hour, None), late, second), None);
         let half = Some(Some(Duration::from_millis(500)));

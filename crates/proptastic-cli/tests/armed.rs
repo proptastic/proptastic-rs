@@ -222,6 +222,7 @@ fn the_same_seed_searches_the_same_way(project: &Path) {
         first.contains(" · search again: proptastic fuzz --seed=0x5eed --tries=200000"),
         "{first}"
     );
+    eprintln!("first seeded search: {}", last_line(&first));
     assert_eq!(seeded_search(project, "--seed=0x5eed"), first);
     let other = seeded_search(project, "--seed=0x5eee");
     let searched = |said: &str| {
