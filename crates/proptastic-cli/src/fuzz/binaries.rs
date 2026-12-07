@@ -1,11 +1,13 @@
 //! Rounds of the built test binaries: the search on a Rust project, as the Rust edition's `search`
 //! binding (E21) has it when the binaries have no coverage counters. cargo builds the members' test
 //! binaries once, `cargo test --no-run`, and then each round runs each property chosen in a process
-//! of its own, as nextest runs a test, `<binary> <path> --exact` in its package's directory: a
-//! fresh `PROPTASTIC_SEED`, `PROPTASTIC_TRIES` past any round's reach (or `--tries`), its share of
-//! the round as `PROPTASTIC_BUDGET`, and `PROPTASTIC_CORPUS_RECORD=true`, so its corpus runs first
-//! and what fails goes into it. A process still running well past its share is stopped, and so is
-//! one running when Ctrl-C stops the search.
+//! of its own, as nextest runs a test, `<binary> <path> --exact` in its package's directory: the
+//! round's `PROPTASTIC_SEED`, the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES`
+//! past any round's reach, its share of the round as `PROPTASTIC_BUDGET`, and
+//! `PROPTASTIC_CORPUS_RECORD=true`, so its corpus runs first
+//! and what fails goes into it. With `--tries` it's one round of that many tries, with no time
+//! but `--for`'s. A process still running well past its share is stopped, and so is one running
+//! when Ctrl-C stops the search.
 //!
 //! It runs where the coverage-guided search ([`super::armed`]) can't: the binaries built with
 //! coverage counters said `NOT-READY`, or the build with them failed. This search isn't
@@ -23,6 +25,7 @@ use proptastic_hosts::{Host as _, Invocation, Module};
 
 use super::live::{Live, Now};
 use super::rounds::{self, Heard};
+use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
 use crate::select;
@@ -34,11 +37,13 @@ pub const OVERRUN: Duration = Duration::from_secs(10);
 /// How often a running test binary is looked at.
 const POLL: Duration = Duration::from_millis(20);
 
-/// A round: each target's share of it, and the tries each makes, `--tries`'s, else past reach.
+/// A round: each target's share of it, none under `--tries` alone; the tries each makes,
+/// `--tries`'s, else past reach; and its seed.
 #[derive(Debug, Clone, Copy)]
 struct Round {
-    share: Duration,
+    share: Option<Duration>,
     tries: Option<u64>,
+    seed: u64,
 }
 
 /// A property chosen, and how its test binary runs it.
@@ -61,7 +66,7 @@ pub fn search(
     let note = format!("rounds of the test binaries{}{why}", super::NOT_GUIDED);
     let streams = matches!(asked.said.format, "agent" | "jsonl");
     if !streams {
-        let _ = writeln!(std::io::stderr(), "fuzz: {note}");
+        let _ = writeln!(std::io::stderr(), "fuzz: {note}{}", plan.seed_said());
     }
     let mut searched = Searched {
         notes: vec![note],
@@ -72,18 +77,19 @@ pub fn search(
     };
     let began = Instant::now();
     let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
-    loop {
-        let left = plan.budget.map_or(super::SLICE, |budget| {
-            budget.saturating_sub(began.elapsed())
-        });
-        if left.is_zero() || targets.is_empty() {
+    let mut seeds = Stream::of(plan.seed, 0);
+    while !targets.is_empty() {
+        let Some(time) = rounds::next_round(plan, began.elapsed(), Duration::ZERO) else {
             break;
-        }
-        let round = Round {
-            share: left.min(super::SLICE) / u32::try_from(targets.len()).unwrap_or(u32::MAX),
-            tries: plan.tries,
         };
-        if one_round(&mut targets, round, &mut live, asked, &mut searched)? {
+        let each = u32::try_from(targets.len()).unwrap_or(u32::MAX);
+        let round = Round {
+            share: time.map(|time| time / each),
+            tries: plan.tries,
+            seed: seeds.next_seed(),
+        };
+        if one_round(&mut targets, round, &mut live, asked, &mut searched)? || plan.tries.is_some()
+        {
             break;
         }
     }
@@ -211,7 +217,7 @@ fn one_round(
             Heard::Silent if overran => {
                 searched.notes.push(overran_note(
                     target,
-                    round.share,
+                    round.share.unwrap_or_default(),
                     &super::dir_word(asked.words),
                 ));
                 targets.remove(index);
@@ -245,7 +251,9 @@ fn ran(
     searched.ran = shown(&target.invocation, &asked.environment.cwd);
     let mut running = process::start(&target.invocation, &variables(target, round))
         .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
-    let deadline = Instant::now() + round.share + OVERRUN.max(round.share);
+    let deadline = round
+        .share
+        .map(|share| Instant::now() + share + OVERRUN.max(share));
     let now = Now {
         tries: searched.tries,
         searching: select::header(target.property),
@@ -253,7 +261,9 @@ fn ran(
     };
     let mut overran = false;
     while !running.ended() {
-        if tastic_terminal::stopping() || Instant::now() >= deadline {
+        if tastic_terminal::stopping()
+            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        {
             overran = !tastic_terminal::stopping();
             running.stop();
             break;
@@ -267,7 +277,7 @@ fn ran(
 /// The variables `target`'s test binary runs with: a round's, and what cargo and nextest tell a
 /// test of its package and binary, so its id is the one the manifest has.
 fn variables(target: &Target<'_>, round: Round) -> Vec<Variable> {
-    let mut variables = rounds::variables(round.tries, round.share);
+    let mut variables = rounds::variables(round.tries, round.share, round.seed);
     variables.extend(as_cargo_runs(target));
     variables
 }

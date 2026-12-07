@@ -20,6 +20,7 @@ use super::Guided;
 use crate::fuzz::binaries::{self, Target};
 use crate::fuzz::guided::{self, Job, Shared};
 use crate::fuzz::live::{Live, Now};
+use crate::fuzz::seeds::Stream;
 use crate::fuzz::{Plan, Searched};
 use crate::select;
 
@@ -73,12 +74,16 @@ impl Covered {
 }
 
 /// One worker's share of the search: the targets it searches in turn, how long and how far each
-/// search goes, and how long it waits on a binary.
+/// search goes, whether each is searched once, its searches' seeds, and how long it waits on a
+/// binary.
 struct Slot<'a> {
     index: usize,
     jobs: Vec<(Job, &'a Target<'a>)>,
+    /// Each search's time; none when `--tries` alone limits it.
     share: Option<Duration>,
     tries: Option<u64>,
+    once: bool,
+    seeds: Mutex<Stream>,
     timing: Timing,
 }
 
@@ -151,8 +156,9 @@ fn said_first(plan: &Plan<'_>, workers: usize, whole_binaries: bool) -> String {
     };
     format!(
         "fuzz: coverage-guided, counting branches in {}: {workers} {noun}, {each} built with \
-         coverage counters",
-        crate::fuzz::counted_in(&plan.cover, whole_binaries)
+         coverage counters{}",
+        crate::fuzz::counted_in(&plan.cover, whole_binaries),
+        plan.seed_said()
     )
 }
 
@@ -161,7 +167,8 @@ fn take<T: Default>(held: &Mutex<T>) -> T {
     std::mem::take(&mut *held.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-/// `targets` dealt to `workers` slots in turn, each with its share of `--for`.
+/// `targets` dealt to `workers` slots in turn, each with its share of `--for` and its stream of
+/// seeds.
 fn slots<'a>(
     plan: &Plan<'_>,
     targets: &'a [Target<'a>],
@@ -177,12 +184,13 @@ fn slots<'a>(
                 .step_by(workers)
                 .map(|(at, target)| (job(target, at), target))
                 .collect();
-            let each = u32::try_from(jobs.len().max(1)).unwrap_or(u32::MAX);
             Slot {
                 index,
+                share: plan.each(jobs.len()),
                 jobs,
-                share: plan.budget.map(|budget| budget / each),
                 tries: plan.tries,
+                once: plan.once(),
+                seeds: Mutex::new(Stream::of(plan.seed, index)),
                 timing,
             }
         })
@@ -204,11 +212,12 @@ fn job(target: &Target<'_>, at: usize) -> Job {
     }
 }
 
-/// Each of the slot's targets searched in turn, for its share of `--for`, or a minute at a time
-/// round and round until stopped. A target that can't be searched is searched no more.
+/// Each of the slot's targets searched in turn: once, for its share of `--for` or for `--tries`,
+/// or a minute at a time round and round until stopped. A target that can't be searched is
+/// searched no more.
 fn run_slot(slot: &Slot<'_>, covered: &Covered, talk: &Talk) {
     let mut left: Vec<&(Job, &Target<'_>)> = slot.jobs.iter().collect();
-    let rounds = if slot.share.is_some() { 1 } else { usize::MAX };
+    let rounds = if slot.once { 1 } else { usize::MAX };
     for _ in 0..rounds {
         left.retain(|(job, target)| {
             !guided::stopping(&covered.shared) && searched_one(job, target, slot, covered, talk)
@@ -227,10 +236,15 @@ fn searched_one(
     covered: &Covered,
     talk: &Talk,
 ) -> bool {
-    let share = slot.share.unwrap_or(crate::fuzz::SLICE);
+    let share = slot.share;
     let invocation = armed(target);
     let shown = binaries::shown(&invocation, &talk.cwd);
-    let variables = variables(target, share, slot.tries);
+    let seed = slot
+        .seeds
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .next_seed();
+    let variables = variables(target, share, slot.tries, seed);
     let mut running = match Running::start(&invocation, &variables) {
         Ok(running) => running,
         Err(error) => {
@@ -257,7 +271,7 @@ fn searched_one(
         Heard::Answered => true,
         Heard::NotReady(why) => not_ready(covered, job, why),
         Heard::Overran => {
-            let said = binaries::overran_note(target, share, &talk.dir);
+            let said = binaries::overran_note(target, share.unwrap_or_default(), &talk.dir);
             guided::note(&covered.shared, said);
             false
         }
@@ -282,16 +296,17 @@ enum Heard {
 }
 
 /// What `running` says of `job`'s search, read until it's over: `STOP` sent when every search
-/// should stop, and given up on when it runs well past its `share`.
+/// should stop, and given up on when it runs well past its `share`; with no share, only once it's
+/// told to stop.
 fn heard(
     running: &mut Running,
     job: &Job,
     slot: &Slot<'_>,
     covered: &Covered,
-    share: Duration,
+    share: Option<Duration>,
 ) -> Heard {
     let timing = slot.timing;
-    let mut deadline = Instant::now() + share + timing.overrun.max(share);
+    let mut deadline = share.map(|share| Instant::now() + share + timing.overrun.max(share));
     let mut started = false;
     let mut told = false;
     loop {
@@ -309,9 +324,12 @@ fn heard(
         }
         if !told && guided::stopping(&covered.shared) {
             told = running.stop();
-            deadline = deadline.min(Instant::now() + timing.ending);
+            let ending = Instant::now() + timing.ending;
+            deadline = Some(deadline.map_or(ending, |deadline| deadline.min(ending)));
         }
-        if deadline.saturating_duration_since(Instant::now()).is_zero() {
+        if deadline
+            .is_some_and(|deadline| deadline.saturating_duration_since(Instant::now()).is_zero())
+        {
             return Heard::Overran;
         }
     }
@@ -377,9 +395,15 @@ fn armed(target: &Target<'_>) -> Invocation {
     invocation
 }
 
-/// The variables an armed test binary runs with: the property armed with a fresh seed, its
-/// `share`, `--tries` when it's given, proptastic's directory, and what cargo tells a test.
-fn variables(target: &Target<'_>, share: Duration, tries: Option<u64>) -> Vec<Variable> {
+/// The variables an armed test binary runs with: the property armed with its search's `seed`, its
+/// `share` when it has one, `--tries` when it's given, proptastic's directory, and what cargo
+/// tells a test.
+fn variables(
+    target: &Target<'_>,
+    share: Option<Duration>,
+    tries: Option<u64>,
+    seed: u64,
+) -> Vec<Variable> {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
     let tries = match tries {
         Some(tries) => set(
@@ -388,13 +412,17 @@ fn variables(target: &Target<'_>, share: Duration, tries: Option<u64>) -> Vec<Va
         ),
         None => Variable::Removed("PROPTASTIC_TRIES".to_string()),
     };
-    let mut variables = vec![
-        set("PROPTASTIC_FUZZ", target.property.id.clone()),
-        set("PROPTASTIC_FUZZ_SEED", format!("{:#x}", guided::seed())),
-        set(
+    let budget = match share {
+        Some(share) => set(
             "PROPTASTIC_BUDGET",
             format!("{}ms", share.as_millis().max(100)),
         ),
+        None => Variable::Removed("PROPTASTIC_BUDGET".to_string()),
+    };
+    let mut variables = vec![
+        set("PROPTASTIC_FUZZ", target.property.id.clone()),
+        set("PROPTASTIC_FUZZ_SEED", format!("{seed:#x}")),
+        budget,
         tries,
         set("PROPTASTIC_COMMANDS", "proptastic".to_string()),
         Variable::Removed("PROPTASTIC_EVENTS".to_string()),

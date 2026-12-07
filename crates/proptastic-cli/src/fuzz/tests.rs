@@ -21,6 +21,7 @@ fn what_was_searched_is_said_never_a_pass() {
         budget: None,
         tries: None,
         workers: 1,
+        seed: 0x5eed,
         cover: "com/example/,org/x/".to_string(),
         live: live::Style::None,
         tab: false,
@@ -34,14 +35,15 @@ fn what_was_searched_is_said_never_a_pass() {
     };
     assert_eq!(
         said(&searched, &plan),
-        "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · nothing found"
+        "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · seed 0x5eed · \
+         nothing found"
     );
     searched.found = Some(("A#b()".into(), None));
     searched.loaded = Some(0);
     searched.tries = 1;
     assert_eq!(
         said(&searched, &plan),
-        "searched 31m · 1 try · found a counterexample of A#b()"
+        "searched 31m · 1 try · seed 0x5eed · found a counterexample of A#b()"
     );
 }
 
@@ -52,6 +54,7 @@ fn branches_counted_in_the_whole_test_binary_say_so() {
         budget: None,
         tries: None,
         workers: 1,
+        seed: 0x5eed,
         cover: "codec".to_string(),
         live: live::Style::None,
         tab: false,
@@ -66,8 +69,8 @@ fn branches_counted_in_the_whole_test_binary_say_so() {
     };
     assert_eq!(
         said(&searched, &plan),
-        "searched 4.0s · 18,921 tries · 219 of 20,219 branches in codec's test binary · nothing \
-         found"
+        "searched 4.0s · 18,921 tries · 219 of 20,219 branches in codec's test binary · seed \
+         0x5eed · nothing found"
     );
 }
 

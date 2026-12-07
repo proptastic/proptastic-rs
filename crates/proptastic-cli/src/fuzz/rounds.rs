@@ -1,7 +1,9 @@
 //! Host rounds: the search when no worker can run, as Java's `search` binding (E21) has it. The
-//! build runs the properties in rounds, as `run` runs them: each round about a minute, a fresh
-//! `PROPTASTIC_SEED`, `PROPTASTIC_TRIES` past any round's reach (or `--tries`), each property's
-//! `PROPTASTIC_BUDGET` its share of the round, and `PROPTASTIC_CORPUS_RECORD=true`. After each
+//! build runs the properties in rounds, as `run` runs them: each round about a minute, its
+//! `PROPTASTIC_SEED` the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES` past any
+//! round's reach, each property's `PROPTASTIC_BUDGET` its share of the round, and
+//! `PROPTASTIC_CORPUS_RECORD=true`. With `--tries` it's one round of that many tries, its time
+//! `--for`'s, or none, so the count decides. After each
 //! round it reads the events the round wrote: a counterexample ends the search. It isn't
 //! coverage-guided, and says so on its first line, and why.
 
@@ -15,6 +17,7 @@ use proptastic_hosts::process::{self, Output, Variable};
 use proptastic_hosts::{Host, Module};
 
 use super::live::{Live, Now};
+use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
 use crate::select;
@@ -32,7 +35,7 @@ pub fn search(
 ) -> Result<Searched, Failure> {
     let note = format!("host rounds{}{why}", super::NOT_GUIDED);
     if !matches!(asked.said.format, "agent" | "jsonl") {
-        let _ = writeln!(std::io::stderr(), "fuzz: {note}");
+        let _ = writeln!(std::io::stderr(), "fuzz: {note}{}", plan.seed_said());
     }
     let mut searched = Searched {
         notes: vec![note],
@@ -40,20 +43,20 @@ pub fn search(
     };
     let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let began = Instant::now();
-    loop {
-        let left = plan.budget.map_or(super::SLICE, |budget| {
-            budget.saturating_sub(began.elapsed())
-        });
-        if left < Duration::from_secs(1) {
-            break;
-        }
-        let round = left.min(super::SLICE);
+    let mut seeds = Stream::of(plan.seed, 0);
+    while let Some(round) = next_round(plan, began.elapsed(), Duration::from_secs(1)) {
+        let searching = match round {
+            Some(round) => format!("a round of {}", super::live::elapsed(round)),
+            None => "a round".to_string(),
+        };
         live.show(&Now {
             tries: searched.tries,
-            searching: format!("a round of {}", super::live::elapsed(round)),
+            searching,
             ..Now::default()
         });
-        if one_round(plan, host, asked, round, &mut searched)? || tastic_terminal::stopping() {
+        let seed = seeds.next_seed();
+        let over = one_round(plan, host, asked, (round, seed), &mut searched)?;
+        if over || tastic_terminal::stopping() || plan.tries.is_some() {
             break;
         }
     }
@@ -62,13 +65,35 @@ pub fn search(
     Ok(searched)
 }
 
-/// One round of `round`: whether the search is over, by a counterexample, a failure before it, or
-/// a build that failed.
+/// The next round's time, `elapsed` into the search: what's left of `--for`, a slice of it round
+/// after round, or none under `--tries` alone; `None` when the time is up, less than `least` or
+/// none left.
+pub(super) fn next_round(
+    plan: &Plan<'_>,
+    elapsed: Duration,
+    least: Duration,
+) -> Option<Option<Duration>> {
+    let Some(budget) = plan.budget else {
+        return Some(plan.tries.is_none().then_some(super::SLICE));
+    };
+    let left = budget.saturating_sub(elapsed);
+    if left.is_zero() || left < least {
+        return None;
+    }
+    Some(Some(if plan.tries.is_some() {
+        left
+    } else {
+        left.min(super::SLICE)
+    }))
+}
+
+/// One round of `round`'s time, if it has one, from `seed`: whether the search is over, by a
+/// counterexample, a failure before it, or a build that failed.
 fn one_round(
     plan: &Plan<'_>,
     host: &dyn Host,
     asked: &Asked<'_>,
-    round: Duration,
+    (round, seed): (Option<Duration>, u64),
     searched: &mut Searched,
 ) -> Result<bool, Failure> {
     let pairs: Vec<_> = plan
@@ -80,9 +105,13 @@ fn one_round(
     searched.ran = invocation.shown(&asked.environment.cwd);
     let start = time::Instant::from_system(SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
-    let share = round / u32::try_from(plan.chosen.len().max(1)).unwrap_or(1);
-    let ran = process::run(&invocation, &variables(plan.tries, share), Output::Kept)
-        .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
+    let share = round.map(|round| round / u32::try_from(plan.chosen.len().max(1)).unwrap_or(1));
+    let ran = process::run(
+        &invocation,
+        &variables(plan.tries, share, seed),
+        Output::Kept,
+    )
+    .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
     let mut any = false;
     for (module, property) in &plan.chosen {
         match heard(module, property, start, searched) {
@@ -140,19 +169,24 @@ pub(super) fn heard(
     }
 }
 
-/// A round's variables: a fresh seed, the tries, each property's budget, and the corpus recorded.
-pub(super) fn variables(tries: Option<u64>, share: Duration) -> Vec<Variable> {
+/// A round's variables: its `seed`, the tries, each property's budget when it has one, and the
+/// corpus recorded.
+pub(super) fn variables(tries: Option<u64>, share: Option<Duration>, seed: u64) -> Vec<Variable> {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
     let tries = tries.map_or_else(|| UNLIMITED.to_string(), |tries| tries.to_string());
-    vec![
-        set("PROPTASTIC_COMMANDS", "proptastic".to_string()),
-        Variable::Removed("PROPTASTIC_EVENTS".to_string()),
-        set("PROPTASTIC_SEED", format!("{:#x}", super::guided::seed())),
-        set("PROPTASTIC_TRIES", tries),
-        set(
+    let budget = match share {
+        Some(share) => set(
             "PROPTASTIC_BUDGET",
             format!("{}ms", share.as_millis().max(100)),
         ),
+        None => Variable::Removed("PROPTASTIC_BUDGET".to_string()),
+    };
+    vec![
+        set("PROPTASTIC_COMMANDS", "proptastic".to_string()),
+        Variable::Removed("PROPTASTIC_EVENTS".to_string()),
+        set("PROPTASTIC_SEED", format!("{seed:#x}")),
+        set("PROPTASTIC_TRIES", tries),
+        budget,
         set("PROPTASTIC_CORPUS_RECORD", "true".to_string()),
     ]
 }
@@ -186,6 +220,55 @@ mod tests {
         format!(
             r#"{{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"keeps","run":"0123456789abcdef","started":"{started}","shrunk":true,"flaky":false,"counterexample":{{"text":"x = 1","values":[]}},"assertion":"no","rendered":"keeps failed"{fields}}}"#
         )
+    }
+
+    const HOUR: Duration = Duration::from_secs(3_600);
+
+    fn plan(budget: Option<Duration>, tries: Option<u64>) -> Plan<'static> {
+        Plan {
+            chosen: Vec::new(),
+            budget,
+            tries,
+            workers: 1,
+            seed: 0x5eed,
+            cover: String::new(),
+            live: crate::fuzz::live::Style::None,
+            tab: false,
+        }
+    }
+
+    #[test]
+    fn a_rounds_time_is_whats_left_a_slice_of_it_or_none_under_tries_alone() {
+        let second = Duration::from_secs(1);
+        let slice = Some(Some(crate::fuzz::SLICE));
+        assert_eq!(next_round(&plan(None, None), second, second), slice);
+        assert_eq!(next_round(&plan(None, Some(5)), second, second), Some(None));
+        let hour = Some(HOUR);
+        assert_eq!(next_round(&plan(hour, None), second, second), slice);
+        let left = Some(Some(Duration::from_secs(3_599)));
+        assert_eq!(next_round(&plan(hour, Some(5)), second, second), left);
+        let late = Duration::from_millis(3_599_500);
+        assert_eq!(next_round(&plan(hour, None), late, second), None);
+        let half = Some(Some(Duration::from_millis(500)));
+        assert_eq!(next_round(&plan(hour, None), late, Duration::ZERO), half);
+        assert_eq!(next_round(&plan(hour, None), HOUR, Duration::ZERO), None);
+    }
+
+    #[test]
+    fn a_rounds_variables_carry_its_seed_and_a_budget_only_when_timed() {
+        let timed = variables(None, Some(Duration::from_secs(2)), 0x5eed);
+        let set = |variables: &[Variable], name: &str| {
+            variables.iter().find_map(|variable| match variable {
+                Variable::Set(set, value) if set == name => Some(value.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(set(&timed, "PROPTASTIC_SEED").as_deref(), Some("0x5eed"));
+        assert_eq!(set(&timed, "PROPTASTIC_BUDGET").as_deref(), Some("2000ms"));
+        assert_eq!(set(&timed, "PROPTASTIC_TRIES").as_deref(), Some(UNLIMITED));
+        let counted = variables(Some(50), None, 1);
+        assert_eq!(set(&counted, "PROPTASTIC_TRIES").as_deref(), Some("50"));
+        assert!(counted.contains(&Variable::Removed("PROPTASTIC_BUDGET".to_string())));
     }
 
     #[test]

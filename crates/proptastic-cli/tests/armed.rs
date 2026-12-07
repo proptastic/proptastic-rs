@@ -178,6 +178,60 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
         "{}",
         text(&before.stderr)
     );
+    the_same_seed_searches_the_same_way(&project);
+}
+
+/// What a search from `seed`, of 200,000 tries at most, one worker, says on stdout, the time it
+/// took left out, from nothing kept or saved before it, on the build the test before it made.
+fn seeded_search(project: &Path, seed: &str) -> String {
+    let kept = ["fuzz", "properties.json", "properties.lock"];
+    for entry in std::fs::read_dir(files()).into_iter().flatten().flatten() {
+        if !kept.iter().any(|name| entry.file_name() == *name) {
+            std::fs::remove_dir_all(entry.path())
+                .or_else(|_| std::fs::remove_file(entry.path()))
+                .ok();
+        }
+    }
+    std::fs::remove_dir_all(target().join("corpus")).ok();
+    std::fs::remove_dir_all(project.join(".proptastic")).ok();
+    let args = [
+        "fuzz",
+        seed,
+        "--tries=200000",
+        "--workers=1",
+        "--only=a_header_never_breaks_the_reader",
+        "--report=none",
+    ];
+    let said = answered(&proptastic(project, &args, &[]), 1);
+    regex::Regex::new(r"searched [0-9.]+[smh][0-9ms]*")
+        .unwrap()
+        .replace_all(&said, "searched _")
+        .into_owned()
+}
+
+/// Searched twice from one seed, on one build, from nothing kept, it's the same search: the same
+/// tries, the same counterexample, the same branches; another seed's is another.
+fn the_same_seed_searches_the_same_way(project: &Path) {
+    let first = seeded_search(project, "--seed=0x5eed");
+    // Worker 0's first search's seed, as Java's SplittableRandom splits it.
+    assert!(
+        first.contains(" tries of a search (seed 0x1282c5cd2debcee8)"),
+        "{first}"
+    );
+    assert!(
+        first.contains(" · search again: proptastic fuzz --seed=0x5eed --tries=200000"),
+        "{first}"
+    );
+    assert_eq!(seeded_search(project, "--seed=0x5eed"), first);
+    let other = seeded_search(project, "--seed=0x5eee");
+    let searched = |said: &str| {
+        let line = last_line(said).to_string();
+        line.split(" · seed ")
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_ne!(searched(&other), searched(&first), "{other}");
 }
 
 /// With a wrapper of the person's own, fuzz runs rounds of the plain binaries, and they miss.
@@ -192,13 +246,15 @@ fn rounds_miss_it(project: &Path) {
     let rounds = proptastic(project, &["fuzz", "--for=6s", "--tries=50000"], &theirs);
     let said = answered(&rounds, 0);
     assert!(
-        last_line(&said).ends_with(" tries · nothing found"),
+        regex::Regex::new(r" tries · seed 0x[0-9a-f]+ · nothing found$")
+            .unwrap()
+            .is_match(last_line(&said)),
         "{said}"
     );
     assert!(
         text(&rounds.stderr).starts_with(&format!(
             "fuzz: rounds of the test binaries, not coverage-guided: RUSTC_WORKSPACE_WRAPPER is \
-             set, to {wrapper}, and the coverage counters need proptastic's own\n"
+             set, to {wrapper}, and the coverage counters need proptastic's own · seed 0x"
         )),
         "{}",
         text(&rounds.stderr)
@@ -211,7 +267,7 @@ fn the_search_finds_it(project: &Path) -> String {
     let guided = proptastic(project, &["fuzz", "--for=2m", "--workers=2"], &[]);
     let said = answered(&guided, 1);
     let found = regex::Regex::new(
-        r"^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in magic · found (?<id>c[0-9a-f]{8})$",
+        r"^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in magic · seed 0x[0-9a-f]+ · found (?<id>c[0-9a-f]{8})$",
     )
     .unwrap();
     let caught = found
@@ -227,7 +283,7 @@ fn the_search_finds_it(project: &Path) -> String {
     assert!(
         stderr.contains(
             "\nfuzz: coverage-guided, counting branches in magic: 2 workers, each a test binary \
-             built with coverage counters\n"
+             built with coverage counters · seed 0x"
         ),
         "{stderr}"
     );

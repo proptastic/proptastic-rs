@@ -5,14 +5,15 @@
 //! apart, so no search counts it), from which the figures are read: when each search first got
 //! a byte further into the header, and which inputs the first guided search kept. Five guided
 //! searches each, of 50,000 tries, of the reader comparing signed bytes and of the one comparing
-//! one `u32`. Then
-//! `proptastic fuzz` itself, once finding the bug and once finding nothing.
+//! one `u32`. And `proptastic fuzz` itself, once finding the bug and once finding nothing, each
+//! from the seed 0x5eed, one worker and a count of tries, in a copy of its own.
 //!
 //! The figures are `docs/output/fuzzing-searches/`, which the docs crate exports with its other
 //! captures. Ten million random tries take minutes, so this runs only when asked: `just
 //! docs-searches` writes them again, and without `PROPTASTIC_DOCS_WRITE` it fails while the
-//! searches from fixed seeds do other than the figures say. `fuzz` searches from a fresh seed, so
-//! its two captures are held to their shape, not their counts.
+//! searches from fixed seeds do other than the figures say. `fuzz`'s two captures are held to all
+//! but how long they took, on the build they were taken from: a commit of the library moves the
+//! branches a search reaches, and so its counts, and they're taken again.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -95,10 +96,11 @@ fn clean(command: &mut Command) -> &mut Command {
     command
 }
 
-/// The fixture copied afresh, with the page's reader as its library, and its tracer beside it.
-fn project() -> PathBuf {
+/// The fixture copied afresh into `name`, with the page's reader as its library, and its tracer
+/// beside it.
+fn project(name: &str) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let to = target().join("codec");
+    let to = target().join(name);
     std::fs::remove_dir_all(&to).ok();
     for file in ["Cargo.lock", "tests/header.rs"] {
         std::fs::create_dir_all(to.join(file).parent().unwrap()).unwrap();
@@ -370,6 +372,30 @@ fn fuzz(project: &Path, args: &[&str]) -> (Option<i32>, String) {
     (output.status.code(), said.replace(&here, ""))
 }
 
+/// `said` with how long it searched left out, which no search holds still.
+fn untimed(said: &str) -> String {
+    regex::Regex::new(r"searched [0-9.]+[smh][0-9ms]*")
+        .unwrap()
+        .replace_all(said, "searched _")
+        .into_owned()
+}
+
+/// The capture `name` is `now`, but for how long it searched; with `PROPTASTIC_DOCS_WRITE=1`,
+/// written so.
+fn holds_untimed(name: &str, now: &str) {
+    let path = captures().join(format!("{name}.txt"));
+    if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
+        holds(name, now);
+        return;
+    }
+    let was = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(
+        untimed(&was),
+        untimed(now),
+        "{name} isn't what fuzz does now: just docs-searches"
+    );
+}
+
 /// The capture `name` is `now`; with `PROPTASTIC_DOCS_WRITE=1`, written so.
 fn holds(name: &str, now: &str) {
     let path = captures().join(format!("{name}.txt"));
@@ -403,7 +429,7 @@ fn briefly(project: &Path, binary: &Path, property: &str) -> Vec<Value> {
 #[test]
 #[ignore = "ten million random tries take minutes: just docs-searches"]
 fn the_fuzzing_pages_searches() {
-    let project = project();
+    let project = project("codec");
     let plain = binary(&project, false);
     let guided = binary(&project, true);
     let searching = |binary, guided| Searching {
@@ -441,13 +467,17 @@ fn the_fuzzing_pages_searches() {
         "searches",
         &format!("{}\n", serde_json::to_string_pretty(&figures).unwrap()),
     );
-
-    the_command_line(&project);
 }
 
-/// `proptastic fuzz` on the project: finding the bug, and finding nothing in the whole reader.
-fn the_command_line(project: &Path) {
-    // `fuzz` registers what a run has, then searches from a fresh seed of its own.
+/// `proptastic fuzz` on the project: finding the bug, and finding nothing in the whole reader,
+/// each from the seed 0x5eed, with one worker and a count of tries, so it searches the same way
+/// each time on one build.
+#[test]
+#[ignore = "builds the page's reader twice, with counters and without: just docs-searches"]
+fn the_command_line() {
+    let project = project("codec-fuzz");
+    let project = project.as_path();
+    // `fuzz` registers what a run has, then searches.
     let mut run = Command::new(env!("CARGO_BIN_EXE_proptastic"));
     run.arg("run").current_dir(project);
     let ran = clean(&mut run)
@@ -456,20 +486,19 @@ fn the_command_line(project: &Path) {
         .output()
         .unwrap();
     assert!(ran.status.success(), "{}", text(&ran.stdout));
-    let (exit, said) = fuzz(project, &["--for=60s", &format!("--only={PROPERTY}")]);
+    let seeded = ["--seed=0x5eed", "--workers=1"];
+    let only = format!("--only={PROPERTY}");
+    let (exit, said) = fuzz(project, &[&seeded[..], &["--tries=100000", &only]].concat());
     assert_eq!(exit, Some(1), "{said}");
     // A search that finds its counterexample says how many branches it reached, however soon.
     let shape =
-        regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9,]+ tries · [0-9,]+ of [0-9,]+ branches in codec · found c[0-9a-f]{8}$").unwrap();
+        regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9,]+ tries · [0-9,]+ of [0-9,]+ branches in codec · seed 0x5eed · found c[0-9a-f]{8}$").unwrap();
     assert!(shape.is_match(&said), "{said}");
-    if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
-        holds("found", &said);
-    }
-    let (exit, said) = fuzz(project, &["--for=4s", &format!("--only={WHOLE}")]);
+    holds_untimed("found", &said);
+    let only = format!("--only={WHOLE}");
+    let (exit, said) = fuzz(project, &[&seeded[..], &["--tries=20000", &only]].concat());
     assert_eq!(exit, Some(0), "{said}");
-    let shape = regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in codec · nothing found$").unwrap();
+    let shape = regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in codec · seed 0x5eed · nothing found$").unwrap();
     assert!(shape.is_match(&said), "{said}");
-    if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
-        holds("nothing", &said);
-    }
+    holds_untimed("nothing", &said);
 }
