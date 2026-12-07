@@ -32,11 +32,19 @@ fn a_day_is_its_count_from_1970_and_back() {
     );
 }
 
+/// As Java's `LocalDate` writes it (decision 117): four digits at least, a sign before a year
+/// before 0, and `+` before one past 9999.
 #[test]
-fn a_day_is_written_as_iso_8601_writes_it() {
+fn a_day_is_written_as_java_s_local_date_writes_it() {
     assert_eq!(ANCHOR.to_string(), "2001-01-01");
     assert_eq!(Day::of(987, 11, 5).to_string(), "0987-11-05");
-    assert_eq!(Day::of(12_345, 6, 7).to_string(), "12345-06-07");
+    assert_eq!(Day::of(0, 1, 1).to_string(), "0000-01-01");
+    assert_eq!(Day::of(9_999, 12, 31).to_string(), "9999-12-31");
+    assert_eq!(Day::of(10_000, 1, 1).to_string(), "+10000-01-01");
+    assert_eq!(Day::of(12_345, 6, 7).to_string(), "+12345-06-07");
+    assert_eq!(Day::of(-1, 2, 28).to_string(), "-0001-02-28");
+    assert_eq!(Day::of(-9_999, 1, 1).to_string(), "-9999-01-01");
+    assert_eq!(Day::of(-12_345, 1, 1).to_string(), "-12345-01-01");
 }
 
 #[test]

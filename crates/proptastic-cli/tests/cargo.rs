@@ -1428,9 +1428,18 @@ fn from(said: &str, start: &str) -> String {
     said[at..].to_string()
 }
 
-/// The last line of `said`.
-fn last_line(said: &str) -> &str {
-    said.trim_end().lines().last().unwrap_or_default()
+/// The last line of `said`, fuzz's summary, with the seed it says before its outcome left out, as
+/// these searches draw theirs at random: `searched 1.0s · 7 tries · nothing found`.
+fn last_line(said: &str) -> String {
+    let last = said.trim_end().lines().last().unwrap_or_default();
+    unseeded(last)
+}
+
+/// `line` with the ` · seed 0x…` fuzz says in it left out, once it's checked to be there.
+fn unseeded(line: &str) -> String {
+    let seed = regex::Regex::new(r" · seed 0x[0-9a-f]{1,16}").unwrap();
+    assert_eq!(seed.find_iter(line).count(), 1, "one seed said: {line}");
+    seed.replace(line, "").into_owned()
 }
 
 /// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
@@ -1499,10 +1508,11 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
     )
     .unwrap();
     let test = format!(
-        "#!/bin/sh\nhere={dir}\nprintf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$*\" \
+        "#!/bin/sh\nhere={dir}\nprintf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$*\" \
          \"$CARGO_PKG_NAME\" \"$CARGO_MANIFEST_DIR\" \"$NEXTEST_BINARY_ID\" \
          \"$PROPTASTIC_CORPUS_RECORD\" \"$PROPTASTIC_TRIES\" \"${{PROPTASTIC_BUDGET%ms}}\" \
-         \"$PROPTASTIC_FUZZ\" \"$PROPTASTIC_FUZZ_SEED\" \"$PROPTASTIC_DIR\" >> \"$here/tested.txt\"\n\
+         \"$PROPTASTIC_FUZZ\" \"$PROPTASTIC_FUZZ_SEED\" \"$PROPTASTIC_DIR\" \"$PROPTASTIC_SEED\" \
+         >> \"$here/tested.txt\"\n\
          [ -n \"$PROPTASTIC_FUZZ\" ] && case \"$1:$FAKE_ARMED\" in\n  \
          *:searched) printf 'running 1 test\\nSTARTED\\t%s\\t40\\nPROGRESS\\t100\\t90\\t3\\t12\\t7\\t40\\n\
          SEARCHED\\t250\\t200\\t4\\t9\\t40\\n' \"$PROPTASTIC_FUZZ\"; exit 0 ;;\n  \
@@ -1588,6 +1598,35 @@ fn each_round_runs_each_test_binary_alone_as_cargo_would_and_counts_its_tries() 
     let tries = report["fuzz"]["tries"].as_u64().unwrap();
     assert_eq!(tries % 250, 0, "{report}");
     assert!(tries > 500, "more than one round: {report}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn under_tries_alone_rounds_of_the_test_binaries_are_one_round_untimed_from_the_seed() {
+    let (dir, path) = fuzzed("fuzz-counted");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "pass")];
+    let counted = proptastic(
+        &dir,
+        &["fuzz", "--seed=0x5eed", "--tries=7", "--format=concise"],
+        &env,
+    );
+    let said = answered(&counted, 0);
+    assert!(
+        said.trim_end().ends_with(" · seed 0x5eed · nothing found"),
+        "{said}"
+    );
+    let tested = tested(&dir);
+    // One round: each property once, with the tries, no budget, and worker 0's first seed.
+    let paths: Vec<&str> = tested.iter().map(|line| line[1].as_str()).collect();
+    assert_eq!(paths, ["keeps --exact", "adds --exact"], "{tested:?}");
+    for line in &tested {
+        assert_eq!(
+            (line[6].as_str(), line[7].as_str()),
+            ("7", ""),
+            "{tested:?}"
+        );
+        assert_eq!(line[11], "0x1282c5cd2debcee8", "{tested:?}");
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -1725,7 +1764,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
         r"^searched [0-9.]+s · 500 tries · 9 of 40 branches in bank's test binary · nothing found$",
     )
     .unwrap();
-    assert!(searched.is_match(last_line(&said)), "{said}");
+    assert!(searched.is_match(&last_line(&said)), "{said}");
     holds(
         &said,
         "! cargo built no test binary that runs bank::ledger balances and vault, so fuzz didn't \
@@ -1734,7 +1773,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
     assert!(!said.contains("not coverage-guided"), "{said}");
     let target = dir.join("target/proptastic/fuzz").display().to_string();
     assert_eq!(
-        text(&armed.stderr),
+        unseeded(&text(&armed.stderr)),
         format!(
             "proptastic: building cargo test --no-run --no-fail-fast \
              --message-format=json-render-diagnostics -p bank --test transfers --test ledger \
@@ -1773,7 +1812,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
 fn first_fuzz_line(stderr: &[u8]) -> Option<String> {
     let stderr = text(stderr);
     let first = stderr.lines().find(|line| line.starts_with("fuzz: "));
-    first.map(str::to_string)
+    first.map(unseeded)
 }
 
 #[test]

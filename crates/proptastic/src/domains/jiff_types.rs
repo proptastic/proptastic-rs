@@ -13,12 +13,12 @@ use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use super::dates::{self, sealed::Dated};
 use super::durations::{Parts, sealed::Parted};
 use super::excluding::{Excluded, IntoExcluding};
-use super::instants::{day_and_nanos_of, nanos_from_1970};
+use super::instants::{day_and_nanos_of, instant_text, nanos_from_1970};
 use super::offsets::sealed::East;
 use super::stamps::Stamped;
 use super::times::sealed::Clocked;
 use crate::arbitrary::{Arbitrary, ByType};
-use crate::calendar::{Day, NANOS};
+use crate::calendar::{self, Day, NANOS, offset_text};
 use crate::form::Form;
 use crate::source_form::SourceForm;
 use crate::{Domain, Source};
@@ -84,7 +84,8 @@ impl Arbitrary for Date {
     }
 }
 
-/// `Date::constant(2000, 2, 29)`, shown as ISO 8601 writes it, `2000-02-29`.
+/// `Date::constant(2000, 2, 29)`, shown as Java's `LocalDate` writes it, `2000-02-29` and
+/// `-0001-01-01`, where jiff writes `-000001-01-01` (decision 117).
 impl SourceForm for Date {
     fn source_form(&self) -> Option<Form> {
         let (year, month, day) = (self.year(), self.month(), self.day());
@@ -94,7 +95,7 @@ impl SourceForm for Date {
     }
 
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        Form::text(Day(self.epoch_day()).to_string())
     }
 }
 
@@ -122,7 +123,8 @@ impl Arbitrary for Time {
     }
 }
 
-/// `Time::constant(9, 30, 15, 500000000)`, shown as jiff writes it, `09:30:15.5`.
+/// `Time::constant(9, 30, 15, 500000000)`, shown as Java's `LocalTime` writes it, `09:30`,
+/// `09:30:15` or `09:30:15.500`, never jiff's `09:30:15.5` (decision 117).
 impl SourceForm for Time {
     fn source_form(&self) -> Option<Form> {
         let (hour, minute, second) = (self.hour(), self.minute(), self.second());
@@ -133,7 +135,7 @@ impl SourceForm for Time {
     }
 
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        Form::text(calendar::Time(self.nanos_of_day()).to_string())
     }
 }
 
@@ -151,6 +153,14 @@ impl Stamped for DateTime {
     }
 }
 
+/// `at` as the calendar holds it, which writes it as Java's `LocalDateTime` does.
+fn local(at: DateTime) -> calendar::DateTime {
+    calendar::DateTime {
+        day: Day(at.date().epoch_day()),
+        time: calendar::Time(at.time().nanos_of_day()),
+    }
+}
+
 /// As [`date_times`](crate::date_times) draws them: from 1900 to 2100.
 impl Arbitrary for DateTime {
     fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
@@ -158,7 +168,8 @@ impl Arbitrary for DateTime {
     }
 }
 
-/// `DateTime::constant(2001, 1, 1, 9, 30, 0, 0)`, shown as jiff writes it, `2001-01-01T09:30:00`.
+/// `DateTime::constant(2001, 1, 1, 9, 30, 0, 0)`, shown as Java's `LocalDateTime` writes it,
+/// `2001-01-01T09:30` (decision 117).
 impl SourceForm for DateTime {
     fn source_form(&self) -> Option<Form> {
         let (year, month, day) = (self.year(), self.month(), self.day());
@@ -170,7 +181,7 @@ impl SourceForm for DateTime {
     }
 
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        Form::text(local(*self).to_string())
     }
 }
 
@@ -199,7 +210,7 @@ impl Arbitrary for Offset {
 }
 
 /// `Offset::constant(5)` for whole hours, else `Offset::from_seconds(19800).unwrap()`, shown as
-/// jiff writes it, `+05:30`.
+/// Java's `ZoneOffset` writes it, `Z`, `+05:00` or `+05:30`, never jiff's `+00` (decision 117).
 impl SourceForm for Offset {
     fn source_form(&self) -> Option<Form> {
         let seconds = self.seconds();
@@ -211,7 +222,7 @@ impl SourceForm for Offset {
     }
 
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        Form::text(offset_text(self.seconds()))
     }
 }
 
@@ -234,8 +245,23 @@ impl SourceForm for ZonedDateTime {
         ))
     }
 
+    /// As Java's `ZonedDateTime` writes it (decision 117): its date and time, its offset, and its
+    /// zone's name in brackets, `2026-10-25T01:30Z[Europe/London]`; none for a fixed offset,
+    /// `2026-01-01T00:00+05:30`. jiff calls a fixed offset of zero `UTC`, so that one is
+    /// `2026-01-01T00:00Z[UTC]` (R48). A zone that's neither, which no domain draws, as jiff writes
+    /// it.
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        let at = format!(
+            "{}{}",
+            local(self.datetime()),
+            offset_text(self.offset().seconds())
+        );
+        let zone = self.time_zone();
+        Form::text(match (zone.iana_name(), zone.to_fixed_offset()) {
+            (Some(name), _) => format!("{at}[{name}]"),
+            (None, Ok(_)) => at,
+            (None, Err(_)) => self.to_string(),
+        })
     }
 }
 
@@ -279,7 +305,8 @@ impl Arbitrary for Timestamp {
     }
 }
 
-/// `"2001-01-01T00:00:00Z".parse::<Timestamp>().unwrap()`, shown as jiff writes it.
+/// `"2001-01-01T00:00:00Z".parse::<Timestamp>().unwrap()`, shown as Java's `Instant` writes it,
+/// `2001-01-01T09:30:15.500Z`, never jiff's `09:30:15.5Z` (decision 117).
 impl SourceForm for Timestamp {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(format!(
@@ -288,7 +315,7 @@ impl SourceForm for Timestamp {
     }
 
     fn shown(&self) -> Form {
-        Form::text(self.to_string())
+        Form::text(instant_text(self.day_and_nanos()))
     }
 }
 
@@ -321,7 +348,8 @@ impl Arbitrary for SignedDuration {
 }
 
 /// `SignedDuration::from_secs(-5)`, `SignedDuration::from_nanos(1)` or
-/// `SignedDuration::new(5, 300)`, the shortest that says it; shown as jiff writes it, `5s 300ns`.
+/// `SignedDuration::new(5, 300)`, the shortest that says it; shown as Java's `Duration` writes it,
+/// `PT5.0000003S`, never jiff's `5s 300ns` (decision 117).
 impl SourceForm for SignedDuration {
     fn source_form(&self) -> Option<Form> {
         let (seconds, nanos) = (self.as_secs(), self.subsec_nanos());
@@ -333,7 +361,7 @@ impl SourceForm for SignedDuration {
     }
 
     fn shown(&self) -> Form {
-        Form::text(format!("{self:?}"))
+        Form::text(self.parts().shown())
     }
 }
 

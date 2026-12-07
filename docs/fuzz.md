@@ -35,7 +35,7 @@ that search's worker said and left.
 ## A counterexample
 
 ```sh
-proptastic fuzz --for=20s --only=anyBytesReadAsAHeaderOrNone
+proptastic fuzz --seed=0x5eed --for=20s --only=anyBytesReadAsAHeaderOrNone
 ```
 
 <!-- output: found -->
@@ -48,23 +48,44 @@ proptastic fuzz --for=20s --only=anyBytesReadAsAHeaderOrNone
                      pin it: .example(HexFormat.of().parseHex("cafebabe0000"))
                       rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4
 
- Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>"
+ Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --for=20s --only=anyBytesReadAsAHeaderOrNone
 
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 3,112 tries · found c657fb13a
+searched 1.0s · 3,112 tries · seed 0x5eed · found c657fb13a
 ```
 
 ## Nothing found
 
 ```sh
-proptastic fuzz --for=4s
+proptastic fuzz --seed=0x5eed --for=4s
 ```
 
 <!-- output: nothing -->
 ```text
-searched 1.0s · 83,645 tries · 11 of 43 branches in codec · nothing found
+searched 1.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · nothing found
 ```
+
+## Searching the same way again
+
+Every search's seed comes from one seed, `--seed`'s, or one drawn at random when it isn't given;
+the first line and the summary both say it. Each worker draws its own searches' seeds from it, in
+turn, so the same seed searches the same way again: on the same build, in the same place, from
+the same corpus and `.proptastic/fuzz/`, with the same `--workers`, and with `--tries` rather than
+`--for` as its limit. `--tries` alone searches each
+property once, for that many tries, and then fuzz ends.
+
+```sh
+proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
+```
+
+What can still change it: the branches a search reaches move with the machine, the compiler and
+any commit of your code or proptastic's, and on a Cargo workspace with where the search's memory
+falls, which a path or a setting of another length can move; and what a search keeps is what it
+changes next. Each
+search writes `.proptastic/fuzz/`, so a second starts from what the first kept; time limits cut a
+search wherever it is; and with more than one worker, a counterexample one finds stops the others
+wherever they are. A find's `Next:` line says how to search the same way again, once it's fixed.
 
 ## Stopping it
 
@@ -72,12 +93,12 @@ Without `--for`, it searches until you stop it. The first Ctrl-C tells the worke
 `fuzz` says what it searched and exits 130; the corpus is kept. A second Ctrl-C ends it at once.
 
 ```sh
-proptastic fuzz --only=aShortHeaderIsNone
+proptastic fuzz --seed=0x5eed --only=aShortHeaderIsNone
 ```
 
 <!-- output: ctrl-c -->
 ```text
-searched 1.0s · 30,123 tries · 3 of 43 branches in codec · stopped with Ctrl-C, nothing found
+searched 1.0s · 30,123 tries · 3 of 43 branches in codec · seed 0x5eed · stopped with Ctrl-C, nothing found
 ```
 
 ## Host rounds
@@ -85,7 +106,7 @@ searched 1.0s · 30,123 tries · 3 of 43 branches in codec · stopped with Ctrl-
 On a test JDK below 24 the agent can't run, so `fuzz` runs the build in rounds instead:
 
 ```sh
-proptastic fuzz --for=20s --only=aShortHeaderIsNone
+proptastic fuzz --seed=0x5eed --for=20s --only=aShortHeaderIsNone
 ```
 
 <!-- output: rounds -->
@@ -93,5 +114,5 @@ proptastic fuzz --for=20s --only=aShortHeaderIsNone
  ! host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 40.8M tries · nothing found
+searched 1.0s · 40.8M tries · seed 0x5eed · nothing found
 ```

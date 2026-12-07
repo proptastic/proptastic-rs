@@ -54,8 +54,7 @@ pub(crate) fn filtered(kept: bool) {
 }
 
 /// `draw`, measured: what it returned, and what drawing took. Its filters are counted for each of
-/// its polls, as the steps a run draws as it goes may wait, and the runtime may run other tasks
-/// between them.
+/// its polls and no longer, as the runtime may run other tasks between two.
 pub(crate) async fn measured<T>(draw: impl Future<Output = T>) -> (T, Drawing) {
     let mut counting = Counting(Some((0, 0)));
     let started = Instant::now();

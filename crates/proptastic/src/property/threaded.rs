@@ -252,7 +252,9 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
             let tasks = tasks?;
             let searched = RefCell::new(Searched::default());
             let check = Deadlined(async |run| {
-                let bound = tasks.play(run, mode).await;
+                // On the heap: a try's play holds every schedule's parts, and the test's thread
+                // may be small.
+                let bound = Box::pin(tasks.play(run, mode)).await;
                 searched.borrow_mut().add(bound);
             });
             let random = chain

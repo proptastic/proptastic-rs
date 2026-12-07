@@ -252,24 +252,12 @@ fn a_failure_at_a_transition_s_edge_shrinks_as_java_s_edition_shrinks_it() {
     let in_london = || date_times::<DateTime>().in_zones(elements(vec![zone("Europe/London")]));
     let within_an_hour = |at: &ZonedDateTime| near_a_transition(at, SignedDuration::from_hours(1));
     let goldens: [(&str, &str, Fails<'_>); 5] = [
-        (
-            "0 0 0 0 0 1 0 0",
-            "2000-10-29T01:00:00+01:00",
-            &within_an_hour,
-        ),
-        (
-            "0 0 0 0 0 1 1 0",
-            "2001-03-25T00:00:00+00:00",
-            &within_an_hour,
-        ),
+        ("0 0 0 0 0 1 0 0", "2000-10-29T01:00+01:00", &within_an_hour),
+        ("0 0 0 0 0 1 1 0", "2001-03-25T00:00Z", &within_an_hour),
+        ("0 0 0 0 0 1 5 0", "2001-03-25T00:00Z", &within_an_hour),
         (
             "0 0 0 0 0 1 5 0",
-            "2001-03-25T00:00:00+00:00",
-            &within_an_hour,
-        ),
-        (
-            "0 0 0 0 0 1 5 0",
-            "2001-03-25T00:59:59+00:00",
+            "2001-03-25T00:59:59Z",
             &a_second_before_a_transition,
         ),
         (
@@ -298,9 +286,9 @@ fn a_wall_time_a_zone_repeats_takes_the_later_offset_as_a_choice_and_shrinks_to_
         .collect();
     assert!(offsets.contains(&Offset::constant(1)) && offsets.contains(&Offset::UTC));
     let (counterexample, _) = smallest(&in_london, "repeated", |_| true);
-    assert_eq!(counterexample, "2026-10-25T01:30:00+01:00[Europe/London]");
+    assert_eq!(counterexample, "2026-10-25T01:30+01:00[Europe/London]");
     let (later, pin) = smallest(&in_london, "the_later", |at| at.offset() == Offset::UTC);
-    assert_eq!(later, "2026-10-25T01:30:00+00:00[Europe/London]");
+    assert_eq!(later, "2026-10-25T01:30Z[Europe/London]");
     assert_eq!(
         pin,
         ".example(proptastic::zones::zoned(\"2026-10-25T01:30:00+00:00[Europe/London]\"))"
@@ -318,10 +306,7 @@ fn a_pin_at_the_later_offset_of_a_repeated_wall_time_replays_at_it() {
         later.source_form().unwrap().flat(),
         "proptastic::zones::zoned(\"2026-10-25T01:30:00+00:00[Europe/London]\")"
     );
-    assert_eq!(
-        later.shown().flat(),
-        "2026-10-25T01:30:00+00:00[Europe/London]"
-    );
+    assert_eq!(later.shown().flat(), "2026-10-25T01:30Z[Europe/London]");
     let seen = std::cell::RefCell::new(Vec::new());
     for_all(date_times::<DateTime>().in_zones(zones()))
         .id("a_pin_replays")
@@ -347,7 +332,7 @@ fn a_zone_is_pinned_by_its_name_and_shown_by_it() {
         fixed.source_form().unwrap().flat(),
         "TimeZone::fixed(Offset::constant(5))"
     );
-    assert_eq!(fixed.shown().flat(), "+05");
+    assert_eq!(fixed.shown().flat(), "+05:00");
     let posix = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
     assert_eq!(posix.source_form(), None);
     assert_eq!(posix.shown().flat(), format!("{posix:?}"));
@@ -493,6 +478,30 @@ fn a_zoned_value_in_a_fixed_offset_is_pinned_as_before() {
             .parse::<ZonedDateTime>()
             .unwrap(),
         fixed
+    );
+}
+
+/// A zoned value in a region zone is shown as Java's `ZonedDateTime` writes it (decision 117),
+/// UTC's offset `Z` and a local mean time's offset with its seconds, `+05:41:16`, where jiff's text
+/// writes `+05:41`.
+#[test]
+fn a_zoned_value_in_a_region_zone_is_shown_as_java_writes_it() {
+    let in_zone = |name: &str, at: DateTime| at.to_zoned_datetime(zone(name)).unwrap();
+    let winter = in_zone("Europe/London", date(2026, 1, 1).at(0, 0, 0, 0));
+    assert_eq!(winter.shown().flat(), "2026-01-01T00:00Z[Europe/London]");
+    let summer = in_zone("Europe/London", date(2026, 7, 1).at(9, 30, 15, 0));
+    assert_eq!(
+        summer.shown().flat(),
+        "2026-07-01T09:30:15+01:00[Europe/London]"
+    );
+    let mean_time = in_zone("Asia/Kathmandu", date(1910, 1, 1).at(0, 0, 0, 0));
+    assert_eq!(
+        mean_time.shown().flat(),
+        "1910-01-01T00:00+05:41:16[Asia/Kathmandu]"
+    );
+    assert_eq!(
+        mean_time.to_string(),
+        "1910-01-01T00:00:00+05:41[Asia/Kathmandu]"
     );
 }
 

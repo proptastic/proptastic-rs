@@ -287,6 +287,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/rerun/tests.rs#cargo_runs_the_one_test_in_its_own_test_binary",
     ),
     (
+        "E3",
+        "src/rerun/tests.rs#cargo_s_line_keeps_the_settings_that_shaped_the_run",
+    ),
+    (
         "E4",
         "tests/files.rs#the_files_go_to_the_target_directory_the_binary_is_in",
     ),
@@ -411,6 +415,15 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R42",
         "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
+    ),
+    // R50 and R51: decision 165's branch count, the probes' and the CLI's.
+    (
+        "R50",
+        "../proptastic-probes/src/owned/tests.rs#the_crates_own_generic_code_compiled_for_proptastics_types_is_proptastics",
+    ),
+    (
+        "R51",
+        "../proptastic-cli/src/fuzz/armed/processes/tests/fakes.rs#a_binary_that_cant_tell_proptastics_branches_apart_has_its_count_said_to_be_its_own",
     ),
     (
         "R9",

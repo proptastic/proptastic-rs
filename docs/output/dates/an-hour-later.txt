@@ -4,7 +4,7 @@ assertion `left == right` failed
 
 a_reminder_comes_an_hour_after_the_start failed after 13 tries (seed 0x5eed)
   shrunk counterexample:
-    2000-10-29T01:00:00+01:00[Europe/London]
+    2000-10-29T01:00+01:00[Europe/London]
   tzdb:
     2026f
   pin it:

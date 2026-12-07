@@ -207,7 +207,7 @@ impl SourceForm for TimeZone {
     fn shown(&self) -> Form {
         match (self.iana_name(), self.to_fixed_offset()) {
             (Some(name), _) => Form::text(name.to_string()),
-            (None, Ok(offset)) => Form::text(offset.to_string()),
+            (None, Ok(offset)) => Form::text(crate::calendar::offset_text(offset.seconds())),
             (None, Err(_)) => Form::text(format!("{self:?}")),
         }
     }

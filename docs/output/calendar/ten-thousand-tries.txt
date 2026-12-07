@@ -4,5 +4,5 @@ model Calendar.is_leap said true, code said false (outcome leap)
 calendar_follows_the_model failed after 6,245 tries (seed 0x5eed)
   shrunk counterexample: 1200
                  pin it: .example(1200_u32)
-                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test calendar -- --exact calendar_follows_the_model
+                  rerun: PROPTASTIC_SEED=0x5eed PROPTASTIC_TRIES=10000 cargo test -p docs --test calendar -- --exact calendar_follows_the_model
                   saved: target/proptastic/events/docs__calendar_calendar_follows_the_model-3b840494.json

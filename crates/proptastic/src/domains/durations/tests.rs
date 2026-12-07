@@ -234,7 +234,7 @@ fn a_length_s_parts_count_a_nanosecond_on_and_back() {
 #[test]
 fn a_failure_shrinks_toward_zero_or_the_bound_and_off_an_edge() {
     let any_fails = failure(lengths(), "any", |_| true);
-    assert!(any_fails.contains("counterexample: 0ns\n"), "{any_fails}");
+    assert!(any_fails.contains("counterexample: PT0S\n"), "{any_fails}");
     assert!(
         any_fails.contains(".example(Duration::from_secs(0))"),
         "{any_fails}"
@@ -242,14 +242,14 @@ fn a_failure_shrinks_toward_zero_or_the_bound_and_off_an_edge() {
     let long = failure(lengths(), "long", |length| {
         *length > Duration::from_secs(2 * HOUR)
     });
-    assert!(long.contains("counterexample: 7201s\n"), "{long}");
+    assert!(long.contains("counterexample: PT2H1S\n"), "{long}");
     assert!(
         long.contains(".example(Duration::from_secs(7201))"),
         "{long}"
     );
     let at_least = lengths().at_least(Duration::from_millis(250));
     let bounded = failure(at_least, "bounded", |_| true);
-    assert!(bounded.contains("counterexample: 250ms\n"), "{bounded}");
+    assert!(bounded.contains("counterexample: PT0.25S\n"), "{bounded}");
     assert!(
         bounded.contains(".example(Duration::from_nanos(250000000))"),
         "{bounded}"
@@ -380,5 +380,37 @@ fn a_length_is_written_as_the_shortest_constructor_that_says_it() {
         assert_eq!(length.source_form().unwrap().flat(), form);
         assert_eq!(lengths().source(&length).unwrap().flat(), form);
     }
-    assert_eq!(Duration::new(5, 300).shown().flat(), "5.0000003s");
+    assert_eq!(Duration::new(5, 300).shown().flat(), "PT5.0000003S");
+}
+
+/// A length is shown as Java's `Duration` writes it (decision 117): its hours, minutes and
+/// seconds there are, the fraction's trailing zeros left off, each part of a negative one
+/// negative.
+#[test]
+fn a_length_is_shown_as_java_s_duration_writes_it() {
+    let shown = [
+        ((0, 0), "PT0S"),
+        ((0, 1), "PT0.000000001S"),
+        ((1, 0), "PT1S"),
+        ((0, 500_000_000), "PT0.5S"),
+        ((5, 300), "PT5.0000003S"),
+        ((60, 0), "PT1M"),
+        ((90, 0), "PT1M30S"),
+        ((3_600, 0), "PT1H"),
+        ((3_660, 0), "PT1H1M"),
+        ((3_601, 0), "PT1H1S"),
+        ((90_000, 0), "PT25H"),
+        ((3_661, 250_000_000), "PT1H1M1.25S"),
+        ((-1, 0), "PT-1S"),
+        ((-90, 0), "PT-1M-30S"),
+        ((-3_600, 0), "PT-1H"),
+        ((-1, 500_000_000), "PT-0.5S"),
+        ((-2, 500_000_000), "PT-1.5S"),
+        ((-1, 999_999_999), "PT-0.000000001S"),
+        ((-61, 500_000_000), "PT-1M-0.5S"),
+        ((-3_601, 0), "PT-1H-1S"),
+    ];
+    for ((seconds, nanos), java) in shown {
+        assert_eq!(Parts { seconds, nanos }.shown(), java, "{seconds} {nanos}");
+    }
 }
