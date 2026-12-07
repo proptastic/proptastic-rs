@@ -8,7 +8,7 @@
 //! ```
 //!
 //! The worker and agent jars are the project's proptastic version's, from the local Maven
-//! repository (Maven Central's once released). It speaks protocol 1: `READY` or `NOT-READY` first;
+//! repository or else Maven Central, checked against pinned checksums ([`super::jars`]). It speaks protocol 1: `READY` or `NOT-READY` first;
 //! then for each `FUZZ` a `STARTED`, a `PROGRESS` about each second, and one of `FOUND`,
 //! `SEARCHED`, `NOT-A-PROPERTY`, `UNSTARTED` or `ERROR`; `STOP` ends a search early. A worker that
 //! ends with 3 left the input that hung in `fuzz/hang-<hash>`.
@@ -93,23 +93,8 @@ fn group(
         }
         _ => {}
     }
-    let repository = repository(environment);
-    let jar = |artifact: &str| {
-        let file = repository
-            .join("io/proptastic")
-            .join(artifact)
-            .join(&version)
-            .join(format!("{artifact}-{version}.jar"));
-        if file.is_file() {
-            Ok(file)
-        } else {
-            Err(format!(
-                "{artifact} {version} isn't in {}, where the worker is found until it's on Maven \
-                 Central",
-                repository.display()
-            ))
-        }
-    };
+    let jars = super::jars::Jars::of(environment);
+    let jar = |artifact: &str| jars.find(artifact, &version);
     let (agent, fuzz) = (jar("proptastic-agent")?, jar("proptastic-fuzz")?);
     Ok(command(&tests, &agent, &fuzz, &plan.cover, module)).map(|(command, shown)| Group {
         module: module.clone(),
@@ -121,12 +106,6 @@ fn group(
             None => format!("proptastic-fuzz {version}"),
         },
     })
-}
-
-/// The local Maven repository: `~/.m2/repository`.
-fn repository(environment: &crate::Environment) -> PathBuf {
-    let home = environment.get("HOME").unwrap_or(".");
-    Path::new(home).join(".m2/repository")
 }
 
 /// The worker's command, and the same as a person reads it.

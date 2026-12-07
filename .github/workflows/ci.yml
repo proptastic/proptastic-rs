@@ -52,11 +52,12 @@ jobs:
       # they skip where it isn't given, and here it is, so they never skip. Java is the runner's.
       - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
       # The format, every lint, then the tests measured with every feature, failing below the
-      # coverage floor. The tests of `run` on nextest skip where it isn't installed; here it is, so
-      # they never skip.
+      # coverage floor. The tests of `run` on nextest skip where it isn't installed, and those of a
+      # feature's scalars where it's off; here neither is, so they never skip.
       - run: just ci
         env:
           PROPTASTIC_TEST_NEXTEST: required
+          PROPTASTIC_TEST_FEATURES: required
       # The library with no feature, as most users build it: what it draws without another crate's
       # types, and that nothing outside a feature needs one.
       - name: The library with no feature
@@ -97,6 +98,9 @@ jobs:
           tool: just@1.59.0
       - run: just test --all-features -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
         shell: bash
+        # Every feature is on, so a feature's scalars are never skipped.
+        env:
+          PROPTASTIC_TEST_FEATURES: required
 
   # `lean(…)` against a real Lean: tests/lean.rs builds the Lake project in
   # crates/proptastic/tests/lean with `lake build` and follows the program Lake built, which the

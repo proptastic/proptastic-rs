@@ -1,16 +1,19 @@
 //! The domains proptastic draws from, and the types their functions return: numbers, strings,
-//! byte strings, sizes, collections, picks, identifiers with a check, decimals behind the
-//! `rust_decimal` feature, UUIDs behind the `uuid` feature, and domains made from others. The
-//! functions themselves are at the crate's root, `proptastic::integers`, as the
+//! byte strings, sizes, collections, picks, identifiers with a check, lengths of time, decimals
+//! behind the `rust_decimal` feature, UUIDs behind the `uuid` feature, and domains made from
+//! others. The functions themselves are at the crate's root, `proptastic::integers`, as the
 //! contract's words.
 
 pub mod alphabets;
+#[cfg(feature = "num-bigint")]
+mod big_integers;
 mod bytes;
 mod collections;
 mod combinators;
 #[cfg(feature = "rust_decimal")]
 mod decimals;
 mod doubles;
+mod durations;
 mod identifiers;
 mod integers;
 mod picks;
@@ -21,12 +24,15 @@ mod uuids;
 mod whole;
 
 pub use crate::arbitrary::Any;
+#[cfg(feature = "num-bigint")]
+pub use big_integers::{BigIntegers, big_integers};
 pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
 #[cfg(feature = "rust_decimal")]
 pub use decimals::{Decimals, decimals};
 pub use doubles::{Doubles, Float, doubles, floats};
+pub use durations::{Durations, Length, durations};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};

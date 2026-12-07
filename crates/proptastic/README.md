@@ -38,6 +38,7 @@ you use:
 
 | Feature        | Draws                                                             |
 | -------------- | ----------------------------------------------------------------- |
+| `num-bigint`   | `big_integers()` and `any::<BigInt>()`: integers of any size      |
 | `rust_decimal` | `decimals()` and `any::<Decimal>()`: exact decimals, `.places(n)` |
 | `uuid`         | `uuids()` and `any::<Uuid>()`: UUIDs of version 4 and 7           |
 

@@ -210,3 +210,62 @@ fn a_domain_made_of_others_clones_and_draws_as_the_original() {
         replay(text).draw(&versions)
     );
 }
+
+/// What a property over `big_integers()` failing where `fails` says shrinks to, and its pin.
+#[cfg(test)]
+#[cfg(feature = "num-bigint")]
+fn big_counterexample(id: &str, fails: fn(&num_bigint::BigInt) -> bool) -> (String, String) {
+    let property = for_all(proptastic::big_integers()).id(id).tries(500);
+    let failure = catch_unwind(AssertUnwindSafe(|| {
+        property.check(|n| assert!(!fails(&n), "fails on {n}"));
+    }))
+    .unwrap_err();
+    // CI forces colour (`CARGO_TERM_COLOR=always`): the lines are read without it.
+    let message = plain(failure.downcast_ref::<String>().unwrap());
+    let line = |label: &str| {
+        let found = message
+            .lines()
+            .find_map(|line| Some(line.split_once(label)?.1));
+        found
+            .unwrap_or_else(|| panic!("no {label} in {message}"))
+            .to_string()
+    };
+    (line("counterexample: "), line("pin it: "))
+}
+
+/// `text` without its colours' escape sequences, `\x1b[…m`.
+#[cfg(test)]
+#[cfg(feature = "num-bigint")]
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut escaped = false;
+    for c in text.chars() {
+        match (escaped, c) {
+            (false, '\x1b') => escaped = true,
+            (false, _) => out.push(c),
+            (true, 'm') => escaped = false,
+            (true, _) => {}
+        }
+    }
+    out
+}
+
+/// Shrinking lowers a run of 64-bit choices as one number, so a failure past 2^100 ends exactly
+/// there, and one on any negative at -1 (decision 87).
+#[cfg(feature = "num-bigint")]
+#[test]
+fn a_big_integer_shrinks_to_the_edge_of_what_fails() {
+    let past = big_counterexample("big_past_2_to_the_100", |n| n.bits() > 100);
+    assert_eq!(
+        past,
+        (
+            "1267650600228229401496703205376".to_string(),
+            ".example(BigInt::from(1267650600228229401496703205376_i128))".to_string()
+        )
+    );
+    let negative = big_counterexample("big_negative", |n| n.sign() == num_bigint::Sign::Minus);
+    assert_eq!(
+        negative,
+        ("-1".to_string(), ".example(BigInt::from(-1))".to_string())
+    );
+}
