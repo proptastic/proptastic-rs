@@ -1,0 +1,8 @@
+100 cents is too dear
+
+a_part_with_no_name failed after 2 tries (seed 0x5eed)
+  shrunk counterexample: cents = 100, []
+          fails for any: value 2
+                 pin it: .example((/* cents */ 100_u32, vec![]))
+              failed at: crates/proptastic/tests/report/named.rs:12:5
+                  saved: $DIR/events/proptastic__report_named__a_part_with_no_name-e15cc690.json

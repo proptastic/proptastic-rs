@@ -163,6 +163,8 @@ pub(crate) struct Run {
     stateful: bool,
     /// Whether its steps run on threads, whose runs a pass counts as runs on threads.
     threaded: bool,
+    /// Each draw's name, none where it has none: its `.named(…)` label or the attribute's.
+    names: Vec<Option<String>>,
     /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
     pub(crate) following: Option<std::rc::Rc<dyn Floor>>,
     /// The command that runs its test alone, without the seed, for the rerun line; none where
@@ -209,6 +211,7 @@ impl Run {
             redraws: settings.redraws,
             stateful: false,
             threaded: false,
+            names: Vec::new(),
             following: None,
             rerun: None,
             colours: settings.colours,
@@ -240,7 +243,7 @@ impl Run {
     ) -> Result<(), String> {
         let count = examples.len() as u64;
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
-            let shown = domain.showing(&value);
+            let shown = domain.showing(&value).named(&self.names);
             if let Outcome::Failed(failed) = attempt(|| check(value)) {
                 let shown = failed.steps.as_deref().map_or(shown, Played::shown);
                 let number = index as u64 + 1;
@@ -637,7 +640,9 @@ impl Run {
         // A stateful test's steps as the failing run took them, which name their own failure.
         let shown = match found.failure.steps.as_deref() {
             Some(steps) => steps.shown(),
-            None => redrawn(domain, &found).explained(self.free(domain, check, &found)),
+            None => redrawn(domain, &found)
+                .named(&self.names)
+                .explained(self.free(domain, check, &found)),
         };
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
@@ -678,7 +683,7 @@ impl Run {
             bug: Bug::of(&found.failure),
         };
         let free = explain::free(property, &found.choices, found.seed, self.redraws);
-        explain::named(&free, domain.draws())
+        explain::named(&free, &self.names, domain.draws())
     }
 
     /// The error for a property whose assumptions or domains discarded nearly every try, naming

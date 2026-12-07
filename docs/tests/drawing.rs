@@ -89,6 +89,7 @@ fn skus() -> impl Domain<String> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: sku-round-trip
 #[test]
+#[proptastic::property]
 fn a_sku_reads_back_as_written() {
     for_all(skus()).check(|sku| {
         assert_eq!(Sku::parse(&sku).map(|parsed| parsed.text()), Some(sku));
@@ -105,6 +106,7 @@ fn longer_baskets() -> impl Domain<Vec<u32>> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: half-the-baskets
 #[test]
+#[proptastic::property]
 fn half_the_longer_baskets_hold_twenty() {
     let prices = integers::<u32>().at_least(1).at_most(99);
     for_all(lists(prices).average_size(20.0)).check(|basket| {

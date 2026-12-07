@@ -193,8 +193,12 @@ fn a_reference_or_a_box_is_as_many_draws_as_its_domain() {
 }
 
 #[test]
-fn draws_are_named_by_place_or_as_the_value() {
-    assert_eq!(named(&[0, 2], 3), ["value 1", "value 3"]);
-    assert_eq!(named(&[0], 1), ["the value"]);
-    assert_eq!(named(&[], 2), Vec::<String>::new());
+fn draws_are_named_by_name_else_by_place_or_as_the_value() {
+    assert_eq!(named(&[0, 2], &[], 3), ["value 1", "value 3"]);
+    assert_eq!(named(&[0], &[], 1), ["the value"]);
+    assert_eq!(named(&[], &[], 2), Vec::<String>::new());
+    let names = [Some("cents".to_string()), None, Some("flags".to_string())];
+    assert_eq!(named(&[0, 1, 2], &names, 3), ["cents", "value 2", "flags"]);
+    assert_eq!(named(&[0], &[None], 1), ["the value"]);
+    assert_eq!(named(&[0], &names[..1], 1), ["cents"]);
 }

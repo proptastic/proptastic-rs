@@ -133,16 +133,15 @@ fn always_fails<T, R: CheckResult>(
     counted >= redraws.div_ceil(2)
 }
 
-/// The draws at `places` as a failure names them: `value 2`, or `the value` when there's one draw.
-pub(crate) fn named(places: &[usize], draws: usize) -> Vec<String> {
+/// The draws at `places` as a failure names them: by its name in `names`, else `value 2`, or
+/// `the value` when there's one draw.
+pub(crate) fn named(places: &[usize], names: &[Option<String>], draws: usize) -> Vec<String> {
     places
         .iter()
-        .map(|place| {
-            if draws == 1 {
-                "the value".to_string()
-            } else {
-                format!("value {}", place + 1)
-            }
+        .map(|place| match names.get(*place) {
+            Some(Some(name)) => name.clone(),
+            _ if draws == 1 => "the value".to_string(),
+            _ => format!("value {}", place + 1),
         })
         .collect()
 }
