@@ -1,0 +1,11 @@
+invariant "money is conserved" broke after step 3: withdraw("alice", 1)
+
+the_bank_keeps_its_books_pinned failed on example 1 of 1
+  steps:
+    1. deposit("alice", 1)
+    2. transfer("alice", "bob", 1)
+    3. withdraw("alice", 1)    ← alice = -1, bob = 1
+  failed at:
+    docs/tests/stateful.rs:168:14
+  saved:
+    target/proptastic/events/docs__stateful_built__the_bank_keeps_its_books_pinned-bcaa3615.json

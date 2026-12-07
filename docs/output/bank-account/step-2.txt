@@ -1,0 +1,11 @@
+assertion `left == right` failed
+  left: 51
+ right: 50
+
+a_transfer_with_a_fee_keeps_the_total failed after 13 tries (seed 0x4f1c2a9e7b3d5f60)
+  shrunk counterexample: 50, 0, 50
+          fails for any: value 2
+                 pin it: .example((50_i64, 0_i64, 50_i64))
+              failed at: docs/tests/bank_account.rs:46:9
+                  rerun: PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total
+                  saved: target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json

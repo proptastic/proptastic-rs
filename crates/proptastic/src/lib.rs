@@ -57,6 +57,11 @@
 //! `properties.json`, its last event, and the input that failed, replayed first next time. Inputs
 //! worth trying first are kept in `.proptastic/corpus/` beside the package, which is meant to be
 //! committed.
+//!
+//! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
+//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `rust_decimal` for
+//! `decimals()` and `any::<Decimal>()`, and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
+//! by default.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -70,6 +75,15 @@ mod argument;
 mod attempt;
 mod binary;
 mod bug;
+// The engine the date and time domains draw by; its words come with the date types' features.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the date domains, which draw by it, come in the next slice"
+    )
+)]
+mod calendar;
 mod colour;
 mod coverage;
 mod domain;
@@ -88,6 +102,7 @@ pub mod internet;
 pub mod json;
 mod log;
 mod model;
+pub mod models;
 mod mutations;
 mod place;
 mod property;
@@ -108,6 +123,7 @@ mod steps;
 pub mod sync;
 mod targeting;
 mod threads;
+mod tla;
 mod typed;
 
 #[doc(hidden)]
@@ -118,6 +134,10 @@ pub use argument::Drawing;
 pub use argument::{Argument, FromState, from_state};
 pub use attempt::{CheckResult, assume};
 pub use domain::{Domain, IntoDomain, Writes};
+#[cfg(feature = "rust_decimal")]
+pub use domains::decimals;
+#[cfg(feature = "uuid")]
+pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, elements, floats,
     greater_than, ibans, integers, isbns, isins, less_than, lists, luhn_numbers, maps, one_of,
@@ -277,11 +297,14 @@ pub use proptastic_macros::SourceForm;
 /// ```
 pub use proptastic_macros::step_builder;
 pub use source::Source;
+#[doc(hidden)]
+pub use source_form::Plain;
 pub use source_form::SourceForm;
 #[doc(hidden)]
 pub use source_form::unnamed_shape;
 pub use statistics::{classify, require};
 pub use steps::{Run, Step, Steps, step, steps, steps_of};
-pub use sync::lock;
+pub use sync::{lock, lock_of};
 pub use targeting::{Score, target};
 pub use threads::{Part, SharedSteps, Threaded, Threads, first, record, shared_steps, thread};
+pub use tla::{Spec, SpecGraph, spec};

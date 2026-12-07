@@ -19,6 +19,9 @@ path = "src/main.rs"
 proptastic-files = { path = "../proptastic-files" }
 proptastic-hosts = { path = "../proptastic-hosts" }
 proptastic-pin = { path = "../proptastic-pin" }
+# `fuzz` builds a Rust project's test binaries with coverage counters as their
+# RUSTC_WORKSPACE_WRAPPER, by the probes' own wrapper rules (E22), so the two can't drift apart.
+proptastic-probes = { path = "../proptastic-probes" }
 tastic-cli.workspace = true
 tastic-output.workspace = true
 tastic-terminal.workspace = true

@@ -119,11 +119,14 @@ pub(crate) fn implemented(item: &Item) -> String {
          match self {{\n{shown}}}\n}}\n\
          fn unnamed(&self, shapes: &mut ::std::vec::Vec<::std::string::String>) {{\n\
          match self {{\n{unnamed}}}\n}}\n\
+         fn plain(&self) -> ::core::option::Option<::proptastic::Plain> {{\n\
+         match self {{\n{plain}}}\n}}\n\
          }}\n",
         name = item.name,
         source = arms(|shape| arm(shape, "pinned", "?")),
         shown = arms(|shape| arm(shape, "shown", "")),
         unnamed = arms(unnamed_arm),
+        plain = arms(plain_arm),
     )
 }
 
@@ -187,6 +190,24 @@ fn unnamed_arm(shape: &Shape) -> String {
         Fields::Unit => String::new(),
     };
     format!("{} => {{{body}}}\n", pattern(shape))
+}
+
+/// The arm that gives `shape` as a plain value, as a TLA+ spec's `last` compares it: an enum's
+/// unit variant as the text of its name; anything else, a struct among them, none.
+fn plain_arm(shape: &Shape) -> String {
+    let plain = match (&shape.fields, shape.path.rsplit_once("::")) {
+        (Fields::Unit, Some((_, variant))) => format!(
+            "::core::option::Option::Some(::proptastic::Plain::Text({:?}.to_string()))",
+            variant
+        ),
+        _ => "::core::option::Option::None".to_string(),
+    };
+    let binding = match &shape.fields {
+        Fields::Named(_) => format!("{} {{ .. }}", shape.path),
+        Fields::Unnamed(_) => format!("{}(..)", shape.path),
+        Fields::Unit => shape.path.clone(),
+    };
+    format!("{binding} => {plain},\n")
 }
 
 /// `items` as a `Vec`'s source: `Vec::new()` when there are none.

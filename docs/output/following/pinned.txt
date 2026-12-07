@@ -1,0 +1,12 @@
+invariant "get() is the model's i" broke after step 4: increment()
+
+the_counter_follows_its_model_pinned failed on example 1 of 1
+  steps:
+    1. increment()
+    2. increment()
+    3. increment()
+    4. increment()    ← get() = 0, model i = 4
+  failed at:
+    docs/tests/following.rs:50:10
+  saved:
+    target/proptastic/events/docs__following_the_counter_follows_its_model_pinned-4c6afd18.json

@@ -1,0 +1,8 @@
+does not follow model Desk.can_execute (command)
+model Desk.can_execute said true, code said false (outcome fits)
+
+the_desk_follows_the_model failed after 6 tries (seed 0x5eed)
+  shrunk counterexample: Order { held: 0, quantity: 1, limit: 1 }
+                 pin it: .example(Order { held: 0_i64, quantity: 1_i64, limit: 1_i64 })
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test follows -- --exact the_desk_follows_the_model
+                  saved: target/proptastic/events/docs__follows_the_desk_follows_the_model-9afc4122.json

@@ -52,6 +52,14 @@ pub(crate) struct Again {
     pub rerun: String,
 }
 
+/// What a run follows checks after the tries, before a pass says it passed: a model's outcomes, or
+/// a spec's actions.
+pub(crate) trait Floor {
+    /// What the pass's event says of what was followed, or what the run fails with, saying how to
+    /// see it `again`.
+    fn floor(&self, again: &Again) -> Result<Followed, String>;
+}
+
 /// What a pass's event says of the model it followed and its outcomes.
 pub(crate) struct Followed {
     pub model: events::Model,
@@ -141,48 +149,6 @@ impl Following {
         })
     }
 
-    /// Fails when an outcome the model names never came up and isn't said to be unreachable, or
-    /// one said to be unreachable came up: either way the tries said less than a pass would
-    /// claim. Else what the pass's event says of the model.
-    pub(crate) fn floor(&self, again: &Again) -> Result<Followed, String> {
-        let running = self.running.borrow();
-        let reached = self.reached.borrow();
-        let tries: u64 = reached.counts.values().sum();
-        let name = &running.hello.name;
-        for outcome in &running.hello.outcomes {
-            let count = reached.counts.get(&outcome.name).copied().unwrap_or(0);
-            match (self.why(&outcome.name), count) {
-                (Some(said), 1..) => {
-                    return Err(format!(
-                        "model {name}'s outcome {} came up {}{}, but .unreachable said: {said}{}",
-                        outcome.name,
-                        counted(count, "time", "times"),
-                        again.seed,
-                        again.rerun
-                    ));
-                }
-                (None, 0) => {
-                    let about = outcome
-                        .about
-                        .as_ref()
-                        .map_or_else(String::new, |about| format!(" ({about})"));
-                    return Err(format!(
-                        "model {name}'s outcome {}{about} never came up in {}{}, so following it \
-                         said nothing of that case: widen the domains, or say why it can't with \
-                         .unreachable({}, \"…\"){}",
-                        outcome.name,
-                        counted(tries, "try", "tries"),
-                        again.seed,
-                        quoted(&outcome.name),
-                        again.rerun
-                    ));
-                }
-                _ => {}
-            }
-        }
-        Ok(self.followed(&running, &reached))
-    }
-
     /// Why `.unreachable` says `outcome` can't come up, if it does.
     fn why(&self, outcome: &str) -> Option<&str> {
         self.unreachable
@@ -251,9 +217,53 @@ impl Following {
     }
 }
 
+impl Floor for Following {
+    /// Fails when an outcome the model names never came up and isn't said to be unreachable, or
+    /// one said to be unreachable came up: either way the tries said less than a pass would
+    /// claim. Else what the pass's event says of the model.
+    fn floor(&self, again: &Again) -> Result<Followed, String> {
+        let running = self.running.borrow();
+        let reached = self.reached.borrow();
+        let tries: u64 = reached.counts.values().sum();
+        let name = &running.hello.name;
+        for outcome in &running.hello.outcomes {
+            let count = reached.counts.get(&outcome.name).copied().unwrap_or(0);
+            match (self.why(&outcome.name), count) {
+                (Some(said), 1..) => {
+                    return Err(format!(
+                        "model {name}'s outcome {} came up {}{}, but .unreachable said: {said}{}",
+                        outcome.name,
+                        counted(count, "time", "times"),
+                        again.seed,
+                        again.rerun
+                    ));
+                }
+                (None, 0) => {
+                    let about = outcome
+                        .about
+                        .as_ref()
+                        .map_or_else(String::new, |about| format!(" ({about})"));
+                    return Err(format!(
+                        "model {name}'s outcome {}{about} never came up in {}{}, so following it \
+                         said nothing of that case: widen the domains, or say why it can't with \
+                         .unreachable({}, \"…\"){}",
+                        outcome.name,
+                        counted(tries, "try", "tries"),
+                        again.seed,
+                        quoted(&outcome.name),
+                        again.rerun
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(self.followed(&running, &reached))
+    }
+}
+
 impl Run {
     /// The run, following a model: checked after the tries, before a pass says it passed.
-    pub(crate) fn following(mut self, following: Option<Rc<Following>>) -> Self {
+    pub(crate) fn following(mut self, following: Option<Rc<dyn Floor>>) -> Self {
         self.following = following;
         self
     }

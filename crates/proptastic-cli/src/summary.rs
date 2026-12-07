@@ -15,6 +15,9 @@ pub struct Report {
     pub failed: Vec<(String, Failed)>,
     /// The properties chosen that wrote no event.
     pub missing: Vec<String>,
+    /// Those of them whose test binary the build didn't make, which a warning names, so they're
+    /// not said to be gone or renamed (decision 125).
+    pub unmade: Vec<String>,
     /// On a first run, how many properties the manifests have now.
     pub registered: Option<usize>,
     /// The build's command, as the person would type it.
@@ -47,6 +50,18 @@ pub struct Report {
     pub reports: Vec<String>,
     /// What `fuzz` searched, for the report's `fuzz`; `None` on `run`.
     pub fuzz: Option<serde_json::Value>,
+}
+
+impl Report {
+    /// The properties chosen that wrote no event though their test binary was made: gone, or
+    /// renamed.
+    pub fn gone(&self) -> Vec<String> {
+        self.missing
+            .iter()
+            .filter(|id| !self.unmade.contains(id))
+            .cloned()
+            .collect()
+    }
 }
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
@@ -89,8 +104,9 @@ pub fn render(report: &Report, style: Style) -> String {
     for warning in &report.warnings {
         out.push_str(&format!("\n ! {warning}\n"));
     }
-    if !report.missing.is_empty() {
-        out.push_str(&format!("\n{}\n", missing(&report.missing)));
+    let gone = report.gone();
+    if !gone.is_empty() {
+        out.push_str(&format!("\n{}\n", missing(&gone)));
     }
     if !report.added.is_empty() {
         out.push_str(&format!("\n{}\n", added(&report.added)));
@@ -223,6 +239,38 @@ fn missing(ids: &[String]) -> String {
         },
         if ids.len() == 1 { "it's" } else { "they're" },
     )
+}
+
+/// The properties chosen, each an id and its test binary's, that didn't run as the build made no
+/// binary by that name, and the binaries it made, `built` (decision 125).
+pub fn unmade(properties: &[(String, String)], built: &[String]) -> String {
+    let mut binaries: Vec<&str> = Vec::new();
+    for (_, binary) in properties {
+        if !binaries.contains(&binary.as_str()) {
+            binaries.push(binary);
+        }
+    }
+    let ids = crate::select::listed(properties.iter().map(|(id, _)| id.as_str()));
+    let its = if properties.len() == 1 {
+        "its"
+    } else {
+        "their"
+    };
+    let (binary, names) = if binaries.len() == 1 {
+        ("binary", "that name")
+    } else {
+        ("binaries", "those names")
+    };
+    let named = crate::select::listed(binaries.into_iter());
+    let made = if built.is_empty() {
+        "and the build made no test binary".to_string()
+    } else {
+        format!(
+            "and the build made none by {names}, only {}",
+            crate::select::listed(built.iter().map(String::as_str))
+        )
+    };
+    format!("{ids} didn't run: the manifest names {its} test {binary} {named}, {made}.")
 }
 
 /// The properties a later run registered: `registered 1 new property: SortTest#sorts()`.

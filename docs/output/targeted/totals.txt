@@ -1,0 +1,35 @@
+assertion failed: delivered_free(&basket)
+
+delivery_is_free_for_every_basket failed after 157 tries (seed 0xf)
+  shrunk counterexample:
+    [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+  pin it:
+    .example(vec![
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+        1000_u32,
+    ])
+  failed at:
+    docs/tests/targeted.rs:25:9
+  rerun:
+    PROPTASTIC_SEED=0xf cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket
+  saved:
+    target/proptastic/events/docs__targeted_delivery_is_free_for_every_basket-8b891ddc.json
+
+  classify                tries
+  10,000 cents or more       19   12.1%  ██▍
+
+  sizes          p50   p90   p99
+  the value        8    23    23

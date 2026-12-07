@@ -1,0 +1,1 @@
+proptastic: a_fee_is_never_more_than_a_lot_for_any_count: .exhaustively() runs every value, but its draws have more than 100,000: bound them, or draw them at random

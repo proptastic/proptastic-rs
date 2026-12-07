@@ -109,10 +109,11 @@ pub fn agent(report: &Report, token: &str) -> String {
 fn notes(report: &Report) -> Vec<String> {
     let mut notes: Vec<String> = report.overridden.iter().map(|o| o.said()).collect();
     notes.extend(report.warnings.iter().cloned());
-    if !report.missing.is_empty() {
+    let gone = report.gone();
+    if !gone.is_empty() {
         notes.push(format!(
             "didn't run, though the manifest has them: {}",
-            report.missing.join(", ")
+            gone.join(", ")
         ));
     }
     if !report.added.is_empty() {

@@ -11,7 +11,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
-    ("decimals", "the value types, PD7 (E24)"),
     ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
@@ -19,6 +18,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
+    (
+        "named",
+        "a draw's label, with the attribute's names, RL33 (E8, decision 141)",
+    ),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
@@ -27,10 +30,7 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
-    ("places", "the value types, PD7 (E24)"),
-    ("spec", "TLA+ specs, RL18 (E18)"),
     ("times", "the value types, PD7 (E24)"),
-    ("uuids", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
 
@@ -51,7 +51,6 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
     ),
     ("Probes", "coverage probes, RL19 (R14)"),
     ("Serial", "the `serials` feature, PD7 (E24)"),
-    ("Spec", "TLA+ specs, RL18 (E18)"),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
@@ -73,6 +72,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "arbitrary",
         Some("R5"),
         "`Arbitrary`'s one method, which a hand-written one defines",
+    ),
+    (
+        "build",
+        Some("E31"),
+        "`proptastic::models::build`, each spec's graph written and the Lean models built, a step before the tests",
     ),
     (
         "call",
@@ -150,12 +154,21 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R8"),
         "what `ip_addresses()` returns, in `proptastic::internet`",
     ),
-    ("Mutex", Some("E14"), "what `lock(name)` returns"),
+    (
+        "Mutex",
+        Some("E14"),
+        "what `lock(name)` and `lock_of(name, value)` return",
+    ),
     ("MutexGuard", Some("E14"), "what `Mutex::lock` holds"),
     (
         "Part",
         Some("R9"),
         "what `thread([…])` and `first([…])` return",
+    ),
+    (
+        "SpecGraph",
+        Some("R9"),
+        "what `spec(…)` takes: a spec's name, or its name and its graph's path",
     ),
     (
         "LeanModel",
@@ -192,13 +205,12 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         Some("R8"),
         "what `urls()` and `urls_at(…)` return, in `proptastic::internet`",
     ),
-    (
-        "Writes",
-        Some("R31"),
-        "a domain that says how its values are written, what `check` asks of a domain whose \
-         values aren't `SourceForm`s, and what `impl Writes<Version>` returns",
-    ),
     // Modules.
+    (
+        "models",
+        Some("E31"),
+        "`proptastic::models`, building the models before the tests, `Followed` ported (D10)",
+    ),
     (
         "alphabets",
         Some("E27"),
@@ -273,10 +285,6 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
     (
-        "E8",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
-    ),
-    (
         "E9",
         "src/steps/tests.rs#shown_steps_print_the_state_after_the_last",
     ),
@@ -297,8 +305,16 @@ pub const HELD: &[(&str, &str)] = &[
         "src/json/tests.rs#a_marked_set_is_a_set_and_any_other_collection_an_array",
     ),
     (
+        "E18",
+        "src/tla/tlc/tests.rs#tlc_runs_on_java_home_s_java_else_the_path_s",
+    ),
+    (
         "E17",
         "tests/report.rs#a_string_long_in_bytes_shrinks_to_everyday_characters",
+    ),
+    (
+        "E21",
+        "src/search/tests.rs#an_armed_property_searches_in_place_of_its_tries_and_claims_no_pass",
     ),
     (
         "E23",
@@ -307,6 +323,10 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "E25",
         "src/arbitrary/tests.rs#with_gives_a_field_its_own_domain_at_any_depth",
+    ),
+    (
+        "E26",
+        "src/arbitrary/tests.rs#a_char_draws_as_a_string_draws_each_of_its_own",
     ),
     ("E27", "tests/contract.rs#the_alphabets_are_the_contracts"),
     (
@@ -317,7 +337,19 @@ pub const HELD: &[(&str, &str)] = &[
         "E29",
         "src/bug.rs#a_returned_failure_is_another_bug_than_a_panic_and_one_by_its_shape",
     ),
+    (
+        "E30",
+        "src/tla/value/tests.rs#a_spec_s_set_is_an_array_of_its_members_each_once_in_any_order",
+    ),
+    (
+        "E31",
+        "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
+    ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
+    (
+        "R9",
+        "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
+    ),
     (
         "R2",
         "src/domains/doubles/tests.rs#f32_draws_by_the_same_laws_in_its_own_range",
@@ -381,5 +413,13 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R31",
         "tests/report.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
+    ),
+    (
+        "R33",
+        "src/domains/decimals/tests.rs#bounds_past_64_bits_or_with_no_values_are_refused",
+    ),
+    (
+        "R35",
+        "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
     ),
 ];

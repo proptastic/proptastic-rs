@@ -7,17 +7,17 @@
 //! drawn for a full part not taken. So shrinking deletes steps, simplifies arguments, and moves a
 //! step from its thread to before the threads by lowering one choice to 0.
 //!
-//! Only one thread runs at a time, and proptastic switches only at points it sees: before each step
-//! but a thread's first, before each [`lock`](crate::lock) is taken, and at each operation on
-//! [`proptastic::sync`](crate::sync)'s types, which the code under test takes in place of std's by
-//! `cfg(proptastic)`. A schedule fails, in this order: on a deadlock, named lock by lock; on a
-//! thread that doesn't come back to a point in 10 seconds; on a step's own failure on its thread;
-//! and on an invariant broken on the state the threads left. A failure shows the interleaving, a
-//! column per thread ([`Interleaving`]), and pins each thread's steps,
-//! `.example([proptastic::thread([proptastic::step("withdraw", 60_i64)]),
-//! proptastic::thread([…])])`, a pin holding no schedule: a pinned example runs every schedule too.
-//! Nothing but the 10 seconds depends on time, so the same seed gives the same report, byte for
-//! byte.
+//! Only one thread runs at a time, and proptastic switches only at points it sees: before each
+//! step but a thread's first, before each [`lock`](crate::lock) or [`lock_of`](crate::lock_of) is
+//! taken, and at each operation on [`proptastic::sync`](crate::sync)'s types, which the code under
+//! test takes in place of std's by `cfg(proptastic)`. A schedule fails, in this order: on a
+//! deadlock, named lock by lock; on a thread that doesn't come back to a point in 10 seconds; on
+//! a step's own failure on its thread; and on an invariant broken on the state the threads left. A
+//! failure shows the interleaving, a column per thread ([`Interleaving`]), and pins each thread's
+//! steps, `.example([proptastic::thread([proptastic::step("withdraw", 60_i64)]),
+//! proptastic::thread([…])])`, a pin holding no schedule: a pinned example runs every schedule
+//! too. Nothing but the 10 seconds depends on time, so the same seed gives the same report, byte
+//! for byte.
 //!
 //! Steps that draw handles or from the state (decisions 105, 106 and 109) draw on a state the
 //! first steps are taken on as they're drawn, so a step drawn after them, first or on a thread,

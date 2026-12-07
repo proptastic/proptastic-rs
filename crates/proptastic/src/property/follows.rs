@@ -6,7 +6,7 @@ use std::rc::Rc;
 use serde::Serialize;
 
 use super::Property;
-use crate::following::Following;
+use crate::following::{Floor, Following};
 use crate::how_sure;
 use crate::model::Model;
 use crate::search::armed::Armed;
@@ -57,7 +57,7 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(Following::new(running, unreachable, self.domain.several())?);
         let check = |value| following.one_try(value, &mut answer);
-        let following_too = Some(Rc::clone(&following));
+        let following_too: Option<Rc<dyn Floor>> = Some(Rc::clone(&following) as Rc<dyn Floor>);
         let random = self.ran_with(Ok(settings), Armed::taken, check, following_too)?;
         Ok(crate::colour::painted_if(
             colours,

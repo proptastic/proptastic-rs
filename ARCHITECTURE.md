@@ -14,16 +14,16 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
-| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
+| `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]` and `#[step_builder]` with its `#[handle("…")]` |
-| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the CLI's instrumented build (RH6) later |
+| `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
 The order holds: the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
 library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
 the library and uses nothing: the library's search reads coverage through it, and so every test
-binary links its callbacks, and the CLI's `fuzz` will build by its wrapper rules.
+binary links its callbacks, and the CLI's `fuzz` builds by its wrapper rules.
 `crates/proptastic-cli/tests/layers.rs` holds it, from Cargo's view of each crate's dependencies,
 and places each crate as it lands. The CLI builds with the toolchain `rust-toolchain.toml` pins;
 the library's crates, and `proptastic-files` they write through, keep to their own `rust-version`,
@@ -108,9 +108,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   in a process of its own, `<binary> <path> --exact` in its package's directory, with its share of
   the round as `PROPTASTIC_BUDGET` and the variables cargo and nextest give a test, so its id is
   the manifest's; one still running well past its share, or when Ctrl-C stops the search, is
-  stopped (`process::start`). cargo builds them without coverage counters, so its first line says
-  the search isn't coverage-guided; the instrumented build comes with RH6. `fuzz/live.rs` draws
-  the live line or the heartbeat.
+  stopped (`process::start`). Those are the fallback: first, `fuzz/armed.rs` has cargo build the
+  properties' targets with coverage counters, `cargo test --no-run` with proptastic itself as
+  `RUSTC_WORKSPACE_WRAPPER` (`main.rs` runs `armed::wrap` when `PROPTASTIC_FUZZ_WRAPPING` is set)
+  in `target/proptastic/fuzz`, again with the probes' rlib for the linker when a binary beside the
+  tests failed to link, and arms each property in a process of its own, `--workers` at once, a
+  scoped thread each, reading protocol 1's answers through `guided.rs`'s. Where the build fails, a
+  `RUSTC_WORKSPACE_WRAPPER` of the person's own is set, or the first binary says `NOT-READY`, it
+  says why, and the rounds run. `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 
@@ -282,9 +287,10 @@ rev here.
 - `sync`: std's `Mutex`, `RwLock`, `Condvar`, `Once` and atomics, which the code under test takes
   by `cfg(proptastic)` (R13, decision 65), each std's off a schedule and, on one, calling
   `threads::points` before what it does: a lock named by where it was made, from
-  `#[track_caller]`, or by `lock(name)`, an atomic's operation by its place. A guard let go as a
-  panic unwinds poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's
-  test kit is `tests/races.rs`: each race found the same way twice and held against its capture.
+  `#[track_caller]`, or by `lock_of(name, value)`, whose `lock(name)` is `lock_of(name, ())`
+  (decision 129, R32), an atomic's operation by its place. A guard let go as a panic unwinds
+  poisons its lock, as std's does, and the interleaving says so (D5). Decision 65's test kit is
+  `tests/races.rs`: each race found the same way twice and held against its capture.
 - `model`, `json` and `following`: following a model (decisions 33, 36 and 37).
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
@@ -297,6 +303,17 @@ rev here.
   followed and its event names the model. `tests/lean.rs` builds `tests/lean`, a Lake project, with
   a real `lake build` and follows its program by path and by name; CI's Lean job installs Lean
   and sets `PROPTASTIC_TEST_LEAN=required`, so there it never skips.
+- `tla` and `models`: following a TLA+ spec (decisions 34, 36 and 37) and building the models
+  before the tests (E31, D10). `property::stateful`'s `.follows(spec(…))` runs the steps with a
+  `steps::Watch` that `tla` makes: it reads TLC's graph (`tla::graph`), its values as data
+  (`tla::value`, which compares the code's serde values with the spec's, E30), and after every step
+  checks the step reached a state the spec's edge for it, named by `last`, reaches. A step it
+  doesn't allow ends the run, keyed on the spec's name, and its failure says, once shown, which of
+  the config's invariants (`tla::config`) the state keeps, by TLC (`tla::invariants`, `tla::tlc`,
+  E18). `tla::followed` is Java's `Followed`, ported: the module that adds `last` to a spec's
+  `Next`, and the one TLC dumps its graph from. `models::build` runs it and TLC on each spec in
+  `models/tla` and writes its graph beside it, then `lake build` in `models/lean`;
+  `models::check` fails while a graph there isn't TLC's.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.
@@ -342,7 +359,9 @@ rev here.
   (`path::name`), after its test binary's id and a space (decision 116), or the property's own
   `.id(…)` where there's none; `at` from `for_all`'s `#[track_caller]` (E2).
 - `binary`: the test binary's id as nextest names it, `bank::transfers`: `NEXTEST_BINARY_ID`, else
-  worked out from `CARGO_PKG_NAME` and the file `for_all` was called from, by cargo's layout.
+  `CARGO_PKG_NAME` and the test binary's own name, matched with the package's targets from its
+  `Cargo.toml` and cargo's layout; the file `for_all` was called from tells a binary from a library
+  of one name, by the `mod` lines `proptastic_files::modules` follows (decision 125).
 - `settings`: every `PROPTASTIC_*` variable the contract lists, read and checked as each property
   starts, a blank one as not set (E1); the seed (decision 11), the tries and the profile are acted
   on now, the rest held for the slices that act on them.
@@ -428,6 +447,9 @@ file beside the old one and moves it into place, so a reader never sees half of 
   data. The table is written from Unicode's `DerivedGeneralCategory.txt`, kept in `unicode/`, by
   `BLESS=1 cargo test -p proptastic-files escaping`, and the tests hold it to that file and the
   contract's `escaping`.
+- `modules`: the source files a Rust crate's root reaches through its `mod` lines and their
+  `#[path]`, read a line at a time: the library tells a binary's unit tests from its library's of
+  one name by it, and the CLI which test binary a changed source is built into (decision 125).
 - `name`: the name of every file and folder named after a property, an event's, a
   counterexample's and a corpus's, made from its id or its corpus key by the contract's one rule
   (decision 90): safe on every system, and no other property's.

@@ -1,0 +1,20 @@
+invariant "money is conserved" broke after step 3: withdraw("alice", 1)
+
+the_bank_keeps_its_books failed after 72 tries (seed 0x1)
+  shrunk steps:
+    1. deposit("alice", 1)
+    2. transfer("alice", "bob", 1)
+    3. withdraw("alice", 1)    ← alice = -1, bob = 1
+  pin it:
+    .example([
+        deposit("alice".to_string(), 1_i64),
+        transfer("alice".to_string(), "bob".to_string(), 1_i64),
+        withdraw("alice".to_string(), 1_i64),
+    ])
+    // use docs::stateful::banking_step::*
+  failed at:
+    docs/tests/stateful.rs:168:14
+  rerun:
+    PROPTASTIC_SEED=0x1 cargo test -p docs --test stateful -- --exact built::the_bank_keeps_its_books
+  saved:
+    target/proptastic/events/docs__stateful_built__the_bank_keeps_its_books-5bcf8d3e.json
