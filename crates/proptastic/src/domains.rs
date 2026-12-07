@@ -1,12 +1,15 @@
 //! The domains proptastic draws from, and the types their functions return: numbers, strings,
-//! byte strings, sizes, collections, picks, identifiers with a check, UUIDs behind the `uuid`
-//! feature, and domains made from others. The functions themselves are at the crate's root, `proptastic::integers`, as the
+//! byte strings, sizes, collections, picks, identifiers with a check, decimals behind the
+//! `rust_decimal` feature, UUIDs behind the `uuid` feature, and domains made from others. The
+//! functions themselves are at the crate's root, `proptastic::integers`, as the
 //! contract's words.
 
 pub mod alphabets;
 mod bytes;
 mod collections;
 mod combinators;
+#[cfg(feature = "rust_decimal")]
+mod decimals;
 mod doubles;
 mod identifiers;
 mod integers;
@@ -21,6 +24,8 @@ pub use crate::arbitrary::Any;
 pub use bytes::{Bytes, InBase64, InHex, NonCanonical, bytes};
 pub use collections::{Lists, Maps, Optionals, Sets, lists, maps, optionals, sets};
 pub use combinators::{Edges, Filter, FlatMap, Map, Named, Tuple, WrittenAs, domain, domain_of};
+#[cfg(feature = "rust_decimal")]
+pub use decimals::{Decimals, decimals};
 pub use doubles::{Doubles, Float, doubles, floats};
 pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use integers::{Integer, Integers, integers};
@@ -43,6 +48,27 @@ pub(crate) fn replayed<T>(domain: impl crate::IntoDomain<T>, text: &str) -> (T, 
     let mut source = crate::Source::replay(&choices);
     let value = source.draw(domain);
     (value, source.choices().text().to_string())
+}
+
+/// A share the catalogue measures: whether a value is one of its, and Java's figure.
+#[cfg(test)]
+pub(crate) type Measure<'a, T> = (&'a dyn Fn(&T) -> bool, f64);
+
+/// How `drawn` falls into `measures`, each a test and Java's share of the domains catalogue
+/// (Java's `docs/src/data/drawing.json`, 40,000 draws from `0x5eed`), each value counted by the
+/// first that holds for it: each share within a point of Java's, the noise of 40,000 draws being
+/// under a quarter of one.
+#[cfg(test)]
+pub(crate) fn shares_held<T>(drawn: &[T], measures: &[Measure<'_, T>]) {
+    let mut counts = vec![0_u32; measures.len()];
+    for value in drawn {
+        let first = measures.iter().position(|(holds, _)| holds(value));
+        counts[first.unwrap()] += 1;
+    }
+    for (count, (_, java)) in counts.into_iter().zip(measures) {
+        let measured = 100.0 * f64::from(count) / drawn.len() as f64;
+        assert!((measured - java).abs() < 1.0, "{measured} against {java}");
+    }
 }
 
 /// `count` values `domain` draws at random from `seed`.
