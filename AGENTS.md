@@ -16,7 +16,9 @@ and its editions, so a command learned there works here.
 
 ```sh
 just setup        # once per clone: the commit message hook
-just check        # the format, every lint as an error, and the tests
+just check        # the format, every lint as an error, the tiers, and the tests
+just tiers        # each test in its tier: cargo xtask tiers (ARCHITECTURE.md, Test tiers)
+just test-unit    # the unit tier; just test-e2e, the end-to-end tier
 just fmt          # format the code
 just lint         # the format and every lint, without the tests
 just test         # the tests, or those the arguments pick: just test --test contract

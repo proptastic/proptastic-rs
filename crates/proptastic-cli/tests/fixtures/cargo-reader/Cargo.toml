@@ -1,4 +1,4 @@
-# A crate under test for `tests/armed.rs`, which searches it from fixed seeds and holds the tries
+# A crate under test for `tests/e2e/armed.rs`, which searches it from fixed seeds and holds the tries
 # each search takes near the Java edition's: the fuzzing page's header reader, with its magic bytes
 # checked in a loop, as signed bytes, and as one `u32`. A workspace of its own, so it's built only
 # there.

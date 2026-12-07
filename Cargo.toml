@@ -9,6 +9,7 @@ members = [
     "crates/proptastic-probes",
     "docs",
     "docs/quickstart",
+    "xtask",
 ]
 resolver = "3"
 

@@ -134,23 +134,6 @@ fn rustfmt(file: &str) -> String {
 }
 
 #[test]
-fn each_pin_is_laid_out_as_rustfmt_lays_it_with_its_tokens() {
-    let widths = at_the_widths();
-    let pins: Vec<&str> = PINS
-        .iter()
-        .copied()
-        .chain(widths.iter().map(String::as_str))
-        .collect();
-    let file = chained(&pins);
-    assert_eq!(rustfmt(&file), file);
-    for pin in pins {
-        let laid_out = laid_out(pin, "v", "        ").join("\n");
-        let via = format!("{pin}.via(\"v\")");
-        assert_eq!(tokens(&laid_out), tokens(&via), "{laid_out}");
-    }
-}
-
-#[test]
 fn a_pin_that_fits_is_one_line_and_its_via_another() {
     assert_eq!(
         laid_out(".example(5_i64)", "proptastic: c1", "    "),
@@ -200,3 +183,6 @@ fn a_pin_is_read_into_its_brackets() {
     assert_eq!(read("Side::Buy"), Node::Text("Side::Buy".to_string()));
     assert_eq!(split("1, (2, 3), \"4, 5\","), ["1", "(2, 3)", "\"4, 5\""]);
 }
+
+/// The tests that start a process or wait on the clock: the end-to-end tier.
+mod e2e;

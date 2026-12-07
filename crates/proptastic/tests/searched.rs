@@ -26,14 +26,14 @@ const WRAPPING: &str = "PROPTASTIC_SEARCHED_TEST_WRAPPING";
 /// A check of the built test binary: what didn't hold, if anything.
 type Check = fn(&Path) -> Result<(), String>;
 
-/// The checks, each run on the one build.
+/// The checks, each run on the one build. Each name starts `e2e::`, as the end-to-end tier's do.
 const CHECKS: [(&str, Check); 3] = [
     (
-        "an_armed_search_finds_what_random_tries_miss_and_saves_it",
+        "e2e::an_armed_search_finds_what_random_tries_miss_and_saves_it",
         found,
     ),
-    ("an_armed_search_runs_until_it_is_stopped", stopped),
-    ("an_unarmed_property_runs_its_random_tries", unarmed),
+    ("e2e::an_armed_search_runs_until_it_is_stopped", stopped),
+    ("e2e::an_unarmed_property_runs_its_random_tries", unarmed),
 ];
 
 /// The properties' ids, as the manifest has them: the fixture's test binary, and the test.
@@ -49,16 +49,23 @@ fn main() -> ExitCode {
     if env::var_os(WRAPPING).is_some() {
         return wrap(args);
     }
+    let checks: Vec<(&str, Check)> = CHECKS
+        .into_iter()
+        .filter(|(name, _)| chosen(name, &args))
+        .collect();
     if args.iter().any(|arg| arg == "--list") {
-        CHECKS.iter().for_each(|(name, _)| println!("{name}: test"));
+        checks.iter().for_each(|(name, _)| println!("{name}: test"));
         return ExitCode::SUCCESS;
     }
-    println!("\nrunning {} tests", CHECKS.len());
+    println!("\nrunning {} tests", checks.len());
+    if checks.is_empty() {
+        return ExitCode::SUCCESS;
+    }
     let built = env::current_exe()
         .map_err(|error| error.to_string())
         .and_then(|this| build(&this));
     let mut passed = true;
-    for (name, check) in CHECKS {
+    for (name, check) in checks {
         let checked = built.as_deref().map_err(Clone::clone).and_then(check);
         if let Err(why) = &checked {
             eprintln!("{name}: {why}");
@@ -72,6 +79,35 @@ fn main() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// libtest's options whose value is the next argument, `--format terse`, which isn't a filter.
+const TAKE_A_VALUE: [&str; 6] = [
+    "--format",
+    "--color",
+    "--test-threads",
+    "--logfile",
+    "--shuffle-seed",
+    "-Z",
+];
+
+/// Whether libtest's arguments choose the test `name`: any filter in its name, or none given, and
+/// no `--skip` in it, so `--skip e2e::` leaves it out of the unit tier as it does libtest's.
+fn chosen(name: &str, args: &[OsString]) -> bool {
+    let mut filters = Vec::new();
+    let mut skips = Vec::new();
+    let mut words = args.iter().map(|arg| arg.to_string_lossy());
+    while let Some(word) = words.next() {
+        if word == "--skip" {
+            skips.extend(words.next());
+        } else if TAKE_A_VALUE.contains(&&*word) {
+            words.next();
+        } else if !word.starts_with('-') {
+            filters.push(word);
+        }
+    }
+    let filtered = filters.is_empty() || filters.iter().any(|filter| name.contains(&**filter));
+    filtered && !skips.iter().any(|skip| name.contains(&**skip))
 }
 
 /// Runs rustc as Cargo asked, with coverage where the wrapper's rules add it.

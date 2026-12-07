@@ -67,7 +67,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Whether a variable is the outer build's alone, as `tests/armed.rs` leaves them out.
+/// Whether a variable is the outer build's alone, as `tests/e2e/armed.rs` leaves them out.
 fn outer_build_only(name: &str) -> bool {
     [
         "RUSTFLAGS",

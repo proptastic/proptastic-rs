@@ -13,7 +13,7 @@ it with `--accept`. With `CI` set, pinning and accepting are refused. Every acti
 it.
 
 Each output below was captured from a real run of the calendar sample (Gradle) whose November has
-31 days, and `tests/example.rs` holds the command to it, replaying the files that run left.
+31 days, and `tests/e2e/example.rs` holds the command to it, replaying the files that run left.
 
 ## What's waiting
 
@@ -120,4 +120,4 @@ A `for_all(…)` across lines, a chain inside a macro, and one built outside the
 a helper every property calling it shares, are refused with the line to paste. cargo compiles the
 property's own test binary first, `cargo test --no-run -p bank --lib`, and a line that doesn't
 compile is taken out again, with the compiler's last lines; then the property runs alone, as on
-Java. `tests/cargo.rs` holds the command to this on a real workspace.
+Java. `tests/e2e/cargo.rs` holds the command to this on a real workspace.

@@ -17,15 +17,23 @@ use proptastic_probes::wrapper;
 /// Set when this binary runs as the fixture's wrapper.
 const WRAPPING: &str = "PROPTASTIC_PROBES_TEST_WRAPPING";
 
-const NAME: &str = "an_instrumented_build_reads_its_probes";
+/// The test's name, which starts `e2e::`, as the end-to-end tier's do.
+const NAME: &str = "e2e::an_instrumented_build_reads_its_probes";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     if env::var_os(WRAPPING).is_some() {
         return wrap(args);
     }
+    let chosen = chosen(NAME, &args);
     if args.iter().any(|arg| arg == "--list") {
-        println!("{NAME}: test");
+        if chosen {
+            println!("{NAME}: test");
+        }
+        return ExitCode::SUCCESS;
+    }
+    if !chosen {
+        println!("\nrunning 0 tests");
         return ExitCode::SUCCESS;
     }
     println!("\nrunning 1 test");
@@ -38,6 +46,35 @@ fn main() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// libtest's options whose value is the next argument, `--format terse`, which isn't a filter.
+const TAKE_A_VALUE: [&str; 6] = [
+    "--format",
+    "--color",
+    "--test-threads",
+    "--logfile",
+    "--shuffle-seed",
+    "-Z",
+];
+
+/// Whether libtest's arguments choose the test `name`: any filter in its name, or none given, and
+/// no `--skip` in it, so `--skip e2e::` leaves it out of the unit tier as it does libtest's.
+fn chosen(name: &str, args: &[OsString]) -> bool {
+    let mut filters = Vec::new();
+    let mut skips = Vec::new();
+    let mut words = args.iter().map(|arg| arg.to_string_lossy());
+    while let Some(word) = words.next() {
+        if word == "--skip" {
+            skips.extend(words.next());
+        } else if TAKE_A_VALUE.contains(&&*word) {
+            words.next();
+        } else if !word.starts_with('-') {
+            filters.push(word);
+        }
+    }
+    let filtered = filters.is_empty() || filters.iter().any(|filter| name.contains(&**filter));
+    filtered && !skips.iter().any(|skip| name.contains(&**skip))
 }
 
 /// Runs rustc as Cargo asked, with coverage where the wrapper's rules add it.
