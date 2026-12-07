@@ -14,10 +14,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ("decimals", "the value types, PD7 (E24)"),
     ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
-    (
-        "excluding",
-        "the value types, PD7 (E24), through `IntoExcluding` (R3)",
-    ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
@@ -56,10 +52,7 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
 ];
 
 /// Items an implemented difference lists that Rust hasn't built, each with why.
-pub const UNBUILT_ITEMS: &[(&str, &str)] = &[(
-    "type:IntoExcluding",
-    "R3's third helper comes with `.excluding(…)`, the value types' (E24, PD7)",
-)];
+pub const UNBUILT_ITEMS: &[(&str, &str)] = &[];
 
 /// Rust's own public names: neither one of the contract's words or types nor an item of a
 /// difference. Each says the difference whose words cover it, or none where no difference does

@@ -137,7 +137,7 @@ pub(crate) fn fitted(value: Compared, input: &Input, at: usize) -> Option<u64> {
     }
 }
 
-fn encoded(value: Compared, whole: Whole) -> Option<u64> {
+fn encoded(value: Compared, whole: &Whole) -> Option<u64> {
     whole.choice_of_compared(value.bits, value.width)
 }
 

@@ -14,7 +14,7 @@ use crate::spans::Label;
 use crate::{Domain, IntoDomain, Source, Writes};
 
 /// How many values a filter draws before it discards the try.
-const FILTER_ATTEMPTS: usize = 100;
+pub(crate) const FILTER_ATTEMPTS: usize = 100;
 
 /// How often `.edges(…)` draws one of its values: one try in this many.
 const EDGES_ONE_IN: u64 = 8;

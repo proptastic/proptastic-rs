@@ -4,7 +4,7 @@
 use std::ops::{Range, RangeFrom, RangeInclusive, RangeTo, RangeToInclusive};
 
 use crate::Source;
-use crate::domains::{Doubles, Edges, Filter, FlatMap, Integers, Map, Tuple, WrittenAs};
+use crate::domains::{Doubles, Edges, Excluding, Filter, FlatMap, Integers, Map, Tuple, WrittenAs};
 use crate::explain::Apart;
 use crate::form::Form;
 use crate::source_form::tuple;
@@ -38,6 +38,28 @@ pub trait Domain<T> {
         Self: Sized,
     {
         Filter::new(self, keep)
+    }
+
+    /// This domain without `values`, told apart by `PartialEq`, as an array, a slice, a `Vec` or a
+    /// set ([`IntoExcluding`](crate::IntoExcluding)): `integers::<i32>().excluding([0])`. A value
+    /// the domain can't draw is no matter. [`integers`](crate::integers) and
+    /// [`elements`](crate::elements) step over the values by their index, so none is ever drawn and
+    /// a shrink never lands on one; any other domain rejects one as [`filter`](Domain::filter)
+    /// does, and the discard health check counts it (decision 92).
+    ///
+    /// ```
+    /// use proptastic::{Domain, booleans, for_all};
+    ///
+    /// for_all(booleans().excluding([false]))
+    ///     .id("only_true_is_left")
+    ///     .check(|value| assert!(value));
+    /// ```
+    fn excluding(self, values: impl crate::IntoExcluding<T>) -> Excluding<Self, T>
+    where
+        Self: Sized,
+        T: PartialEq,
+    {
+        Excluding::new(self, values.into_excluded())
     }
 
     /// A value from the domain that this one's value picks, for when one value decides another's
