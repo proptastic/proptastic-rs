@@ -18,7 +18,6 @@ each_next_is_new failed after 1 try (seed 0x5eed)
        → 1
   pin it:
     .example([thread([step("next", ())]), thread([step("next", ())])])
-    // typed pins come from #[step_builder]
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact each_next_is_new
   saved:
