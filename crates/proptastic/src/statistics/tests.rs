@@ -6,7 +6,11 @@ fn marked(required: Vec<(String, f64)>, run: impl FnOnce()) -> (Labels, Held) {
         required,
         ..Labels::default()
     };
-    let ((), held) = labels.counting(run);
+    let mut marking = labels.marking();
+    marking.swap();
+    run();
+    marking.swap();
+    let held = labels.marked(marking);
     (labels, held)
 }
 

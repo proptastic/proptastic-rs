@@ -242,3 +242,138 @@ fn saved_id(files: &Path, property: &str) -> Option<String> {
         _ => None,
     }
 }
+
+/// What one search from a fixed seed did: whether it found the bug, and in how many tries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Search {
+    found: bool,
+    tries: u64,
+}
+
+/// The fuzzing page's reader, `tests/fixtures/cargo-reader`, built as fuzz builds it, with
+/// proptastic as cargo's wrapper, in the same target directory as `cargo-magic`, so the library is
+/// built once for both: its test binary.
+fn reader_binary() -> (PathBuf, PathBuf) {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-reader");
+    let to = target().join("reader");
+    std::fs::remove_dir_all(&to).ok();
+    for file in ["Cargo.lock", "src/lib.rs", "tests/header.rs"] {
+        std::fs::create_dir_all(to.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(from.join(file), to.join(file)).unwrap();
+    }
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../proptastic");
+    let library = std::fs::canonicalize(library).unwrap();
+    let manifest = std::fs::read_to_string(from.join("Cargo.toml")).unwrap();
+    let manifest = manifest.replace("../../../../proptastic", &library.display().to_string());
+    std::fs::write(to.join("Cargo.toml"), manifest).unwrap();
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo
+        .args([
+            "test",
+            "--no-run",
+            "--test",
+            "header",
+            "--message-format=json",
+        ])
+        .current_dir(&to);
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            cargo.env_remove(name);
+        }
+    }
+    let built = cargo
+        .env("CARGO_TARGET_DIR", target().join("target/proptastic/fuzz"))
+        .env("RUSTC_WORKSPACE_WRAPPER", env!("CARGO_BIN_EXE_proptastic"))
+        .env("PROPTASTIC_FUZZ_WRAPPING", "")
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    let executable = text(&built.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|said| said["target"]["name"] == "header")
+        .find_map(|said| said["executable"].as_str().map(PathBuf::from))
+        .unwrap();
+    (to, executable)
+}
+
+/// The search of `property` in `binary` from `seed`, at most `most` tries, armed as fuzz arms it,
+/// in a directory of its own, so nothing a search before it kept or saved is where it starts.
+fn searched(project: &Path, binary: &Path, property: &str, seed: u64, most: u64) -> Search {
+    let dir = target().join(format!("searches/{property}-{seed:x}"));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut command = Command::new(binary);
+    command.args([property, "--exact", "--nocapture"]);
+    for (name, _) in std::env::vars() {
+        if outer_build_only(&name) {
+            command.env_remove(name);
+        }
+    }
+    let output = command
+        .current_dir(&dir)
+        .env("PROPTASTIC_FUZZ", format!("reader::header {property}"))
+        .env("PROPTASTIC_FUZZ_SEED", format!("{seed:#x}"))
+        .env("PROPTASTIC_TRIES", most.to_string())
+        .env("PROPTASTIC_BUDGET", "5m")
+        .env("PROPTASTIC_DIR", dir.join("files"))
+        .env("PROPTASTIC_CORPUS", "off")
+        .env("CARGO_MANIFEST_DIR", project)
+        .env("CARGO_PKG_NAME", "reader")
+        .env("NEXTEST_BINARY_ID", "reader::header")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let said = text(&output.stdout);
+    let ended = said
+        .lines()
+        .find(|line| line.starts_with("FOUND\t") || line.starts_with("SEARCHED\t"))
+        .unwrap_or_else(|| panic!("{said}\n{}", text(&output.stderr)));
+    let fields: Vec<&str> = ended.split('\t').collect();
+    let found = fields[0] == "FOUND";
+    let tries = fields[if found { 2 } else { 1 }].parse().unwrap();
+    Search { found, tries }
+}
+
+/// The searches of `property` from the seeds 0x1 on, `seeds` of them, each at once.
+fn searches(project: &Path, binary: &Path, property: &str, seeds: u64, most: u64) -> Vec<Search> {
+    std::thread::scope(|scope| {
+        let running: Vec<_> = (1..=seeds)
+            .map(|seed| scope.spawn(move || searched(project, binary, property, seed, most)))
+            .collect();
+        running
+            .into_iter()
+            .map(|each| each.join().unwrap())
+            .collect()
+    })
+}
+
+#[test]
+fn a_search_climbs_the_readers_magic_bytes_in_as_few_tries_as_the_java_editions() {
+    let (project, binary) = reader_binary();
+    // The Java edition's searches of the same reader, on the fuzzing page: from the seeds 0x1 to
+    // 0xa, 1,167 to 7,166 tries a loop over the magic bytes, and from 0x1 to 0x5, 2,346 to 8,080
+    // signed. Each here is held to twice the most Java took: a search that stops seeing the
+    // values the magic bytes are compared with takes tens or hundreds of thousands.
+    let a_loop = searches(&project, &binary, "a_loop", 5, 1_000_000);
+    eprintln!("a loop: {a_loop:?}");
+    assert!(
+        a_loop
+            .iter()
+            .all(|search| search.found && search.tries <= 14_332),
+        "{a_loop:?}"
+    );
+    let signed = searches(&project, &binary, "signed", 5, 1_000_000);
+    eprintln!("signed: {signed:?}");
+    assert!(
+        signed
+            .iter()
+            .all(|search| search.found && search.tries <= 16_160),
+        "{signed:?}"
+    );
+    // Read as one u32, the magic is one comparison over four choices, which no one choice holds:
+    // Java's five searches of 50,000 tries found it in none, and the page says so.
+    let whole = searches(&project, &binary, "whole", 3, 50_000);
+    assert!(whole.iter().all(|search| !search.found), "{whole:?}");
+}

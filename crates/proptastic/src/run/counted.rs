@@ -6,14 +6,15 @@
 use proptastic_files::events::Incomplete;
 
 use super::{Count, Run, Tries, counted, grouped, said};
-use crate::attempt::{CheckResult, Outcome, attempt, caught};
+use crate::attempt::{Outcome, caught};
+use crate::checker::{Checker, within};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
 use crate::exhaustive;
 use crate::health::{self, Drawing, Health, measured};
 use crate::report::Showing;
 use crate::report::block;
 use crate::statistics;
-use crate::targeting::{Scores, scoring};
+use crate::targeting::{Scores, Scoring};
 use crate::{Domain, Source};
 
 impl Run {
@@ -59,26 +60,28 @@ impl Run {
 
     /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
     /// keeping the scores it says when it runs and isn't discarded.
-    pub(super) fn one<T, R: CheckResult>(
+    pub(super) async fn one<T>(
         &self,
         source: &mut Source,
         ran: impl Fn(&Source) -> bool,
         domain: &impl Domain<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> One {
-        let mut labels = self.labels.borrow_mut();
         source.several(domain.several());
-        let (((outcome, drawing), scores), held) = labels.counting(|| {
-            scoring(|| {
-                let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
-                let outcome = match drawn {
-                    Ok(_) if ran(source) => None,
-                    Ok(value) => Some(attempt(|| check(value))),
-                    Err(outcome) => Some(outcome),
-                };
-                (outcome, drawing)
-            })
-        });
+        let mut marking = self.labels.borrow_mut().marking();
+        let mut scoring = Scoring::new();
+        let tried = async {
+            let (drawn, drawing) = measured(|| caught(|| source.draw(domain)));
+            let outcome = match drawn {
+                Ok(_) if ran(source) => None,
+                Ok(value) => Some(check.attempt(value).await),
+                Err(outcome) => Some(outcome),
+            };
+            (outcome, drawing)
+        };
+        let (outcome, drawing) = within(&mut marking, within(&mut scoring, tried)).await;
+        let mut labels = self.labels.borrow_mut();
+        let held = labels.marked(marking);
         let counted = outcome.as_ref().is_some_and(counts);
         if counted {
             labels.add(held);
@@ -87,7 +90,11 @@ impl Run {
         One {
             outcome,
             drawing,
-            scores: if counted { scores } else { Vec::new() },
+            scores: if counted {
+                scoring.scores()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -128,12 +135,12 @@ impl Run {
     /// Whether each label `require` asked for came up often enough: more tries while that's
     /// unsure, doubling up to 64 times those asked; a failure once a label is surely too rare; and
     /// the labels still unsure at the cap, incomplete, as the pass's event records them.
-    pub(super) fn covered<T, R: CheckResult>(
+    pub(super) async fn covered<T>(
         &self,
         tries: &mut Tries,
         domain: &impl Showing<T>,
         entries: &[proptastic_files::corpus::Entry],
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<Option<Vec<Incomplete>>, String> {
         let mut judge = Judge::new(self.certainty, tries.every.is_some());
         let most = tries.count.limit.saturating_mul(MORE);
@@ -145,7 +152,7 @@ impl Run {
             && !tries.ran_out
         {
             tries.count.limit = most.min(tries.count.limit.saturating_mul(2));
-            self.more(tries, domain, entries, check)?;
+            self.more(tries, domain, entries, check).await?;
             verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));
         }
         let ran = u64::from(tries.count.tried);

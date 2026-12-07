@@ -94,6 +94,7 @@ mod bug;
     )
 )]
 mod calendar;
+mod checker;
 mod colour;
 mod coverage;
 mod domain;

@@ -20,8 +20,9 @@ use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed,
 use proptastic_files::manifest::{self, At, Edition, Seeded};
 
 use crate::agent;
-use crate::attempt::{CheckResult, Failure, Outcome, attempt, caught};
+use crate::attempt::{Failure, Outcome, caught};
 use crate::bug::Bug;
+use crate::checker::Checker;
 use crate::colour;
 use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
@@ -235,16 +236,16 @@ impl Run {
     }
 
     /// The pinned examples, in order, each shown before it runs, since the check takes it.
-    pub(crate) fn examples<T, R: CheckResult>(
+    pub(crate) async fn examples<T>(
         &self,
         examples: Vec<Example<T>>,
         domain: &impl Showing<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<(), String> {
         let count = examples.len() as u64;
         for (index, Example { value, via }) in examples.into_iter().enumerate() {
             let shown = domain.showing(&value).named(&self.names);
-            if let Outcome::Failed(failed) = attempt(|| check(value)) {
+            if let Outcome::Failed(failed) = check.attempt(value).await {
                 let shown = failed.steps.as_deref().map_or(shown, Played::shown);
                 let number = index as u64 + 1;
                 let header = format!(
@@ -353,34 +354,31 @@ impl Run {
     }
 
     /// The counterexample the last run saved, first: it fails the property again, or it goes.
-    pub(crate) fn saved<T, R: CheckResult>(
+    pub(crate) async fn saved<T>(
         &self,
         domain: &impl Showing<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<(), String> {
         let Some(saved) = self.files.saved() else {
             return Ok(());
         };
         let mut source = Source::replay(&saved.choices);
-        if let Outcome::Failed(failure) = tried(&mut source, domain, check) {
-            return Err(self.found(
-                domain,
-                check,
-                Found {
-                    choices: source.choices(),
-                    seed: saved.seed,
-                    tries: 0,
-                    discarded: 0,
-                    from_corpus: false,
-                    corpus: false,
-                    saved: true,
-                    failure,
-                    shrink_steps: 0,
-                    shrunk: false,
-                    flaky: false,
-                    searched: false,
-                },
-            ));
+        if let Outcome::Failed(failure) = tried(&mut source, domain, check).await {
+            let found = Found {
+                choices: source.choices(),
+                seed: saved.seed,
+                tries: 0,
+                discarded: 0,
+                from_corpus: false,
+                corpus: false,
+                saved: true,
+                failure,
+                shrink_steps: 0,
+                shrunk: false,
+                flaky: false,
+                searched: false,
+            };
+            return Err(self.found(domain, check, found).await);
         }
         self.files.passed_saved();
         Ok(())
@@ -408,26 +406,24 @@ impl Run {
     /// On a mutant's run that asks for it, every corpus entry is tried against the mutant, not only
     /// up to the first that fails, and how it fared appended to mutastic's record, which `corpus
     /// --prune` keeps a minimal cover from. The run then goes on as usual.
-    pub(crate) fn matrix<T, R: CheckResult>(
+    pub(crate) async fn matrix<T>(
         &self,
         domain: &impl Domain<T>,
         entries: &[Entry],
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) {
         if !self.files.measures() || entries.is_empty() {
             return;
         }
-        let outcomes: Vec<(&Entry, Against)> = entries
-            .iter()
-            .map(|entry| {
-                let against = match tried(&mut Source::replay(&entry.choices), domain, check) {
-                    Outcome::Failed(_) => Against::Caught,
-                    Outcome::Discarded(_) => Against::Discarded,
-                    Outcome::Passed => Against::Passed,
-                };
-                (entry, against)
-            })
-            .collect();
+        let mut outcomes: Vec<(&Entry, Against)> = Vec::new();
+        for entry in entries {
+            let against = match tried(&mut Source::replay(&entry.choices), domain, check).await {
+                Outcome::Failed(_) => Against::Caught,
+                Outcome::Discarded(_) => Against::Discarded,
+                Outcome::Passed => Against::Passed,
+            };
+            outcomes.push((entry, against));
+        }
         self.files.measured(&outcomes);
     }
 
@@ -435,11 +431,11 @@ impl Run {
     /// made; then the health checks, if the tries were too few to fill their window, and the shares
     /// `require` asked for, which may draw more tries; then what the pass says: how many random
     /// tries passed.
-    pub(crate) fn tries<T, R: CheckResult>(
+    pub(crate) async fn tries<T>(
         &self,
         domain: &impl Showing<T>,
         entries: &[Entry],
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<u32, String> {
         let every = self.every(domain)?;
         let mut tries = Tries {
@@ -458,11 +454,11 @@ impl Run {
             targeted: 0,
             ran_out: false,
         };
-        self.more(&mut tries, domain, entries, check)?;
+        self.more(&mut tries, domain, entries, check).await?;
         if tries.health.waiting() {
             self.healthy(&mut tries.health)?;
         }
-        let incomplete = self.covered(&mut tries, domain, entries, check)?;
+        let incomplete = self.covered(&mut tries, domain, entries, check).await?;
         let followed = self.followed()?;
         let outcome = if tries.ran_out { "budget" } else { "passed" };
         self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
@@ -491,19 +487,19 @@ impl Run {
     /// The tries up to the limit, until one fails or the budget runs out: the corpus entries left,
     /// then every value, or targeted and random ones. A draw a corpus entry already ran isn't run
     /// again or counted.
-    fn more<T, R: CheckResult>(
+    async fn more<T>(
         &self,
         tries: &mut Tries,
         domain: &impl Showing<T>,
         entries: &[Entry],
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
     ) -> Result<(), String> {
         while tries.count.tried < tries.count.limit && !self.out_of_time(tries, entries) {
             let Some((mut source, by)) = self.next(tries, entries) else {
                 break;
             };
             let ran = |source: &Source| by != By::Corpus && already_ran(entries, source);
-            let one = self.one(&mut source, ran, domain, check);
+            let one = self.one(&mut source, ran, domain, check).await;
             if one.outcome.is_none() && tries.count.duplicate() {
                 break;
             }
@@ -523,7 +519,7 @@ impl Run {
             if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
                 let by = said_by(by, entries, tries.next);
                 self.log("failed", found.tries, &by, &tries.count);
-                return Err(self.found(domain, check, found));
+                return Err(self.found(domain, check, found).await);
             }
         }
         Ok(())
@@ -618,31 +614,31 @@ impl Run {
     /// A failure, replayed and shrunk, and its files: the shrunk input saved to replay first next
     /// time, added to the corpus as it's shown when failing inputs are recorded, and the event;
     /// then the failure's message.
-    fn found<T, R: CheckResult>(
+    async fn found<T>(
         &self,
         domain: &impl Showing<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
         found: Found,
     ) -> String {
-        self.saved_found(domain, check, found).1
+        self.saved_found(domain, check, found).await.1
     }
 
     /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was
     /// saved under, and the failure's message.
-    fn saved_found<T, R: CheckResult>(
+    async fn saved_found<T>(
         &self,
         domain: &impl Showing<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
         found: Found,
     ) -> (String, String) {
-        let found = shrunk(found, self.shrink, domain, check);
+        let found = shrunk(found, self.shrink, domain, check).await;
         let id = self.files.save(found.seed, &found.choices);
         // A stateful test's steps as the failing run took them, which name their own failure.
         let shown = match found.failure.steps.as_deref() {
             Some(steps) => steps.shown(),
             None => redrawn(domain, &found)
                 .named(&self.names)
-                .explained(self.free(domain, check, &found)),
+                .explained(self.free(domain, check, &found).await),
         };
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
@@ -668,10 +664,10 @@ impl Run {
 
     /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
     /// none when shrinking didn't run or found nothing (decision 60).
-    fn free<T, R: CheckResult>(
+    async fn free<T>(
         &self,
         domain: &impl Domain<T>,
-        check: &mut impl FnMut(T) -> R,
+        check: &mut impl Checker<T>,
         found: &Found,
     ) -> Vec<String> {
         if !found.shrunk {
@@ -682,7 +678,7 @@ impl Run {
             check,
             bug: Bug::of(&found.failure),
         };
-        let free = explain::free(property, &found.choices, found.seed, self.redraws);
+        let free = explain::free(property, &found.choices, found.seed, self.redraws).await;
         explain::named(&free, &self.names, domain.draws())
     }
 
@@ -877,25 +873,25 @@ fn redrawn<T>(domain: &impl Showing<T>, found: &Found) -> Shown {
 }
 
 /// One try of `check` on what `source` draws from `domain`, its draw in the property's span.
-pub(crate) fn tried<T, R: CheckResult>(
+pub(crate) async fn tried<T>(
     source: &mut Source,
     domain: &impl Domain<T>,
-    check: &mut impl FnMut(T) -> R,
+    check: &mut impl Checker<T>,
 ) -> Outcome {
-    checked(source, domain, check, &|| ())
+    checked(source, domain, check, &|| ()).await
 }
 
 /// One try, as [`tried`] makes it, calling `before` once the value is drawn, just before `check`.
-pub(crate) fn checked<T, R: CheckResult>(
+pub(crate) async fn checked<T>(
     source: &mut Source,
     domain: &impl Domain<T>,
-    check: &mut impl FnMut(T) -> R,
+    check: &mut impl Checker<T>,
     before: &dyn Fn(),
 ) -> Outcome {
     match caught(|| source.draw_in(Label::Draw, domain)) {
         Ok(value) => {
             before();
-            attempt(|| check(value))
+            check.attempt(value).await
         }
         Err(outcome) => outcome,
     }

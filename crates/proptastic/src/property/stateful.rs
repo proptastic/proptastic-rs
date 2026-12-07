@@ -6,8 +6,10 @@ use std::any::Any;
 use std::rc::Rc;
 
 use super::{Chain, Property};
+use crate::checker::{Asynchronous, now};
 use crate::following::Floor;
 use crate::how_sure;
+use crate::report::ByValue;
 use crate::run::Example;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
@@ -80,7 +82,8 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
         let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
         self.stateful = true;
         let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
-        let random = self.ran_with(Ok(settings), Armed::taken, |run| steps.play(run), floor)?;
+        let check = Asynchronous(async |run| steps.play(run).await);
+        let random = now(self.running::<ByValue>(Ok(settings), Armed::taken, check, floor))?;
         Ok(crate::colour::painted_if(
             colours,
             following.claim(random, explain, &how_sure::POINTED),
@@ -91,7 +94,8 @@ impl<S: 'static> Property<Run<S>, Steps<S>> {
     pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
         self.stateful = true;
-        self.run(settings, |run| steps.play(run))
+        let check = Asynchronous(async |run| steps.play(run).await);
+        now(self.running::<ByValue>(settings, Armed::taken, check, None)).map(|_| ())
     }
 
     /// This property, moved out of `self`, which keeps its steps and nothing more.

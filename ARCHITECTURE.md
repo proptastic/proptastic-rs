@@ -374,6 +374,11 @@ rev here.
   only on a thread inside a try (RS1), which keeps where it panicked; a discard, saying what
   discarded it (`assume`, `a filter`), and `CheckResult`, which lets a check return `()` or a
   `Result`.
+- `checker`: how the run calls the check. The run, from the examples to shrinking and the redraws,
+  is written `async` over a `Checker`, whose one method runs a try as a future: a check that
+  returns is `Synchronous`, its futures ready on their first poll, so `.check` drives the whole run
+  with one poll under a waker that does nothing (`now`), with no runtime. What a try sets on its
+  thread, `classify`'s labels and `target`'s scores, is a `Scope` entered around the try (`within`).
 - `source` and `domain`: the choices a try draws, each with its bound, at random or replayed from
   `proptastic-files`' `Choices`, a 128-bit index as two of them (decision 87); `Domain`, which
   draws a value from them, with `.map`, `.filter`, `.flat_map` and `.edges`; and `IntoDomain`,

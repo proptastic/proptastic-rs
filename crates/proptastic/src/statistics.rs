@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use crate::checker::Scope;
 use crate::shares::{grouped, one_place};
 
 pub(crate) mod sizes;
@@ -34,6 +35,15 @@ struct Counting {
 thread_local! {
     /// What the try running on this thread counts, if one the run counts is running.
     static COUNTING: RefCell<Option<Counting>> = const { RefCell::new(None) };
+}
+
+/// What one try marks while it runs, swapped into the thread for the try: none outside it.
+pub(crate) struct Marking(Option<Counting>);
+
+impl Scope for Marking {
+    fn swap(&mut self) {
+        COUNTING.with(|counting| std::mem::swap(&mut *counting.borrow_mut(), &mut self.0));
+    }
 }
 
 /// Counts this try under `label` if `condition` holds: a failure prints the shares under it, and a
@@ -110,22 +120,24 @@ pub(crate) struct Labels {
 }
 
 impl Labels {
-    /// Runs `run` as a try that `classify` and `require` count: what it returned, and the labels it
-    /// marked, which [`Labels::add`] counts once the run knows the try counts.
-    pub(crate) fn counting<T>(&mut self, run: impl FnOnce() -> T) -> (T, Held) {
-        let mine = Counting {
+    /// What the next try `classify` and `require` count marks, as it runs: a [`Scope`] the run
+    /// enters around the try, carrying the shares asked so far.
+    pub(crate) fn marking(&mut self) -> Marking {
+        Marking(Some(Counting {
             held: Vec::new(),
             required: std::mem::take(&mut self.required),
-        };
-        let outer = COUNTING.with(|counting| counting.replace(Some(mine)));
-        let returned = run();
-        let mine = COUNTING.with(|counting| counting.replace(outer));
-        let Counting { held, required } = mine.unwrap_or(Counting {
+        }))
+    }
+
+    /// The labels `marking`'s try marked, which [`Labels::add`] counts once the run knows the try
+    /// counts; the shares it asked are kept for the next.
+    pub(crate) fn marked(&mut self, marking: Marking) -> Held {
+        let Counting { held, required } = marking.0.unwrap_or(Counting {
             held: Vec::new(),
             required: Vec::new(),
         });
         self.required = required;
-        (returned, held)
+        held
     }
 
     /// Counts a try that marked `held`: each label it held one more, and each it marked but didn't

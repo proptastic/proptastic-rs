@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use crate::attempt::CheckResult;
 use crate::binary::{Seen, binary_id};
+use crate::checker::{Checker, Synchronous, now};
 use crate::following::Floor;
 use crate::identity::{Identity, checked_id};
 use crate::report::{ByValue, How, Shows, Through};
@@ -284,7 +285,20 @@ impl<T, D: Domain<T>> Chain<T, D> {
         &mut self,
         settings: Result<Settings, String>,
         armed: fn(&Settings, &Identity) -> Option<Armed>,
-        mut check: impl FnMut(T) -> R,
+        check: impl FnMut(T) -> R,
+        following: Option<Rc<dyn Floor>>,
+    ) -> Result<u32, String> {
+        let checker = Synchronous(check);
+        now(self.running::<H>(settings, armed, checker, following))
+    }
+
+    /// The property's run, as [`Chain::ran_through`] makes it, over `check`, as a future: ready
+    /// at its first poll when the check never waits.
+    pub(crate) async fn running<H: How<T, D>>(
+        &mut self,
+        settings: Result<Settings, String>,
+        armed: fn(&Settings, &Identity) -> Option<Armed>,
+        mut check: impl Checker<T>,
         following: Option<Rc<dyn Floor>>,
     ) -> Result<u32, String> {
         unwinds(cfg!(panic = "abort"))?;
@@ -294,13 +308,16 @@ impl<T, D: Domain<T>> Chain<T, D> {
         let domain = Through::<D, H>::new(&self.domain);
         run.rekey(&domain);
         let examples = std::mem::take(&mut self.examples);
-        let before = run.examples(examples, &domain, &mut check).and_then(|()| {
+        let before = match run.examples(examples, &domain, &mut check).await {
             // Once its examples pass, as one that fails on an example isn't recorded, but
             // before its saved counterexample, so one failing again still says this run's
             // tries and seed (decision 29).
-            run.manifest();
-            run.saved(&domain, &mut check)
-        });
+            Ok(()) => {
+                run.manifest();
+                run.saved(&domain, &mut check).await
+            }
+            failed => failed,
+        };
         if let Err(failed) = before {
             if let Some(armed) = &armed {
                 armed.failed_before(&run.identity.name, &failed);
@@ -308,10 +325,10 @@ impl<T, D: Domain<T>> Chain<T, D> {
             return Err(failed);
         }
         let entries = run.files.entries();
-        run.matrix(&domain, &entries, &mut check);
+        run.matrix(&domain, &entries, &mut check).await;
         match armed {
-            Some(armed) => run.search(&armed, &domain, &entries, &mut check),
-            None => run.tries(&domain, &entries, &mut check),
+            Some(armed) => run.search(&armed, &domain, &entries, &mut check).await,
+            None => run.tries(&domain, &entries, &mut check).await,
         }
     }
 
