@@ -20,7 +20,10 @@
 // waits for `jiff`'s dates.
 #![cfg_attr(
     not(feature = "jiff"),
-    allow(dead_code, reason = "a serial domain draws the dates a date type's feature brings")
+    allow(
+        dead_code,
+        reason = "a serial domain draws the dates a date type's feature brings"
+    )
 )]
 
 use crate::calendar::{DAY, DateTime, Day, Days, EDGE_SHARE, Time};
@@ -96,7 +99,8 @@ pub(crate) fn serial_of(at: DateTime, system: Serial) -> f64 {
 /// The date and time whose serial in `system` is `serial`: none where none is, as for Excel
 /// 1900's 0 and 60.
 pub(crate) fn at(serial: f64, system: Serial) -> Option<DateTime> {
-    if !serial.is_finite() || serial.abs() > 1e7 {
+    // Not a number falls through: its date's serial is never equal to it.
+    if serial.abs() > 1e7 {
         return None;
     }
     let whole = serial.trunc();
@@ -109,8 +113,11 @@ pub(crate) fn at(serial: f64, system: Serial) -> Option<DateTime> {
         date = date.plus(1);
     }
     let nanos = ((serial - whole).abs() * DAY as f64).round() as u64;
-    let time = (nanos < DAY).then_some(Time(nanos))?;
-    let at = DateTime { day: date, time };
+    // A fraction that rounds to a whole day reads as the next day's midnight, which isn't it.
+    let at = DateTime {
+        day: date,
+        time: Time(nanos),
+    };
     (serial_of(at, system) == serial).then_some(at)
 }
 

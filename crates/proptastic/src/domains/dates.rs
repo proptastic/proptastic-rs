@@ -172,11 +172,7 @@ impl<T: Date> Dates<T> {
     pub fn in_serials(self, system: crate::serials::Serial) -> crate::serials::InSerials {
         let bounds = self.days.bounds();
         let range = crate::serials::range(&self.said, bounds, self.low.is_some(), system);
-        let dates = if range.0 == bounds.0 {
-            self
-        } else {
-            Self::between(self.said.clone(), (Some(range.0), self.high), self.leaving)
-        };
+        let dates = Self::between(self.said, (Some(range.0), self.high), self.leaving);
         let values = crate::serials::Values::Dates(dates.days);
         crate::serials::InSerials::new(values, system, range, false)
     }

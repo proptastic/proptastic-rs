@@ -60,6 +60,14 @@ fn a_serial_no_date_gives_has_none() {
     );
     assert_eq!(at(0.0, Serial::Excel1904), Some(parsed("1904-01-01T00:00")));
     assert_eq!(at(f64::NAN, Serial::OleAutomation), None);
+    assert_eq!(
+        at(1e7, Serial::OleAutomation).map(|at| at.day),
+        Some(OLE_ZERO.plus(10_000_000))
+    );
+    assert_eq!(
+        serial_of(parsed("1899-12-30T06:00"), Serial::OleAutomation),
+        0.25
+    );
     assert_eq!(at(f64::INFINITY, Serial::OleAutomation), None);
     assert_eq!(at(1e8, Serial::OleAutomation), None);
     assert_eq!(at(-1e8, Serial::OleAutomation), None);
@@ -79,6 +87,8 @@ fn the_edges_are_the_ones_the_range_reaches() {
     assert_eq!(edges(Serial::OleAutomation, wide, false), [-1.0, 0.0]);
     let march = (MARCH_1900, Day::of(1900, 3, 31));
     assert_eq!(edges(Serial::Excel1900, march, false), [61.0]);
+    let leap = (Day::of(1900, 2, 28), MARCH_1900);
+    assert_eq!(edges(Serial::Excel1900, leap, false), [60.0, 59.0, 61.0]);
     let february = (Day::of(1900, 2, 28), Day::of(1900, 2, 28));
     assert_eq!(edges(Serial::Excel1900, february, false), [59.0]);
     let later = (Day::of(1904, 1, 2), Day::of(2000, 1, 1));
@@ -122,6 +132,7 @@ mod drawn {
     use jiff::civil::{Date, DateTime, Weekday, date};
 
     use super::*;
+    use crate::Source;
     use crate::domains::replayed;
     use crate::{date_times, dates};
 
@@ -260,7 +271,41 @@ mod drawn {
         let ole = dates::<Date>().in_serials(Serial::OleAutomation);
         assert_eq!(ole.plain_choices(&36_893.0), Some(vec![0, 1]));
         let times = date_times::<DateTime>().in_serials(Serial::OleAutomation);
-        assert_eq!(times.plain_choices(&36_892.5), Some(vec![0, 0, 43_200, 0, 0]));
+        assert_eq!(
+            times.plain_choices(&36_892.5),
+            Some(vec![0, 0, 43_200, 0, 0])
+        );
+    }
+
+    /// An edge says its choices, the date's then the pick among the edges, and its plain ones
+    /// where a real date has it.
+    #[test]
+    fn an_edge_says_its_pick_and_its_plain_choices() {
+        let near = dates::<Date>()
+            .at_least(date(1900, 1, 1))
+            .at_most(date(1904, 1, 1));
+        let excel = near.in_serials(Serial::Excel1900);
+        let mut source =
+            Source::replay(&proptastic_files::choices::Choices::parse("0 0 1 2").unwrap());
+        assert_eq!(source.draw(&excel), 59.0);
+        let plain = proptastic_files::choices::Choices::from(source.drawn().plain.unwrap());
+        assert_eq!(plain.text(), "0/0 1402/1460 0/0");
+        assert_eq!(replayed(&excel, "0 0 1 2").1, "0/0 0/1460 1/1 2/4");
+    }
+
+    /// A low bound said with a time keeps the time where the system holds its day.
+    #[test]
+    fn a_low_bound_s_time_is_kept_where_the_system_holds_its_day() {
+        let morning = date_times::<DateTime>()
+            .at_least(date(1950, 6, 1).at(6, 0, 0, 0))
+            .at_most(date(1950, 6, 3).at(0, 0, 0, 0))
+            .in_serials(Serial::Excel1904);
+        draws(&morning, &[("0 max 0 0 0", 16_953.25)]);
+        let unsaid = date_times::<DateTime>().in_serials(Serial::Excel1904);
+        draws(
+            &unsaid,
+            &[("0 70860 0 0 0", 0.0), ("0 70862 0 0 0", 70_862.0)],
+        );
     }
 
     #[test]
