@@ -121,6 +121,30 @@ mod health {
     }
     // end snippet
 
+    /// A document format, which this page only needs to round-trip.
+    struct Document;
+
+    impl Document {
+        fn format(text: &str) -> String {
+            format!("<doc>{text}</doc>")
+        }
+
+        fn parse(formatted: &str) -> String {
+            formatted["<doc>".len()..formatted.len() - "</doc>".len()].to_string()
+        }
+    }
+
+    #[ignore = "fails on purpose: its page shows the failure"]
+    // snippet: health-large
+    #[test]
+    fn a_document_survives_a_round_trip() {
+        for_all(strings().of_length(at_least(11_000))).check(|text| {
+            let formatted = Document::format(&text);
+            assert_eq!(Document::parse(&formatted), text);
+        });
+    }
+    // end snippet
+
     // snippet: health-allowed
     #[test]
     fn a_round_lot_by_filter_is_a_whole_number_of_hundreds() {
@@ -295,6 +319,7 @@ fn the_failures_are_the_domains_pages() {
                 "health-round-lots",
                 "health::a_round_lot_is_a_whole_number_of_hundreds",
             ),
+            failing("health-large", "health::a_document_survives_a_round_trip"),
             failing(
                 "assume-too-much",
                 "clamping_into_one_value_gives_that_value",

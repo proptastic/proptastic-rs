@@ -1,0 +1,8 @@
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+sort_by_set_keeps_size failed on example 1 of 1
+  counterexample: [0, 0]
+       failed at: docs/tests/reading.rs:23:21
+           saved: target/proptastic/events/docs__reading_sort_by_set_keeps_size-25cf0f93.json

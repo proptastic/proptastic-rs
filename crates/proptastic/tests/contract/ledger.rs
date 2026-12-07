@@ -11,7 +11,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
     ),
     ("date_times", "the value types, PD7 (E24)"),
     ("dates", "the value types, PD7 (E24)"),
-    ("decimals", "the value types, PD7 (E24)"),
     ("durations", "the value types, PD7 (E24)"),
     ("every", "the value types, PD7 (E24)"),
     (
@@ -19,6 +18,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "the value types, PD7 (E24), through `IntoExcluding` (R3)",
     ),
     ("in_serials", "the `serials` feature, PD7 (E24)"),
+    (
+        "named",
+        "a draw's label, with the attribute's names, RL33 (E8, decision 141)",
+    ),
     ("in_zones", "the value types, PD7 (E24)"),
     ("instants", "the value types, PD7 (E24)"),
     ("offsets", "the value types, PD7 (E24)"),
@@ -27,7 +30,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "paths",
         "the `paths` module (decision 120), behind the `paths` feature (E32), not yet in a slice",
     ),
-    ("places", "the value types, PD7 (E24)"),
     ("times", "the value types, PD7 (E24)"),
     ("zones", "the value types, PD7 (E24)"),
 ];
@@ -283,10 +285,6 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     ("E7", "tests/report.rs#what_a_reader_can_t_see_is_escaped"),
     (
-        "E8",
-        "tests/contract.rs#each_scenario_reports_what_the_contract_says",
-    ),
-    (
         "E9",
         "src/steps/tests.rs#shown_steps_print_the_state_after_the_last",
     ),
@@ -326,6 +324,10 @@ pub const HELD: &[(&str, &str)] = &[
         "E25",
         "src/arbitrary/tests.rs#with_gives_a_field_its_own_domain_at_any_depth",
     ),
+    (
+        "E26",
+        "src/arbitrary/tests.rs#a_char_draws_as_a_string_draws_each_of_its_own",
+    ),
     ("E27", "tests/contract.rs#the_alphabets_are_the_contracts"),
     (
         "E28",
@@ -344,6 +346,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/models/tests.rs#building_writes_each_graph_and_checking_finds_one_that_drifted",
     ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
+    (
+        "R9",
+        "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
+    ),
     (
         "R2",
         "src/domains/doubles/tests.rs#f32_draws_by_the_same_laws_in_its_own_range",
@@ -407,5 +413,13 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R31",
         "tests/report.rs#another_crate_s_type_s_pin_line_compiles_and_fails_as_it_did",
+    ),
+    (
+        "R33",
+        "src/domains/decimals/tests.rs#bounds_past_64_bits_or_with_no_values_are_refused",
+    ),
+    (
+        "R35",
+        "src/arbitrary/tests.rs#a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string",
     ),
 ];

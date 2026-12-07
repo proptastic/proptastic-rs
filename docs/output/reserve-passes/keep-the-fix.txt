@@ -1,0 +1,3 @@
+followed spec Reserve 1 on 101 runs (TLC: 154 states, 49 of 204 edges reached) · actions Reserve 114 · Execute 15 · Crash 22 · Expire 9 · left the model 0%
+  how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

@@ -12,7 +12,7 @@ use crate::statistics::sizes::Kind;
 use crate::{Domain, Source};
 use characters::{CodePoints, Letters};
 
-pub(crate) use characters::{BOUND, EVERYDAY, char_at};
+pub(crate) use characters::{BOUND, CodePoints as Characters, EVERYDAY, char_at};
 pub use matching::Matching;
 
 /// Whitespace, as [`non_blank`](Strings::non_blank) knows it: Unicode's White_Space characters
