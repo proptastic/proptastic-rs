@@ -4,9 +4,7 @@
 
 use std::cell::Cell;
 
-use proptastic::{
-    Domain, Source, assume, at_least, booleans, classify, for_all, integers, lists, require,
-};
+use proptastic::{Domain, Source, assume, booleans, classify, for_all, integers, lists, require};
 
 /// This file, as the failures name it.
 pub const FILE: &str = file!();
@@ -116,7 +114,7 @@ fn shrinks_while_it_comes_and_goes() {
     // code racing a thread might.
     let calls = Cell::new(0);
     let found = Cell::new(None);
-    let numbers = lists(integers::<u32>()).of_size(at_least(8));
+    let numbers = lists(integers::<u32>()).of_size(proptastic::at_least(8));
     for_all(numbers).seed(0x5eed).check(|numbers| {
         calls.set(calls.get() + 1);
         let at = *found.get().get_or_insert(calls.get());
