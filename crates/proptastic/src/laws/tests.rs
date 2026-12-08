@@ -585,11 +585,6 @@ fn each_check_refuses_the_other_s_examples() {
         refusal(|| drop(three().check_async(async |_| ()))),
         format!("{for_one}.check_async(…) draws one, pinned as .example(a)")
     );
-    let model = crate::command(["true"]);
-    assert_eq!(
-        refusal(|| three().follows(model, |x| x)),
-        format!("{for_one}.follows(…) draws one, pinned as .example(a)")
-    );
     // A value only its domain writes, which another `.check(…)` runs.
     #[derive(Debug)]
     struct Cents(u8);
@@ -635,3 +630,5 @@ fn the_laws_draw_from_the_chain_s_domain() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(ended, Ok(()));
 }
+
+mod e2e;
