@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "docs"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "base64",
  "jiff",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic-cli"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "jsonschema",
  "proptastic-files",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic-files"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic-hosts"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "proptastic-files",
  "serde_json",
@@ -787,15 +787,15 @@ dependencies = [
 
 [[package]]
 name = "proptastic-macros"
-version = "0.1.0"
+version = "1.1.0"
 
 [[package]]
 name = "proptastic-pin"
-version = "0.1.0"
+version = "1.1.0"
 
 [[package]]
 name = "proptastic-probes"
-version = "0.1.0"
+version = "1.1.0"
 
 [[package]]
 name = "quote"
@@ -1058,7 +1058,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sort"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "proptastic",
  "serde_json",

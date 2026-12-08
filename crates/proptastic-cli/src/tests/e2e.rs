@@ -10,7 +10,7 @@ fn help_asked_for_is_on_stdout_and_exits_0() {
     assert!(
         asked
             .stdout
-            .starts_with("proptastic 0.1.0: finds the inputs your code gets wrong.\n")
+            .starts_with("proptastic 1.1.0: finds the inputs your code gets wrong.\n")
     );
     assert_eq!(answer(&words("help"), &quiet()), asked);
     assert_eq!(answer(&words("-h"), &quiet()), asked);
@@ -134,7 +134,7 @@ fn colour_is_decision_22s() {
 fn the_version_is_the_workspaces() {
     assert_eq!(
         answer(&words("--version"), &quiet()).stdout,
-        "proptastic 0.1.0\n"
+        "proptastic 1.1.0\n"
     );
     assert_eq!(
         answer(&words("-V"), &quiet()),
