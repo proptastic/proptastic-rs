@@ -402,7 +402,7 @@ fn a_flag_draws_the_next_value_again_from_the_one_before() {
     );
 }
 
-/// At random, about one try in 4 draws `b` equal to `a`, as an independent draw seldom is.
+/// At random, about one try in 4 draws `b` from `a`'s own choices, so equal.
 #[test]
 fn at_random_equal_values_are_common() {
     let drawn = crate::domains::sampled(Triples(integers::<u64>()), 0x5eed, 4_000);

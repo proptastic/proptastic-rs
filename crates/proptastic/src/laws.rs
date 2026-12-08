@@ -1,7 +1,6 @@
 //! `order_laws` and `equality_laws`: properties whose check is a comparison's laws, or equality's
-//! and hashing's (decisions 150 and 151). Each try draws three values, `a`, `b` and `c`, and the
-//! laws turn on equal values, which two independent draws seldom are: so `b` is drawn again from
-//! `a`'s own choices one try in 4, and `c` from `b`'s.
+//! and hashing's (decisions 150 and 151). Each try draws three values, `a`, `b` and `c`; `b` is
+//! drawn again from `a`'s own choices one try in 4, and `c` from `b`'s.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -21,8 +20,8 @@ const NAMES: [&str; 3] = ["a", "b", "c"];
 
 /// A comparison's laws as a property: `order_laws(versions(), Version::cmp).check()`, for any
 /// `Fn(&T, &T) -> Ordering`, `Ord::cmp` for a type's own order. Each try draws `a`, `b` and `c`
-/// from `domain`, `b` again from `a`'s choices one try in 4 and `c` from `b`'s, so equal values are
-/// common, and checks the laws, each named in a failure's message:
+/// from `domain`, `b` again from `a`'s choices one try in 4 and `c` from `b`'s, and checks the
+/// laws, each named in a failure's message:
 ///
 /// - `reflexive`: comparing a value with itself gives `Equal`;
 /// - `antisymmetric`: comparing two values either way gives opposite orders, or `Equal` both ways;
@@ -60,8 +59,7 @@ where
 
 /// Equality's and hashing's laws as a property: `equality_laws(any::<Order>()).check()`, for a
 /// type that's `Eq`, `Hash` and `Debug`. Each try draws `a`, `b` and `c` as
-/// [`order_laws`] does, so equal values that are separate values are common, and checks the laws,
-/// each named in a failure's message:
+/// [`order_laws`] does, and checks the laws, each named in a failure's message:
 ///
 /// - `reflexive`: a value equals itself;
 /// - `symmetric`: `a == b` exactly when `b == a`;
