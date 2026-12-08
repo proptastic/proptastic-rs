@@ -74,6 +74,15 @@ impl Form {
         }
     }
 
+    /// This call's items in a call that opens with `open` in its place, `(a, b)` as
+    /// `.example(a, b)`; anything else as the one item of that call.
+    pub(crate) fn reopened(self, open: &str) -> Self {
+        match self.0 {
+            Node::Items { items, close, .. } => Self::call(open, items, close),
+            node => Self::call(open, vec![Self(node)], ")"),
+        }
+    }
+
     /// This, then `suffix` after its last bracket, as a comment follows a call: `open()  //
     /// keeps account1, account2`.
     pub(crate) fn followed_by(self, suffix: &str) -> Self {

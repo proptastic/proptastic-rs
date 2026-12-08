@@ -1049,6 +1049,69 @@ fn example_lays_a_wide_pin_out_as_rustfmt_and_finds_it_after_cargo_fmt() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The pin `example` made for `property` in `file`: the chain from its `for_all(…)` line, one
+/// line broken there, through the check that ends it.
+fn pinned_after_for_all(file: &str, call: &str, id: &str, check: &str) {
+    let start = file
+        .find(call)
+        .unwrap_or_else(|| panic!("{call} in {file}"));
+    let chain = &file[start..];
+    let chain = &chain[..chain
+        .find(check)
+        .unwrap_or_else(|| panic!("{check} in {file}"))];
+    assert!(
+        chain.starts_with(&format!("{call}\n        .example_abc(")),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("/* a */") && chain.contains("/* b */") && chain.contains("/* c */"),
+        "{chain}"
+    );
+    assert!(
+        chain.ends_with(&format!(".via(\"proptastic: {id}\")\n        ")),
+        "{chain}"
+    );
+}
+
+#[test]
+fn example_pins_the_laws_three_values_after_for_all() {
+    let _held = afresh();
+    let (dir, eq) = pin_saved("example-laws", "laws", "emails_are_equal_as_they_hash");
+    let listed = answered(&proptastic(&dir, &["example"], &[]), 0);
+    holds(&listed, "pin it: .example_abc(/* a */ ");
+    let ord = listed
+        .lines()
+        .find(|line| line.contains("  priorities_are_ordered"));
+    let ord = ord.unwrap().split_whitespace().next().unwrap().to_string();
+    let laws = dir.join("bank/tests/laws.rs");
+    // The lower first, as a pin moves the lines below it from where the manifest says they are.
+    for (id, call, check) in [
+        (
+            ord.as_str(),
+            "for_all(integers::<i32>().map(Priority))",
+            ".check_ord();",
+        ),
+        (
+            eq.as_str(),
+            "for_all(strings().from(\"aA@.\").map(Email))",
+            ".check_eq();",
+        ),
+    ] {
+        let pinned = answered(&proptastic(&dir, &["example", id], &[]), 0);
+        holds(&pinned, &format!("pinned {id} in bank/tests/laws.rs:"));
+        holds(&pinned, "still fails on it, as saved");
+        let file = std::fs::read_to_string(&laws).unwrap();
+        pinned_after_for_all(&file, call, id, check);
+    }
+    cargo_fmt(&dir);
+    for id in [&eq, &ord] {
+        answered(&proptastic(&dir, &["example", id, "--remove"], &[]), 0);
+    }
+    let removed = std::fs::read_to_string(&laws).unwrap();
+    assert!(!removed.contains(".example_abc("), "{removed}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn example_pins_steps_on_threads_by_proptastics_paths_with_no_use() {
     let _held = afresh();

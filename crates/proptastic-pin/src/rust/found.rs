@@ -1,7 +1,8 @@
 //! Finding a Rust pin again, wherever `cargo fmt` has moved it (decision 126): by its
-//! `.via("proptastic: <id>")`, then back over the `.example(…)` before it, read as tokens, so a pin
-//! on one line or several, or joined to the chain's other calls, is the same pin. A pin whose
-//! `.via(…)` follows no `.example(…)`, or with a comment in it, has changed, and isn't taken out.
+//! `.via("proptastic: <id>")`, then back over the `.example(…)` or `.example_abc(…)` before it,
+//! read as tokens, so a pin on one line or several, or joined to the chain's other calls, is the
+//! same pin. A pin whose `.via(…)` follows neither, or with a comment in it but those that name a
+//! draw, `/* a */`, as a pin of several draws has, has changed, and isn't taken out.
 
 use super::{comment, pieces};
 use crate::{Found, via};
@@ -22,12 +23,31 @@ fn span(source: &str, id: &str) -> Option<(usize, usize)> {
     };
     let opened = opening(&texts, via - 4)?;
     let example = opened.checked_sub(2)?;
-    if texts[example..opened] != [".", "example"] {
+    if !matches!(texts[example..opened], [".", "example" | "example_abc"]) {
         return None;
     }
     let (start, end) = (tokens[example].0, tokens[close].0 + 1);
-    let commented = pieces(&source[..end], start).any(|(_, piece)| comment(piece));
-    (!commented).then_some((start, end))
+    let mut before = "";
+    for (_, piece) in pieces(&source[..end], start) {
+        if comment(piece) && !(names_a_draw(piece) && matches!(before, "(" | ",")) {
+            return None;
+        }
+        if !piece.trim().is_empty() {
+            before = piece;
+        }
+    }
+    Some((start, end))
+}
+
+/// Whether `piece` is a comment that names a draw, `/* a */`, as a pin of several draws puts
+/// before each value.
+fn names_a_draw(piece: &str) -> bool {
+    let name = piece
+        .strip_prefix("/* ")
+        .and_then(|rest| rest.strip_suffix(" */"));
+    name.is_some_and(|name| {
+        !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+    })
 }
 
 /// The index of the bracket that the closing bracket at `close` in `tokens` closes.

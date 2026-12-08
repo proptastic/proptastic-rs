@@ -11,8 +11,8 @@ use docs::patterns::{
 };
 use jiff::civil::{Date, Time};
 use proptastic::{
-    Domain, alphabets, at_most, dates, elements, equality_laws, for_all, integers, lists, maps,
-    one_of, order_laws, strings, times,
+    Domain, alphabets, at_most, dates, elements, for_all, integers, lists, maps, one_of, strings,
+    times,
 };
 use support::Failing;
 
@@ -52,7 +52,7 @@ fn a_date_reads_back_as_it_was_written() {
 // snippet: order-laws
 #[test]
 fn by_priority_is_an_order() {
-    order_laws(integers::<i32>(), by_priority).check();
+    for_all(integers::<i32>()).check_ord_by(by_priority);
 }
 // end snippet
 
@@ -62,7 +62,7 @@ fn by_priority_is_an_order() {
 fn emails_are_equal_as_they_hash() {
     let emails = strings().from([alphabets::LETTERS, alphabets::DIGITS, "@."]);
     let emails = emails.map(Email);
-    equality_laws(emails).check();
+    for_all(emails).check_eq();
 }
 // end snippet
 

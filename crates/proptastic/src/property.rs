@@ -16,6 +16,7 @@ use crate::binary::{Seen, binary_id};
 use crate::checker::{Asynchronous, Checker, Synchronous, now};
 use crate::following::Floor;
 use crate::identity::{Identity, checked_id, tested};
+use crate::laws::Triples;
 use crate::report::{ByValue, How, Shows, Through};
 use crate::rerun;
 use crate::run::{Example, Run, Seeding};
@@ -37,6 +38,8 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
     Property(Chain {
         domain: domain.into_domain(),
         examples: Vec::new(),
+        abc_examples: Vec::new(),
+        abc_last: false,
         tries: TRIES_BY_DEFAULT,
         seed: None,
         id: None,
@@ -62,6 +65,11 @@ pub struct Property<T, D>(Chain<T, D>);
 pub struct Chain<T, D> {
     domain: D,
     examples: Vec<Example<T>>,
+    /// The three-value examples, `.example_abc(a, b, c)`, which only the laws take (decision
+    /// 172).
+    abc_examples: Vec<Example<(T, T, T)>>,
+    /// Whether the last example pinned is one of three values, which `.via(…)` names.
+    abc_last: bool,
     tries: u32,
     seed: Option<u64>,
     id: Option<String>,
@@ -103,6 +111,7 @@ impl<T: Debug, D: Domain<T>> Property<T, D> {
     /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
     pub fn example(mut self, value: T) -> Self {
         self.examples.push(Example { value, via: None });
+        self.abc_last = false;
         self
     }
 
@@ -110,6 +119,17 @@ impl<T: Debug, D: Domain<T>> Property<T, D> {
     pub fn examples(mut self, values: impl IntoIterator<Item = T>) -> Self {
         let pinned = values.into_iter().map(|value| Example { value, via: None });
         self.examples.extend(pinned);
+        self.abc_last = false;
+        self
+    }
+
+    /// Pins three values, `a`, `b` and `c`, for [`check_eq`](Self::check_eq),
+    /// [`check_ord`](Self::check_ord) and [`check_ord_by`](Self::check_ord_by), run before the
+    /// random tries: a `.check(…)` refuses it, as it draws one value.
+    pub fn example_abc(mut self, a: T, b: T, c: T) -> Self {
+        let value = (a, b, c);
+        self.abc_examples.push(Example { value, via: None });
+        self.abc_last = true;
         self
     }
 }
@@ -126,6 +146,7 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// [`Writes`](crate::Writes)).
     #[track_caller]
     pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
+        self.one_value(".check(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         if let Err(failure) = self.run(settings, check) {
             panic!("{failure}");
@@ -180,6 +201,7 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
         self,
         check: impl AsyncFnMut(T) -> R,
     ) -> impl Future<Output = ()> {
+        self.one_value(".check_async(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         let mut chain = self.0;
         let begun = chain.begun(settings);
@@ -218,8 +240,13 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
     #[track_caller]
     pub fn via(mut self, text: impl Into<String>) -> Self {
-        match self.examples.last_mut() {
-            Some(last) => last.via = Some(text.into()),
+        let last = if self.abc_last {
+            self.abc_examples.last_mut().map(|last| &mut last.via)
+        } else {
+            self.examples.last_mut().map(|last| &mut last.via)
+        };
+        match last {
+            Some(via) => *via = Some(text.into()),
             None => panic!(
                 "proptastic: .via(…) says where an example came from: put it after .example(…)"
             ),
@@ -330,6 +357,49 @@ impl<T, D: Domain<T>> Property<T, D> {
         T: Shows,
     {
         self.ran_through::<ByValue, R>(settings, armed, check, following)
+    }
+}
+
+impl<T, D> Chain<T, D> {
+    /// Refuses, before any try, a three-value example, which `called`, a check of one value,
+    /// doesn't take (decision 172).
+    #[track_caller]
+    pub(crate) fn one_value(&self, called: &str) {
+        if !self.abc_examples.is_empty() {
+            panic!(
+                "an example of three values, .example_abc(a, b, c), is for check_eq(), check_ord() \
+                 and check_ord_by(…): {called} draws one, pinned as .example(a)"
+            );
+        }
+    }
+}
+
+impl<T, D> Property<T, D> {
+    /// The chain's settings over three draws from its domain, `a`, `b` and `c`, with its
+    /// three-value examples, for the laws; refused, before any try, where it has examples of one
+    /// value, `called` drawing three (decision 172).
+    #[track_caller]
+    pub(crate) fn three(self, called: &str) -> Property<(T, T, T), Triples<D>> {
+        let Self(chain) = self;
+        if !chain.examples.is_empty() {
+            panic!("{called} draws three values, a, b and c: pin them as .example_abc(a, b, c)");
+        }
+        Property(Chain {
+            domain: Triples(chain.domain),
+            examples: chain.abc_examples,
+            abc_examples: Vec::new(),
+            abc_last: false,
+            tries: chain.tries,
+            seed: chain.seed,
+            id: chain.id,
+            allowed: chain.allowed,
+            exhaustively: chain.exhaustively,
+            stateful: chain.stateful,
+            threaded: chain.threaded,
+            unreachable: chain.unreachable,
+            names: Vec::new(),
+            at: chain.at,
+        })
     }
 }
 

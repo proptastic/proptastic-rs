@@ -400,3 +400,21 @@ fn a_file_is_read_in_pieces_as_finding_brackets_needs() {
     assert!(comment("// c") && comment("/* d */"));
     assert!(!comment("a//") && !comment("a/*") && !comment("/"));
 }
+
+/// A law's pin goes after the chain's last `.example_abc(…)`, as after its last `.example(…)`
+/// (decision 172).
+#[test]
+fn a_laws_pin_goes_after_the_chains_last_example_abc() {
+    let source = "#[test]
+fn emails_hash_as_they_equal() {
+    for_all(emails())
+        .example_abc(email(\"a\"), email(\"A\"), email(\"\"))
+        .tries(50)
+        .check_eq();
+}
+";
+    let pin = ".example_abc(/* a */ email(\"b\"), /* b */ email(\"B\"), /* c */ email(\"\"))";
+    let pinned = insert(source, 3, pin, ID, "emails_hash_as_they_equal").unwrap();
+    assert_eq!(pinned.line, 5);
+    assert_eq!(find(&pinned.text, ID).map(|found| found.line), Some(5));
+}

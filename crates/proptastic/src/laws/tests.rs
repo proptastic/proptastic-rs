@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering as Counting};
 
 use super::*;
 use crate::domains::replayed;
-use crate::{doubles, integers, strings};
+use crate::{doubles, for_all, integers, strings};
 
 /// A fresh directory for one run's files.
 fn scratch() -> PathBuf {
@@ -32,23 +32,32 @@ fn settings(dir: &Path) -> Result<Settings, String> {
     Settings::read(&|name| map.get(name).cloned())
 }
 
-/// What `laws` failed with, run from a fresh directory.
-fn failed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> String {
+/// `laws` run over `property`'s three draws, from `dir`: what they failed with, if they did,
+/// and the first warning.
+fn ran<T: Debug, D: Writes<T>, L: Lawful<T>>(
+    property: Property<T, D>,
+    laws: L,
+    dir: &Path,
+) -> (Result<(), String>, Option<String>) {
+    property
+        .three("check_ord_by(…)")
+        .run_laws(settings(dir), &laws)
+}
+
+/// What `laws` over `property`'s draws failed with, run from a fresh directory.
+fn failed<T: Debug, D: Writes<T>, L: Lawful<T>>(property: Property<T, D>, laws: L) -> String {
     let dir = scratch();
-    let failure = laws
-        .seed(0x5eed)
-        .tries(1_000)
-        .run(settings(&dir))
+    let failure = ran(property.seed(0x5eed).tries(1_000), laws, &dir)
         .0
         .unwrap_err();
     let _ = std::fs::remove_dir_all(&dir);
     failure
 }
 
-/// Whether `laws` pass, run from a fresh directory.
-fn passed<T: Debug, D: Writes<T>, L: Lawful<T>>(laws: Laws<T, D, L>) -> bool {
+/// Whether `laws` over `property`'s draws pass, run from a fresh directory.
+fn passed<T: Debug, D: Writes<T>, L: Lawful<T>>(property: Property<T, D>, laws: L) -> bool {
     let dir = scratch();
-    let (ended, _) = laws.seed(0x5eed).tries(400).run(settings(&dir));
+    let (ended, _) = ran(property.seed(0x5eed).tries(400), laws, &dir);
     let _ = std::fs::remove_dir_all(&dir);
     ended.is_ok()
 }
@@ -66,18 +75,18 @@ fn by_less_and_greater(x: &f64, y: &f64) -> Ordering {
 
 #[test]
 fn a_total_order_keeps_every_law() {
-    assert!(passed(order_laws(integers::<i64>(), Ord::cmp)));
-    assert!(passed(order_laws(strings(), String::cmp)));
-    assert!(passed(order_laws(doubles::<f64>(), f64::total_cmp)));
-    assert!(passed(equality_laws(strings())));
-    assert!(passed(equality_laws(integers::<u8>())));
+    assert!(passed(for_all(integers::<i64>()), Order(Ord::cmp)));
+    assert!(passed(for_all(strings()), Order(String::cmp)));
+    assert!(passed(for_all(doubles::<f64>()), Order(f64::total_cmp)));
+    assert!(passed(for_all(strings()), Equality));
+    assert!(passed(for_all(integers::<u8>()), Equality));
 }
 
 /// Decision 150: NaN, from `doubles()`'s own edges, breaks an order by `<` and `>`: level with
 /// `b`, `a` is put another way from `c`.
 #[test]
 fn an_order_by_less_and_greater_breaks_on_nan() {
-    let failure = failed(order_laws(doubles::<f64>(), by_less_and_greater));
+    let failure = failed(for_all(doubles::<f64>()), Order(by_less_and_greater));
     assert!(failure.starts_with("transitive: "), "{failure}");
     assert!(failure.contains("NaN"), "{failure}");
     assert!(failure.contains("a = "), "{failure}");
@@ -88,7 +97,7 @@ fn an_order_by_less_and_greater_breaks_on_nan() {
 #[test]
 fn each_order_law_is_named_where_it_breaks() {
     let always_less = |_: &u8, _: &u8| Ordering::Less;
-    let failure = failed(order_laws(integers::<u8>(), always_less));
+    let failure = failed(for_all(integers::<u8>()), Order(always_less));
     assert!(
         failure.starts_with("reflexive: compare(a, a) is Less, not Equal"),
         "{failure}"
@@ -100,7 +109,7 @@ fn each_order_law_is_named_where_it_breaks() {
             Ordering::Less
         }
     };
-    let failure = failed(order_laws(integers::<u8>(), same_or_less));
+    let failure = failed(for_all(integers::<u8>()), Order(same_or_less));
     assert!(failure.starts_with("antisymmetric: compare("), "{failure}");
     assert!(failure.contains(" is Less and compare("), "{failure}");
     // Every pair either way: none of these is transitive, but each is antisymmetric.
@@ -109,7 +118,7 @@ fn each_order_law_is_named_where_it_breaks() {
         1 => Ordering::Greater,
         _ => Ordering::Less,
     };
-    let failure = failed(order_laws(integers::<u8>(), rock_paper_scissors));
+    let failure = failed(for_all(integers::<u8>()), Order(rock_paper_scissors));
     assert!(
         failure.starts_with("transitive: compare(a, b) is "),
         "{failure}"
@@ -210,10 +219,10 @@ fn consistent_with_equals_only_warns() {
     );
     let dir = scratch();
     let (ab, ba) = ("ab".to_string(), "ba".to_string());
-    let (ended, warning) = order_laws(strings(), by_length)
-        .example((ab.clone(), ba, ab))
-        .seed(0x5eed)
-        .run(settings(&dir));
+    let property = for_all(strings())
+        .example_abc(ab.clone(), ba, ab)
+        .seed(0x5eed);
+    let (ended, warning) = ran(property, Order(by_length), &dir);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(ended, Ok(()));
     let warning = warning.unwrap();
@@ -503,7 +512,7 @@ fn a_double_s_neighbour_is_the_next_or_a_power_of_two_away() {
 /// Measured for decision 171: an email equal ignoring case, hashed as written, over letters,
 /// digits, `@` and `.`, is found within 100 tries.
 #[test]
-fn equality_laws_find_an_email_equal_ignoring_case() {
+fn check_eq_finds_an_email_equal_ignoring_case() {
     #[derive(Debug, crate::SourceForm)]
     struct Email(String);
     impl PartialEq for Email {
@@ -522,28 +531,104 @@ fn equality_laws_find_an_email_equal_ignoring_case() {
         .from([crate::alphabets::LETTERS, crate::alphabets::DIGITS, "@."])
         .map(Email);
     let dir = scratch();
-    let (ended, _) = equality_laws(emails).tries(100).run(settings(&dir));
+    let (ended, _) = ran(for_all(emails).tries(100), Equality, &dir);
     let failure = ended.unwrap_err();
     assert!(failure.contains("hash: "), "{failure}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A pin passes three values, and the property's words work on it.
+/// A three-value example pins `a`, `b` and `c`, and the chain's settings work on the laws.
 #[test]
 fn the_property_s_words_work_on_the_laws() {
     let always_less = |_: &u8, _: &u8| Ordering::Less;
-    let failure = failed(
-        order_laws(integers::<u8>(), always_less)
-            .example((1, 2, 3))
-            .via("issue 9"),
-    );
+    let pinned = for_all(integers::<u8>())
+        .example_abc(1, 2, 3)
+        .via("issue 9");
+    let failure = failed(pinned, Order(always_less));
     assert!(failure.contains("issue 9"), "{failure}");
+    let shrunk = failed(for_all(integers::<u8>()), Order(always_less));
+    assert!(
+        shrunk.contains("pin it: .example_abc(/* a */ 0_u8, /* b */ 0_u8, /* c */ 0_u8)"),
+        "{shrunk}"
+    );
     let dir = scratch();
-    let none = order_laws(integers::<u8>(), always_less)
+    let property = for_all(integers::<u8>())
         .tries(0)
         .id("no_tries")
-        .allow("filter", "nothing is filtered")
-        .run(settings(&dir));
+        .allow("filter", "nothing is filtered");
+    let none = ran(property, Order(always_less), &dir);
     assert_eq!(none, (Ok(()), None));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What `run` panics with.
+fn refusal(run: impl FnOnce()) -> String {
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
+    match panic.downcast_ref::<String>() {
+        Some(message) => message.clone(),
+        None => panic.downcast_ref::<&str>().unwrap().to_string(),
+    }
+}
+
+/// Decision 172: a three-value example before a check of one value, and a one-value example
+/// before the laws, fail before any try, saying which example the check takes.
+#[test]
+fn each_check_refuses_the_other_s_examples() {
+    let three = || for_all(integers::<u8>()).example_abc(1, 2, 3);
+    let for_one = "an example of three values, .example_abc(a, b, c), is for check_eq(), \
+                   check_ord() and check_ord_by(…): ";
+    assert_eq!(
+        refusal(|| three().check(|_| ())),
+        format!("{for_one}.check(…) draws one, pinned as .example(a)")
+    );
+    assert_eq!(
+        refusal(|| drop(three().check_async(async |_| ()))),
+        format!("{for_one}.check_async(…) draws one, pinned as .example(a)")
+    );
+    // A value only its domain writes, which another `.check(…)` runs.
+    #[derive(Debug)]
+    struct Cents(u8);
+    let cents = || {
+        let written = integers::<u8>()
+            .map(Cents)
+            .written_as(|cents| cents.0.to_string());
+        for_all(written).example_abc(Cents(1), Cents(2), Cents(3))
+    };
+    assert_eq!(
+        refusal(|| cents().check(|_| ())),
+        format!("{for_one}.check(…) draws one, pinned as .example(a)")
+    );
+    assert_eq!(
+        refusal(|| drop(cents().check_async(async |_| ()))),
+        format!("{for_one}.check_async(…) draws one, pinned as .example(a)")
+    );
+    let one = || for_all(integers::<u8>()).example(1);
+    assert_eq!(
+        refusal(|| one().check_eq()),
+        "check_eq() draws three values, a, b and c: pin them as .example_abc(a, b, c)"
+    );
+    assert_eq!(
+        refusal(|| one().check_ord()),
+        "check_ord() draws three values, a, b and c: pin them as .example_abc(a, b, c)"
+    );
+    assert_eq!(
+        refusal(|| one().check_ord_by(u8::cmp)),
+        "check_ord_by(…) draws three values, a, b and c: pin them as .example_abc(a, b, c)"
+    );
+}
+
+/// The chain's domain draws each of the three, its filters too.
+#[test]
+fn the_laws_draw_from_the_chain_s_domain() {
+    let even = for_all(integers::<u8>().filter(|x| x % 2 == 0)).seed(1);
+    let dir = scratch();
+    let odd_is_less = |x: &u8, y: &u8| {
+        assert!(x % 2 == 0 && y % 2 == 0, "{x} or {y} is odd");
+        x.cmp(y)
+    };
+    let (ended, _) = ran(even, Order(odd_is_less), &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(ended, Ok(()));
+}
+
+mod e2e;

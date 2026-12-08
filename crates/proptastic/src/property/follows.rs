@@ -36,6 +36,7 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// naming how to build it.
     #[track_caller]
     pub fn follows<A: Serialize>(self, model: Model, answer: impl FnMut(T) -> A) {
+        self.one_value(".follows(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.followed(settings, &model, answer) {
             Ok(claim) => println!("{claim}"),
