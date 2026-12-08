@@ -20,8 +20,7 @@ const NAMES: [&str; 3] = ["a", "b", "c"];
 
 /// A comparison's laws as a property: `order_laws(versions(), Version::cmp).check()`, for any
 /// `Fn(&T, &T) -> Ordering`, `Ord::cmp` for a type's own order. Each try draws `a`, `b` and `c`
-/// from `domain`, `b` again from `a`'s choices one try in 4 and `c` from `b`'s, and checks the
-/// laws, each named in a failure's message:
+/// from `domain` and checks the laws, each named in a failure's message:
 ///
 /// - `reflexive`: comparing a value with itself gives `Equal`;
 /// - `antisymmetric`: comparing two values either way gives opposite orders, or `Equal` both ways;
@@ -58,8 +57,8 @@ where
 }
 
 /// Equality's and hashing's laws as a property: `equality_laws(any::<Order>()).check()`, for a
-/// type that's `Eq`, `Hash` and `Debug`. Each try draws `a`, `b` and `c` as
-/// [`order_laws`] does, and checks the laws, each named in a failure's message:
+/// type that's `Eq`, `Hash` and `Debug`. Each try draws `a`, `b` and `c` from `domain` and checks
+/// the laws, each named in a failure's message:
 ///
 /// - `reflexive`: a value equals itself;
 /// - `symmetric`: `a == b` exactly when `b == a`;
@@ -72,8 +71,6 @@ where
 ///
 /// equality_laws(strings()).id("strings_hash_as_they_equal").check();
 /// ```
-///
-/// A value drawn again from the same choices that isn't equal to the first breaks no law.
 #[track_caller]
 pub fn equality_laws<T, I>(domain: I) -> Laws<T, I::Domain, Equality>
 where
