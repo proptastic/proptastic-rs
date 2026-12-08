@@ -217,6 +217,14 @@ impl Letters {
         }
     }
 
+    /// Whether `c` is one of these characters.
+    pub(crate) fn holds(&self, c: char) -> bool {
+        match self {
+            Letters::Alphabet(alphabet) => alphabet.contains(&c),
+            Letters::All(all) => all.skipped.binary_search(&index_of(c)).is_err(),
+        }
+    }
+
     /// Whether there's no character left to draw.
     pub(crate) fn none(&self) -> bool {
         matches!(self, Letters::Alphabet(alphabet) if alphabet.is_empty())

@@ -23,6 +23,8 @@ mod sealed {
         fn next_up(self) -> Self;
         fn nan(self) -> bool;
         fn negated(self) -> Self;
+        /// This value with 2^`power` added, `up`, or taken away, in this type's own arithmetic.
+        fn stepped(self, power: i32, up: bool) -> Self;
     }
 }
 
@@ -62,6 +64,13 @@ macro_rules! floats {
 
             fn negated(self) -> Self {
                 -self
+            }
+
+            fn stepped(self, power: i32, up: bool) -> Self {
+                // 2^power exactly, from its exponent's bits: a normal number for every power drawn.
+                let exponent = ($float::MAX_EXP - 1 + power) as u64;
+                let step = $float::from_bits((exponent << ($float::MANTISSA_DIGITS - 1)) as _);
+                if up { self + step } else { self - step }
             }
         }
     )*};
@@ -195,7 +204,8 @@ impl<T: Float> Doubles<T> {
 }
 
 impl<T: Float> Domain<T> for Doubles<T> {
-    /// The number drawn, or, where a law's near draw asks, a neighbour of it.
+    /// The number drawn, or, where a law's near draw hints, a neighbour of it: none for NaN or
+    /// the infinities.
     fn draw(&self, source: &mut Source) -> T {
         let drawn = self.plainly(source);
         match source.hint() {
@@ -209,9 +219,10 @@ impl<T: Float> Domain<T> for Doubles<T> {
 }
 
 impl<T: Float> Doubles<T> {
-    /// A number near `drawn`, as `hint` says: the next one either way, or one a power of two from
-    /// 2^-60 to 2^60 away, held within the bounds (decisions 150 and 151).
-    fn near(&self, drawn: T, hint: u64) -> T {
+    /// The neighbour of `drawn` that `hint` says, in `T`'s own arithmetic: up where its bit 0 is
+    /// clear, else down; the next number that way where `(hint >> 1) % 3` is 0, else 2^k added
+    /// that way, k from -60 to 60; held within the bounds (decision 171).
+    pub(crate) fn near(&self, drawn: T, hint: u64) -> T {
         let up = hint & 1 == 0;
         let moved = if (hint >> 1) % 3 == 0 {
             if up {
@@ -221,8 +232,7 @@ impl<T: Float> Doubles<T> {
             }
         } else {
             let power = ((hint >> 3) % 121) as i32 - 60;
-            let step = 2_f64.powi(power);
-            T::from_f64(drawn.to_f64() + if up { step } else { -step })
+            drawn.stepped(power, up)
         };
         if moved < self.min {
             self.min

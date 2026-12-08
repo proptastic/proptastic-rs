@@ -49,11 +49,12 @@ pub struct Source {
     /// Where the check draws the rest of the try from, when the value drawn asked for it: lent
     /// to the check by [`lent`](Self::lent).
     lend: Option<Lent>,
-    /// What a draw near another hands the domain that knows a neighbour of its own, until one
-    /// takes it: which neighbour (decisions 150 and 151).
-    hint: Option<u64>,
-    /// Whether a domain took [`hint`](Self::hint).
-    hinted: bool,
+    /// The hints a value's leaves took, replayed for a law's later draws, then any hint of a draw
+    /// near it: each goes, in order, to the first leaf drawn that has a neighbour for it (decision
+    /// 171).
+    hints: Vec<u64>,
+    /// How many of [`hints`](Self::hints) leaves have taken.
+    hinted: usize,
 }
 
 /// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
@@ -141,8 +142,8 @@ impl Source {
             encodings: Vec::new(),
             region_zones: false,
             lend: None,
-            hint: None,
-            hinted: false,
+            hints: Vec::new(),
+            hinted: 0,
         }
     }
 
@@ -204,11 +205,12 @@ impl Source {
     }
 
     /// `choices` read back, as only a check of what they draw, as [`again`](Self::again) reads
-    /// its own; with `hint`, for a domain that knows a neighbour of its own to take.
-    pub(crate) fn replaying(choices: &[Choice], hint: Option<u64>) -> Self {
+    /// its own, each clamped to its bound and 0 past the end; with `hints`, each for the first
+    /// leaf drawn that has a neighbour for it to take.
+    pub(crate) fn replaying(choices: &[Choice], hints: Vec<u64>) -> Self {
         Self {
             checking: true,
-            hint,
+            hints,
             ..Self::from(Origin::Replay {
                 choices: choices.to_vec(),
                 next: 0,
@@ -216,20 +218,24 @@ impl Source {
         }
     }
 
-    /// The hint a draw near another left for the first domain that knows a neighbour of its own,
-    /// if none has taken it yet.
+    /// The next hint for a leaf that has a neighbour of what it drew, if one is left.
     pub(crate) fn hint(&self) -> Option<u64> {
-        self.hint.filter(|_| !self.hinted)
+        self.hints.get(self.hinted).copied()
     }
 
-    /// Says a domain took the hint, drawing its own neighbour.
+    /// Says a leaf took the hint, drawing the neighbour it says.
     pub(crate) fn hinted(&mut self) {
-        self.hinted = true;
+        self.hinted += 1;
     }
 
-    /// Whether a domain took the hint.
-    pub(crate) fn took_hint(&self) -> bool {
-        self.hinted
+    /// The hints leaves took, in order.
+    pub(crate) fn hints_taken(&self) -> Vec<u64> {
+        self.hints[..self.hinted].to_vec()
+    }
+
+    /// Whether leaves took every hint, the last too.
+    pub(crate) fn took_every_hint(&self) -> bool {
+        self.hinted == self.hints.len()
     }
 
     /// Says whether the domain drawn next is a tuple of the property's draws, whose sizes are each

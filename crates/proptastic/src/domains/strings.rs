@@ -3,6 +3,7 @@
 //! ASCII, the controls, then the rest of Unicode, so a counterexample shrinks to the plainest
 //! characters that still fail.
 
+mod case_pairs;
 mod characters;
 mod matching;
 
@@ -250,9 +251,11 @@ impl Domain<String> for Strings {
         if self.spec.non_blank && blank {
             text = self.mended(text, source);
         }
-        if let Some(swapped) = source.hint().and_then(|hint| case_swapped(&text, hint)) {
-            source.hinted();
-            text = swapped;
+        if let Some(hint) = source.hint() {
+            if let Some(swapped) = self.case_swapped(&text, hint) {
+                source.hinted();
+                text = swapped;
+            }
         }
         source.close(string);
         source.sized(depth, Kind::String, text.len());
@@ -260,33 +263,31 @@ impl Domain<String> for Strings {
     }
 }
 
-/// `text` with one cased letter's case swapped, the `hint`-th of them, counting round, where a
-/// law's near draw asks: none where no letter has a case to swap. A letter's case is swapped only
-/// where it maps to one letter either way, as `ß` to `SS` doesn't (decisions 150 and 151).
-fn case_swapped(text: &[char], hint: u64) -> Option<Vec<char>> {
-    let swapped = |c: char| -> Option<char> {
-        let mut upper = c.to_uppercase();
-        let mut lower = c.to_lowercase();
-        let (one_upper, one_lower) = (upper.next()?, lower.next()?);
-        if upper.next().is_some() || lower.next().is_some() || one_upper == one_lower {
-            return None;
-        }
-        // An upper or lower case letter, not a title case one, whose other case maps back to it.
-        let other = if c == one_upper { one_lower } else { one_upper };
-        let back = if c == one_upper {
-            other.to_uppercase().next()
-        } else {
-            other.to_lowercase().next()
-        };
-        (c.is_uppercase() != c.is_lowercase() && back == Some(c)).then_some(other)
-    };
-    let cased: Vec<usize> = (0..text.len())
-        .filter(|&at| swapped(text[at]).is_some())
-        .collect();
-    let at = *cased.get((hint % cased.len().max(1) as u64) as usize)?;
-    let mut text = text.to_vec();
-    text[at] = swapped(text[at])?;
-    Some(text)
+impl Strings {
+    /// `text` with one letter's case swapped, where a law's near draw hints: of its letters in
+    /// the contract's table whose other case this domain draws, counted from the start, the one at
+    /// `hint` mod their count (decision 171). None where there's no such letter.
+    fn case_swapped(&self, text: &[char], hint: u64) -> Option<Vec<char>> {
+        let swaps: Vec<(usize, char)> = text
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &c)| other_case(c).map(|other| (at, other)))
+            .filter(|&(_, other)| self.letters.holds(other))
+            .collect();
+        let count = u64::try_from(swaps.len()).ok().filter(|&count| count > 0)?;
+        let (at, other) = swaps[(hint % count) as usize];
+        let mut text = text.to_vec();
+        text[at] = other;
+        Some(text)
+    }
+}
+
+/// `c`'s other case, by the contract's `strings.casePairs`, never the toolchain's own case data:
+/// none where `c` isn't a letter of an upper and lower case that map to each other.
+fn other_case(c: char) -> Option<char> {
+    let pairs = &case_pairs::CASE_PAIRS;
+    let at = pairs.binary_search_by_key(&c, |&(letter, _)| letter).ok()?;
+    Some(pairs[at].1)
 }
 
 /// What [`from`](Strings::from) takes: one alphabet, `"ACGT"`, or several, one after another,
