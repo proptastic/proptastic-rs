@@ -250,10 +250,36 @@ impl Domain<String> for Strings {
         if self.spec.non_blank && blank {
             text = self.mended(text, source);
         }
+        if let Some(swapped) = source.hint().and_then(|hint| case_swapped(&text, hint)) {
+            source.hinted();
+            text = swapped;
+        }
         source.close(string);
         source.sized(depth, Kind::String, text.len());
         text.into_iter().collect()
     }
+}
+
+/// `text` with one cased letter's case swapped, the `hint`-th of them, counting round, where a
+/// law's near draw asks: none where no letter has a case to swap. A letter's case is swapped only
+/// where it maps to one letter either way, as `ß` to `SS` doesn't (decisions 150 and 151).
+fn case_swapped(text: &[char], hint: u64) -> Option<Vec<char>> {
+    let swapped = |c: char| -> Option<char> {
+        let mut upper = c.to_uppercase();
+        let mut lower = c.to_lowercase();
+        let (one_upper, one_lower) = (upper.next()?, lower.next()?);
+        if upper.next().is_some() || lower.next().is_some() || one_upper == one_lower {
+            return None;
+        }
+        Some(if c == one_upper { one_lower } else { one_upper })
+    };
+    let cased: Vec<usize> = (0..text.len())
+        .filter(|&at| swapped(text[at]).is_some())
+        .collect();
+    let at = *cased.get((hint % cased.len().max(1) as u64) as usize)?;
+    let mut text = text.to_vec();
+    text[at] = swapped(text[at])?;
+    Some(text)
 }
 
 /// What [`from`](Strings::from) takes: one alphabet, `"ACGT"`, or several, one after another,

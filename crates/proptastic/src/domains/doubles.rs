@@ -195,7 +195,46 @@ impl<T: Float> Doubles<T> {
 }
 
 impl<T: Float> Domain<T> for Doubles<T> {
+    /// The number drawn, or, where a law's near draw asks, a neighbour of it.
     fn draw(&self, source: &mut Source) -> T {
+        let drawn = self.plainly(source);
+        match source.hint() {
+            Some(hint) if drawn.to_f64().is_finite() => {
+                source.hinted();
+                self.near(drawn, hint)
+            }
+            _ => drawn,
+        }
+    }
+}
+
+impl<T: Float> Doubles<T> {
+    /// A number near `drawn`, as `hint` says: the next one either way, or one a power of two from
+    /// 2^-60 to 2^60 away, held within the bounds (decisions 150 and 151).
+    fn near(&self, drawn: T, hint: u64) -> T {
+        let up = hint & 1 == 0;
+        let moved = if (hint >> 1) % 3 == 0 {
+            if up {
+                drawn.next_up()
+            } else {
+                next_down(drawn)
+            }
+        } else {
+            let power = ((hint >> 3) % 121) as i32 - 60;
+            let step = 2_f64.powi(power);
+            T::from_f64(drawn.to_f64() + if up { step } else { -step })
+        };
+        if moved < self.min {
+            self.min
+        } else if moved > self.max {
+            self.max
+        } else {
+            moved
+        }
+    }
+
+    /// The number drawn plainly: a whole one, sixteenths or any, then a special where unbounded.
+    fn plainly(&self, source: &mut Source) -> T {
         let value = T::from_f64(number(source, self.min.to_f64(), self.max.to_f64()));
         // After the number, so a special is always more choices than the number beside it:
         // shrinking prefers fewer, and lowering the flag leaves that number.
