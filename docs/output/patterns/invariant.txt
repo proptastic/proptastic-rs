@@ -21,7 +21,7 @@ a_playlist_never_holds_more_than_five_songs failed after 3 tries (seed 0x5eed)
         PlaylistChange::Add("Blackbird".to_string()),
     ])
   failed at:
-    docs/tests/patterns.rs:51:13
+    docs/tests/patterns.rs:72:13
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_playlist_never_holds_more_than_five_songs
   saved:

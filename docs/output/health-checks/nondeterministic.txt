@@ -1,0 +1,5 @@
+proptastic: an_order_is_priced_below_its_total ran differently from the same choices (seed 0x5eed)
+  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test health_checks -- --exact an_order_is_priced_below_its_total
+  ! nondeterministic: try 6 passed, then failed when run again from the same choices
+  ! look for a HashMap's or HashSet's order, the clock, threads of its own, or state an earlier try left
+  ! or say why it's fine: .allow("nondeterministic", "…")
