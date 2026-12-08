@@ -1,7 +1,10 @@
 //! The repository's own tasks, as `cargo xtask <task>`: `tiers`, which checks that each test is
 //! in its tier; `tiers --list`, which says each test's tier; and `tiers --skips`, the names of the
-//! integration tests kept where they are, which the tiers' commands skip or run by name.
+//! integration tests kept where they are, which the tiers' commands skip or run by name; and
+//! `case-pairs <UnicodeData.txt> <version>`, which writes the letters a law's near draw swaps the
+//! case of.
 
+mod case_pairs;
 mod tiers;
 
 use std::path::Path;
@@ -21,9 +24,19 @@ fn main() -> ExitCode {
         ["tiers"] => check(root),
         ["tiers", "--list"] => list(root),
         ["tiers", "--skips"] => print(tiers::skips(root)),
+        ["case-pairs", data, version] => match case_pairs::write(root, Path::new(data), version) {
+            Ok(count) => {
+                println!("case-pairs: {count} pairs from Unicode {version}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("xtask: {error}");
+                ExitCode::from(2)
+            }
+        },
         _ => {
             eprintln!(
-                "xtask: the tasks are `tiers`, `tiers --list` and `tiers --skips`; try: cargo xtask tiers"
+                "xtask: the tasks are `tiers`, `tiers --list`, `tiers --skips` and `case-pairs <UnicodeData.txt> <version>`; try: cargo xtask tiers"
             );
             ExitCode::from(2)
         }
