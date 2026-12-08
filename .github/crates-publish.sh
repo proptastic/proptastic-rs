@@ -18,8 +18,8 @@
 # yet. It's also the release job's first step, before any token exists.
 #
 # The release job runs it with a version, once the GitHub release is published, and with
-# CARGO_REGISTRY_TOKEN from crates.io's trusted publishing: a token for that run alone, gone when
-# the job ends. Nothing else runs it so: never by hand, never with a token of your own.
+# CARGO_REGISTRY_TOKEN, the crates.io API token the `release` environment keeps. Nothing else runs
+# it so: never by hand, never with a token of your own.
 set -eu
 
 # In the order crates.io needs them: each after those it depends on.
@@ -46,7 +46,7 @@ workspace=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
   exit 1
 }
 [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || {
-  echo "::error::no CARGO_REGISTRY_TOKEN: release.yml's crates job gets one from crates.io's trusted publishing (RELEASING.md, crates.io)"
+  echo "::error::no CARGO_REGISTRY_TOKEN: release.yml's crates job reads it from the \`release\` environment, where its owner sets it (RELEASING.md, crates.io)"
   exit 1
 }
 
