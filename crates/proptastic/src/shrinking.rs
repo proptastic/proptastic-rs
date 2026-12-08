@@ -14,6 +14,9 @@ use crate::source_form::written::Writing;
 use crate::typed::Typed;
 use crate::{Domain, Source};
 
+/// What says a shrink candidate ran differently from the same choices, where the run checks it.
+pub(crate) type Warn<'a> = Option<&'a dyn Fn(&str)>;
+
 /// `found`, replayed once, then, when `shrinking`, shrunk to the smallest input that fails the same
 /// way: its choices, its failure and the steps shrinking took. An input that passes when it runs
 /// again is flaky and isn't shrunk, as shrinking would chase noise (decision 18); a shrunk input
@@ -22,7 +25,7 @@ use crate::{Domain, Source};
 /// the second time is warned of, `nondeterministic` (decision 160).
 pub(crate) async fn shrunk<T>(
     found: Found,
-    (shrinking, again): (bool, Option<&dyn Fn(&str)>),
+    (shrinking, again): (bool, Warn<'_>),
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
 ) -> Found {
