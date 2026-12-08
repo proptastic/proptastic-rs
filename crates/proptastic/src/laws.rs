@@ -233,30 +233,34 @@ impl<T: Debug + PartialEq, F: Fn(&T, &T) -> Ordering> Lawful<T> for Order<F> {
             .or_else(|| transitive(&self.0, values))
     }
 
-    /// The first pair the comparison calls `Equal` that `==` tells apart, or the reverse.
+    /// The first pair the comparison calls `Equal` that `==` tells apart, or the reverse, and
+    /// what a `BTreeSet` ordered so does with them.
     fn warned(&self, a: &T, b: &T, c: &T) -> Option<String> {
         let values = [a, b, c];
         pairs().find_map(|(x, y)| {
             let level = (self.0)(values[x], values[y]) == Ordering::Equal;
             let equal = values[x] == values[y];
             (level != equal).then(|| {
+                let (one, other) = (NAMES[x], NAMES[y]);
                 let (first, second) = (values[x], values[y]);
-                let says = inconsistency(level);
+                let (compared, kept) = inconsistency(level);
                 format!(
-                    "! consistent with equals: comparing {first:?} with {second:?} {says}, so a \
-                     BTreeSet or BTreeMap ordered so keeps only one of them"
+                    "! consistent with equals: compare({one}, {other}) {compared}, but {one} == \
+                     {other} is {equal}, with {one} = {first:?} and {other} = {second:?}: a \
+                     BTreeSet or BTreeMap ordered so {kept}"
                 )
             })
         })
     }
 }
 
-/// How a comparison and `==` disagree, where the comparison says `level` or not.
-fn inconsistency(level: bool) -> &'static str {
+/// How a comparison and `==` disagree, where the comparison says `level` or not: what it says, and
+/// what a set ordered so keeps.
+fn inconsistency(level: bool) -> (&'static str, &'static str) {
     if level {
-        "compares them as Equal, but == tells them apart"
+        ("is Equal", "keeps only one of them")
     } else {
-        "tells them apart, but == says they're equal"
+        ("isn't Equal", "keeps both as different")
     }
 }
 
@@ -271,7 +275,7 @@ fn reflexive<T: Debug>(compare: impl Fn(&T, &T) -> Ordering, values: [&T; 3]) ->
         let order = compare(values[at], values[at]);
         (order != Ordering::Equal).then(|| {
             let name = NAMES[at];
-            format!("reflexive: comparing {name} with itself gave {order:?}, not Equal")
+            format!("reflexive: compare({name}, {name}) is {order:?}, not Equal")
         })
     })
 }
@@ -282,10 +286,10 @@ fn antisymmetric<T>(compare: impl Fn(&T, &T) -> Ordering, values: [&T; 3]) -> Op
         let there = compare(values[x], values[y]);
         let back = compare(values[y], values[x]);
         (there != back.reverse()).then(|| {
-            let (first, second) = (NAMES[x], NAMES[y]);
+            let (one, other) = (NAMES[x], NAMES[y]);
             format!(
-                "antisymmetric: comparing {first} with {second} gave {there:?}, but {second} with \
-                 {first} gave {back:?}"
+                "antisymmetric: compare({one}, {other}) is {there:?} and compare({other}, {one}) \
+                 is {back:?}"
             )
         })
     })
@@ -296,20 +300,15 @@ fn antisymmetric<T>(compare: impl Fn(&T, &T) -> Ordering, values: [&T; 3]) -> Op
 fn transitive<T>(compare: impl Fn(&T, &T) -> Ordering, [a, b, c]: [&T; 3]) -> Option<String> {
     let (ab, bc, ac) = (compare(a, b), compare(b, c), compare(a, c));
     if ab == bc && ab != Ordering::Equal && ac != ab {
-        let way = if ab == Ordering::Less {
-            "before"
-        } else {
-            "after"
-        };
         return Some(format!(
-            "transitive: a is {way} b and b {way} c, but comparing a with c gave {ac:?}"
+            "transitive: compare(a, b) is {ab:?} and compare(b, c) is {bc:?}, but compare(a, c) \
+             is {ac:?}"
         ));
     }
-    let (from_a, from_b) = (compare(a, c), compare(b, c));
-    (ab == Ordering::Equal && from_a != from_b).then(|| {
+    (ab == Ordering::Equal && ac != bc).then(|| {
         format!(
-            "transitive: a is level with b, but comparing a with c gave {from_a:?} and b with c \
-             gave {from_b:?}"
+            "transitive: compare(a, b) is Equal, but compare(a, c) is {ac:?} and compare(b, c) is \
+             {bc:?}"
         )
     })
 }
@@ -319,6 +318,7 @@ fn transitive<T>(compare: impl Fn(&T, &T) -> Ordering, [a, b, c]: [&T; 3]) -> Op
 pub struct Equality;
 
 impl<T: Debug + Eq + Hash> Lawful<T> for Equality {
+    /// In Java's order: reflexive, transitive, symmetric, then hash.
     fn broken(&self, a: &T, b: &T, c: &T) -> Option<String> {
         let values = [a, b, c];
         #[expect(
@@ -327,39 +327,26 @@ impl<T: Debug + Eq + Hash> Lawful<T> for Equality {
         )]
         let unequal_to_itself = (0..3).find(|&at| values[at] != values[at]);
         if let Some(at) = unequal_to_itself {
-            return Some(format!("reflexive: {} doesn't equal itself", NAMES[at]));
+            let name = NAMES[at];
+            return Some(format!("reflexive: {name} == {name} is false"));
+        }
+        if a == b && b == c && a != c {
+            return Some("transitive: a == b and b == c, but a == c is false".to_string());
         }
         let lopsided =
             pairs().find(|&(x, y)| equals(values[x], values[y]) != equals(values[y], values[x]));
         if let Some((x, y)) = lopsided {
-            let (first, second) = (NAMES[x], NAMES[y]);
-            let says = if values[x] == values[y] {
-                "equals"
-            } else {
-                "doesn't equal"
-            };
-            let back = if values[y] == values[x] {
-                "does"
-            } else {
-                "doesn't"
-            };
+            let (one, other) = (NAMES[x], NAMES[y]);
+            let (there, back) = (values[x] == values[y], values[y] == values[x]);
             return Some(format!(
-                "symmetric: {first} {says} {second}, but {second} {back} equal {first}"
+                "symmetric: {one} == {other} is {there}, but {other} == {one} is {back}"
             ));
-        }
-        if a == b && b == c && a != c {
-            return Some(
-                "transitive: a equals b and b equals c, but a doesn't equal c".to_string(),
-            );
         }
         pairs().find_map(|(x, y)| {
             let (there, back) = (hashed(values[x]), hashed(values[y]));
             (values[x] == values[y] && there != back).then(|| {
-                let (first, second) = (NAMES[x], NAMES[y]);
-                format!(
-                    "hash: {first} equals {second}, but {first} hashes to {there:#x} and \
-                     {second} to {back:#x}"
-                )
+                let (one, other) = (NAMES[x], NAMES[y]);
+                format!("hash: {one} == {other}, but {one} hashes to {there} and {other} to {back}")
             })
         })
     }

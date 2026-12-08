@@ -90,7 +90,7 @@ fn each_order_law_is_named_where_it_breaks() {
     let always_less = |_: &u8, _: &u8| Ordering::Less;
     let failure = failed(order_laws(integers::<u8>(), always_less));
     assert!(
-        failure.starts_with("reflexive: comparing a with itself gave Less, not Equal"),
+        failure.starts_with("reflexive: compare(a, a) is Less, not Equal"),
         "{failure}"
     );
     let same_or_less = |x: &u8, y: &u8| {
@@ -101,11 +101,8 @@ fn each_order_law_is_named_where_it_breaks() {
         }
     };
     let failure = failed(order_laws(integers::<u8>(), same_or_less));
-    assert!(
-        failure.starts_with("antisymmetric: comparing "),
-        "{failure}"
-    );
-    assert!(failure.contains("gave Less, but "), "{failure}");
+    assert!(failure.starts_with("antisymmetric: compare("), "{failure}");
+    assert!(failure.contains(" is Less and compare("), "{failure}");
     // Every pair either way: none of these is transitive, but each is antisymmetric.
     let rock_paper_scissors = |x: &u8, y: &u8| match (x % 3 + 3 - y % 3) % 3 {
         0 => Ordering::Equal,
@@ -113,7 +110,10 @@ fn each_order_law_is_named_where_it_breaks() {
         _ => Ordering::Less,
     };
     let failure = failed(order_laws(integers::<u8>(), rock_paper_scissors));
-    assert!(failure.starts_with("transitive: a is "), "{failure}");
+    assert!(
+        failure.starts_with("transitive: compare(a, b) is "),
+        "{failure}"
+    );
 }
 
 #[test]
@@ -129,12 +129,12 @@ fn each_order_law_says_what_broke_it() {
     };
     assert_eq!(
         reflexive(never_equal, values),
-        Some("reflexive: comparing a with itself gave Greater, not Equal".to_string())
+        Some("reflexive: compare(a, a) is Greater, not Equal".to_string())
     );
     let lopsided = |x: &u8, y: &u8| if *x == 2 { Ordering::Less } else { x.cmp(y) };
     assert_eq!(
         antisymmetric(lopsided, values),
-        Some("antisymmetric: comparing a with b gave Less, but b with a gave Less".to_string())
+        Some("antisymmetric: compare(a, b) is Less and compare(b, a) is Less".to_string())
     );
     assert_eq!(antisymmetric(u8::cmp, values), None);
     let cycle = |x: &u8, y: &u8| match (x, y) {
@@ -145,7 +145,8 @@ fn each_order_law_says_what_broke_it() {
     assert_eq!(
         transitive(cycle, values),
         Some(
-            "transitive: a is before b and b before c, but comparing a with c gave Greater".into()
+            "transitive: compare(a, b) is Less and compare(b, c) is Less, but compare(a, c) is Greater"
+                .into()
         )
     );
     let down = [&3_u8, &2, &1];
@@ -158,7 +159,10 @@ fn each_order_law_says_what_broke_it() {
     };
     assert_eq!(
         transitive(flat, down),
-        Some("transitive: a is after b and b after c, but comparing a with c gave Equal".into())
+        Some(
+            "transitive: compare(a, b) is Greater and compare(b, c) is Greater, but compare(a, c) is Equal"
+                .into()
+        )
     );
     assert_eq!(transitive(u8::cmp, [&1_u8, &1, &2]), None);
     let parity = |x: &u8, y: &u8| (x % 2).cmp(&(y % 2)).then(Ordering::Equal);
@@ -171,8 +175,7 @@ fn each_order_law_says_what_broke_it() {
     assert_eq!(
         transitive(by_value_from_c, odd_level),
         Some(
-            "transitive: a is level with b, but comparing a with c gave Less and b with c gave \
-             Greater"
+            "transitive: compare(a, b) is Equal, but compare(a, c) is Less and compare(b, c) is Greater"
                 .into()
         )
     );
@@ -188,8 +191,7 @@ fn consistent_with_equals_only_warns() {
     let warning = order.warned(&ab, &ba, &ab).unwrap();
     assert_eq!(
         warning,
-        "! consistent with equals: comparing \"ab\" with \"ba\" compares them as Equal, but == \
-         tells them apart, so a BTreeSet or BTreeMap ordered so keeps only one of them"
+        "! consistent with equals: compare(a, b) is Equal, but a == b is false, with a = \"ab\" and b = \"ba\": a BTreeSet or BTreeMap ordered so keeps only one of them"
     );
     assert_eq!(order.broken(&ab, &ba, &ab), None);
     let one = "a".to_string();
@@ -197,7 +199,8 @@ fn consistent_with_equals_only_warns() {
     let apart = Order(|_: &String, _: &String| Ordering::Less);
     let warning = apart.warned(&one, &one, &one).unwrap();
     assert!(
-        warning.contains("tells them apart, but == says they're equal"),
+        warning.contains("compare(a, b) isn't Equal, but a == b is true")
+            && warning.ends_with(": a BTreeSet or BTreeMap ordered so keeps both as different"),
         "{warning}"
     );
     let dir = scratch();
@@ -211,11 +214,13 @@ fn consistent_with_equals_only_warns() {
     let warning = warning.unwrap();
     assert!(
         // The first warned of, the example's, which runs first.
-        warning.starts_with("! consistent with equals: comparing \"ab\" with \"ba\""),
+        warning.starts_with(
+            "! consistent with equals: compare(a, b) is Equal, but a == b is false, with a = \"ab\" and b = \"ba\""
+        ),
         "{warning}"
     );
     assert!(
-        warning.contains(" compares them as Equal, but == tells them apart"),
+        warning.ends_with(": a BTreeSet or BTreeMap ordered so keeps only one of them"),
         "{warning}"
     );
 }
@@ -235,8 +240,7 @@ fn a_chain_of_levels_that_ends_apart_is_level_s_failure() {
     assert_eq!(
         transitive(level_neighbours, values),
         Some(
-            "transitive: a is level with b, but comparing a with c gave Less and b with c gave \
-             Equal"
+            "transitive: compare(a, b) is Equal, but compare(a, c) is Less and compare(b, c) is Equal"
                 .into()
         )
     );
@@ -343,26 +347,23 @@ fn each_equality_law_is_named_where_it_breaks() {
     }
     assert_eq!(
         broken(Odd(2), Odd(3), Odd(2)),
-        Some("reflexive: b doesn't equal itself".to_string())
+        Some("reflexive: b == b is false".to_string())
     );
     assert_eq!(
         broken(Leaning(1), Leaning(2), Leaning(2)),
-        Some("symmetric: a equals b, but b doesn't equal a".to_string())
+        Some("symmetric: a == b is true, but b == a is false".to_string())
     );
     assert_eq!(
         broken(Leaning(2), Leaning(2), Leaning(1)),
-        Some("symmetric: b doesn't equal c, but c does equal b".to_string())
+        Some("symmetric: b == c is false, but c == b is true".to_string())
     );
     assert_eq!(
         broken(Near(1), Near(2), Near(3)),
-        Some("transitive: a equals b and b equals c, but a doesn't equal c".to_string())
+        Some("transitive: a == b and b == c, but a == c is false".to_string())
     );
     let hash = broken(Loose(1), Loose(1), Loose(2)).unwrap();
-    assert!(
-        hash.starts_with("hash: b equals c, but b hashes to 0x"),
-        "{hash}"
-    );
-    assert!(hash.contains(" and c to 0x"), "{hash}");
+    assert!(hash.starts_with("hash: b == c, but b hashes to "), "{hash}");
+    assert!(hash.contains(" and c to "), "{hash}");
     assert_eq!(broken(Near(1), Near(1), Near(1)), None);
     assert_eq!(hashed(&"x"), hashed(&"x"));
 }

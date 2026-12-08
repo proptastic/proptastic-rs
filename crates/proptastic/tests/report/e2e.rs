@@ -191,8 +191,8 @@ fn an_order_inconsistent_with_equals_warns_on_stderr() {
     let (_, stderr) = printed("counted::ordered_by_length", &dir, &[]);
     assert_eq!(
         stderr,
-        "! consistent with equals: comparing \"ab\" with \"ba\" compares them as Equal, but == \
-         tells them apart, so a BTreeSet or BTreeMap ordered so keeps only one of them\n"
+        "! consistent with equals: compare(a, b) is Equal, but a == b is false, with a = \"ab\" and b = \"ba\": a BTreeSet or BTreeMap ordered so keeps only one of them
+"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
