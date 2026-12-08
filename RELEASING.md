@@ -69,9 +69,10 @@ are reserved on crates.io, and the command ships as archives.
 secret `CARGO_REGISTRY_TOKEN`, as mutastic-rs's publish job does. Only the upload step reads it:
 the crates are packaged and built before it, without it. Brian makes it, once, before the first
 release that publishes: on crates.io (Account Settings, API Tokens), with the scopes
-`publish-new` and `publish-update`, limited to the four crates, and with an expiry; then sets it
-in the environment (Settings, Environments, `release`). A token that has expired fails the upload,
-and a re-run after it's replaced publishes what crates.io lacks.
+`publish-new` and `publish-update`, limited to the four crates and mutastic-rs's, and with an
+expiry. `.github/secrets.yml` names the secret and the Bitwarden item that keeps it, which his
+secrets tool reads to set it in the environment. A token that has expired fails the upload, and a
+re-run after it's replaced publishes what crates.io lacks.
 
 **What can start it.** Only a pushed `v*` tag, which only the owner can push (the "release tags"
 ruleset), then the `release` environment's required reviewer's approval; the job refuses if the
