@@ -137,6 +137,11 @@ fn each_order_law_says_what_broke_it() {
         Some("antisymmetric: compare(a, b) is Less and compare(b, a) is Less".to_string())
     );
     assert_eq!(antisymmetric(u8::cmp, values), None);
+}
+
+#[test]
+fn transitivity_says_which_comparisons_broke_it() {
+    let values = [&1_u8, &2, &3];
     let cycle = |x: &u8, y: &u8| match (x, y) {
         (1, 3) => Ordering::Greater,
         (3, 1) => Ordering::Less,
