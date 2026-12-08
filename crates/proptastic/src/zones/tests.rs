@@ -27,9 +27,7 @@ fn the_zones_are_the_contract_s_utc_first_each_from_the_bundled_database() {
         .iter()
         .map(|zone| zone.as_str().unwrap().to_string())
         .collect();
-    // Decision 153 adds Sao Paulo last with each edition's half, before the pinned list has it.
-    let added = ["America/Sao_Paulo".to_string()];
-    assert_eq!(ZONES.to_vec(), [listed, added.to_vec()].concat());
+    assert_eq!(ZONES.to_vec(), listed);
     let drawn = zones();
     assert_eq!(drawn.zones[0], TimeZone::UTC);
     assert_eq!(drawn.zones.len(), ZONES.len());
