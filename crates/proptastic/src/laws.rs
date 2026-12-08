@@ -1,11 +1,14 @@
 //! `order_laws` and `equality_laws`: properties whose check is a comparison's laws, or equality's
 //! and hashing's (decisions 150 and 151). Each try draws three values, `a`, `b` and `c`; `b` is
-//! drawn again from `a`'s own choices one try in 4, and `c` from `b`'s.
+//! drawn again from `a`'s own choices one try in 4, near them one in 4, and `c` from `b` the same
+//! way (decision 171).
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
+
+use proptastic_files::choices::Choice;
 
 use crate::form::Form;
 use crate::property::{Property, for_all};
@@ -14,6 +17,20 @@ use crate::{Domain, IntoDomain, Source, Writes};
 
 /// How often a value is drawn again from the choices of the one before it.
 const AGAIN: f64 = 1.0 / 4.0;
+
+/// How often a value is drawn near the one before it, of the draws that aren't again: a quarter
+/// of all.
+const NEAR: f64 = 1.0 / 3.0;
+
+/// The bound of a near draw's hint, 2^63 - 1: which neighbour a leaf draws, and, by bit 61,
+/// whether a leaf is asked for one or a choice is moved.
+const HINTS: u64 = i64::MAX as u64;
+
+/// The bit of a hint that, set, moves a choice instead of asking a leaf for its neighbour.
+const NUDGE: u32 = 61;
+
+/// The widest power of two a near draw moves a choice by.
+const WIDEST: u32 = 62;
 
 /// The names of the three draws, as a failure shows them.
 const NAMES: [&str; 3] = ["a", "b", "c"];
@@ -359,10 +376,17 @@ fn hashed<T: Hash>(value: &T) -> u64 {
     hasher.finish()
 }
 
-/// Three values from one domain, each but the first drawn again from the choices of the one
-/// before it one try in 4: a flag after each, and a set flag takes no choices of the value's own.
+/// Three values from one domain, each but the first drawn again from the one before it one try
+/// in 4, near it one try in 4, or on its own (decision 171).
 #[doc(hidden)]
 pub struct Triples<D>(D);
+
+/// What a value was drawn from, for the values drawn again or near it: the choices it took and
+/// the hints its leaves took, in order.
+struct Drawn {
+    choices: Vec<Choice>,
+    hints: Vec<u64>,
+}
 
 impl<T, D: Domain<T>> Domain<(T, T, T)> for Triples<D> {
     /// The three, each a draw of its own where they're the property's draws, in the property's
@@ -371,8 +395,12 @@ impl<T, D: Domain<T>> Domain<(T, T, T)> for Triples<D> {
         let draws = source.parts_are_draws();
         let from_a = source.mark();
         let a = source.draw_part(draws, 0, &self.0);
-        let (b, from_b) = self.next(source, (draws, 1), from_a);
-        let (c, _) = self.next(source, (draws, 2), from_b);
+        let of_a = Drawn {
+            choices: source.drawn_since(from_a),
+            hints: Vec::new(),
+        };
+        let (b, of_b) = self.next(source, (draws, 1), of_a);
+        let (c, _) = self.next(source, (draws, 2), of_b);
         (a, b, c)
     }
 
@@ -391,20 +419,86 @@ impl<T, D: Domain<T>> Domain<(T, T, T)> for Triples<D> {
 }
 
 impl<D> Triples<D> {
-    /// The value at `place`: drawn again from the choices from `from` on, those of the value before
-    /// it, after a set flag; else from this domain, after a flag of 0. With where its own choices
-    /// start, for the value after it: `from` when it took none.
-    fn next<T>(&self, source: &mut Source, (draws, place): (bool, usize), from: usize) -> (T, usize)
+    /// The value at `place`, drawn one of three ways from `before`, the value before it: after a
+    /// set flag, again, the same choices and hints; after a clear one and a set one, near it; else
+    /// on its own. With what it was drawn from, for the value after it.
+    fn next<T>(
+        &self,
+        source: &mut Source,
+        (draws, place): (bool, usize),
+        before: Drawn,
+    ) -> (T, Drawn)
     where
         D: Domain<T>,
     {
-        let mut again = source.again(from);
         if source.flag(AGAIN) {
-            return (self.0.draw(&mut again), from);
+            return self.replayed(before.choices, before.hints);
+        }
+        if source.flag(NEAR) {
+            return self.near(source, before);
         }
         let own = source.mark();
-        (source.draw_part(draws, place, &self.0), own)
+        let value = source.draw_part(draws, place, &self.0);
+        let drawn = Drawn {
+            choices: source.drawn_since(own),
+            hints: Vec::new(),
+        };
+        (value, drawn)
     }
+
+    /// A value near `before`, by a hint: where its bit 61 is clear, `before` again with the hint
+    /// after its own, where a leaf takes it; else, or where none does, `before`'s choices with one
+    /// moved, its hints kept.
+    fn near<T>(&self, source: &mut Source, before: Drawn) -> (T, Drawn)
+    where
+        D: Domain<T>,
+    {
+        let hint = source.even(HINTS);
+        if hint >> NUDGE & 1 == 0 {
+            let hints = [before.hints.as_slice(), &[hint]].concat();
+            let mut near = Source::replaying(&before.choices, hints.clone());
+            let value = self.0.draw(&mut near);
+            if near.took_every_hint() {
+                let drawn = Drawn {
+                    choices: before.choices,
+                    hints,
+                };
+                return (value, drawn);
+            }
+        }
+        let moved = moved(source, before.choices);
+        self.replayed(moved, before.hints)
+    }
+
+    /// The value `choices` draw, each leaf with a neighbour taking the next of `hints`, and what
+    /// it was drawn from: hints a value before took, which its leaves take again.
+    fn replayed<T>(&self, choices: Vec<Choice>, hints: Vec<u64>) -> (T, Drawn)
+    where
+        D: Domain<T>,
+    {
+        let value = self.0.draw(&mut Source::replaying(&choices, hints.clone()));
+        (value, Drawn { choices, hints })
+    }
+}
+
+/// `choices` with one of them, picked at random, moved up or down by a power of two no wider than
+/// its bound, held within its bound and 0: the choice's place, the way, and the power, each a
+/// choice of `source`'s. None are drawn where there are no choices to move.
+fn moved(source: &mut Source, mut choices: Vec<Choice>) -> Vec<Choice> {
+    if let Some(last) = choices.len().checked_sub(1) {
+        let at = source.even(last as u64) as usize;
+        let up = source.flag(0.5);
+        let Choice { value, bound } = choices[at];
+        let width = (63 - i64::from(bound.leading_zeros())).clamp(0, i64::from(WIDEST));
+        let step = 1_u64 << source.even(width as u64);
+        let value = if up {
+            value.saturating_add(step).min(bound)
+        } else {
+            value.saturating_sub(step)
+        };
+        choices[at] = Choice { value, bound };
+    }
+    choices
 }
 
 /// Each value written by the domain's own writing: `(a, b, c)`, shown one draw after another.

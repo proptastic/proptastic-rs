@@ -258,7 +258,8 @@ struct Cents(u8);
 /// and a type whose source names no fields is said for each.
 #[test]
 fn the_three_are_one_record_and_written_as_a_tuple() {
-    let choices = proptastic_files::choices::Choices::parse("7/255 1/1 0/1 9/255 5/255").unwrap();
+    let choices =
+        proptastic_files::choices::Choices::parse("7/255 1/1 0/1 0/1 9/255 5/255").unwrap();
     let mut source = Source::spanned(choices.choices());
     let pair = crate::IntoDomain::into_domain((Triples(integers::<u8>()), integers::<u8>()));
     let drawn = source.draw_in(crate::spans::Label::Draw, &pair);
@@ -373,18 +374,14 @@ fn each_equality_law_is_named_where_it_breaks() {
     assert_eq!(hashed(&"x"), hashed(&"x"));
 }
 
-/// Decisions 150 and 151: `b` is drawn again from `a`'s own choices after a set flag, and `c`
-/// from `b`'s, a set flag taking no choices of the value's own; lowering it draws the value alone.
+/// Decision 171: `b` is drawn again from `a`'s own choices after a set flag, and `c` from `b`'s,
+/// a set flag taking no choices of the value's own; two clear flags draw the value alone.
 #[test]
 fn a_flag_draws_the_next_value_again_from_the_one_before() {
     let triples = Triples(integers::<u8>());
     assert_eq!(
-        replayed(&triples, "7 1 0 9"),
-        ((7, 7, 9), "7/255 1/1 0/1 9/255".into())
-    );
-    assert_eq!(
-        replayed(&triples, "7 0 8 1"),
-        ((7, 8, 8), "7/255 0/1 8/255 1/1".into())
+        replayed(&triples, "7 1 0 0 9"),
+        ((7, 7, 9), "7/255 1/1 0/1 0/1 9/255".into())
     );
     assert_eq!(
         replayed(&triples, "7 1 1"),
@@ -392,12 +389,12 @@ fn a_flag_draws_the_next_value_again_from_the_one_before() {
     );
     // `c` from `b`'s own choices, where `b` took some.
     assert_eq!(
-        replayed(&triples, "7 0 8 1"),
-        ((7, 8, 8), "7/255 0/1 8/255 1/1".into())
+        replayed(&triples, "7 0 0 8 1"),
+        ((7, 8, 8), "7/255 0/1 0/1 8/255 1/1".into())
     );
     assert_eq!(
-        replayed(&triples, "7 0 8 0 9"),
-        ((7, 8, 9), "7/255 0/1 8/255 0/1 9/255".into())
+        replayed(&triples, "7 0 0 8 0 0 9"),
+        ((7, 8, 9), "7/255 0/1 0/1 8/255 0/1 0/1 9/255".into())
     );
     assert!(triples.several());
     assert_eq!(triples.draws(), 3);
@@ -407,12 +404,128 @@ fn a_flag_draws_the_next_value_again_from_the_one_before() {
     );
 }
 
-/// At random, about one try in 4 draws `b` from `a`'s own choices, so equal.
+/// At random, about one try in 4 draws `b` from `a`'s own choices, so equal, and one in 4 near
+/// them: over integers, which have no neighbour of their own, one choice moved.
 #[test]
-fn at_random_equal_values_are_common() {
+fn at_random_equal_and_near_values_are_common() {
     let drawn = crate::domains::sampled(Triples(integers::<u64>()), 0x5eed, 4_000);
     let equal = drawn.iter().filter(|(a, b, _)| a == b).count();
     assert!((900..1_300).contains(&equal), "{equal}");
+    let near = drawn
+        .iter()
+        .filter(|&&(a, b, _)| a != b && (a ^ b).count_ones() <= 2)
+        .count();
+    assert!((800..1_300).contains(&near), "{near}");
+}
+
+/// The hint whose bit 61 is set, or the one no leaf takes, moves one choice: the place, the way
+/// and the power, each a choice; up to the bound where it passes it, down to 0 where it passes 0.
+#[test]
+fn a_near_draw_moves_one_choice_by_a_power_of_two() {
+    let triples = Triples(integers::<u8>());
+    // A hint of 0 no integer takes: choice 0 up by 2^3; `c` a copy of `b`.
+    assert_eq!(
+        replayed(&triples, "7 0 1 0 0 1 3 1"),
+        (
+            (7, 15, 15),
+            "7/255 0/1 1/1 0/9223372036854775807 0/0 1/1 3/7 1/1".into()
+        )
+    );
+    let nudge = 1_u64 << 61;
+    assert_eq!(
+        replayed(&triples, &format!("250 0 1 {nudge} 0 1 3 1")).0,
+        (250, 255, 255)
+    );
+    assert_eq!(
+        replayed(&triples, &format!("7 0 1 {nudge} 0 0 7 1")).0,
+        (7, 0, 0)
+    );
+    // A value that took no choices has none to move.
+    let mut source = Source::random(1);
+    assert!(moved(&mut source, Vec::new()).is_empty());
+    assert_eq!(source.mark(), 0);
+}
+
+/// A near draw's hint goes to the first leaf drawn with a neighbour, the string after the integer
+/// here, and a copy of a value drawn near replays its hints, so equals it.
+#[test]
+fn a_hint_goes_to_the_first_leaf_with_a_neighbour() {
+    let pair = (integers::<u8>(), strings().from(crate::alphabets::LETTERS));
+    let domain = Triples(crate::IntoDomain::into_domain(pair));
+    let drawn = crate::domains::sampled(domain, 0x5eed, 4_000);
+    let swapped = |x: &(u8, String), y: &(u8, String)| {
+        x.0 == y.0 && x.1 != y.1 && x.1.to_lowercase() == y.1.to_lowercase()
+    };
+    let near = drawn.iter().filter(|(a, b, _)| swapped(a, b)).count();
+    assert!((250..750).contains(&near), "{near}");
+    assert!(drawn.iter().any(|(a, b, c)| swapped(a, b) && b == c));
+    assert!(drawn.iter().any(|(_, b, c)| swapped(b, c)));
+}
+
+/// A double's neighbour, in the double's own type: the next one either way, or 2^k added either
+/// way, held to the bounds; NaN and the infinities have none, and leave the hint.
+#[test]
+fn a_double_s_neighbour_is_the_next_or_a_power_of_two_away() {
+    let all = doubles::<f64>();
+    let one = 1.0_f64.to_bits();
+    assert_eq!(all.near(1.0, 0), f64::from_bits(one + 1));
+    assert_eq!(all.near(1.0, 1), f64::from_bits(one - 1));
+    assert_eq!(all.near(1.0, 482), 2.0);
+    assert_eq!(all.near(1.0, 483), 0.0);
+    assert_eq!(all.near(f64::MAX, 0), f64::MAX);
+    let unit = doubles::<f64>().at_least(0.0).at_most(1.0);
+    assert_eq!(unit.near(1.0, 482), 1.0);
+    assert_eq!(unit.near(0.0, 1).to_bits(), 0.0_f64.to_bits());
+    // 0.0 is above a bound of -0.0, by the total order, as by Java's `Math.min(-0.0, 0.0)`: held
+    // to it, never kept.
+    let negative = doubles::<f64>().at_least(-1.0).at_most(-0.0);
+    let tiny = f64::from_bits((1023 - 60) << 52);
+    assert_eq!(negative.near(-tiny, 2).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(negative.near(-0.0, 0).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(negative.near(-1.0, 1), -1.0);
+    let floats = doubles::<f32>();
+    assert_eq!(floats.near(1.0, 0), f32::from_bits(1.0_f32.to_bits() + 1));
+    assert_eq!(floats.near(1.0, 482), 2.0);
+    // 2^-60, k's least, added in float arithmetic: a normal float.
+    assert_eq!(floats.near(0.0, 2), f32::from_bits((127 - 60) << 23));
+    for seed in 0..200 {
+        let mut source = Source::random(seed);
+        let plain = Domain::<f64>::draw(&all, &mut source);
+        let mut near = Source::replaying(&source.drawn_since(0), vec![0]);
+        let drawn = Domain::<f64>::draw(&all, &mut near);
+        assert_eq!(near.took_every_hint(), plain.is_finite(), "{plain}");
+        if !plain.is_finite() {
+            assert_eq!(drawn.to_bits(), plain.to_bits());
+        }
+    }
+}
+
+/// Measured for decision 171: an email equal ignoring case, hashed as written, over letters,
+/// digits, `@` and `.`, is found within 100 tries.
+#[test]
+fn equality_laws_find_an_email_equal_ignoring_case() {
+    #[derive(Debug, crate::SourceForm)]
+    struct Email(String);
+    impl PartialEq for Email {
+        fn eq(&self, other: &Self) -> bool {
+            self.0.eq_ignore_ascii_case(&other.0)
+        }
+    }
+    impl Eq for Email {}
+    // The bug: hashed as written.
+    impl std::hash::Hash for Email {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.0.hash(state);
+        }
+    }
+    let emails = strings()
+        .from([crate::alphabets::LETTERS, crate::alphabets::DIGITS, "@."])
+        .map(Email);
+    let dir = scratch();
+    let (ended, _) = equality_laws(emails).tries(100).run(settings(&dir));
+    let failure = ended.unwrap_err();
+    assert!(failure.contains("hash: "), "{failure}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A pin passes three values, and the property's words work on it.

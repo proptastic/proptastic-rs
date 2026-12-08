@@ -261,6 +261,70 @@ fn at_random_strings_are_mostly_short_and_lean_to_awkward_characters() {
     assert!(past_ascii > 500, "{past_ascii}");
 }
 
+/// The case pairs are the contract's `strings.casePairs`: its Unicode version, its count, and the
+/// SHA-256 of its lines, each letter and its other case in upper case hex of at least 4 digits.
+#[test]
+fn the_case_pairs_are_the_contracts() {
+    use sha2::{Digest, Sha256};
+
+    let pairs = contract("strings")["casePairs"].clone();
+    let lines: String = case_pairs::CASE_PAIRS
+        .iter()
+        .map(|&(letter, other)| format!("{:04X} {:04X}\n", u32::from(letter), u32::from(other)))
+        .collect();
+    let digest: String = Sha256::digest(lines.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(pairs["unicode"], case_pairs::VERSION);
+    assert_eq!(pairs["count"], case_pairs::CASE_PAIRS.len());
+    assert_eq!(pairs["sha256"], digest);
+}
+
+/// A near draw swaps the case of the letter at the hint, counting only letters whose other case
+/// the domain draws; a hint of 0 swaps the first. ß, ǅ, Ⅰ, ẞ and ς never swap, as none is one of
+/// a pair whose cases map to each other, nor `a` where only lower case is drawn.
+#[test]
+fn a_near_draw_swaps_one_letters_case() {
+    let swapped = |domain: &Strings, text: &str, hint: u64| -> Option<String> {
+        let text: Vec<char> = text.chars().collect();
+        let swapped = domain.case_swapped(&text, hint)?;
+        Some(swapped.into_iter().collect())
+    };
+    let letters = strings().from(alphabets::LETTERS);
+    assert_eq!(swapped(&letters, "a1B", 0).as_deref(), Some("A1B"));
+    assert_eq!(swapped(&letters, "a1B", 1).as_deref(), Some("a1b"));
+    assert_eq!(swapped(&letters, "a1B", 2).as_deref(), Some("A1B"));
+    assert_eq!(swapped(&letters, "123", 0), None);
+    let lower = strings().from(alphabets::LOWERCASE);
+    assert_eq!(swapped(&lower, "ab", 0), None);
+    let mixed = strings().from("aAb");
+    assert_eq!(swapped(&mixed, "ba", 0).as_deref(), Some("bA"));
+    let all = strings();
+    assert_eq!(swapped(&all, "ßǅⅠẞx", 0).as_deref(), Some("ßǅⅠẞX"));
+    assert_eq!(swapped(&all, "ßǅⅠẞς", 0), None);
+    assert_eq!(swapped(&all, "Σσς", 1).as_deref(), Some("ΣΣς"));
+}
+
+/// A string domain's draw takes the hint only where it swaps a letter, so a later leaf can.
+#[test]
+fn a_string_takes_a_hint_only_where_it_swaps() {
+    let letters = strings().from(alphabets::LETTERS);
+    let mut source = Source::random(7);
+    let drawn = letters.draw(&mut source);
+    let mut near = Source::replaying(&source.drawn_since(0), vec![0]);
+    let swapped = letters.draw(&mut near);
+    assert_eq!(
+        near.took_every_hint(),
+        drawn.chars().any(char::is_alphabetic)
+    );
+    assert_eq!(swapped.to_lowercase(), drawn.to_lowercase());
+    let digits = strings().from(alphabets::DIGITS);
+    let mut near = Source::replaying(&[], vec![0]);
+    digits.draw(&mut near);
+    assert!(!near.took_every_hint());
+}
+
 /// Decision 152: a first character drawn as an edge is a formula trigger one time in 8, each as
 /// likely; later characters lean to none of them more than to any edge.
 #[test]
@@ -348,4 +412,16 @@ fn a_cluster_is_written_whole_where_there_s_room() {
     let exact = sampled(strings().of_length(3), 0x5eed, 20_000);
     assert!(exact.iter().any(|text| text.contains("1\u{fe0f}\u{20e3}")));
     assert!(exact.iter().all(|text| text.chars().count() == 3));
+}
+
+/// A letter's other case counts only where the domain draws it: every character but those left
+/// out, or the alphabet's.
+#[test]
+fn the_letters_hold_what_the_domain_draws() {
+    let all = Letters::All(CodePoints::all().without(&['A']));
+    assert!(!all.holds('A'));
+    assert!(all.holds('a'));
+    let alphabet = Letters::Alphabet(vec!['a']);
+    assert!(alphabet.holds('a'));
+    assert!(!alphabet.holds('A'));
 }

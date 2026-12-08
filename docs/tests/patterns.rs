@@ -11,8 +11,8 @@ use docs::patterns::{
 };
 use jiff::civil::{Date, Time};
 use proptastic::{
-    Domain, at_most, dates, elements, equality_laws, for_all, integers, lists, maps, one_of,
-    order_laws, times,
+    Domain, alphabets, at_most, dates, elements, equality_laws, for_all, integers, lists, maps,
+    one_of, order_laws, strings, times,
 };
 use support::Failing;
 
@@ -60,8 +60,8 @@ fn by_priority_is_an_order() {
 // snippet: equality-laws
 #[test]
 fn emails_are_equal_as_they_hash() {
-    let emails = elements(["ada@example.com", "Ada@example.com"]);
-    let emails = emails.map(|text| Email(text.into()));
+    let emails = strings().from([alphabets::LETTERS, alphabets::DIGITS, "@."]);
+    let emails = emails.map(Email);
     equality_laws(emails).check();
 }
 // end snippet

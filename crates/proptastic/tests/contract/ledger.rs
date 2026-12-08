@@ -392,6 +392,14 @@ pub const HELD: &[(&str, &str)] = &[
         "E32",
         "src/paths/tests.rs#each_profile_s_rules_are_the_contract_s",
     ),
+    (
+        "E33",
+        "src/laws/tests.rs#a_near_draw_moves_one_choice_by_a_power_of_two",
+    ),
+    (
+        "E34",
+        "src/domains/strings/tests.rs#the_case_pairs_are_the_contracts",
+    ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (
         "E24",

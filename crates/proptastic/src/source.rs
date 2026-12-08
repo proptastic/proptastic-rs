@@ -49,6 +49,12 @@ pub struct Source {
     /// Where the check draws the rest of the try from, when the value drawn asked for it: lent
     /// to the check by [`lent`](Self::lent).
     lend: Option<Lent>,
+    /// The hints a value's leaves took, replayed for a law's later draws, then any hint of a draw
+    /// near it: each goes, in order, to the first leaf drawn that has a neighbour for it (decision
+    /// 171).
+    hints: Vec<u64>,
+    /// How many of [`hints`](Self::hints) leaves have taken.
+    hinted: usize,
     /// The choices a random draw wrote ahead, the next last, which the draws after it take in
     /// place of fresh ones: see [`write`](Self::write).
     written: Vec<u64>,
@@ -139,6 +145,8 @@ impl Source {
             encodings: Vec::new(),
             region_zones: false,
             lend: None,
+            hints: Vec::new(),
+            hinted: 0,
             written: Vec::new(),
         }
     }
@@ -193,6 +201,40 @@ impl Source {
                 next: 0,
             })
         }
+    }
+
+    /// The choices drawn from `mark` on, with their bounds.
+    pub(crate) fn drawn_since(&self, mark: usize) -> Vec<Choice> {
+        self.drawn[mark..].to_vec()
+    }
+
+    /// `choices` read back, as only a check of what they draw, as [`again`](Self::again) reads
+    /// its own, each clamped to its bound and 0 past the end; with `hints`, each for the first
+    /// leaf drawn that has a neighbour for it to take.
+    pub(crate) fn replaying(choices: &[Choice], hints: Vec<u64>) -> Self {
+        Self {
+            checking: true,
+            hints,
+            ..Self::from(Origin::Replay {
+                choices: choices.to_vec(),
+                next: 0,
+            })
+        }
+    }
+
+    /// The next hint for a leaf that has a neighbour of what it drew, if one is left.
+    pub(crate) fn hint(&self) -> Option<u64> {
+        self.hints.get(self.hinted).copied()
+    }
+
+    /// Says a leaf took the hint, drawing the neighbour it says.
+    pub(crate) fn hinted(&mut self) {
+        self.hinted += 1;
+    }
+
+    /// Whether leaves took every hint, the last too.
+    pub(crate) fn took_every_hint(&self) -> bool {
+        self.hinted == self.hints.len()
     }
 
     /// Says whether the domain drawn next is a tuple of the property's draws, whose sizes are each

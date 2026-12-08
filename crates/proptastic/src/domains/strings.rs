@@ -3,6 +3,7 @@
 //! ASCII, the controls, then the rest of Unicode, so a counterexample shrinks to the plainest
 //! characters that still fail.
 
+mod case_pairs;
 mod characters;
 mod matching;
 
@@ -266,10 +267,43 @@ impl Domain<String> for Strings {
         if self.spec.non_blank && blank {
             text = self.mended(text, source);
         }
+        if let Some(hint) = source.hint() {
+            if let Some(swapped) = self.case_swapped(&text, hint) {
+                source.hinted();
+                text = swapped;
+            }
+        }
         source.close(string);
         source.sized(depth, Kind::String, text.len());
         text.into_iter().collect()
     }
+}
+
+impl Strings {
+    /// `text` with one letter's case swapped, where a law's near draw hints: of its letters in
+    /// the contract's table whose other case this domain draws, counted from the start, the one at
+    /// `hint` mod their count (decision 171). None where there's no such letter.
+    fn case_swapped(&self, text: &[char], hint: u64) -> Option<Vec<char>> {
+        let swaps: Vec<(usize, char)> = text
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &c)| other_case(c).map(|other| (at, other)))
+            .filter(|&(_, other)| self.letters.holds(other))
+            .collect();
+        let count = u64::try_from(swaps.len()).ok().filter(|&count| count > 0)?;
+        let (at, other) = swaps[(hint % count) as usize];
+        let mut text = text.to_vec();
+        text[at] = other;
+        Some(text)
+    }
+}
+
+/// `c`'s other case, by the contract's `strings.casePairs`, never the toolchain's own case data:
+/// none where `c` isn't a letter of an upper and lower case that map to each other.
+fn other_case(c: char) -> Option<char> {
+    let pairs = &case_pairs::CASE_PAIRS;
+    let at = pairs.binary_search_by_key(&c, |&(letter, _)| letter).ok()?;
+    Some(pairs[at].1)
 }
 
 /// What [`from`](Strings::from) takes: one alphabet, `"ACGT"`, or several, one after another,

@@ -26,6 +26,8 @@ mod sealed {
         fn next_up(self) -> Self;
         fn nan(self) -> bool;
         fn negated(self) -> Self;
+        /// This value with 2^`power` added, `up`, or taken away, in this type's own arithmetic.
+        fn stepped(self, power: i32, up: bool) -> Self;
     }
 }
 
@@ -113,6 +115,13 @@ macro_rules! floats {
 
             fn negated(self) -> Self {
                 -self
+            }
+
+            fn stepped(self, power: i32, up: bool) -> Self {
+                // 2^power exactly, from its exponent's bits: a normal number for every power drawn.
+                let exponent = ($float::MAX_EXP - 1 + power) as u64;
+                let step = $float::from_bits((exponent << ($float::MANTISSA_DIGITS - 1)) as _);
+                if up { self + step } else { self - step }
             }
         }
     )*};
@@ -256,7 +265,44 @@ impl<T: Float> Doubles<T> {
 }
 
 impl<T: Float> Domain<T> for Doubles<T> {
+    /// The number drawn, or, where a law's near draw hints, a neighbour of it: none for NaN or
+    /// the infinities.
     fn draw(&self, source: &mut Source) -> T {
+        let drawn = self.plainly(source);
+        match source.hint() {
+            Some(hint) if drawn.to_f64().is_finite() => {
+                source.hinted();
+                self.near(drawn, hint)
+            }
+            _ => drawn,
+        }
+    }
+}
+
+impl<T: Float> Doubles<T> {
+    /// The neighbour of `drawn` that `hint` says, in `T`'s own arithmetic: up where its bit 0 is
+    /// clear, else down; the next number that way where `(hint >> 1) % 3` is 0, else 2^k added
+    /// that way, k from -60 to 60; held within the bounds (decision 171).
+    pub(crate) fn near(&self, drawn: T, hint: u64) -> T {
+        let up = hint & 1 == 0;
+        let moved = if (hint >> 1) % 3 == 0 {
+            if up {
+                drawn.next_up()
+            } else {
+                next_down(drawn)
+            }
+        } else {
+            let power = ((hint >> 3) % 121) as i32 - 60;
+            drawn.stepped(power, up)
+        };
+        // By the total order, so -0.0 is below a bound of 0.0 and held to it, as Java's
+        // `Math.max(0.0, -0.0)` is; exact for a float too, as each float is a double.
+        let least = std::cmp::max_by(self.min.to_f64(), moved.to_f64(), f64::total_cmp);
+        T::from_f64(std::cmp::min_by(least, self.max.to_f64(), f64::total_cmp))
+    }
+
+    /// The number drawn plainly: a whole one, sixteenths or any, then a special where unbounded.
+    fn plainly(&self, source: &mut Source) -> T {
         let value = T::from_f64(number(source, self.min.to_f64(), self.max.to_f64()));
         // After the number, so a special is always more choices than the number beside it:
         // shrinking prefers fewer, and lowering the flag leaves that number.
