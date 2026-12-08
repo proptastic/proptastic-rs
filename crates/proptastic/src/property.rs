@@ -38,8 +38,8 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
     Property(Chain {
         domain: domain.into_domain(),
         examples: Vec::new(),
-        laws_examples: Vec::new(),
-        laws_last: false,
+        abc_examples: Vec::new(),
+        abc_last: false,
         tries: TRIES_BY_DEFAULT,
         seed: None,
         id: None,
@@ -65,11 +65,11 @@ pub struct Property<T, D>(Chain<T, D>);
 pub struct Chain<T, D> {
     domain: D,
     examples: Vec<Example<T>>,
-    /// The three-value examples, `.laws_example(a, b, c)`, which only the laws take (decision
+    /// The three-value examples, `.example_abc(a, b, c)`, which only the laws take (decision
     /// 172).
-    laws_examples: Vec<Example<(T, T, T)>>,
+    abc_examples: Vec<Example<(T, T, T)>>,
     /// Whether the last example pinned is one of three values, which `.via(…)` names.
-    laws_last: bool,
+    abc_last: bool,
     tries: u32,
     seed: Option<u64>,
     id: Option<String>,
@@ -111,7 +111,7 @@ impl<T: Debug, D: Domain<T>> Property<T, D> {
     /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
     pub fn example(mut self, value: T) -> Self {
         self.examples.push(Example { value, via: None });
-        self.laws_last = false;
+        self.abc_last = false;
         self
     }
 
@@ -119,17 +119,17 @@ impl<T: Debug, D: Domain<T>> Property<T, D> {
     pub fn examples(mut self, values: impl IntoIterator<Item = T>) -> Self {
         let pinned = values.into_iter().map(|value| Example { value, via: None });
         self.examples.extend(pinned);
-        self.laws_last = false;
+        self.abc_last = false;
         self
     }
 
     /// Pins three values, `a`, `b` and `c`, for [`check_eq`](Self::check_eq),
     /// [`check_ord`](Self::check_ord) and [`check_ord_by`](Self::check_ord_by), run before the
     /// random tries: a `.check(…)` refuses it, as it draws one value.
-    pub fn laws_example(mut self, a: T, b: T, c: T) -> Self {
+    pub fn example_abc(mut self, a: T, b: T, c: T) -> Self {
         let value = (a, b, c);
-        self.laws_examples.push(Example { value, via: None });
-        self.laws_last = true;
+        self.abc_examples.push(Example { value, via: None });
+        self.abc_last = true;
         self
     }
 }
@@ -240,8 +240,8 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
     #[track_caller]
     pub fn via(mut self, text: impl Into<String>) -> Self {
-        let last = if self.laws_last {
-            self.laws_examples.last_mut().map(|last| &mut last.via)
+        let last = if self.abc_last {
+            self.abc_examples.last_mut().map(|last| &mut last.via)
         } else {
             self.examples.last_mut().map(|last| &mut last.via)
         };
@@ -365,9 +365,9 @@ impl<T, D> Chain<T, D> {
     /// doesn't take (decision 172).
     #[track_caller]
     pub(crate) fn one_value(&self, called: &str) {
-        if !self.laws_examples.is_empty() {
+        if !self.abc_examples.is_empty() {
             panic!(
-                "an example of three values, .laws_example(a, b, c), is for check_eq(), check_ord() \
+                "an example of three values, .example_abc(a, b, c), is for check_eq(), check_ord() \
                  and check_ord_by(…): {called} draws one, pinned as .example(a)"
             );
         }
@@ -382,13 +382,13 @@ impl<T, D> Property<T, D> {
     pub(crate) fn three(self, called: &str) -> Property<(T, T, T), Triples<D>> {
         let Self(chain) = self;
         if !chain.examples.is_empty() {
-            panic!("{called} draws three values, a, b and c: pin them as .laws_example(a, b, c)");
+            panic!("{called} draws three values, a, b and c: pin them as .example_abc(a, b, c)");
         }
         Property(Chain {
             domain: Triples(chain.domain),
-            examples: chain.laws_examples,
-            laws_examples: Vec::new(),
-            laws_last: false,
+            examples: chain.abc_examples,
+            abc_examples: Vec::new(),
+            abc_last: false,
             tries: chain.tries,
             seed: chain.seed,
             id: chain.id,

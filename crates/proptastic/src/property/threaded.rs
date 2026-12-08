@@ -30,8 +30,8 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
         Property(Chain {
             domain: threads,
             examples: chain.examples,
-            laws_examples: Vec::new(),
-            laws_last: false,
+            abc_examples: Vec::new(),
+            abc_last: false,
             tries: chain.tries,
             seed: chain.seed,
             id: chain.id,
@@ -103,8 +103,8 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
         Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
-            laws_examples: Vec::new(),
-            laws_last: false,
+            abc_examples: Vec::new(),
+            abc_last: false,
             tries: self.tries,
             seed: self.seed,
             id: self.id.take(),
@@ -136,8 +136,8 @@ impl<S: 'static> Property<Threaded<S>, SharedSteps<S>> {
         Property(Chain {
             domain: tasks,
             examples: chain.examples,
-            laws_examples: Vec::new(),
-            laws_last: false,
+            abc_examples: Vec::new(),
+            abc_last: false,
             tries: chain.tries,
             seed: chain.seed,
             id: chain.id,
@@ -275,8 +275,8 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
         Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
-            laws_examples: Vec::new(),
-            laws_last: false,
+            abc_examples: Vec::new(),
+            abc_last: false,
             tries: self.tries,
             seed: self.seed,
             id: self.id.take(),

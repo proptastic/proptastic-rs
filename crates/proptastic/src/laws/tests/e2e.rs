@@ -7,11 +7,11 @@ use super::*;
 /// any try, its model never started.
 #[test]
 fn follows_refuses_a_three_value_example() {
-    let three = for_all(integers::<u8>()).laws_example(1, 2, 3);
+    let three = for_all(integers::<u8>()).example_abc(1, 2, 3);
     let model = crate::command(["true"]);
     assert_eq!(
         refusal(|| three.follows(model, |x| x)),
-        "an example of three values, .laws_example(a, b, c), is for check_eq(), check_ord() and \
+        "an example of three values, .example_abc(a, b, c), is for check_eq(), check_ord() and \
          check_ord_by(…): .follows(…) draws one, pinned as .example(a)"
     );
 }

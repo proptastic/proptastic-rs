@@ -5,7 +5,7 @@ emails_are_equal_as_they_hash failed after 3 tries (seed 0x5eed)
     a = Email(""), b = Email("a"), c = Email("A")
     // Email(String)
   pin it:
-    .laws_example(
+    .example_abc(
         /* a */ Email("".to_string()),
         /* b */ Email("a".to_string()),
         /* c */ Email("A".to_string()),

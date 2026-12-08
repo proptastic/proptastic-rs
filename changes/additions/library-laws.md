@@ -8,4 +8,4 @@
   key again. Each try draws `b` again from `a`'s choices, near `a`, or on its own, and `c` from
   `b` the same way: near is a string with one letter's case swapped, a double or float the next
   one along or a power of two away, or else one of the value's choices moved. A failure is pinned
-  as `.laws_example(a, b, c)`, which only these checks take.
+  as `.example_abc(a, b, c)`, which only these checks take.

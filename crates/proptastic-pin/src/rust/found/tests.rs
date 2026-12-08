@@ -99,17 +99,17 @@ fn a_pin_that_changed_or_isnt_there_isnt_found() {
     assert_eq!(find(open, ID), None);
 }
 
-/// A law's pin, `.laws_example(…)` with a comment naming each draw, is found and taken out; a
+/// A law's pin, `.example_abc(…)` with a comment naming each draw, is found and taken out; a
 /// comment of a person's in it, or one that names no draw, is a change (decision 172).
 #[test]
 fn a_laws_pin_with_its_draws_named_is_taken_out() {
-    let pin = "        .laws_example(/* a */ 0_u8, /* b */ 1_u8, /* c */ 2_u8)
+    let pin = "        .example_abc(/* a */ 0_u8, /* b */ 1_u8, /* c */ 2_u8)
         .via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(remove(&pinned(pin), ID).unwrap().0, CHAIN);
-    let snake = "        .laws_example(/* first_value */ 0_u8, /* b */ 1_u8, /* c */ 2_u8)
+    let snake = "        .example_abc(/* first_value */ 0_u8, /* b */ 1_u8, /* c */ 2_u8)
         .via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(remove(&pinned(snake), ID).unwrap().0, CHAIN);
-    let broken = "        .laws_example(
+    let broken = "        .example_abc(
             /* a */ 0_u8,
             /* b */ 1_u8,
             /* c */ 2_u8,
@@ -117,10 +117,10 @@ fn a_laws_pin_with_its_draws_named_is_taken_out() {
         .via(\"proptastic: c4f1a2b9e\")";
     assert_eq!(remove(&pinned(broken), ID).unwrap().0, CHAIN);
     for changed in [
-        ".laws_example(/* a */ 0_u8, /* b */ 1_u8, 2_u8 /* c */)",
-        ".laws_example(/* a */ 0_u8, /* b */ 1_u8, /* the c */ 2_u8)",
-        ".laws_example(/* a */ 0_u8, /* b */ 1_u8, /**/ 2_u8)",
-        ".laws_example(/* a */ 0_u8, /* b */ 1_u8, // c\n 2_u8)",
+        ".example_abc(/* a */ 0_u8, /* b */ 1_u8, 2_u8 /* c */)",
+        ".example_abc(/* a */ 0_u8, /* b */ 1_u8, /* the c */ 2_u8)",
+        ".example_abc(/* a */ 0_u8, /* b */ 1_u8, /**/ 2_u8)",
+        ".example_abc(/* a */ 0_u8, /* b */ 1_u8, // c\n 2_u8)",
         ".other_example(0_u8, 1_u8, 2_u8)",
     ] {
         let source = pinned(&format!("        {changed}.via(\"proptastic: c4f1a2b9e\")"));

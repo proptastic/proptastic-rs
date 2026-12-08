@@ -57,7 +57,7 @@ impl<T: Debug, D: Writes<T>> Property<T, D> {
     /// for_all(strings()).id("strings_hash_as_they_equal").check_eq();
     /// ```
     ///
-    /// A failure shrinks the three together, and is pinned as `.laws_example(a, b, c)`.
+    /// A failure shrinks the three together, and is pinned as `.example_abc(a, b, c)`.
     #[track_caller]
     pub fn check_eq(self)
     where
@@ -103,7 +103,7 @@ impl<T: Debug, D: Writes<T>> Property<T, D> {
     ///
     /// The awkward values come from the domain's own edges: NaN and -0.0 from `doubles()`, `1.0`
     /// and `1.00` from `decimals()`. A failure shrinks the three together, and is pinned as
-    /// `.laws_example(a, b, c)`.
+    /// `.example_abc(a, b, c)`.
     #[track_caller]
     pub fn check_ord_by<F>(self, compare: F)
     where

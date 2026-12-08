@@ -163,7 +163,7 @@ fn chain_end(lines: &[&str], at: usize, chain: &Chain) -> Result<usize, Refused>
             break;
         }
         let trimmed = line.trim_start();
-        let examples = [".example(", ".examples(", ".laws_example("];
+        let examples = [".example(", ".examples(", ".example_abc("];
         if examples.iter().any(|call| trimmed.starts_with(call)) {
             if !closes(&trimmed[trimmed.find('(').unwrap_or(0)..]) {
                 return Err(Refused::ExampleSpans(index + 1));

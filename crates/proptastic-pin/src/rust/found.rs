@@ -1,5 +1,5 @@
 //! Finding a Rust pin again, wherever `cargo fmt` has moved it (decision 126): by its
-//! `.via("proptastic: <id>")`, then back over the `.example(…)` or `.laws_example(…)` before it,
+//! `.via("proptastic: <id>")`, then back over the `.example(…)` or `.example_abc(…)` before it,
 //! read as tokens, so a pin on one line or several, or joined to the chain's other calls, is the
 //! same pin. A pin whose `.via(…)` follows neither, or with a comment in it but those that name a
 //! draw, `/* a */`, as a pin of several draws has, has changed, and isn't taken out.
@@ -23,7 +23,7 @@ fn span(source: &str, id: &str) -> Option<(usize, usize)> {
     };
     let opened = opening(&texts, via - 4)?;
     let example = opened.checked_sub(2)?;
-    if !matches!(texts[example..opened], [".", "example" | "laws_example"]) {
+    if !matches!(texts[example..opened], [".", "example" | "example_abc"]) {
         return None;
     }
     let (start, end) = (tokens[example].0, tokens[close].0 + 1);

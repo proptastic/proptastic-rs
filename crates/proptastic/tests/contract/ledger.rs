@@ -50,9 +50,9 @@ pub const UNBUILT_ITEMS: &[(&str, &str)] = &[];
 pub const OWN: &[(&str, Option<&str>, &str)] = &[
     // Functions and methods.
     (
-        "laws_example",
+        "example_abc",
         Some("R54"),
-        "`.laws_example(a, b, c)`, the three-value example `check_eq`, `check_ord` and `check_ord_by` take, as Rust has no overloads for Java's `.example(a, b, c)` (decision 172)",
+        "`.example_abc(a, b, c)`, the three-value example `check_eq`, `check_ord` and `check_ord_by` take, as Rust has no overloads for Java's `.example(a, b, c)` (decision 172)",
     ),
     (
         "arbitrary",

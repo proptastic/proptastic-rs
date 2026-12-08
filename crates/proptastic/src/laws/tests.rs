@@ -220,7 +220,7 @@ fn consistent_with_equals_only_warns() {
     let dir = scratch();
     let (ab, ba) = ("ab".to_string(), "ba".to_string());
     let property = for_all(strings())
-        .laws_example(ab.clone(), ba, ab)
+        .example_abc(ab.clone(), ba, ab)
         .seed(0x5eed);
     let (ended, warning) = ran(property, Order(by_length), &dir);
     let _ = std::fs::remove_dir_all(&dir);
@@ -542,13 +542,13 @@ fn check_eq_finds_an_email_equal_ignoring_case() {
 fn the_property_s_words_work_on_the_laws() {
     let always_less = |_: &u8, _: &u8| Ordering::Less;
     let pinned = for_all(integers::<u8>())
-        .laws_example(1, 2, 3)
+        .example_abc(1, 2, 3)
         .via("issue 9");
     let failure = failed(pinned, Order(always_less));
     assert!(failure.contains("issue 9"), "{failure}");
     let shrunk = failed(for_all(integers::<u8>()), Order(always_less));
     assert!(
-        shrunk.contains("pin it: .laws_example(/* a */ 0_u8, /* b */ 0_u8, /* c */ 0_u8)"),
+        shrunk.contains("pin it: .example_abc(/* a */ 0_u8, /* b */ 0_u8, /* c */ 0_u8)"),
         "{shrunk}"
     );
     let dir = scratch();
@@ -574,8 +574,8 @@ fn refusal(run: impl FnOnce()) -> String {
 /// before the laws, fail before any try, saying which example the check takes.
 #[test]
 fn each_check_refuses_the_other_s_examples() {
-    let three = || for_all(integers::<u8>()).laws_example(1, 2, 3);
-    let for_one = "an example of three values, .laws_example(a, b, c), is for check_eq(), \
+    let three = || for_all(integers::<u8>()).example_abc(1, 2, 3);
+    let for_one = "an example of three values, .example_abc(a, b, c), is for check_eq(), \
                    check_ord() and check_ord_by(…): ";
     assert_eq!(
         refusal(|| three().check(|_| ())),
@@ -592,7 +592,7 @@ fn each_check_refuses_the_other_s_examples() {
         let written = integers::<u8>()
             .map(Cents)
             .written_as(|cents| cents.0.to_string());
-        for_all(written).laws_example(Cents(1), Cents(2), Cents(3))
+        for_all(written).example_abc(Cents(1), Cents(2), Cents(3))
     };
     assert_eq!(
         refusal(|| cents().check(|_| ())),
@@ -605,15 +605,15 @@ fn each_check_refuses_the_other_s_examples() {
     let one = || for_all(integers::<u8>()).example(1);
     assert_eq!(
         refusal(|| one().check_eq()),
-        "check_eq() draws three values, a, b and c: pin them as .laws_example(a, b, c)"
+        "check_eq() draws three values, a, b and c: pin them as .example_abc(a, b, c)"
     );
     assert_eq!(
         refusal(|| one().check_ord()),
-        "check_ord() draws three values, a, b and c: pin them as .laws_example(a, b, c)"
+        "check_ord() draws three values, a, b and c: pin them as .example_abc(a, b, c)"
     );
     assert_eq!(
         refusal(|| one().check_ord_by(u8::cmp)),
-        "check_ord_by(…) draws three values, a, b and c: pin them as .laws_example(a, b, c)"
+        "check_ord_by(…) draws three values, a, b and c: pin them as .example_abc(a, b, c)"
     );
 }
 

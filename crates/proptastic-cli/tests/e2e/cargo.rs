@@ -1060,7 +1060,7 @@ fn pinned_after_for_all(file: &str, call: &str, id: &str, check: &str) {
         .find(check)
         .unwrap_or_else(|| panic!("{check} in {file}"))];
     assert!(
-        chain.starts_with(&format!("{call}\n        .laws_example(")),
+        chain.starts_with(&format!("{call}\n        .example_abc(")),
         "{chain}"
     );
     assert!(
@@ -1078,7 +1078,7 @@ fn example_pins_the_laws_three_values_after_for_all() {
     let _held = afresh();
     let (dir, eq) = pin_saved("example-laws", "laws", "emails_are_equal_as_they_hash");
     let listed = answered(&proptastic(&dir, &["example"], &[]), 0);
-    holds(&listed, "pin it: .laws_example(/* a */ ");
+    holds(&listed, "pin it: .example_abc(/* a */ ");
     let ord = listed
         .lines()
         .find(|line| line.contains("  priorities_are_ordered"));
@@ -1108,7 +1108,7 @@ fn example_pins_the_laws_three_values_after_for_all() {
         answered(&proptastic(&dir, &["example", id, "--remove"], &[]), 0);
     }
     let removed = std::fs::read_to_string(&laws).unwrap();
-    assert!(!removed.contains(".laws_example("), "{removed}");
+    assert!(!removed.contains(".example_abc("), "{removed}");
     std::fs::remove_dir_all(dir).ok();
 }
 

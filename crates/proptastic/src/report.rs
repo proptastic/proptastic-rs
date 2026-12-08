@@ -105,7 +105,7 @@ pub(crate) struct ByValue;
 pub(crate) struct ByDomain;
 
 /// The run shows three values as their domain writes each, a law's `a`, `b` and `c`, pinned as
-/// one three-value example, `.laws_example(a, b, c)` (decision 172).
+/// one three-value example, `.example_abc(a, b, c)` (decision 172).
 pub(crate) struct ByLaws;
 
 /// A property's `domain`, drawing as it does, its values shown as `H` says: [`ByValue`] or
@@ -204,7 +204,7 @@ pub(crate) struct Shown {
     steps: bool,
     /// What the pin line notes after it, if anything.
     pin_note: Option<String>,
-    /// Whether the pin takes the draws as values of their own, `.laws_example(a, b, c)`,
+    /// Whether the pin takes the draws as values of their own, `.example_abc(a, b, c)`,
     /// not as one tuple: a law's three (decision 172).
     spread: bool,
 }
@@ -350,7 +350,7 @@ impl Shown {
     pub(crate) fn pin(&self, width: usize) -> Option<String> {
         let source = self.commented(self.source.clone()?);
         let pin = if self.spread {
-            source.reopened(".laws_example(")
+            source.reopened(".example_abc(")
         } else {
             Form::call(".example(", vec![source], ")")
         };
