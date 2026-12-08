@@ -475,7 +475,14 @@ fn a_double_s_neighbour_is_the_next_or_a_power_of_two_away() {
     assert_eq!(all.near(f64::MAX, 0), f64::MAX);
     let unit = doubles::<f64>().at_least(0.0).at_most(1.0);
     assert_eq!(unit.near(1.0, 482), 1.0);
-    assert_eq!(unit.near(0.0, 1), 0.0);
+    assert_eq!(unit.near(0.0, 1).to_bits(), 0.0_f64.to_bits());
+    // 0.0 is above a bound of -0.0, by the total order, as by Java's `Math.min(-0.0, 0.0)`: held
+    // to it, never kept.
+    let negative = doubles::<f64>().at_least(-1.0).at_most(-0.0);
+    let tiny = f64::from_bits((1023 - 60) << 52);
+    assert_eq!(negative.near(-tiny, 2).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(negative.near(-0.0, 0).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(negative.near(-1.0, 1), -1.0);
     let floats = doubles::<f32>();
     assert_eq!(floats.near(1.0, 0), f32::from_bits(1.0_f32.to_bits() + 1));
     assert_eq!(floats.near(1.0, 482), 2.0);

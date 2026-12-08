@@ -295,8 +295,10 @@ impl<T: Float> Doubles<T> {
             let power = ((hint >> 3) % 121) as i32 - 60;
             drawn.stepped(power, up)
         };
-        // Exact for a float too, as each float is a double.
-        T::from_f64(moved.to_f64().clamp(self.min.to_f64(), self.max.to_f64()))
+        // By the total order, so -0.0 is below a bound of 0.0 and held to it, as Java's
+        // `Math.max(0.0, -0.0)` is; exact for a float too, as each float is a double.
+        let least = std::cmp::max_by(self.min.to_f64(), moved.to_f64(), f64::total_cmp);
+        T::from_f64(std::cmp::min_by(least, self.max.to_f64(), f64::total_cmp))
     }
 
     /// The number drawn plainly: a whole one, sixteenths or any, then a special where unbounded.

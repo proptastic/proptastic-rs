@@ -1,14 +1,14 @@
-hash: a == b, but a hashes to 9815480008756037138 and b to 1774418983774446987
+hash: b == c, but b hashes to 8186225505942432243 and c to 13211085446099756707
 
-emails_are_equal_as_they_hash failed after 2 tries (seed 0x5eed)
+emails_are_equal_as_they_hash failed after 3 tries (seed 0x5eed)
   shrunk counterexample:
-    a = Email("ada@example.com"), b = Email("Ada@example.com"), c = Email("ada@example.com")
+    a = Email(""), b = Email("a"), c = Email("A")
     // Email(String)
   pin it:
     .example((
-        /* a */ Email("ada@example.com".to_string()),
-        /* b */ Email("Ada@example.com".to_string()),
-        /* c */ Email("ada@example.com".to_string()),
+        /* a */ Email("".to_string()),
+        /* b */ Email("a".to_string()),
+        /* c */ Email("A".to_string()),
     ))
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact emails_are_equal_as_they_hash
