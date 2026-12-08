@@ -103,3 +103,18 @@ fn a_budget_that_runs_out_mid_replay_leaves_the_entries_after_it() {
     let passed = passed(&dir);
     assert_eq!((passed.tries, passed.budget.as_deref()), (1, Some("100ms")));
 }
+
+/// Decision 160: once the budget has run out, no try is run again for `nondeterministic`.
+#[test]
+fn once_the_budget_has_run_out_no_try_is_run_again() {
+    let dir = scratch();
+    let _ = crate::health::warned();
+    let variables = [("PROPTASTIC_BUDGET", "100ms")];
+    let property = for_all(Digits).seed(1).tries(1_000);
+    let ended = property.run(settings(&dir, &variables), |_| {
+        assert!(!crate::health::running_again(), "run again");
+        std::thread::sleep(Duration::from_millis(20));
+    });
+    assert_eq!(ended, Ok(()));
+    assert!(crate::health::warned().is_empty());
+}

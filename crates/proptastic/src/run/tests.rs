@@ -68,7 +68,10 @@ fn checked(
     fails: impl Fn(u64) -> bool,
 ) -> (Vec<u64>, Result<(), String>) {
     let mut seen = Vec::new();
-    let property = for_all(Digits).seed(1).tries(5);
+    let property = for_all(Digits)
+        .seed(1)
+        .tries(5)
+        .allow("nondeterministic", "counts its checks");
     let ended = property.run(settings(dir, variables), |digit| {
         seen.push(digit);
         assert!(!fails(digit), "digit {digit}");
@@ -77,7 +80,7 @@ fn checked(
 }
 
 /// Where `checked`'s check fails: its `assert!`.
-const CHECKED_AT: u32 = 74;
+const CHECKED_AT: u32 = 77;
 
 fn event(dir: &Path) -> Event {
     events::read(&dir.join("out"), &id()).unwrap().unwrap()

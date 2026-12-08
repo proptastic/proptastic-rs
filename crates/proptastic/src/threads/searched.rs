@@ -22,8 +22,12 @@ pub(crate) struct Bound {
 }
 
 impl Searched {
+    /// One run's search, unless it's a try run again for `nondeterministic`, which is no run of
+    /// the property's (decision 160).
     pub(crate) fn add(&mut self, run: Bound) {
-        self.runs.push(run);
+        if !crate::health::running_again() {
+            self.runs.push(run);
+        }
     }
 
     /// How many runs it searched.

@@ -1,1 +1,1 @@
-proptastic: .allow(…) names a health check, one of filter, large or slow, not size
+proptastic: .allow(…) names a health check, one of filter, large, slow or nondeterministic, not size

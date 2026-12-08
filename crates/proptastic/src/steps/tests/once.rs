@@ -71,7 +71,8 @@ fn slots(outside: &Outside) -> Steps<Counted> {
 fn a_try_takes_each_step_drawn_as_it_goes_once_on_its_one_state() {
     let outside = Outside::default();
     played(slots(&outside), |chain| chain.tries(40)).unwrap();
-    outside.once_each(40);
+    // The 40 tries, and the 10 `nondeterministic` runs again, each on a state of its own.
+    outside.once_each(50);
 }
 
 #[test]
@@ -98,7 +99,8 @@ fn a_try_awaits_each_async_step_drawn_as_it_goes_once_on_its_one_state() {
     let runtime = Builder::new_current_thread().build().unwrap();
     runtime.block_on(run).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    outside.once_each(40);
+    // The 40 tries, and the 10 `nondeterministic` runs again, each on a state of its own.
+    outside.once_each(50);
 }
 
 /// A server that outlives `start`: one session at a time, each login ending the one before, and a
