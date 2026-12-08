@@ -458,3 +458,24 @@ fn the_values_since_a_mark_are_the_choices_drawn_after_it() {
     source.drew_region_zone();
     assert!(source.drew_region_zones());
 }
+
+/// A lean picks at random only, with its chance, and records no choice; what it writes ahead the
+/// flags and wide choices take next, each clamped to its bound, then fresh ones again.
+#[test]
+fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
+    let mut replay = Source::replay(&parsed("1 1 1"));
+    assert_eq!(replay.lean(1.0, 4), None);
+    let mut source = Source::random(3);
+    assert_eq!(source.lean(0.0, 4), None);
+    let picked: Vec<usize> = (0..400).filter_map(|_| source.lean(1.0, 4)).collect();
+    assert_eq!(picked.len(), 400);
+    assert!((0..4).all(|at| picked.contains(&at)));
+    assert!(picked.iter().all(|&at| at < 4));
+    assert_eq!(source.choices().text(), "");
+    source.write(&[7, 300, 0]);
+    assert!(source.flag(0.0));
+    assert_eq!(source.wider(&[255], (None, 0.0), &[]), [255]);
+    assert!(!source.flag(1.0));
+    assert_eq!(source.choices().text(), "1/1 255/255 0/1");
+    assert!(source.flag(1.0));
+}

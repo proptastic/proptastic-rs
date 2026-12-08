@@ -10,7 +10,7 @@ use super::sizes::{Size, Sizing, more, refuse_average};
 use crate::spans::Label;
 use crate::statistics::sizes::Kind;
 use crate::{Domain, Source};
-use characters::{CodePoints, Letters};
+use characters::{CodePoints, Letters, Plainly};
 
 pub(crate) use characters::{BOUND, CodePoints as Characters, EVERYDAY, char_at};
 pub use matching::Matching;
@@ -43,8 +43,13 @@ const LINE_BREAKS: [char; 7] = [
 ///
 /// At random, about one character in four is an edge character, where text handling breaks: the
 /// characters escapes and separators use, whitespace beyond the space, the ends of ASCII and
-/// Latin-1, characters past the Basic Multilingual Plane, combining marks and joiners, and the bidi
-/// controls. Only the random draw leans to them, so a saved counterexample draws as it always did.
+/// Latin-1, characters past the Basic Multilingual Plane, combining marks and joiners, the bidi
+/// controls, letters whose case mapping changes their length or script (`ß`, `İ`, `ı`, the Kelvin
+/// sign), what regexes and templates read as syntax (`$`, `{`, `.`), digits other than ASCII's
+/// (`٣`, `１`, `²`), and characters that look like others or fold to them (`Ａ`, Cyrillic `а`). A
+/// first character drawn as an edge is one time in 8 one a spreadsheet reads as a formula: `=`,
+/// `+`, `-`, `@`, `＝`, a tab or a carriage return. Only the random draw leans to them, so a saved
+/// counterexample draws as it always did.
 pub fn strings() -> Strings {
     Strings::new(Spec {
         sizing: Sizing::unbounded(),
@@ -203,6 +208,17 @@ impl Strings {
         more(self.spec.sizing.average, self.least)
     }
 
+    /// The character at `at` in a string, in an element's span from `flag`: from every character,
+    /// after its lean to the edges, the triggers and the clusters; from an alphabet, as it draws.
+    fn character(&self, source: &mut Source, flag: usize, at: usize) -> char {
+        let Letters::All(all) = &self.letters else {
+            return source.draw_in_at(Label::Element, flag, &self.letters);
+        };
+        let room = self.spec.sizing.most - at;
+        all.lean(source, at == 0, room, |after| at + after >= self.least);
+        source.draw_in_at(Label::Element, flag, &Plainly(all))
+    }
+
     /// `text`, all whitespace, with the character at a drawn place drawn again from the solid
     /// letters.
     fn mended(&self, mut text: Vec<char>, source: &mut Source) -> Vec<char> {
@@ -243,7 +259,7 @@ impl Domain<String> for Strings {
             if !more {
                 break;
             }
-            let c = source.draw_in_at(Label::Element, flag, &self.letters);
+            let c = self.character(source, flag, text.len());
             blank &= WHITESPACE.contains(&c);
             text.push(c);
         }

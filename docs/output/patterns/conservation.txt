@@ -5,6 +5,6 @@ assertion `left == right` failed
 splitting_a_bill_keeps_every_cent failed after 1 try (seed 0x5eed)
   shrunk counterexample: 1, 2
                  pin it: .example((1_u64, 2_usize))
-              failed at: docs/tests/patterns.rs:116:9
+              failed at: docs/tests/patterns.rs:143:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact splitting_a_bill_keeps_every_cent
                   saved: target/proptastic/events/docs__patterns_splitting_a_bill_keeps_every_cent-812f1502.json

@@ -260,3 +260,92 @@ fn at_random_strings_are_mostly_short_and_lean_to_awkward_characters() {
     let past_ascii = drawn.iter().filter(|text| !text.is_ascii()).count();
     assert!(past_ascii > 500, "{past_ascii}");
 }
+
+/// Decision 152: a first character drawn as an edge is a formula trigger one time in 8, each as
+/// likely; later characters lean to none of them more than to any edge.
+#[test]
+fn a_first_character_leans_to_the_formula_triggers() {
+    let firsts = sampled(strings().of_length(1..=3), 9, 16_000);
+    let starting = |c: char| firsts.iter().filter(|text| text.starts_with(c)).count();
+    // One in four is an edge, one in 8 of those `＝`'s and the triggers', one in 99 of the rest:
+    // about 0.68%, which no plain draw reaches.
+    assert!((70..150).contains(&starting('＝')), "{}", starting('＝'));
+    let later = |c: char| {
+        firsts
+            .iter()
+            .filter(|text| text.chars().skip(1).any(|d| d == c))
+            .count()
+    };
+    assert!(
+        later('＝') < starting('＝'),
+        "{} {}",
+        later('＝'),
+        starting('＝')
+    );
+    let alphabet = sampled(strings().from("ab=").of_length(1), 9, 2_000);
+    let equals = alphabet.iter().filter(|text| text.as_str() == "=").count();
+    assert!((550..800).contains(&equals), "{equals}");
+}
+
+/// Decision 155: a cluster is written whole where the string has room for it, as the plain
+/// choices of its characters with the length's flags between them, so its choices draw it again;
+/// with no room, an edge character is drawn in its place.
+#[test]
+fn a_cluster_is_written_whole_where_there_s_room() {
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let mut source = Source::random(0x5eed);
+    let found = std::iter::repeat_with(|| {
+        let mark = source.mark();
+        let text = source.draw(strings());
+        let choices: Vec<u64> = source.choices().choices()[mark..]
+            .iter()
+            .map(|choice| choice.value)
+            .collect();
+        (text, choices)
+    })
+    .take(20_000)
+    .find(|(text, _)| text.contains(family))
+    .unwrap();
+    let replay = proptastic_files::choices::Choices::from(
+        found
+            .1
+            .iter()
+            .map(|&value| proptastic_files::choices::Choice {
+                value,
+                bound: u64::MAX,
+            })
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(Source::replay(&replay).draw(strings()), found.0);
+    let flagged = sampled(strings().of_length(at_least(1)), 0x5eed, 20_000);
+    let keycaps = flagged
+        .iter()
+        .filter(|text| text.contains("1\u{fe0f}\u{20e3}"))
+        .count();
+    // One in four is an edge, one in 99 of those a keycap: about 1 in 400 characters.
+    assert!(keycaps > 50, "{keycaps}");
+    let short = sampled(strings().of_length(..=2), 0x5eed, 20_000);
+    assert!(short.iter().all(|text| !text.contains(family)));
+    assert!(short.iter().any(|text| text.contains("\u{1f1fa}\u{1f1f8}")));
+    // What a cluster writes ahead is all taken by the string it's in, its characters whole.
+    let mut source = Source::random(7);
+    for length in [1, 2, 3, 5] {
+        for _ in 0..5_000 {
+            let text = source.draw(strings().of_length(1..=length));
+            if let Some(at) = text.find('\u{20e3}') {
+                assert!(text[..at].ends_with("1\u{fe0f}"), "{text:?}");
+            }
+            assert!(!source.flag(0.0), "{text:?}");
+        }
+    }
+    // A cluster first in a string that may end after it has the length's flags between its
+    // characters, and is whole.
+    let open = sampled(strings().of_length(1..=5), 0x5eed, 20_000);
+    assert!(
+        open.iter()
+            .any(|text| text.starts_with("1\u{fe0f}\u{20e3}"))
+    );
+    let exact = sampled(strings().of_length(3), 0x5eed, 20_000);
+    assert!(exact.iter().any(|text| text.contains("1\u{fe0f}\u{20e3}")));
+    assert!(exact.iter().all(|text| text.chars().count() == 3));
+}

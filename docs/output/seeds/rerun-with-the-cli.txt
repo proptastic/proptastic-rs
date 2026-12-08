@@ -1,6 +1,6 @@
 the basket costs 1000
 
-a_basket_costs_under_a_thousand failed after 23 tries (seed 0x5eed)
+a_basket_costs_under_a_thousand failed after 9 tries (seed 0x5eed)
   shrunk counterexample: [500, 500]
                  pin it: .example(vec![500_u32, 500_u32])
               failed at: docs/tests/seeds.rs:20:9

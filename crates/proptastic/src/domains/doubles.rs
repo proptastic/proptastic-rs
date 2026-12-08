@@ -17,6 +17,9 @@ mod sealed {
         const MOST: Self;
         /// NaN, the infinities, -0.0 and the smallest subnormal, in that order (decision 88).
         const SPECIALS: [Self; 5];
+        /// The finite edges, in the contract's order: the amounts of money binary can't hold
+        /// (decision 145), then rounding ties and the values printing turns on (decision 157).
+        const EDGES: [Self; 23];
         fn to_f64(self) -> f64;
         fn from_f64(value: f64) -> Self;
         /// The least value above this one: `f64::next_up`, newer than the crate's MSRV.
@@ -24,6 +27,53 @@ mod sealed {
         fn nan(self) -> bool;
         fn negated(self) -> Self;
     }
+}
+
+/// The finite edges of `f64` or `f32`, each the nearest of its type: a float takes its own where a
+/// double's would round to another edge, or to zero (decision 157).
+macro_rules! finite_edges {
+    (f64) => {
+        edges_with!(
+            0.499_999_999_999_999_94,
+            9_007_199_254_740_992.0,
+            f64::MIN_POSITIVE
+        )
+    };
+    (f32) => {
+        edges_with!(0.499_999_97_f32, 16_777_216.0_f32, f32::MIN_POSITIVE)
+    };
+}
+
+/// The finite edges, in order, with a type's largest number below 0.5, its least whole number past
+/// which only even ones are held, and its smallest normal number.
+macro_rules! edges_with {
+    ($below_half:expr, $evens:expr, $min_normal:expr) => {
+        [
+            0.1,
+            -0.1,
+            0.2,
+            -0.2,
+            0.3,
+            -0.3,
+            1.15,
+            -1.15,
+            0.29,
+            -0.29,
+            4.35,
+            -4.35,
+            0.5,
+            -0.5,
+            1.5,
+            2.5,
+            -2.5,
+            $below_half,
+            $evens,
+            $evens + 2.0,
+            $min_normal,
+            1.0e7,
+            0.001,
+        ]
+    };
 }
 
 macro_rules! floats {
@@ -39,6 +89,7 @@ macro_rules! floats {
                 -0.0,
                 $float::from_bits(1),
             ];
+            const EDGES: [Self; 23] = finite_edges!($float);
 
             fn to_f64(self) -> f64 {
                 f64::from(self)
@@ -86,6 +137,9 @@ const AT_AN_END: f64 = 1.0 / 8.0;
 /// How often an unbounded number is one of the specials at random.
 const SPECIAL: f64 = 1.0 / 16.0;
 
+/// How often a number is one of the finite edges in its range at random.
+const EDGE: f64 = 1.0 / 16.0;
+
 /// Every number of the floating-point type `T`, NaN and the infinities among them, `doubles::<f64>()`
 /// or `doubles::<f32>()`; `.finite()` leaves those out, and so does any bound: `.at_least(0.0)`,
 /// `.less_than(1.0)`, or a range, `0.0..1.0`.
@@ -113,6 +167,8 @@ pub struct Doubles<T> {
     specials: bool,
     /// How the domain was written, `doubles::<f64>().at_least(1.0)`, for an error to quote.
     said: String,
+    /// The finite edges in range, in the contract's order.
+    edges: Vec<T>,
 }
 
 impl<T: Float> Doubles<T> {
@@ -122,6 +178,7 @@ impl<T: Float> Doubles<T> {
             max: T::MOST,
             specials: true,
             said: format!("doubles::<{}>()", std::any::type_name::<T>()),
+            edges: T::EDGES.to_vec(),
         }
     }
 
@@ -190,6 +247,10 @@ impl<T: Float> Doubles<T> {
             max,
             specials: false,
             said: written,
+            edges: T::EDGES
+                .into_iter()
+                .filter(|edge| (min..=max).contains(edge))
+                .collect(),
         }
     }
 }
@@ -201,6 +262,11 @@ impl<T: Float> Domain<T> for Doubles<T> {
         // shrinking prefers fewer, and lowering the flag leaves that number.
         if self.specials && source.flag(SPECIAL) {
             return T::SPECIALS[source.even(4) as usize];
+        }
+        // Then, where any is in range, the finite edges' own flag and which, so a domain with none
+        // draws as it always did (decision 145).
+        if !self.edges.is_empty() && source.flag(EDGE) {
+            return self.edges[source.even(self.edges.len() as u64 - 1) as usize];
         }
         value
     }

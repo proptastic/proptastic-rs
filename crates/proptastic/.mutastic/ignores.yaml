@@ -419,3 +419,21 @@ ignores:
     code: 'proptastic_probes::leave_out_unguiding(counts);'
     reason: 'Differs only in a test binary built with coverage counters. That can''t happen in this crate''s tests because they run uninstrumented, with an empty PC table, so there is nothing to leave out; the CLI''s real-build test of the reader, from 0x5 at 16 path lengths and with manifests of other sizes, holds it and fails without it.'
     kind: unreachable
+  - id: m993f2d5c
+    at: 'source::Source::lean, line 415'
+    change: '`<` becomes `<=`'
+    code: '(random.unit() < p).then(|| random.up_to(count as u64 - 1) as usize)'
+    reason: 'Differs only when the unit drawn equals p exactly. That can''t happen because a draw is one of 2^53 units, so for p = 1/4 or 1/8 it''s one draw in 2^53 that no test can draw on purpose, as Source::flag''s own ignore says.'
+    kind: equivalent
+  - id: m9c9e2a65
+    at: 'source::wide::at_random, line 38'
+    change: '`<` becomes `<=`'
+    code: 'if let Some(near) = near.filter(|_| unit < p) {'
+    reason: 'Differs only when the unit drawn equals the near end''s chance, 1/16, exactly. That can''t happen because a draw is one of 2^53 units, one in 2^53 that no test can draw on purpose, as the same comparison''s ignore before widths says.'
+    kind: equivalent
+  - id: mdeca663c
+    at: 'source::wide::at_random, line 42'
+    change: '`<` becomes `<=`'
+    code: 'if !widths.is_empty() && past_near < WIDTH {'
+    reason: 'Differs only when the unit drawn less the near end''s chance equals 1/16 exactly. That can''t happen because a draw is one of 2^53 units, one in 2^53 that no test can draw on purpose, as Source::flag''s own ignore says.'
+    kind: equivalent

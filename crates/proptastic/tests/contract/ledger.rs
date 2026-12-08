@@ -422,6 +422,20 @@ pub const HELD: &[(&str, &str)] = &[
         "R42",
         "src/domains/instants/tests.rs#a_bound_is_quoted_in_utc_and_a_strict_one_is_a_nanosecond_in",
     ),
+    // R52: Rust has no ambient zone to draw; code takes a `TimeZone`, drawn over `zones()`.
+    (
+        "R52",
+        "src/zones/tests.rs#the_zones_are_the_contract_s_utc_first_each_from_the_bundled_database",
+    ),
+    // R53: Rust's lone surrogates, as invalid UTF-8 in `bytes()` and as UTF-16 in a `Vec<u16>`.
+    (
+        "R53",
+        "src/domains/bytes/tests.rs#an_edge_is_also_invalid_utf8_where_the_size_allows_it",
+    ),
+    (
+        "R53",
+        "src/arbitrary/tests.rs#a_vec_of_u16_by_type_leans_to_an_unpaired_surrogate",
+    ),
     // R50 and R51: decision 165's branch count, the probes' and the CLI's.
     (
         "R50",

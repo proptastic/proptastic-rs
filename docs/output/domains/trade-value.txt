@@ -1,14 +1,14 @@
 attempt to multiply with overflow
 
-a_trade_s_value_is_its_quantity_times_its_price failed after 4 tries (seed 0x5eed)
+a_trade_s_value_is_its_quantity_times_its_price failed after 21 tries (seed 0x5eed)
   shrunk counterexample:
-    Trade { symbol: "AAPL", side: Side::Buy, quantity: 3186, price_in_cents: 674038 }
+    Trade { symbol: "AAPL", side: Side::Buy, quantity: 3416, price_in_cents: 628655 }
   pin it:
     .example(Trade {
         symbol: "AAPL".to_string(),
         side: Side::Buy,
-        quantity: 3186_i32,
-        price_in_cents: 674038_i32,
+        quantity: 3416_i32,
+        price_in_cents: 628655_i32,
     })
   failed at:
     docs/src/trading.rs:23:9

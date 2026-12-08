@@ -150,3 +150,18 @@ fn the_failures_are_the_drawing_pages() {
         ],
     );
 }
+
+/// The drawing page's Rust tab: the range `1..=10_000_u32` draws exactly what `quantities()`
+/// draws, value for value from the same seed, as a range is its bounds.
+#[test]
+fn a_range_draws_value_for_value_what_quantities_draws() {
+    let drawn = |domain: &dyn Fn(&mut proptastic::Source) -> u32| {
+        let mut source = proptastic::Source::random(0x5eed);
+        (0..2_000)
+            .map(|_| domain(&mut source))
+            .collect::<Vec<u32>>()
+    };
+    let by_range = drawn(&|source| source.draw(1..=10_000_u32));
+    let by_word = drawn(&|source| source.draw(quantities()));
+    assert_eq!(by_range, by_word);
+}

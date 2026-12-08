@@ -1,6 +1,6 @@
 attempt to divide by zero
 
-any_header_reads_or_none failed after 4 tries (seed 0x1)
+any_header_reads_or_none failed after 14 tries (seed 0x1)
   shrunk counterexample: b"\xca\xfe\xba\xbe\x00\x00".to_vec()
                  pin it: .example(b"\xca\xfe\xba\xbe\x00\x00".to_vec())
               failed at: docs/src/header.rs:29:21

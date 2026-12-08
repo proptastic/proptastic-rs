@@ -3,6 +3,8 @@
 a_long_order_stays_under_a_million failed after 1 try (seed 0x5eed)
   shrunk counterexample:
     [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000]
+  fails for any:
+    the value
   pin it:
     .example(vec![
         50000_u32,

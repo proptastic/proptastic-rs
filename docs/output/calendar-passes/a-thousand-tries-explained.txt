@@ -1,4 +1,4 @@
-followed model Calendar.is_leap 1.0.0 on 1,000 tries (command) · outcomes leap 225 · common 775
+followed model Calendar.is_leap 1.0.0 on 1,000 tries (command) · outcomes leap 222 · common 778
   how sure: 0 of 1,000 tries failed, so under 0.3% of inputs drawn this way fail it (95% confidence)
     the tries: 1,000, drawn at random, and none failed. Examples and corpus
       entries were chosen, not drawn, so they aren't counted.

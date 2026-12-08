@@ -22,16 +22,24 @@ const PLACES: u32 = 10;
 const MOST_PLACES: u32 = Decimal::MAX_SCALE;
 
 /// The kinds of edge, in the order a choice picks them: zero at the most places, a tie, the value
-/// at the most places, and the value at one place more.
-const EDGE_KINDS: u64 = 4;
+/// at the most places, the value at one place more (decision 82); a tie further along, just below
+/// a tie, a negative tie, and the value's unscaled digits at a scale of -2 (decision 158).
+const EDGE_KINDS: u64 = 8;
+
+/// The kind of edge that's a tie further along, whose place is a choice of its own.
+const FURTHER_TIE: u64 = 4;
 
 /// Exact decimals, the `rust_decimal` crate's [`Decimal`]s: `decimals().at_least(Decimal::ZERO)
 /// .places(2)` for an amount in cents. Each is drawn as its places after the point, from 0 to
 /// [`places`](Decimals::places)' most, 10 unless said, then its unscaled whole number in one 64-bit
 /// choice, from 0 outwards as integers are; so a counterexample shrinks toward fewer places, then
 /// toward zero, or the bound nearest it. About one try in five is an edge: zero at the most places,
-/// a tie halfway between two values, the drawn value's digits at the most places, or the drawn
-/// value at one place more, equal but written apart, as `1.0` and `1.00` are.
+/// a tie halfway between two values, the drawn value's digits at the most places, the drawn
+/// value at one place more, equal but written apart, as `1.0` and `1.00` are; a tie at a place
+/// further along, `1.2005` from `1.2`, or just below one, `1.2499`; a negative tie, `-1.25`; or the
+/// value's digits a hundred times over at no places, `1200` from `1.2`, which Java writes at a
+/// negative scale and `Decimal` can't hold (decision 158). Rounding twice, to three places and then
+/// two, turns `0.4445` into `0.45`: ties at every place find it.
 ///
 /// ```
 /// use proptastic::{decimals, for_all};
@@ -194,19 +202,37 @@ impl Decimals {
     }
 
     /// The edge of kind `kind` made from `drawn`, or `drawn` where the domain can't hold it.
-    fn edge(&self, kind: u64, drawn: Decimal) -> Decimal {
+    fn edge(&self, kind: u64, drawn: Decimal, further: u32) -> Decimal {
         let unscaled = drawn.mantissa();
         let scale = drawn.scale();
-        let edge = match kind {
-            0 => Decimal::try_from_i128_with_scale(0, self.places),
-            1 => Decimal::try_from_i128_with_scale(unscaled * 10 + 5, scale + 1),
-            2 => Decimal::try_from_i128_with_scale(unscaled, self.places),
-            _ => Decimal::try_from_i128_with_scale(unscaled * 10, scale + 1),
+        let at = |unscaled: Option<i128>, scale: u32| {
+            unscaled.and_then(|unscaled| Decimal::try_from_i128_with_scale(unscaled, scale).ok())
         };
-        edge.ok()
-            .filter(|&edge| self.held(edge).is_some())
+        let shifted = |places: u32| unscaled.checked_mul(10_i128.pow(places));
+        let tie = unscaled * 10 + 5;
+        let edge = match kind {
+            0 => at(Some(0), self.places),
+            1 => at(Some(tie), scale + 1),
+            2 => at(Some(unscaled), self.places),
+            3 => at(Some(unscaled * 10), scale + 1),
+            FURTHER_TIE => at(shifted(further - scale).map(|digits| digits + 5), further),
+            5 => at(
+                (self.places.checked_sub(scale + 1)).and_then(|more| just_below(tie, more)),
+                self.places,
+            ),
+            6 => at(Some(-tie), scale + 1),
+            _ => at(shifted(2), 0),
+        };
+        edge.filter(|&edge| self.held(edge).is_some())
             .unwrap_or(drawn)
     }
+}
+
+/// The unscaled value just below the unscaled `tie` once `more` places come after it: `12499` from
+/// `125`, two places more, so `1.2499` just below `1.25`, its digits, a 4, then 9s; `more` is at
+/// most 28, a `Decimal`'s most places. None past 128 bits.
+fn just_below(tie: i128, more: u32) -> Option<i128> {
+    Some(tie.checked_mul(10_i128.pow(more))? - 1)
 }
 
 /// The unscaled values at `scale` the bounds allow, none when there are none. Refused when one
@@ -225,7 +251,12 @@ fn unscaled(said: &str, low: Option<End>, high: Option<End>, scale: u32) -> Opti
              fewer places"
         );
     };
-    Some(integers::<i64>().at_least(least).at_most(most))
+    Some(
+        integers::<i64>()
+            .without_widths()
+            .at_least(least)
+            .at_most(most),
+    )
 }
 
 /// An end's value at `scale` as an unscaled whole number, rounded into the range; held at 128 bits'
@@ -261,7 +292,15 @@ impl Domain<Decimal> for Decimals {
         if !edge {
             return drawn;
         }
-        let value = self.edge(kind, drawn);
+        // A tie further along takes its place, from two past the value's own to the most, the
+        // nearest first; where there's none, the value drawn is the edge.
+        let nearest = drawn.scale() + 2;
+        let further = if kind == FURTHER_TIE && nearest <= self.places {
+            nearest + source.even(u64::from(self.places - nearest)) as u32
+        } else {
+            nearest
+        };
+        let value = self.edge(kind, drawn, further);
         source.plainly(mark, self, &value, self.plain_choices(&value));
         value
     }

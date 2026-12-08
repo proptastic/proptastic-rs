@@ -259,6 +259,7 @@ impl<T: Length> Durations<T> {
             low,
             high,
             seconds: integers::<i128>()
+                .without_widths()
                 .at_least(low.seconds)
                 .at_most(high.seconds),
             edges: edges_within(low, high),

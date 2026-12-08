@@ -5,6 +5,6 @@ assertion `left == right` failed
 tidying_twice_is_tidying_once failed after 13 tries (seed 0x5eed)
   shrunk counterexample: "Ada   Ada"
                  pin it: .example("Ada   Ada".to_string())
-              failed at: docs/tests/patterns.rs:49:9
+              failed at: docs/tests/patterns.rs:76:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact tidying_twice_is_tidying_once
                   saved: target/proptastic/events/docs__patterns_tidying_twice_is_tidying_once-941a8922.json

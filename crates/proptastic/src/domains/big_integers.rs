@@ -4,6 +4,7 @@
 use num_bigint::{BigInt, BigUint};
 
 use super::integers::empty;
+use super::whole::WIDTHS;
 use crate::{Domain, Source};
 
 /// How often the range's near end is drawn at random: as often as its far end.
@@ -151,16 +152,50 @@ impl BigIntegers {
     }
 }
 
+impl BigIntegers {
+    /// The index of `number`, the inverse of [`at`](Self::at); none outside the range.
+    fn index_of(&self, number: &BigInt) -> Option<BigUint> {
+        let above = *number > self.origin;
+        // A magnitude, however the difference's sign falls.
+        let out = magnitude(number - &self.origin);
+        let index = if out <= self.near {
+            if above {
+                out * 2_u32 - 1_u32
+            } else {
+                out * 2_u32
+            }
+        } else if above == self.upper {
+            &self.near + out
+        } else {
+            return None;
+        };
+        (index <= self.span).then_some(index)
+    }
+
+    /// The indices of the widths in range that aren't its ends, in the contract's order (decision
+    /// 149), each as many limbs as `count`.
+    fn widths(&self, count: usize) -> Vec<Vec<u64>> {
+        let near = self.near_end();
+        WIDTHS
+            .iter()
+            .filter_map(|&width| self.index_of(&BigInt::from(width)))
+            .filter(|index| *index != self.span && Some(index) != near.as_ref())
+            .map(|index| padded(&index, count))
+            .collect()
+    }
+}
+
 impl Domain<BigInt> for BigIntegers {
     fn draw(&self, source: &mut Source) -> BigInt {
         let bound = limbs(&self.span);
         let near = self.near_end().map(|near| padded(&near, bound.len()));
-        let index = source.wider(&bound, near.as_deref(), NEAR_END);
+        let widths = self.widths(bound.len());
+        let index = source.wider(&bound, (near.as_deref(), NEAR_END), &widths);
         self.at(index_of(&index))
     }
 }
 
-/// A difference known not to be negative, as its magnitude.
+/// A number's magnitude, its sign dropped.
 fn magnitude(number: BigInt) -> BigUint {
     number.into_parts().1
 }

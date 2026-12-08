@@ -31,7 +31,40 @@ pub(crate) struct Whole {
     /// The indices of the numbers [`without`](Self::without) left out, in order: a draw's index
     /// steps over each, so none is drawn and a shrink never lands on one (decision 92).
     skipped: Rc<[u128]>,
+    /// Whether the random draw leans to the widths in range, as a whole-number domain's does
+    /// (decision 149); a range that only counts, as a date's offset, doesn't.
+    widths: bool,
 }
+
+/// The widths where narrowing, overflow and doubles break, in the contract's order: each signed
+/// width's most and least and one past each, each unsigned width's most and one past it, and 2^53
+/// and one either side, either way (decision 149).
+pub(crate) const WIDTHS: [i128; 24] = [
+    127,
+    128,
+    -128,
+    -129,
+    255,
+    256,
+    32_767,
+    32_768,
+    -32_768,
+    -32_769,
+    65_535,
+    65_536,
+    2_147_483_647,
+    2_147_483_648,
+    -2_147_483_648,
+    -2_147_483_649,
+    4_294_967_295,
+    4_294_967_296,
+    9_007_199_254_740_991,
+    -9_007_199_254_740_991,
+    9_007_199_254_740_992,
+    -9_007_199_254_740_992,
+    9_007_199_254_740_993,
+    -9_007_199_254_740_993,
+];
 
 impl Whole {
     /// The numbers from the key `min` to the key `max`, `min` at most `max`, where `zero` is 0's.
@@ -46,6 +79,47 @@ impl Whole {
             upper: up > down,
             signed: zero == SIGN,
             skipped: Rc::new([]),
+            widths: false,
+        }
+    }
+
+    /// These numbers, the random draw leaning to the widths among them one try in 16 where `lean`
+    /// says (decision 149): only where it lands, as each is still the plain choice its number
+    /// always takes.
+    pub(crate) fn with_widths(self, lean: bool) -> Self {
+        Self {
+            widths: lean,
+            ..self
+        }
+    }
+
+    /// Whether the random draw leans to the widths.
+    pub(crate) fn leans_to_widths(&self) -> bool {
+        self.widths
+    }
+
+    /// The indices, as drawn, of the widths in range that are neither end nor left out, in the
+    /// contract's order: none unless [`with_widths`](Self::with_widths) asked for them.
+    pub(crate) fn widths(&self) -> Vec<u128> {
+        if !self.widths {
+            return Vec::new();
+        }
+        let near = (self.near > 0).then(|| self.near_index());
+        WIDTHS
+            .iter()
+            .filter_map(|&width| self.index_of(self.key_of(width)?))
+            .filter(|&index| index != self.span && Some(index) != near)
+            .filter(|index| self.skipped.binary_search(index).is_err())
+            .map(|index| index - self.before(index))
+            .collect()
+    }
+
+    /// The index of the near end, the last of the pairs either side of the origin.
+    fn near_index(&self) -> u128 {
+        if self.upper {
+            2 * self.near
+        } else {
+            2 * self.near - 1
         }
     }
 
@@ -89,7 +163,7 @@ impl Whole {
     pub(crate) fn draw(&self, source: &mut Source) -> u128 {
         let at = source.mark();
         let bound = self.bound();
-        let index = source.wide(bound, self.near_end(), NEAR_END);
+        let index = source.wide(bound, (self.near_end(), NEAR_END), &self.widths());
         if bound >> 64 == 0 {
             source.encoded(at, self.clone());
         }

@@ -624,7 +624,7 @@
       "days": 73414
     },
     "edgeShare": 0.2,
-    "zones": ["UTC", "Europe/London", "America/New_York", "Europe/Dublin", "Australia/Lord_Howe", "America/St_Johns", "Pacific/Chatham", "Asia/Kolkata", "Asia/Kathmandu", "America/Mexico_City", "Pacific/Apia", "Africa/Casablanca"],
+    "zones": ["UTC", "Europe/London", "America/New_York", "Europe/Dublin", "Australia/Lord_Howe", "America/St_Johns", "Pacific/Chatham", "Asia/Kolkata", "Asia/Kathmandu", "America/Mexico_City", "Pacific/Apia", "Africa/Casablanca", "America/Sao_Paulo"],
     "zoneEdgeSeconds": [-1, 1, -3600, 3600, -86400, 86400],
     "edgeClasses": [
       "the range's ends, or its first and last allowed days",
@@ -633,7 +633,7 @@
       "the 29th to the 31st of a month",
       "28 December to 4 January, around years with an ISO week 53",
       "quarter ends",
-      "1969-12-31, 1970-01-01, 2038-01-19 and 2038-01-20",
+      "1969-12-31, 1970-01-01, 2038-01-19 and 2038-01-20, then 1999-08-22, 1999-08-21, 2019-04-06, 2019-04-07, 2036-02-07, 2038-11-20 and 2038-11-21",
       "the first and last allowed day of each month, after .excluding or .on",
       "the allowed days either side of a run of left-out days, after .excluding or .on",
       "the allowed days whose next day or the day after is left out or in the next month, after .excluding or .on"
@@ -668,7 +668,7 @@
       {"scalar": "bigint", "concept": "arbitrary-precision integers", "simplest": "0", "edges": ["the bounds", "the width edges within them"], "choices": "one per 64 bits of the range: 2 unbounded", "java": {"type": "java.math.BigInteger", "by": "bigIntegers()"}, "rust": {"type": "num_bigint::BigInt", "feature": "num-bigint"}, "swift": {"absent": "S4"}},
       {"scalar": "decimal", "concept": "exact decimals", "simplest": "0", "edges": ["zero at the most places", "a tie", "a value at the most places", "one value at two scales", "a tie further along", "just below a tie", "a negative tie", "the value's digits at a scale of -2"], "choices": 2, "java": {"type": "java.math.BigDecimal", "by": "decimals()"}, "rust": {"type": "rust_decimal::Decimal", "feature": "rust_decimal"}, "swift": {"type": "Decimal"}},
       {"scalar": "date", "concept": "calendar dates with no time or zone (decisions 79 and 80)", "simplest": "2001-01-01", "edges": ["the calendar's edge classes, `calendar.edgeClasses`"], "choices": "2 or 3: a flag, then the day; on an edge, its class and its member", "java": {"type": "java.time.LocalDate", "by": "dates()"}, "rust": {"type": "jiff::civil::Date", "feature": "jiff"}, "swift": {"absent": "S5"}},
-      {"scalar": "time", "concept": "times of day with no date or zone (decision 81)", "simplest": "00:00", "edges": [], "choices": "2 or 3: the second of the day, a flag, and one try in 8 a fraction in nanoseconds", "java": {"type": "java.time.LocalTime", "by": "times()"}, "rust": {"type": "jiff::civil::Time", "feature": "jiff"}, "swift": {"absent": "S5"}},
+      {"scalar": "time", "concept": "times of day with no date or zone (decision 81)", "simplest": "00:00", "edges": ["00:00", "00:00:00.0000005", "00:00:00.0005", "00:59:59", "11:59:59", "12:00", "12:59:59", "13:00", "23:59:59", "23:59:59.9995", "23:59:59.9999995", "23:59:59.999999999"], "choices": "3 or 4: a flag, the second of the day, a flag, and one try in 8 a fraction in nanoseconds; on an edge, the edge", "java": {"type": "java.time.LocalTime", "by": "times()"}, "rust": {"type": "jiff::civil::Time", "feature": "jiff"}, "swift": {"absent": "S5"}},
       {"scalar": "datetime", "concept": "a date and a time of day with no zone (decision 81)", "simplest": "2001-01-01T00:00", "edges": ["a date's"], "choices": "a date's, then a time's", "java": {"type": "java.time.LocalDateTime", "by": "dateTimes()"}, "rust": {"type": "jiff::civil::DateTime", "feature": "jiff"}, "swift": {"absent": "S5"}},
       {"scalar": "instant", "concept": "moments on the UTC time line (decision 81)", "simplest": "2001-01-01T00:00:00Z", "edges": ["a date's"], "choices": "a date-time's", "java": {"type": "java.time.Instant", "by": "instants()"}, "rust": {"type": "jiff::Timestamp", "feature": "jiff"}, "swift": {"type": "Date"}},
       {"scalar": "duration", "concept": "signed lengths of time (decision 81)", "simplest": "0", "edges": ["0", "a nanosecond", "a second", "23 hours", "a day", "25 hours", "each either way"], "choices": "3 or 4: a flag, whole seconds, a flag and one try in 8 a fraction; on an edge, the edge", "java": {"type": "java.time.Duration", "by": "durations()"}, "rust": {"type": "jiff::SignedDuration", "feature": "jiff"}, "swift": {"type": "Duration"}},

@@ -222,7 +222,8 @@
 [] => UTC
 [1] => Europe/London region
 [11] => Africa/Casablanca region
-[18446744073709551615] => Africa/Casablanca region
+[12] => America/Sao_Paulo region
+[18446744073709551615] => America/Sao_Paulo region
 == apia
 [0 29 43200 0 10] => 2011-12-31T12:00:00+14:00[Pacific/Apia] region
 [0 29 43200 0 10 0] => 2011-12-31T12:00:00+14:00[Pacific/Apia] region

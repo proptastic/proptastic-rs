@@ -200,3 +200,63 @@ fn at_random_a_range_as_wide_each_side_of_zero_reaches_both_ends() {
     assert!((120..300).contains(&lows), "{lows}");
     assert!((120..300).contains(&highs), "{highs}");
 }
+
+/// Decision 149: every width within its bounds, as many limbs as its bound, none an end; each the
+/// index its number always takes.
+#[test]
+fn its_widths_are_those_within_its_bounds() {
+    let drawn = |domain: &BigIntegers| -> Vec<BigInt> {
+        let count = limbs(&domain.span).len();
+        domain
+            .widths(count)
+            .iter()
+            .map(|limbs| domain.at(index_of(limbs)))
+            .collect()
+    };
+    let all = drawn(&big_integers());
+    assert_eq!(all.len(), 24);
+    assert_eq!(all[..2], [big("127"), big("128")]);
+    assert_eq!(all[23], big("-9007199254740993"));
+    let small = big_integers().at_least(0).at_most(300);
+    assert_eq!(
+        drawn(&small),
+        [big("127"), big("128"), big("255"), big("256")]
+    );
+    let ends = big_integers().at_least(-128).at_most(127);
+    assert_eq!(drawn(&ends), Vec::<BigInt>::new());
+    let above = big_integers().at_least(-129).at_most(128);
+    assert_eq!(drawn(&above), [big("127"), big("-128")]);
+}
+
+/// At random, one try in 16 is a width, so 2^53 + 1, which nothing else draws, comes up.
+#[test]
+fn at_random_a_width_comes_up() {
+    let drawn = sampled(big_integers(), 0x5eed, 16_000);
+    let past = drawn
+        .iter()
+        .filter(|value| **value == big("9007199254740993"))
+        .count();
+    assert!((20..70).contains(&past), "{past}");
+}
+
+/// Each number in range has the index `at` draws it from, the origin's 0 and the far end's the
+/// span; one outside has none.
+#[test]
+fn each_number_s_index_draws_it_and_one_outside_has_none() {
+    for (low, high) in [(-5, 3), (-2, 6), (10, 13), (-13, -10)] {
+        let domain = big_integers().at_least(low).at_most(high);
+        let mut indices = Vec::new();
+        for number in -20..=20 {
+            let index = domain.index_of(&BigInt::from(number));
+            assert_eq!(index.is_some(), (low..=high).contains(&number), "{number}");
+            if let Some(index) = index {
+                assert_eq!(domain.at(index.clone()), BigInt::from(number));
+                indices.push(index);
+            }
+        }
+        indices.sort();
+        let all: Vec<BigUint> = (0..indices.len() as u32).map(BigUint::from).collect();
+        assert_eq!(indices, all, "{low}..={high}");
+        assert_eq!(indices.last(), Some(&domain.span));
+    }
+}

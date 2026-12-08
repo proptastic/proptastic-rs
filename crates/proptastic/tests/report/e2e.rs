@@ -501,7 +501,7 @@ fn the_rerun_line_runs_that_one_test_again_from_its_seed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Decision 142: a rare failure, found 6,840 tries into `PROPTASTIC_TRIES=20000`, comes back from
+/// Decision 142: a rare failure, found 18,449 tries into `PROPTASTIC_TRIES=20000`, comes back from
 /// the printed line in a fresh proptastic directory, as the line keeps the tries; from the seed
 /// alone, a default run's 100 tries never reach it.
 #[test]
@@ -510,7 +510,7 @@ fn a_rare_failure_comes_back_from_its_rerun_line_with_the_tries_it_was_found_in(
     let found = [("PROPTASTIC_SEED", "0x14"), ("PROPTASTIC_TRIES", "20000")];
     let first = failed("rerun::rare", &dir, &found);
     assert!(
-        first.contains("failed after 6,840 tries (seed 0x14)"),
+        first.contains("failed after 18,449 tries (seed 0x14)"),
         "{first}"
     );
     let line = first

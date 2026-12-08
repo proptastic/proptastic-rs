@@ -14,9 +14,26 @@ pub use encoded::{InBase64, InHex, NonCanonical};
 /// How often a byte string is one of its edges, at random.
 const EDGE: f64 = 1.0 / 8.0;
 
+/// The edges after the least size's zero bytes, all zero and all 0xFF: the invalid UTF-8 a decoder
+/// must refuse, in the contract's order (decision 148). An overlong `/`; the surrogate U+D800
+/// encoded as if it were a character; a euro sign cut short; a continuation byte with nothing
+/// before it; the byte-order mark, valid but a character before the first to a reader that doesn't
+/// strip it; and a code point past U+10FFFF.
+const INVALID_UTF8: [&[u8]; 6] = [
+    &[0xC0, 0xAF],
+    &[0xED, 0xA0, 0x80],
+    &[0xE2, 0x82],
+    &[0x80],
+    &[0xEF, 0xBB, 0xBF],
+    &[0xF4, 0x90, 0x80, 0x80],
+];
+
 /// Byte strings, `Vec<u8>`s, shortest first: `bytes()`, `bytes().of_size(at_most(64))`. Each byte
 /// is from 0x00, the simplest, to 0xFF, the ends drawn often; one try in 8 is an edge, empty, all
-/// zero or all 0xFF. A counterexample shrinks toward the empty string, each byte toward 0, and
+/// zero or all 0xFF, or the invalid UTF-8 a decoder must refuse: an overlong `/`, `C0 AF`; an
+/// encoded surrogate, `ED A0 80`; a cut sequence, `E2 82`; a stray continuation byte, `80`; the
+/// byte-order mark, `EF BB BF`; and past U+10FFFF, `F4 90 80 80`, each where the size allows it.
+/// A counterexample shrinks toward the empty string, each byte toward 0, and
 /// shows in hex, `b"\x00\xff".to_vec()` (decision 93).
 ///
 /// It draws as `lists(integers::<u8>())` draws, a flag before each byte past the least, after one
@@ -93,10 +110,23 @@ impl Bytes {
         out
     }
 
-    /// An edge: the least size's zero bytes, or a size drawn as the plain path draws one, all zero
-    /// or all 0xFF.
+    /// The fixed edges the size bounds allow, in order.
+    fn fixed(&self) -> Vec<&'static [u8]> {
+        let sizes = self.sizing.least..=self.sizing.most;
+        INVALID_UTF8
+            .into_iter()
+            .filter(|edge| sizes.contains(&edge.len()))
+            .collect()
+    }
+
+    /// An edge, by one even choice over those the size allows: the least size's zero bytes; a size
+    /// drawn as the plain path draws one, all zero or all 0xFF; or a fixed edge.
     fn edge(&self, source: &mut Source) -> Vec<u8> {
-        let kind = source.even(2);
+        let fixed = self.fixed();
+        let kind = source.even(2 + fixed.len() as u64) as usize;
+        if let Some(edge) = kind.checked_sub(3).map(|at| fixed[at]) {
+            return edge.to_vec();
+        }
         if kind == 0 {
             return vec![0; self.sizing.least];
         }

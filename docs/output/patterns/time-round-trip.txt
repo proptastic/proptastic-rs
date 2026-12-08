@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: Some(00:00:00)
+ right: Some(12:00:00)
+
+a_time_reads_back_as_it_was_written failed after 1 try (seed 0x5eed)
+  shrunk counterexample: 12:00
+                 pin it: .example(Time::constant(12, 0, 0, 0))
+              failed at: docs/tests/patterns.rs:35:9
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_time_reads_back_as_it_was_written
+                  saved: target/proptastic/events/docs__patterns_a_time_reads_back_as_it_was_written-b5dff3ef.json

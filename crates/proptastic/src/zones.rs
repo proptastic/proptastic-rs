@@ -44,9 +44,10 @@ use crate::{Domain, Source, Writes};
 
 /// The zones, as the contract's `calendar.zones` lists them: UTC; zones whose summer and winter
 /// offsets differ by an hour, half an hour, or where standard time is the summer's (Dublin);
-/// zones that aren't a whole hour from UTC; and zones whose rules changed lately (Mexico City,
-/// Apia, Casablanca).
-pub(crate) const ZONES: [&str; 12] = [
+/// zones that aren't a whole hour from UTC; zones whose rules changed lately (Mexico City,
+/// Apia, Casablanca); and a zone where some days had no midnight, as summer time began at it (Sao
+/// Paulo, decision 153).
+pub(crate) const ZONES: [&str; 13] = [
     "UTC",
     "Europe/London",
     "America/New_York",
@@ -59,6 +60,7 @@ pub(crate) const ZONES: [&str; 12] = [
     "America/Mexico_City",
     "Pacific/Apia",
     "Africa/Casablanca",
+    "America/Sao_Paulo",
 ];
 
 /// The version of the tz database the zones' rules come from, `2026f`: the bundled copy's, which
