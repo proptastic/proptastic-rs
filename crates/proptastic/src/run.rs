@@ -29,7 +29,7 @@ use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
 use crate::following::{Floor, Followed};
 use crate::found::Found;
-use crate::health::Health;
+use crate::health::{self, Health};
 use crate::how_sure::{self, Unit};
 use crate::identity::Identity;
 use crate::log;
@@ -117,6 +117,9 @@ struct Tries {
     targeting: Targeting,
     targeted: u32,
     ran_out: bool,
+    /// Each random try that passed, by its count, and its choices, for `nondeterministic` to run
+    /// again (decision 160).
+    passed: health::Passed<Choices>,
 }
 
 /// Where a try's input came from.
@@ -458,6 +461,7 @@ impl Run {
             targeting: Targeting::new(self.seeding.seed),
             targeted: 0,
             ran_out: false,
+            passed: health::Passed::default(),
         };
         self.more(&mut tries, domain, entries, check).await?;
         if tries.health.waiting() {
@@ -470,7 +474,43 @@ impl Run {
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
         let _ = self.files.event(&self.passed(&tries, incomplete, followed));
+        // After the pass is counted, said and written, so the runs again change none of it.
+        self.again(&tries, domain, check).await;
         Ok(random(&tries))
+    }
+
+    /// `nondeterministic`: up to 10 of the random tries that passed, spread evenly over them, run
+    /// again from their own choices; the first that fails then is warned of, on stderr, and the run
+    /// passes as it did. None once the budget has run out, or where it's allowed (decision 160).
+    async fn again<T>(&self, tries: &Tries, domain: &impl Domain<T>, check: &mut impl Checker<T>) {
+        if self.allows("nondeterministic") || tries.ran_out {
+            return;
+        }
+        for (number, choices) in tries.passed.chosen() {
+            let mut source = Source::replay(choices);
+            let outcome = health::again(tried(&mut source, domain, check)).await;
+            if matches!(outcome, Outcome::Failed(_)) {
+                let what = format!(
+                    "try {} passed, then failed when run again from the same choices",
+                    grouped(u64::from(*number))
+                );
+                self.ran_differently(&what);
+                return;
+            }
+        }
+    }
+
+    /// Warns that the property ran differently from the same choices, `what` saying how.
+    fn ran_differently(&self, what: &str) {
+        let seed = self.seeding.seed;
+        let rerun = self.rerun_fact(seed);
+        let property = (self.identity.name.as_str(), seed);
+        health::warn(&health::nondeterministic(property, what, rerun, self.width));
+    }
+
+    /// Whether `.allow` said the health check `check` is fine for this property.
+    fn allows(&self, check: &str) -> bool {
+        self.allowed.iter().any(|(allowed, _)| *allowed == check)
     }
 
     /// With `.exhaustively()`, every value the domain draws, refused when there are too many.
@@ -513,6 +553,9 @@ impl Run {
             };
             if by == By::Random {
                 self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
+            }
+            if by == By::Random && outcome == Outcome::Passed {
+                tries.passed.add(tries.count.tried + 1, source.choices());
             }
             tries.count.from_corpus += u32::from(by == By::Corpus);
             tries.targeted += u32::from(by == By::Targeted && outcome == Outcome::Passed);
@@ -637,7 +680,9 @@ impl Run {
         check: &mut impl Checker<T>,
         found: Found,
     ) -> (String, String) {
-        let found = shrunk(found, self.shrink, domain, check).await;
+        let warn = |what: &str| self.ran_differently(what);
+        let again = (!self.allows("nondeterministic")).then_some(&warn as &dyn Fn(&str));
+        let found = shrunk(found, (self.shrink, again), domain, check).await;
         let tzdb = drew_region_zones(domain, &found.choices)
             .then(report::tzdb)
             .flatten();

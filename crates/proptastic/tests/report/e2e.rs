@@ -184,6 +184,74 @@ fn a_pass_prints_what_classify_counted_only_when_asked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Decision 160: a try that passed and fails when run again from its choices is warned of on
+/// stderr, once, and the run still passes; `.allow` says it's fine, and nothing is said.
+#[test]
+fn a_pass_that_fails_again_warns_nondeterministic() {
+    let dir = scratch("comes_and_goes");
+    let (stdout, stderr) = printed("counted::comes_and_goes", &dir, &[]);
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with(
+            "proptastic: comes_and_goes ran differently from the same choices (seed 0x5eed)\n"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "\n  ! nondeterministic: try 6 passed, then failed when run again from the same \
+             choices\n  ! look for a HashMap's or HashSet's order, the clock, threads of its own, \
+             or state an earlier try left\n  ! or say why it's fine: \
+             .allow(\"nondeterministic\", \"…\")\n"
+        ),
+        "{stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch("comes_and_goes_allowed");
+    let (_, stderr) = printed("counted::comes_and_goes_allowed", &dir, &[]);
+    assert_eq!(stderr, "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Decision 160: while shrinking, every 10th candidate is run again, and one that does something
+/// else the second time is warned of; the failure is still reported.
+#[test]
+fn a_shrink_candidate_that_comes_and_goes_warns_nondeterministic() {
+    let dir = scratch("shrinks_while_it_comes_and_goes");
+    let case = "counted::shrinks_while_it_comes_and_goes";
+    let output = case_alone(case, &dir, &[]).output().unwrap();
+    // The harness keeps what a failing test wrote to stderr, and prints it with the failure.
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let message = message_of(&printed, &dir);
+    assert!(message.contains(" numbers are too many"), "{message}");
+    assert!(
+        printed.contains(
+            "  ! nondeterministic: a candidate while shrinking failed, then passed when run again \
+             from the same choices\n"
+        ),
+        "{printed}"
+    );
+    assert_eq!(
+        printed.matches("! nondeterministic").count(),
+        1,
+        "{printed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Decision 150: an order inconsistent with `==` passes, and says so once, on stderr.
+#[test]
+fn an_order_inconsistent_with_equals_warns_on_stderr() {
+    let dir = scratch("ordered_by_length");
+    let (_, stderr) = printed("counted::ordered_by_length", &dir, &[]);
+    assert_eq!(
+        stderr,
+        "! consistent with equals: compare(a, b) is Equal, but a == b is false, with a = \"ab\" and b = \"ba\": a BTreeSet or BTreeMap ordered so keeps only one of them
+"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");

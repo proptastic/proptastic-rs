@@ -49,6 +49,7 @@ fn drawn(
     variables: &[(&str, &str)],
 ) -> (Vec<u64>, Result<(), String>) {
     let mut values = Vec::new();
+    let property = property.allow("nondeterministic", "counts its checks");
     let ended = property.run(settings(variables), |value| values.push(value));
     (values, ended)
 }
@@ -252,11 +253,14 @@ fn an_example_the_property_isn_t_about_is_skipped() {
 fn a_discarded_try_isn_t_counted() {
     let mut calls = 0;
     let mut passed = 0;
-    let ended = for_all(Numbers).tries(10).run(settings(&[]), |_| {
-        calls += 1;
-        assume(calls % 2 == 0);
-        passed += 1;
-    });
+    let ended = for_all(Numbers)
+        .tries(10)
+        .allow("nondeterministic", "counts its checks")
+        .run(settings(&[]), |_| {
+            calls += 1;
+            assume(calls % 2 == 0);
+            passed += 1;
+        });
     assert_eq!(ended, Ok(()));
     assert_eq!((calls, passed), (20, 10));
 }
@@ -580,3 +584,45 @@ fn a_written_domain_s_other_arguments_are_dropped_however_they_nest() {
 mod asynchronous;
 mod named;
 mod written;
+
+/// Decision 160: after a pass, up to 10 of its tries are run again from their own choices; the
+/// first that fails then is warned of, once, and the run still passes.
+#[test]
+fn a_try_that_fails_when_run_again_is_warned_of_and_the_run_passes() {
+    let _ = crate::health::warned();
+    let comes_and_goes = |property: Property<u64, Numbers>| {
+        let calls = std::cell::Cell::new(0);
+        let ended = property.tries(20).run(settings(&[]), |_| {
+            calls.set(calls.get() + 1);
+            assert!(calls.get() <= 20, "call {}", calls.get());
+        });
+        (ended, crate::health::warned())
+    };
+    let (ended, warned) = comes_and_goes(for_all(Numbers));
+    assert_eq!(ended, Ok(()));
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains(
+            "\n  ! nondeterministic: try 2 passed, then failed when run again from the same choices\n"
+        ),
+        "{warned:?}"
+    );
+    let (_, warned) = comes_and_goes(for_all(Numbers).allow("slow", "another check"));
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    let (_, warned) = comes_and_goes(for_all(Numbers).allow("nondeterministic", "it's fine"));
+    assert!(warned.is_empty(), "{warned:?}");
+}
+
+/// Only tries that passed are run again: a discarded one isn't, though it would fail.
+#[test]
+fn a_discarded_try_is_not_run_again() {
+    let _ = crate::health::warned();
+    let ended = for_all(Numbers).tries(20).run(settings(&[]), |n| {
+        if n % 2 == 1 {
+            assert!(!crate::health::running_again(), "{n} run again");
+            assume(false);
+        }
+    });
+    assert_eq!(ended, Ok(()));
+    assert!(crate::health::warned().is_empty());
+}

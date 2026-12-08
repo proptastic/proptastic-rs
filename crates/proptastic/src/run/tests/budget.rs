@@ -15,7 +15,10 @@ fn budgeted(
     taking: Duration,
 ) -> (Vec<u64>, Result<(), String>) {
     let mut seen = Vec::new();
-    let property = for_all(Digits).seed(1).tries(tries);
+    let property = for_all(Digits)
+        .seed(1)
+        .tries(tries)
+        .allow("nondeterministic", "counts its checks");
     let ended = property.run(settings(dir, variables), |digit| {
         seen.push(digit);
         if slow(digit) {

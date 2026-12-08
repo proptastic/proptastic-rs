@@ -116,14 +116,17 @@ impl Following {
                 "the code's answer couldn't be written as JSON: {why}"
             ))
         })?;
-        let mut reached = self.reached.borrow_mut();
-        *reached.counts.entry(said.outcome.clone()).or_default() += 1;
-        let smallest = &mut reached.smallest;
-        if smallest
-            .get(&said.outcome)
-            .is_none_or(|kept| smaller(&input, kept))
-        {
-            smallest.insert(said.outcome.clone(), input);
+        // A try run again for `nondeterministic` is no try of the run's: it reaches nothing.
+        if !crate::health::running_again() {
+            let mut reached = self.reached.borrow_mut();
+            *reached.counts.entry(said.outcome.clone()).or_default() += 1;
+            let smallest = &mut reached.smallest;
+            if smallest
+                .get(&said.outcome)
+                .is_none_or(|kept| smaller(&input, kept))
+            {
+                smallest.insert(said.outcome.clone(), input);
+            }
         }
         if json::same(&said.answer, &did) {
             return Ok(());

@@ -25,6 +25,7 @@ mod integers;
 #[cfg(feature = "jiff")]
 mod jiff_types;
 mod labelled;
+mod numerals;
 #[cfg(feature = "jiff")]
 mod offsets;
 mod picks;
@@ -59,6 +60,7 @@ pub use identifiers::{Identifiers, ibans, isbns, isins, luhn_numbers};
 pub use instants::{Instant, Instants, instants};
 pub use integers::{Integer, Integers, integers};
 pub use labelled::Labelled;
+pub use numerals::{Numerals, numerals};
 #[cfg(feature = "jiff")]
 pub use offsets::{Offset, Offsets, offsets};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};

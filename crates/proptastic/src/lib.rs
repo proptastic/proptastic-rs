@@ -138,6 +138,7 @@ mod how_sure;
 mod identity;
 pub mod internet;
 pub mod json;
+mod laws;
 mod log;
 mod model;
 pub mod models;
@@ -195,7 +196,7 @@ pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
     floats, greater_than, ibans, instants, integers, isbns, isins, less_than, lists, luhn_numbers,
-    maps, one_of, optionals, sets, strings, weighted,
+    maps, numerals, one_of, optionals, sets, strings, weighted,
 };
 #[cfg(feature = "jiff")]
 pub use domains::{date_times, dates, offsets, times};
@@ -206,6 +207,7 @@ pub use form::Form;
 pub use handles::Pool;
 pub use handles::{Handles, Kept, handle, handles};
 pub use json::Set;
+pub use laws::{Laws, equality_laws, order_laws};
 pub use model::{LeanModel, Model, command, lean};
 #[doc(hidden)]
 pub use property::DrawNames;
