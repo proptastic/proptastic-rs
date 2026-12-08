@@ -22,7 +22,7 @@ use crate::{Domain, Source};
 /// the second time is warned of, `nondeterministic` (decision 160).
 pub(crate) async fn shrunk<T>(
     found: Found,
-    (shrinking, again): (bool, bool),
+    (shrinking, again): (bool, Option<&dyn Fn(&str)>),
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
 ) -> Found {
@@ -41,19 +41,21 @@ pub(crate) async fn shrunk<T>(
         return written_steps(found, replayed);
     }
     let mut ran = 0;
-    let mut warned = !again;
+    let mut warn = again;
     let mut test = async |candidate: &[Choice]| {
         let tried = trial(domain, check, candidate).await;
-        let outcome = said(tried.as_ref().map(|(failed, _)| failed), &bug);
         ran += 1;
         // `nondeterministic`: every 10th candidate, up to 10, run again (decision 160).
-        if !warned && ran % AGAIN == 0 && ran <= AGAIN * AGAIN {
+        if let Some(warned) = warn.filter(|_| ran % AGAIN == 0 && ran <= AGAIN * AGAIN) {
             let again = trial(domain, check, candidate).await;
-            let then = said(again.as_ref().map(|(failed, _)| failed), &bug);
-            if then != outcome {
-                warned = true;
-                let what = format!("shrink candidate {ran}");
-                health::warn(&health::nondeterministic(&what, outcome, then));
+            let first = tried.as_ref().map(|(failed, _)| failed);
+            let then = again.as_ref().map(|(failed, _)| failed);
+            let same = |one: &Failure, other: &Failure| Bug::of(one).same(&Bug::of(other));
+            if let Some(what) = health::differs(first, then, same) {
+                warn = None;
+                warned(&format!(
+                    "a candidate while shrinking {what} when run again from the same choices"
+                ));
             }
         }
         let (failed, drawn) = tried?;
@@ -72,15 +74,6 @@ pub(crate) async fn shrunk<T>(
             ..found
         },
         _ => found,
-    }
-}
-
-/// What a candidate did, as a warning says it: passed, failed as `bug` did, or failed another way.
-fn said(failed: Option<&Failure>, bug: &Bug) -> &'static str {
-    match failed {
-        None => "passed",
-        Some(failed) if Bug::of(failed).same(bug) => "failed",
-        Some(_) => "failed another way",
     }
 }
 

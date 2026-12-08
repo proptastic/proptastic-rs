@@ -119,7 +119,7 @@ struct Tries {
     ran_out: bool,
     /// Each random try that passed, by its count, and its choices, for `nondeterministic` to run
     /// again (decision 160).
-    passed: Vec<(u32, Choices)>,
+    passed: health::Passed<Choices>,
 }
 
 /// Where a try's input came from.
@@ -461,7 +461,7 @@ impl Run {
             targeting: Targeting::new(self.seeding.seed),
             targeted: 0,
             ran_out: false,
-            passed: Vec::new(),
+            passed: health::Passed::default(),
         };
         self.more(&mut tries, domain, entries, check).await?;
         if tries.health.waiting() {
@@ -486,16 +486,26 @@ impl Run {
         if self.allows("nondeterministic") || tries.ran_out {
             return;
         }
-        for at in health::spread(tries.passed.len()) {
-            let (number, choices) = &tries.passed[at];
+        for (number, choices) in tries.passed.chosen() {
             let mut source = Source::replay(choices);
             let outcome = health::again(tried(&mut source, domain, check)).await;
             if matches!(outcome, Outcome::Failed(_)) {
-                let what = format!("try {}", grouped(u64::from(*number)));
-                health::warn(&health::nondeterministic(&what, "passed", "failed"));
+                let what = format!(
+                    "try {} passed, then failed when run again from the same choices",
+                    grouped(u64::from(*number))
+                );
+                self.ran_differently(&what);
                 return;
             }
         }
+    }
+
+    /// Warns that the property ran differently from the same choices, `what` saying how.
+    fn ran_differently(&self, what: &str) {
+        let seed = self.seeding.seed;
+        let rerun = self.rerun_fact(seed);
+        let property = (self.identity.name.as_str(), seed);
+        health::warn(&health::nondeterministic(property, what, rerun, self.width));
     }
 
     /// Whether `.allow` said the health check `check` is fine for this property.
@@ -545,7 +555,7 @@ impl Run {
                 self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
             }
             if by == By::Random && outcome == Outcome::Passed {
-                tries.passed.push((tries.count.tried + 1, source.choices()));
+                tries.passed.add(tries.count.tried + 1, source.choices());
             }
             tries.count.from_corpus += u32::from(by == By::Corpus);
             tries.targeted += u32::from(by == By::Targeted && outcome == Outcome::Passed);
@@ -670,7 +680,8 @@ impl Run {
         check: &mut impl Checker<T>,
         found: Found,
     ) -> (String, String) {
-        let again = !self.allows("nondeterministic");
+        let warn = |what: &str| self.ran_differently(what);
+        let again = (!self.allows("nondeterministic")).then_some(&warn as &dyn Fn(&str));
         let found = shrunk(found, (self.shrink, again), domain, check).await;
         let tzdb = drew_region_zones(domain, &found.choices)
             .then(report::tzdb)

@@ -46,7 +46,7 @@ fn shrinks<T, R: CheckResult>(
     };
     let found = now(shrunk(
         found,
-        (shrinking, true),
+        (shrinking, Some(&|what: &str| health::warn(what))),
         domain,
         &mut Synchronous(check),
     ));
@@ -350,13 +350,9 @@ fn a_candidate_that_does_something_else_again_is_warned_of_once() {
     shrinks(failure, &choices, true, &domain, &mut check);
     let warned = health::warned();
     assert_eq!(warned.len(), 1, "{warned:?}");
-    assert!(
-        warned[0].starts_with("! nondeterministic: shrink candidate 10 "),
-        "{warned:?}"
-    );
-    assert!(
-        warned[0].contains(" when run again from the same choices\n"),
-        "{warned:?}"
+    assert_eq!(
+        warned,
+        ["a candidate while shrinking passed, then failed when run again from the same choices"]
     );
 }
 
@@ -380,7 +376,8 @@ fn a_candidate_that_fails_another_way_again_says_so() {
     let warned = health::warned();
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(
-        warned[0].contains(" failed, then failed another way when run again"),
+        warned[0]
+            .contains("a candidate while shrinking failed, then failed otherwise when run again"),
         "{warned:?}"
     );
 }
@@ -399,7 +396,7 @@ fn only_every_10th_of_the_first_100_candidates_is_run_again() {
     let text: Vec<String> = (0..40).map(|at| format!("1 {}", 900 + at * 7)).collect();
     let choices = Choices::parse(&format!("{} 0", text.join(" "))).unwrap();
     let failure = failing(&domain, &choices, &mut check);
-    let calls_shrinking = |again: bool, check: &mut dyn FnMut(Vec<u64>)| {
+    let calls_shrinking = |again: Option<&dyn Fn(&str)>, check: &mut dyn FnMut(Vec<u64>)| {
         calls.set(0);
         let found = Found {
             choices: choices.clone(),
@@ -424,8 +421,9 @@ fn only_every_10th_of_the_first_100_candidates_is_run_again() {
         ));
         calls.get()
     };
-    let alone = calls_shrinking(false, &mut check);
+    let alone = calls_shrinking(None, &mut check);
     assert!(alone > 110, "{alone}");
-    assert_eq!(calls_shrinking(true, &mut check), alone + 10);
+    let warn = |what: &str| health::warn(what);
+    assert_eq!(calls_shrinking(Some(&warn), &mut check), alone + 10);
     assert!(health::warned().is_empty());
 }

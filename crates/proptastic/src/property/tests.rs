@@ -602,8 +602,8 @@ fn a_try_that_fails_when_run_again_is_warned_of_and_the_run_passes() {
     assert_eq!(ended, Ok(()));
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(
-        warned[0].starts_with(
-            "! nondeterministic: try 1 passed, then failed when run again from the same choices"
+        warned[0].contains(
+            "\n  ! nondeterministic: try 2 passed, then failed when run again from the same choices\n"
         ),
         "{warned:?}"
     );

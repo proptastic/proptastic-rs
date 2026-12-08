@@ -207,14 +207,91 @@ impl Health {
 }
 
 /// The warning for a try or a shrink candidate that gave another outcome when run again from its
-/// own choices, `what` naming it and `first` and `then` what it did each time (decision 160).
-pub(crate) fn nondeterministic(what: &str, first: &str, then: &str) -> String {
-    format!(
-        "! nondeterministic: {what} {first}, then {then} when run again from the same choices\n  ! \
-         look for what can change between two runs: a HashMap's or HashSet's order, the clock, \
-         threads proptastic doesn't run, or state an earlier try left behind\n  ! or say why it's \
-         fine: .allow(\"nondeterministic\", \"…\")"
-    )
+/// own choices, `what` saying which and what it did each time: `try 6 passed, then failed when run
+/// again from the same choices`, under a header naming `property` and its seed, and its rerun
+/// line where it has one (decision 160).
+pub(crate) fn nondeterministic(
+    (property, seed): (&str, u64),
+    what: &str,
+    rerun: Option<Fact>,
+    width: usize,
+) -> String {
+    let header =
+        format!("proptastic: {property} ran differently from the same choices (seed {seed:#x})");
+    let said = format!("nondeterministic: {what}");
+    let hints = [
+        said.as_str(),
+        "look for a HashMap's or HashSet's order, the clock, threads of its own, or state an \
+         earlier try left",
+        "or say why it's fine: .allow(\"nondeterministic\", \"…\")",
+    ];
+    let facts: Vec<Fact> = rerun.into_iter().collect();
+    block(&header, &facts, &hints, width)
+}
+
+/// How two runs of the same choices differ, if they do, `same` saying whether two failures are the
+/// same bug: none when both passed, or both failed alike.
+pub(crate) fn differs<F>(
+    first: Option<&F>,
+    then: Option<&F>,
+    same: impl Fn(&F, &F) -> bool,
+) -> Option<&'static str> {
+    match (first, then) {
+        (None, None) => None,
+        (None, Some(_)) => Some("passed, then failed"),
+        (Some(_), None) => Some("failed, then passed"),
+        (Some(first), Some(then)) => {
+            (!same(first, then)).then_some("failed, then failed otherwise")
+        }
+    }
+}
+
+/// The most passing tries kept to choose from: past twice this, every other one goes.
+const KEPT: usize = 1_000;
+
+/// The tries that passed, by number and choices, kept to choose up to [`AGAIN`] from: thinned to
+/// at most twice [`KEPT`], every other one going each time, so a long run keeps a spread.
+#[derive(Debug)]
+pub(crate) struct Passed<C> {
+    kept: Vec<(u32, C)>,
+    stride: usize,
+    seen: usize,
+}
+
+impl<C> Default for Passed<C> {
+    fn default() -> Self {
+        Self {
+            kept: Vec::new(),
+            stride: 1,
+            seen: 0,
+        }
+    }
+}
+
+impl<C> Passed<C> {
+    /// The try numbered `number`, which passed drawing `choices`, kept if it falls on the stride.
+    pub(crate) fn add(&mut self, number: u32, choices: C) {
+        let stride = self.stride;
+        let seen = self.seen;
+        self.seen += 1;
+        if seen % stride != 0 {
+            return;
+        }
+        self.kept.push((number, choices));
+        if self.kept.len() >= 2 * KEPT {
+            let mut at = 0;
+            self.kept.retain(|_| {
+                at += 1;
+                at % 2 == 1
+            });
+            self.stride = stride * 2;
+        }
+    }
+
+    /// The tries to run again: up to [`AGAIN`], spread evenly over those kept.
+    pub(crate) fn chosen(&self) -> impl Iterator<Item = &(u32, C)> {
+        spread(self.kept.len()).map(|at| &self.kept[at])
+    }
 }
 
 thread_local! {
@@ -250,10 +327,10 @@ pub(crate) fn running_again() -> bool {
     RUNNING_AGAIN.with(Cell::get)
 }
 
-/// `count` places spread evenly over `among`, the first first, at most [`AGAIN`] of them.
+/// Up to [`AGAIN`] places spread evenly over `among`, each in the middle of its share.
 pub(crate) fn spread(among: usize) -> impl Iterator<Item = usize> {
     let count = among.min(AGAIN);
-    (0..count).map(move |at| at * among / count)
+    (0..count).map(move |at| (2 * at + 1) * among / (2 * count))
 }
 
 /// The failure: a fact for each check failed, the `rerun` fact when there is one, then what to do,

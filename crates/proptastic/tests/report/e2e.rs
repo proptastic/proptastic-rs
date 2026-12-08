@@ -191,12 +191,20 @@ fn a_pass_that_fails_again_warns_nondeterministic() {
     let dir = scratch("comes_and_goes");
     let (stdout, stderr) = printed("counted::comes_and_goes", &dir, &[]);
     assert_eq!(stdout, "");
-    assert_eq!(
-        stderr,
-        "! nondeterministic: try 1 passed, then failed when run again from the same choices\n  ! \
-         look for what can change between two runs: a HashMap's or HashSet's order, the clock, \
-         threads proptastic doesn't run, or state an earlier try left behind\n  ! or say why it's \
-         fine: .allow(\"nondeterministic\", \"…\")\n"
+    assert!(
+        stderr.starts_with(
+            "proptastic: comes_and_goes ran differently from the same choices (seed 0x5eed)\n"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "\n  ! nondeterministic: try 6 passed, then failed when run again from the same \
+             choices\n  ! look for a HashMap's or HashSet's order, the clock, threads of its own, \
+             or state an earlier try left\n  ! or say why it's fine: \
+             .allow(\"nondeterministic\", \"…\")\n"
+        ),
+        "{stderr}"
     );
     let _ = std::fs::remove_dir_all(&dir);
     let dir = scratch("comes_and_goes_allowed");
@@ -218,8 +226,8 @@ fn a_shrink_candidate_that_comes_and_goes_warns_nondeterministic() {
     assert!(message.contains("10 is too big"), "{message}");
     assert!(
         printed.contains(
-            "! nondeterministic: shrink candidate 10 failed, then passed when run again from the \
-             same choices\n"
+            "  ! nondeterministic: a candidate while shrinking failed, then passed when run again \
+             from the same choices\n"
         ),
         "{printed}"
     );

@@ -560,7 +560,7 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
         targeting: crate::targeting::Targeting::new(0),
         targeted: 0,
         ran_out: false,
-        passed: Vec::new(),
+        passed: crate::health::Passed::default(),
     }
 }
 
