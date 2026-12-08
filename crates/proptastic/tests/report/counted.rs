@@ -79,6 +79,7 @@ impl Domain<u64> for Slow {
 fn slow() {
     for_all(Slow).seed(0x5eed).tries(20).check(|_| {});
 }
+<<<<<<< HEAD
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]
@@ -90,3 +91,52 @@ fn ordered_by_length() {
     .example(("ab".into(), "ba".into(), "ab".into()))
     .check();
 }
+||||||| cafe29d
+=======
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn comes_and_goes() {
+    // Its first 100 calls pass and every call after fails, as code reading a clock might.
+    let calls = Cell::new(0);
+    for_all(integers::<u32>()).seed(0x5eed).check(|_| {
+        calls.set(calls.get() + 1);
+        assert!(calls.get() <= 100, "call {} fails", calls.get());
+    });
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn comes_and_goes_allowed() {
+    let calls = Cell::new(0);
+    for_all(integers::<u32>())
+        .seed(0x5eed)
+        .allow(
+            "nondeterministic",
+            "it reads the clock, and a later run may fail",
+        )
+        .check(|_| {
+            calls.set(calls.get() + 1);
+            assert!(calls.get() <= 100, "call {} fails", calls.get());
+        });
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn shrinks_while_it_comes_and_goes() {
+    // A number of 10 or more fails when found and when replayed, then, while shrinking, only on
+    // every other call, as code racing a thread might.
+    let calls = Cell::new(0);
+    let found = Cell::new(None);
+    for_all(integers::<u32>()).seed(0x5eed).check(|n| {
+        calls.set(calls.get() + 1);
+        if n < 10 {
+            return;
+        }
+        let at = *found.get().get_or_insert(calls.get());
+        found.set(Some(at));
+        let shrinking = calls.get() > at + 1;
+        assert!(shrinking && calls.get() % 2 == 1, "{n} is too big");
+    });
+}
+>>>>>>> origin/feat/ec-numerals-lint

@@ -7,6 +7,7 @@ use crate::attempt::{Failure, Outcome};
 use crate::bug::Bug;
 use crate::checker::{Checker, within};
 use crate::found::Found;
+use crate::health::{self, AGAIN};
 use crate::run::tried;
 use crate::shrink::{BUDGET, shrink};
 use crate::source_form::written::Writing;
@@ -16,10 +17,12 @@ use crate::{Domain, Source};
 /// `found`, replayed once, then, when `shrinking`, shrunk to the smallest input that fails the same
 /// way: its choices, its failure and the steps shrinking took. An input that passes when it runs
 /// again is flaky and isn't shrunk, as shrinking would chase noise (decision 18); a shrunk input
-/// that doesn't fail the same way when it runs again is dropped for the one found.
+/// that doesn't fail the same way when it runs again is dropped for the one found. Where `again`
+/// says, every 10th candidate, up to 10, is run twice, and the first that does something else
+/// the second time is warned of, `nondeterministic` (decision 160).
 pub(crate) async fn shrunk<T>(
     found: Found,
-    shrinking: bool,
+    (shrinking, again): (bool, Option<&dyn Fn(&str)>),
     domain: &impl Domain<T>,
     check: &mut impl Checker<T>,
 ) -> Found {
@@ -37,8 +40,25 @@ pub(crate) async fn shrunk<T>(
     if !shrinking {
         return written_steps(found, replayed);
     }
+    let mut ran = 0;
+    let mut warn = again;
     let mut test = async |candidate: &[Choice]| {
-        let (failed, drawn) = trial(domain, check, candidate).await?;
+        let tried = trial(domain, check, candidate).await;
+        ran += 1;
+        // `nondeterministic`: every 10th candidate, up to 10, run again (decision 160).
+        if let Some(warned) = warn.filter(|_| ran % AGAIN == 0 && ran <= AGAIN * AGAIN) {
+            let again = trial(domain, check, candidate).await;
+            let first = tried.as_ref().map(|(failed, _)| failed);
+            let then = again.as_ref().map(|(failed, _)| failed);
+            let same = |one: &Failure, other: &Failure| Bug::of(one).same(&Bug::of(other));
+            if let Some(what) = health::differs(first, then, same) {
+                warn = None;
+                warned(&format!(
+                    "a candidate while shrinking {what} when run again from the same choices"
+                ));
+            }
+        }
+        let (failed, drawn) = tried?;
         Bug::of(&failed).same(&bug).then_some(drawn)
     };
     let result = shrink(start, &mut test, BUDGET).await;

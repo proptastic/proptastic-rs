@@ -44,7 +44,12 @@ fn shrinks<T, R: CheckResult>(
         searched: false,
         saved_under: None,
     };
-    let found = now(shrunk(found, shrinking, domain, &mut Synchronous(check)));
+    let found = now(shrunk(
+        found,
+        (shrinking, Some(&|what: &str| health::warn(what))),
+        domain,
+        &mut Synchronous(check),
+    ));
     Seen {
         value: crate::attempt::caught(|| Source::replay(&found.choices).draw(domain)).ok(),
         choices: found.choices,
@@ -322,4 +327,103 @@ fn a_shrunk_input_that_fails_otherwise_when_it_runs_again_is_dropped_for_the_one
         (Some(9), "9")
     );
     assert!(!found.shrunk);
+}
+
+/// Decision 160: while shrinking, the 10th candidate is run again, and one that does something
+/// else the second time is warned of, once, naming what it did each time.
+#[test]
+fn a_candidate_that_does_something_else_again_is_warned_of_once() {
+    let _ = health::warned();
+    let calls = Cell::new(0);
+    // Fails on the first two calls, the try and its replay, then on every other call.
+    let mut check = |n: u64| {
+        calls.set(calls.get() + 1);
+        assert!(
+            n < 10 || (calls.get() > 2 && calls.get() % 2 == 1),
+            "{n} is too big"
+        );
+    };
+    let domain = integers::<u64>().into_domain();
+    let choices = Choices::parse("2000").unwrap();
+    let failure = failing(&domain, &choices, &mut check);
+    calls.set(0);
+    shrinks(failure, &choices, true, &domain, &mut check);
+    let warned = health::warned();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(
+        warned,
+        ["a candidate while shrinking passed, then failed when run again from the same choices"]
+    );
+}
+
+/// A candidate that fails another way when run again says so.
+#[test]
+fn a_candidate_that_fails_another_way_again_says_so() {
+    let _ = health::warned();
+    let calls = Cell::new(0);
+    let mut check = |n: u64| {
+        calls.set(calls.get() + 1);
+        if n >= 10 {
+            assert!(calls.get() <= 2 || calls.get() % 2 == 1, "{n} is too big");
+            panic!("another bug");
+        }
+    };
+    let domain = integers::<u64>().into_domain();
+    let choices = Choices::parse("2000").unwrap();
+    let failure = failing(&domain, &choices, &mut check);
+    calls.set(0);
+    shrinks(failure, &choices, true, &domain, &mut check);
+    let warned = health::warned();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0]
+            .contains("a candidate while shrinking failed, then failed otherwise when run again"),
+        "{warned:?}"
+    );
+}
+
+/// A shrink whose candidates do the same each time warns of nothing, and runs again each 10th of
+/// its first 100 candidates and no more: 10 checks more than with no runs again.
+#[test]
+fn only_every_10th_of_the_first_100_candidates_is_run_again() {
+    let _ = health::warned();
+    let domain = lists(integers::<u64>()).into_domain();
+    let calls = Cell::new(0);
+    let mut check = |values: Vec<u64>| {
+        calls.set(calls.get() + 1);
+        assert!(values.iter().sum::<u64>() < 20_000, "too much");
+    };
+    let text: Vec<String> = (0..40).map(|at| format!("1 {}", 900 + at * 7)).collect();
+    let choices = Choices::parse(&format!("{} 0", text.join(" "))).unwrap();
+    let failure = failing(&domain, &choices, &mut check);
+    let calls_shrinking = |again: Option<&dyn Fn(&str)>, check: &mut dyn FnMut(Vec<u64>)| {
+        calls.set(0);
+        let found = Found {
+            choices: choices.clone(),
+            seed: 1,
+            tries: 1,
+            discarded: 0,
+            from_corpus: false,
+            corpus: true,
+            saved: false,
+            failure: failure.clone(),
+            shrink_steps: 0,
+            shrunk: false,
+            flaky: false,
+            searched: false,
+            saved_under: None,
+        };
+        now(shrunk(
+            found,
+            (true, again),
+            &domain,
+            &mut Synchronous(check),
+        ));
+        calls.get()
+    };
+    let alone = calls_shrinking(None, &mut check);
+    assert!(alone > 110, "{alone}");
+    let warn = |what: &str| health::warn(what);
+    assert_eq!(calls_shrinking(Some(&warn), &mut check), alone + 10);
+    assert!(health::warned().is_empty());
 }
