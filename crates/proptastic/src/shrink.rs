@@ -142,8 +142,13 @@ impl<T: Test> Shrinker<'_, T> {
         self.current.choices[at].bound
     }
 
-    /// Whether `candidate` fails, simpler than the best so far: then what it drew is the best.
+    /// Whether `candidate` fails, simpler than the best so far: then what it drew is the best. Not
+    /// run once the budget is spent, so a pass that tries more than once a step, as the everyday
+    /// pass tries a character two ways, never runs past it.
     async fn try_it(&mut self, candidate: Vec<Choice>) -> bool {
+        if self.spent() {
+            return false;
+        }
         self.runs += 1;
         match self.test.run(&candidate).await {
             Some(drawn) if simpler(&drawn, &self.current) => {
