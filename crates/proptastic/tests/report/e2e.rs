@@ -184,7 +184,6 @@ fn a_pass_prints_what_classify_counted_only_when_asked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-<<<<<<< HEAD
 /// Decision 150: an order inconsistent with `==` passes, and says so once, on stderr.
 #[test]
 fn an_order_inconsistent_with_equals_warns_on_stderr() {
@@ -198,8 +197,6 @@ fn an_order_inconsistent_with_equals_warns_on_stderr() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-||||||| cafe29d
-=======
 /// Decision 160: a try that passed and fails when run again from its choices is warned of on
 /// stderr, once, and the run still passes; `.allow` says it's fine, and nothing is said.
 #[test]
@@ -255,7 +252,6 @@ fn a_shrink_candidate_that_comes_and_goes_warns_nondeterministic() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
->>>>>>> origin/feat/ec-numerals-lint
 #[test]
 fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");

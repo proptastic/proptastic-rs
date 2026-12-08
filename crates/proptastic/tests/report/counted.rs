@@ -79,7 +79,6 @@ impl Domain<u64> for Slow {
 fn slow() {
     for_all(Slow).seed(0x5eed).tries(20).check(|_| {});
 }
-<<<<<<< HEAD
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]
@@ -91,8 +90,6 @@ fn ordered_by_length() {
     .example(("ab".into(), "ba".into(), "ab".into()))
     .check();
 }
-||||||| cafe29d
-=======
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]
@@ -139,4 +136,3 @@ fn shrinks_while_it_comes_and_goes() {
         assert!(shrinking && calls.get() % 2 == 1, "{n} is too big");
     });
 }
->>>>>>> origin/feat/ec-numerals-lint
