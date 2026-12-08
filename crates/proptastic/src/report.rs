@@ -104,6 +104,10 @@ pub(crate) struct ByValue;
 /// The run shows a value as its domain writes it ([`Writes`], decision 127).
 pub(crate) struct ByDomain;
 
+/// The run shows three values as their domain writes each, a law's `a`, `b` and `c`, pinned as
+/// one three-value example, `.laws_example(a, b, c)` (decision 172).
+pub(crate) struct ByLaws;
+
 /// A property's `domain`, drawing as it does, its values shown as `H` says: [`ByValue`] or
 /// [`ByDomain`].
 pub(crate) struct Through<'d, D, H> {
@@ -168,6 +172,15 @@ impl<T: Debug, D: Writes<T>> How<T, D> for ByDomain {
     }
 }
 
+impl<T: Debug, D: Writes<T>> How<T, D> for ByLaws {
+    fn shown(domain: &D, value: &T) -> Shown {
+        Shown {
+            spread: true,
+            ..Shown::written(domain, value)
+        }
+    }
+}
+
 impl<T, D: Domain<T>, H: How<T, D>> Showing<T> for Through<'_, D, H> {
     fn showing(&self, value: &T) -> Shown {
         H::shown(self.domain, value)
@@ -191,6 +204,9 @@ pub(crate) struct Shown {
     steps: bool,
     /// What the pin line notes after it, if anything.
     pin_note: Option<String>,
+    /// Whether the pin takes the draws as values of their own, `.laws_example(a, b, c)`,
+    /// not as one tuple: a law's three (decision 172).
+    spread: bool,
 }
 
 impl Shown {
@@ -212,6 +228,7 @@ impl Shown {
             drawn: true,
             steps: false,
             pin_note: None,
+            spread: false,
         }
     }
 
@@ -236,6 +253,7 @@ impl Shown {
             drawn: true,
             steps: false,
             pin_note: None,
+            spread: false,
         }
     }
 
@@ -255,6 +273,7 @@ impl Shown {
             drawn: false,
             steps: false,
             pin_note: None,
+            spread: false,
         }
     }
 
@@ -330,7 +349,12 @@ impl Shown {
     /// none when the input has no source form.
     pub(crate) fn pin(&self, width: usize) -> Option<String> {
         let source = self.commented(self.source.clone()?);
-        Some(Form::call(".example(", vec![source], ")").render(0, 0, width))
+        let pin = if self.spread {
+            source.reopened(".laws_example(")
+        } else {
+            Form::call(".example(", vec![source], ")")
+        };
+        Some(pin.render(0, 0, width))
     }
 
     /// `source`, each of several draws' values after a block comment naming it, `/* amount */

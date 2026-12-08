@@ -5,11 +5,11 @@ emails_are_equal_as_they_hash failed after 3 tries (seed 0x5eed)
     a = Email(""), b = Email("a"), c = Email("A")
     // Email(String)
   pin it:
-    .example((
+    .laws_example(
         /* a */ Email("".to_string()),
         /* b */ Email("a".to_string()),
         /* c */ Email("A".to_string()),
-    ))
+    )
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact emails_are_equal_as_they_hash
   saved:

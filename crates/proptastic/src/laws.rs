@@ -1,5 +1,5 @@
-//! `order_laws` and `equality_laws`: properties whose check is a comparison's laws, or equality's
-//! and hashing's (decisions 150 and 151). Each try draws three values, `a`, `b` and `c`; `b` is
+//! `check_eq`, `check_ord` and `check_ord_by`: checks that end a `for_all` chain with a
+//! comparison's laws, or equality's and hashing's (decisions 150, 151 and 172). Each try draws three values, `a`, `b` and `c`; `b` is
 //! drawn again from `a`'s own choices one try in 4, near them one in 4, and `c` from `b` the same
 //! way (decision 171).
 
@@ -11,9 +11,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use proptastic_files::choices::Choice;
 
 use crate::form::Form;
-use crate::property::{Property, for_all};
+use crate::property::Property;
 use crate::settings::Settings;
-use crate::{Domain, IntoDomain, Source, Writes};
+use crate::{Domain, Source, Writes};
 
 /// How often a value is drawn again from the choices of the one before it.
 const AGAIN: f64 = 1.0 / 4.0;
@@ -35,79 +35,87 @@ const WIDEST: u32 = 62;
 /// The names of the three draws, as a failure shows them.
 const NAMES: [&str; 3] = ["a", "b", "c"];
 
-/// A comparison's laws as a property: `order_laws(versions(), Version::cmp).check()`, for any
-/// `Fn(&T, &T) -> Ordering`, `Ord::cmp` for a type's own order. Each try draws `a`, `b` and `c`
-/// from `domain` and checks the laws, each named in a failure's message:
-///
-/// - `reflexive`: comparing a value with itself gives `Equal`;
-/// - `antisymmetric`: comparing two values either way gives opposite orders, or `Equal` both ways;
-/// - `transitive`: `a` before `b` and `b` before `c` puts `a` before `c`, and `a` level with `b`
-///   puts them the same way from `c`.
-///
-/// Since Rust 1.81, `sort` and `sort_by` may panic on an order that breaks them. A fourth,
-/// `consistent with equals`, comparing gives `Equal` exactly when `==` says equal, only warns, on
-/// stderr, naming the pair, and the run passes: an order may tell apart less than `==`, but a
-/// `BTreeSet` ordered so keeps only one of two values `==` tells apart.
-///
-/// ```
-/// use std::cmp::Ordering;
-///
-/// use proptastic::{doubles, order_laws};
-///
-/// // `total_cmp` orders NaN and -0.0 as `partial_cmp` can't.
-/// order_laws(doubles::<f64>(), |x: &f64, y: &f64| x.total_cmp(y))
-///     .id("total_cmp_is_a_total_order")
-///     .check();
-/// ```
-///
-/// The awkward values come from the domain's own edges: NaN and -0.0 from `doubles()`, `1.0` and
-/// `1.00` from `decimals()`. It's a property as `for_all` starts one, so `.tries`, `.seed`, `.id`,
-/// `.example((a, b, c))` and the rest work on it; a failure shrinks the three values together.
-#[track_caller]
-pub fn order_laws<T, I, F>(domain: I, compare: F) -> Laws<T, I::Domain, Order<F>>
-where
-    T: Debug + PartialEq,
-    I: IntoDomain<T>,
-    F: Fn(&T, &T) -> Ordering,
-{
-    Laws::new(domain, Order(compare))
-}
+// The laws end a `for_all` chain, as `.check(…)` does (decision 172): each try draws `a`, `b`
+// and `c` from the chain's domain, under every setting of the chain.
+impl<T: Debug, D: Writes<T>> Property<T, D> {
+    /// Checks equality's and hashing's laws now, over three values the domain draws, `a`, `b` and
+    /// `c`: `for_all(any::<Order>()).check_eq()`, for a type that's `Eq`, `Hash` and `Debug`.
+    /// `b` is drawn again from `a`'s choices one try in 4, and near it one in 4, and `c` from `b`
+    /// the same way, so equal and nearly equal values meet. Each law fails the property, named in
+    /// its message:
+    ///
+    /// - `reflexive`: a value equals itself;
+    /// - `symmetric`: `a == b` exactly when `b == a`;
+    /// - `transitive`: `a == b` and `b == c` make `a == c`;
+    /// - `hash`: equal values hash the same, each written to a fresh `DefaultHasher::new()`, whose
+    ///   keys are fixed, so a `HashMap` finds a key again and a `HashSet` holds no two equal
+    ///   values.
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings()).id("strings_hash_as_they_equal").check_eq();
+    /// ```
+    ///
+    /// A failure shrinks the three together, and is pinned as `.laws_example(a, b, c)`.
+    #[track_caller]
+    pub fn check_eq(self)
+    where
+        T: Eq + Hash,
+    {
+        self.three("check_eq()").laws(Equality);
+    }
 
-/// Equality's and hashing's laws as a property: `equality_laws(any::<Order>()).check()`, for a
-/// type that's `Eq`, `Hash` and `Debug`. Each try draws `a`, `b` and `c` from `domain` and checks
-/// the laws, each named in a failure's message:
-///
-/// - `reflexive`: a value equals itself;
-/// - `symmetric`: `a == b` exactly when `b == a`;
-/// - `transitive`: `a == b` and `b == c` make `a == c`;
-/// - `hash`: equal values hash the same, each written to a fresh `DefaultHasher::new()`, whose keys
-///   are fixed, so a `HashMap` finds a key again and a `HashSet` holds no two equal values.
-///
-/// ```
-/// use proptastic::{equality_laws, strings};
-///
-/// equality_laws(strings()).id("strings_hash_as_they_equal").check();
-/// ```
-#[track_caller]
-pub fn equality_laws<T, I>(domain: I) -> Laws<T, I::Domain, Equality>
-where
-    T: Debug + Eq + Hash,
-    I: IntoDomain<T>,
-{
-    Laws::new(domain, Equality)
-}
+    /// Checks the type's own order's laws now, `Ord::cmp`'s, as
+    /// [`check_ord_by`](Self::check_ord_by) checks a comparison's: `for_all(versions()).check_ord()`.
+    #[track_caller]
+    pub fn check_ord(self)
+    where
+        T: Ord,
+    {
+        self.three("check_ord()").laws(Order(T::cmp));
+    }
 
-/// A property whose check is a set of laws: made by [`order_laws`] and [`equality_laws`]. Nothing
-/// runs until `.check()`.
-#[must_use = "laws are checked only when you call .check()"]
-pub struct Laws<T, D, L> {
-    property: Property<(T, T, T), Triples<D>>,
-    laws: L,
+    /// Checks `compare`'s laws now, over three values the domain draws, `a`, `b` and `c`, drawn as
+    /// [`check_eq`](Self::check_eq) draws them: `for_all(versions()).check_ord_by(by_priority)`,
+    /// for any `Fn(&T, &T) -> Ordering`, as `sort_by` takes. Each law fails the property, named in
+    /// its message:
+    ///
+    /// - `reflexive`: comparing a value with itself gives `Equal`;
+    /// - `antisymmetric`: comparing two values either way gives opposite orders, or `Equal` both
+    ///   ways;
+    /// - `transitive`: `a` before `b` and `b` before `c` puts `a` before `c`, and `a` level with
+    ///   `b` puts them the same way from `c`.
+    ///
+    /// Since Rust 1.81, `sort` and `sort_by` may panic on an order that breaks them. A fourth,
+    /// `consistent with equals`, comparing gives `Equal` exactly when `==` says equal, only warns,
+    /// on stderr, naming the pair, and the run passes: an order may tell apart less than `==`, but
+    /// a `BTreeSet` ordered so keeps only one of two values `==` tells apart.
+    ///
+    /// ```
+    /// use proptastic::{doubles, for_all};
+    ///
+    /// // `total_cmp` orders NaN and -0.0 as `partial_cmp` can't.
+    /// for_all(doubles::<f64>())
+    ///     .id("total_cmp_is_a_total_order")
+    ///     .check_ord_by(f64::total_cmp);
+    /// ```
+    ///
+    /// The awkward values come from the domain's own edges: NaN and -0.0 from `doubles()`, `1.0`
+    /// and `1.00` from `decimals()`. A failure shrinks the three together, and is pinned as
+    /// `.laws_example(a, b, c)`.
+    #[track_caller]
+    pub fn check_ord_by<F>(self, compare: F)
+    where
+        T: PartialEq,
+        F: Fn(&T, &T) -> Ordering,
+    {
+        self.three("check_ord_by(…)").laws(Order(compare));
+    }
 }
 
 /// What a set of laws checks of three values.
-#[doc(hidden)]
-pub trait Lawful<T> {
+pub(crate) trait Lawful<T> {
     /// The law `a`, `b` and `c` break, and how, if any.
     fn broken(&self, a: &T, b: &T, c: &T) -> Option<String>;
 
@@ -118,80 +126,13 @@ pub trait Lawful<T> {
     }
 }
 
-impl<T, D: Domain<T>, L: Lawful<T>> Laws<T, D, L> {
-    #[track_caller]
-    fn new<I: IntoDomain<T, Domain = D>>(domain: I, laws: L) -> Self {
-        Self {
-            property: for_all(Triples(domain.into_domain())),
-            laws,
-        }
-    }
-
-    /// Pins three values, `.example((a, b, c))`, run before the random tries, as `for_all`'s
-    /// `.example(…)` runs one.
-    pub fn example(self, values: (T, T, T)) -> Self
-    where
-        T: Debug,
-    {
-        Self {
-            property: self.property.example(values),
-            ..self
-        }
-    }
-
-    /// Says where the example before it came from, `.via("issue 123")`.
-    #[track_caller]
-    pub fn via(self, text: impl Into<String>) -> Self {
-        Self {
-            property: self.property.via(text),
-            ..self
-        }
-    }
-
-    /// How many random tries to make: 100 unless said, and `PROPTASTIC_TRIES` wins over it.
-    pub fn tries(self, tries: u32) -> Self {
-        Self {
-            property: self.property.tries(tries),
-            ..self
-        }
-    }
-
-    /// The seed the random tries are drawn from, `.seed(0x5eed)`.
-    pub fn seed(self, seed: u64) -> Self {
-        Self {
-            property: self.property.seed(seed),
-            ..self
-        }
-    }
-
-    /// The property's own name, `.id("versions_are_ordered")`, where no test's name can be seen.
-    #[track_caller]
-    pub fn id(self, id: &str) -> Self {
-        Self {
-            property: self.property.id(id),
-            ..self
-        }
-    }
-
-    /// Says a health check is fine for this property, and why.
-    #[track_caller]
-    pub fn allow(self, check: &str, reason: impl Into<String>) -> Self {
-        Self {
-            property: self.property.allow(check, reason),
-            ..self
-        }
-    }
-
-    /// Checks the laws now: the examples, then the random tries, each three values drawn. A broken
+impl<T: Debug, D: Writes<T>> Property<(T, T, T), Triples<D>> {
+    /// Checks `laws` now: the examples, then the random tries, each three values drawn. A broken
     /// law fails the property, naming the law; a law that only warns is said once, on stderr.
     #[track_caller]
-    pub fn check(self)
-    where
-        T: Debug,
-        D: Writes<T>,
-    {
-        let settings = Settings::from_env().map_err(|refused| self.property.reseeded(refused));
-        let (ended, warning) = self.run(settings);
+    fn laws<L: Lawful<T>>(self, laws: L) {
+        let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
+        let (ended, warning) = self.run_laws(settings, &laws);
         if let Some(warning) = warning {
             eprintln!("{warning}");
         }
@@ -200,19 +141,15 @@ impl<T, D: Domain<T>, L: Lawful<T>> Laws<T, D, L> {
         }
     }
 
-    /// The laws run under `settings`: what they failed with, if they did, and the first warning a
+    /// `laws` run under `settings`: what they failed with, if they did, and the first warning a
     /// law that only warns gave, if any.
-    pub(crate) fn run(
-        self,
+    pub(crate) fn run_laws<L: Lawful<T>>(
+        mut self,
         settings: Result<Settings, String>,
-    ) -> (Result<(), String>, Option<String>)
-    where
-        T: Debug,
-        D: Writes<T>,
-    {
-        let Self { mut property, laws } = self;
+        laws: &L,
+    ) -> (Result<(), String>, Option<String>) {
         let warning = RefCell::new(None);
-        let ended = property.run_written(settings, |(a, b, c): (T, T, T)| {
+        let ended = self.ran_laws(settings, |(a, b, c): (T, T, T)| {
             let mut first = warning.borrow_mut();
             if first.is_none() {
                 *first = laws.warned(&a, &b, &c);
@@ -233,9 +170,8 @@ impl Debug for Broken {
     }
 }
 
-/// A comparison's laws: made by [`order_laws`].
-#[doc(hidden)]
-pub struct Order<F>(F);
+/// A comparison's laws: checked by [`Property::check_ord_by`] and [`Property::check_ord`].
+pub(crate) struct Order<F>(F);
 
 impl<T: Debug + PartialEq, F: Fn(&T, &T) -> Ordering> Lawful<T> for Order<F> {
     fn broken(&self, a: &T, b: &T, c: &T) -> Option<String> {
@@ -325,9 +261,8 @@ fn transitive<T>(compare: impl Fn(&T, &T) -> Ordering, [a, b, c]: [&T; 3]) -> Op
     })
 }
 
-/// Equality's and hashing's laws: made by [`equality_laws`].
-#[doc(hidden)]
-pub struct Equality;
+/// Equality's and hashing's laws: checked by [`Property::check_eq`].
+pub(crate) struct Equality;
 
 impl<T: Debug + Eq + Hash> Lawful<T> for Equality {
     /// In Java's order: reflexive, transitive, symmetric, then hash.
@@ -378,8 +313,7 @@ fn hashed<T: Hash>(value: &T) -> u64 {
 
 /// Three values from one domain, each but the first drawn again from the one before it one try
 /// in 4, near it one try in 4, or on its own (decision 171).
-#[doc(hidden)]
-pub struct Triples<D>(D);
+pub(crate) struct Triples<D>(pub(crate) D);
 
 /// What a value was drawn from, for the values drawn again or near it: the choices it took and
 /// the hints its leaves took, in order.
@@ -390,7 +324,7 @@ struct Drawn {
 
 impl<T, D: Domain<T>> Domain<(T, T, T)> for Triples<D> {
     /// The three, each a draw of its own where they're the property's draws, in the property's
-    /// span: `Laws` draws them and nothing else.
+    /// span: the laws draw them and nothing else.
     fn draw(&self, source: &mut Source) -> (T, T, T) {
         let draws = source.parts_are_draws();
         let from_a = source.mark();

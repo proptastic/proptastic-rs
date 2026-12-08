@@ -10,6 +10,14 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "Java only (decision 162): a default locale and time zone are the JVM's",
     ),
     (
+        "check_equals",
+        "R54 (decision 172): Rust's is `check_eq`, for a type's `Eq` and `Hash`",
+    ),
+    (
+        "check_ordering",
+        "R54 (decision 172): Rust's are `check_ord`, by `Ord`, and `check_ord_by(cmp)`, as std's `sort` and `sort_by`",
+    ),
+    (
         "lone_surrogates",
         "Java only (decision 163): Rust's `String` and `char` can't hold one",
     ),
@@ -42,9 +50,9 @@ pub const UNBUILT_ITEMS: &[(&str, &str)] = &[];
 pub const OWN: &[(&str, Option<&str>, &str)] = &[
     // Functions and methods.
     (
-        "broken",
-        None,
-        "`Lawful::broken`, hidden: the law three values break, for `Laws` over a comparison's laws or equality's (decisions 150 and 151)",
+        "laws_example",
+        Some("R54"),
+        "`.laws_example(a, b, c)`, the three-value example `check_eq`, `check_ord` and `check_ord_by` take, as Rust has no overloads for Java's `.example(a, b, c)` (decision 172)",
     ),
     (
         "arbitrary",
@@ -55,11 +63,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "build",
         Some("E31"),
         "`proptastic::models::build`, each spec's graph written and the Lean models built, a step before the tests",
-    ),
-    (
-        "warned",
-        None,
-        "`Lawful::warned`, hidden: what three values warn of, a comparison inconsistent with `==` (decision 150)",
     ),
     (
         "call",
@@ -132,11 +135,6 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
     ),
     ("Field", Some("E25"), "a field token, `Trade::QUANTITY`"),
     ("Form", Some("R3"), "the literal a `SourceForm` writes"),
-    (
-        "Laws",
-        None,
-        "what `order_laws` and `equality_laws` return: a property whose check is the laws, as `for_all` returns a `Property` (decisions 150 and 151)",
-    ),
     (
         "Hosts",
         Some("R8"),

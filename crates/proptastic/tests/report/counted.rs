@@ -132,9 +132,7 @@ fn shrinks_while_it_comes_and_goes() {
 #[ignore = "a golden's case, run by its test in a child process"]
 fn ordered_by_length() {
     // An order by length levels strings `==` tells apart: a warning, not a failure.
-    proptastic::order_laws(proptastic::strings(), |x: &String, y: &String| {
-        x.len().cmp(&y.len())
-    })
-    .example(("ab".into(), "ba".into(), "ab".into()))
-    .check();
+    proptastic::for_all(proptastic::strings())
+        .laws_example("ab".into(), "ba".into(), "ab".into())
+        .check_ord_by(|x: &String, y: &String| x.len().cmp(&y.len()));
 }

@@ -147,6 +147,8 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         Property(Chain {
             domain: self.domain.clone(),
             examples: std::mem::take(&mut self.examples),
+            laws_examples: Vec::new(),
+            laws_last: false,
             tries: self.tries,
             seed: self.seed,
             id: self.id.take(),

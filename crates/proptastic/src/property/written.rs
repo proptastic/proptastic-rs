@@ -7,7 +7,7 @@ use super::{Chain, checked};
 use crate::Writes;
 use crate::attempt::CheckResult;
 use crate::checker::Asynchronous;
-use crate::report::ByDomain;
+use crate::report::{ByDomain, ByLaws};
 use crate::search::armed::Armed;
 use crate::settings::Settings;
 
@@ -22,6 +22,7 @@ impl<T: Debug, D: Writes<T>> Chain<T, D> {
     /// them.
     #[track_caller]
     pub fn check<R: CheckResult>(&mut self, check: impl FnMut(T) -> R) {
+        self.one_value(".check(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         if let Err(failure) = self.run_written(settings, check) {
             panic!("{failure}");
@@ -35,6 +36,7 @@ impl<T: Debug, D: Writes<T>> Chain<T, D> {
         &mut self,
         check: impl AsyncFnMut(T) -> R,
     ) -> impl Future<Output = ()> {
+        self.one_value(".check_async(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         let begun = self.begun(settings);
         let check = Asynchronous::new(check);
@@ -49,6 +51,17 @@ impl<T: Debug, D: Writes<T>> Chain<T, D> {
         check: impl FnMut(T) -> R,
     ) -> Result<(), String> {
         self.ran_through::<ByDomain, R>(settings, Armed::taken, check, None)
+            .map(|_| ())
+    }
+
+    /// The property run under `settings`, a law's three values each written as its domain
+    /// writes it and pinned as one three-value example: what it failed with, if it did.
+    pub(crate) fn ran_laws<R: CheckResult>(
+        &mut self,
+        settings: Result<Settings, String>,
+        check: impl FnMut(T) -> R,
+    ) -> Result<(), String> {
+        self.ran_through::<ByLaws, R>(settings, Armed::taken, check, None)
             .map(|_| ())
     }
 }

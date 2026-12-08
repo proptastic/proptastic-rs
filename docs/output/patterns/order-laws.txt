@@ -2,6 +2,6 @@ antisymmetric: compare(b, c) is Less and compare(c, b) is Less
 
 by_priority_is_an_order failed after 21 tries (seed 0x5eed)
   shrunk counterexample: a = -1, b = -1, c = 2147483647
-                 pin it: .example((/* a */ -1_i32, /* b */ -1_i32, /* c */ 2147483647_i32))
+                 pin it: .laws_example(/* a */ -1_i32, /* b */ -1_i32, /* c */ 2147483647_i32)
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact by_priority_is_an_order
                   saved: target/proptastic/events/docs__patterns_by_priority_is_an_order-66988f7d.json
