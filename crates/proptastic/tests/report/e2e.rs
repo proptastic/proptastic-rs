@@ -236,7 +236,7 @@ fn a_shrink_candidate_that_comes_and_goes_warns_nondeterministic() {
     // The harness keeps what a failing test wrote to stderr, and prints it with the failure.
     let printed = String::from_utf8_lossy(&output.stdout);
     let message = message_of(&printed, &dir);
-    assert!(message.contains("10 is too big"), "{message}");
+    assert!(message.contains(" numbers are too many"), "{message}");
     assert!(
         printed.contains(
             "  ! nondeterministic: a candidate while shrinking failed, then passed when run again \
