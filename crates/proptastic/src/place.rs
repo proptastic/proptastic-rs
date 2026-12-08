@@ -9,7 +9,8 @@
 //! - The test binary's path. Cargo marks its target directory with `CACHEDIR.TAG`, and a test
 //!   binary is under it: `target/<profile>/deps/…`, `target/<triple>/<profile>/deps/…`, or, as
 //!   newer cargo lays out its build directory, `target/<profile>/build/<package>/<hash>/out/…`. In
-//!   a target directory older than the mark, it's the directory two above `deps`. Newer cargo
+//!   a target directory without the mark, older than it or made before cargo ran in it, as a
+//!   mounted volume is, it's the directory two above `deps`, or above that `build`. Newer cargo
 //!   marks `target/<triple>` too, so a marked directory in a marked one is a part of it unless
 //!   it's a target directory of its own, as cargo-llvm-cov's `target/llvm-cov-target` is: one
 //!   with `.rustc_info.json`, where cargo keeps what it knows of rustc.
@@ -61,20 +62,29 @@ pub(crate) fn target_dir(found: &Found) -> PathBuf {
 
 /// The target directory a binary is in: the nearest marked one above it, or the marked one that
 /// holds that when it's a part of it, as `target/<triple>` is of `target`; else the one two above
-/// its `deps`.
+/// its `deps`, or its `build/<package>/<hash>/out`.
 fn above_binary(binary: &Path) -> Option<PathBuf> {
     let is_marked = |dir: &Path| dir.join(MARK).is_file();
     let is_a_part =
         |dir: &Path| !dir.join(RUSTC_INFO).is_file() && dir.parent().is_some_and(&is_marked);
     let nearest = binary.ancestors().find(|dir| is_marked(dir));
     let marked = nearest.and_then(|dir| dir.ancestors().find(|dir| !is_a_part(dir)));
-    let unmarked = || {
-        let deps = binary
+    let named = |name: &str| {
+        binary
             .ancestors()
-            .find(|dir| dir.file_name().is_some_and(|name| name == "deps"))?;
-        deps.ancestors().nth(2)
+            .find(move |dir| dir.file_name().is_some_and(|it| it == name))
     };
-    marked.or_else(unmarked).map(Path::to_path_buf)
+    let in_deps = || named("deps")?.ancestors().nth(2);
+    let in_build = || {
+        named("out")
+            .and_then(|out| out.ancestors().nth(3))
+            .filter(|build| build.file_name().is_some_and(|name| name == "build"))
+            .and_then(|build| build.ancestors().nth(2))
+    };
+    marked
+        .or_else(in_deps)
+        .or_else(in_build)
+        .map(Path::to_path_buf)
 }
 
 /// The marked `target` in `here` or the nearest directory above it that has one.
@@ -208,6 +218,29 @@ mod tests {
             above_binary(Path::new("debug/deps/cart")),
             Some(PathBuf::new())
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Cargo 1.100's layout in a directory cargo didn't make, so never marked (#198).
+    #[test]
+    fn an_unmarked_target_directory_is_two_above_build() {
+        let root = workspace("unmarked-build", &["target/debug/build/cart/0123/out"]);
+        let binary = root.join("target/debug/build/cart/0123/out/cart-0123");
+        assert_eq!(
+            target_dir(&found(None, Some(&binary), None)),
+            root.join("target")
+        );
+        assert_eq!(
+            above_binary(Path::new("debug/build/cart/0123/out/cart")),
+            Some(PathBuf::new())
+        );
+        assert_eq!(above_binary(Path::new("build/cart/0123/out/cart")), None);
+        assert_eq!(
+            above_binary(Path::new("x/debug/elsewhere/cart/0123/out/cart")),
+            None
+        );
+        assert_eq!(above_binary(Path::new("cart/0123/out/cart")), None);
+        assert_eq!(above_binary(Path::new("0123/out/cart")), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
