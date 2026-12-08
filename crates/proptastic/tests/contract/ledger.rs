@@ -25,7 +25,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
-    ("Compares", "the comparison hooks, RL19 and RL20 (R14)"),
+    (
+        "Compares",
+        "R14: `proptastic-probes` defines the sanitizer-coverage comparison callbacks, read through its safe interface",
+    ),
     (
         "Handle",
         "R10: the attribute `#[handle(\"account\")]` stands in its place",
@@ -34,7 +37,10 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "Points",
         "R13: `proptastic::sync`'s types call the crate's own points, as no rewriter outside it does",
     ),
-    ("Probes", "coverage probes, RL19 (R14)"),
+    (
+        "Probes",
+        "R14: `proptastic-probes` defines the sanitizer-coverage callbacks, read through its safe interface",
+    ),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
