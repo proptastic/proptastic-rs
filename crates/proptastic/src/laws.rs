@@ -456,12 +456,12 @@ impl<D> Triples<D> {
         let hint = source.even(HINTS);
         if hint >> NUDGE & 1 == 0 {
             let hints = [before.hints.as_slice(), &[hint]].concat();
-            let mut near = Source::replaying(&before.choices, hints);
+            let mut near = Source::replaying(&before.choices, hints.clone());
             let value = self.0.draw(&mut near);
             if near.took_every_hint() {
                 let drawn = Drawn {
                     choices: before.choices,
-                    hints: near.hints_taken(),
+                    hints,
                 };
                 return (value, drawn);
             }
@@ -471,18 +471,13 @@ impl<D> Triples<D> {
     }
 
     /// The value `choices` draw, each leaf with a neighbour taking the next of `hints`, and what
-    /// it was drawn from.
+    /// it was drawn from: hints a value before took, which its leaves take again.
     fn replayed<T>(&self, choices: Vec<Choice>, hints: Vec<u64>) -> (T, Drawn)
     where
         D: Domain<T>,
     {
-        let mut replay = Source::replaying(&choices, hints);
-        let value = self.0.draw(&mut replay);
-        let drawn = Drawn {
-            choices,
-            hints: replay.hints_taken(),
-        };
-        (value, drawn)
+        let value = self.0.draw(&mut Source::replaying(&choices, hints.clone()));
+        (value, Drawn { choices, hints })
     }
 }
 
@@ -490,23 +485,19 @@ impl<D> Triples<D> {
 /// its bound, held within its bound and 0: the choice's place, the way, and the power, each a
 /// choice of `source`'s. None are drawn where there are no choices to move.
 fn moved(source: &mut Source, mut choices: Vec<Choice>) -> Vec<Choice> {
-    let Some(last) = choices.len().checked_sub(1) else {
-        return choices;
-    };
-    let at = source.even(last as u64) as usize;
-    let up = source.flag(0.5);
-    let Choice { value, bound } = choices[at];
-    let width = (63 - i64::from(bound.leading_zeros())).clamp(0, i64::from(WIDEST));
-    let step = 1_u64 << source.even(width as u64);
-    let value = if up {
-        value
-            .checked_add(step)
-            .filter(|&moved| moved <= bound)
-            .unwrap_or(bound)
-    } else {
-        value.saturating_sub(step)
-    };
-    choices[at] = Choice { value, bound };
+    if let Some(last) = choices.len().checked_sub(1) {
+        let at = source.even(last as u64) as usize;
+        let up = source.flag(0.5);
+        let Choice { value, bound } = choices[at];
+        let width = (63 - i64::from(bound.leading_zeros())).clamp(0, i64::from(WIDEST));
+        let step = 1_u64 << source.even(width as u64);
+        let value = if up {
+            value.saturating_add(step).min(bound)
+        } else {
+            value.saturating_sub(step)
+        };
+        choices[at] = Choice { value, bound };
+    }
     choices
 }
 

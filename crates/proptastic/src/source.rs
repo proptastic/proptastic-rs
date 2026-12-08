@@ -232,11 +232,6 @@ impl Source {
         self.hinted += 1;
     }
 
-    /// The hints leaves took, in order.
-    pub(crate) fn hints_taken(&self) -> Vec<u64> {
-        self.hints[..self.hinted].to_vec()
-    }
-
     /// Whether leaves took every hint, the last too.
     pub(crate) fn took_every_hint(&self) -> bool {
         self.hinted == self.hints.len()

@@ -110,23 +110,60 @@ mod tests {
 0049;LATIN CAPITAL LETTER I;Lu;0;L;;;;;N;;;;0069;
 2160;ROMAN NUMERAL ONE;Nl;0;L;<compat> 0049;;;1;N;;;;2170;
 2170;SMALL ROMAN NUMERAL ONE;Nl;0;L;<compat> 0069;;;1;N;;;2160;;2160
+
+2102;DOUBLE-STRUCK CAPITAL C;Lu;0;L;<font> 0043;;;;N;DOUBLE-STRUCK C;;;;
+0100;UPPER ONE;Lu;0;L;;;;;N;;;;0102;
+0102;UPPER TWO;Lu;0;L;;;;;N;;;;0100;
+0104;UPPER TO A MISSING LETTER;Lu;0;L;;;;;N;;;;0105;
+0106;UPPER IN FOURTEEN FIELDS;Lu;0;L;;;;;N;;;;0107
+0107;LOWER IN FOURTEEN FIELDS;Ll;0;L;;;;;N;;;0106;;0106
 ";
 
-    /// A, I and Ǆ pair, each way; İ's lower case maps back to I, not İ; ß has no single upper case;
-    /// the title case ǅ and the Roman numerals aren't letters of a case.
+    /// A, I, Ǆ and a line of 14 fields pair, each way; İ's lower case maps back to I, not İ; ß
+    /// has no single upper case, nor ℂ a lower; the title case ǅ and the Roman numerals aren't
+    /// letters of a case; two upper case letters that map to each other, and a letter mapped to
+    /// one that isn't listed, aren't pairs; a blank line is passed over.
     #[test]
     fn the_pairs_are_upper_and_lower_letters_that_map_back() {
         let found = pairs(SAMPLE).unwrap();
         let both = [(0x41, 0x61), (0x49, 0x69), (0x61, 0x41), (0x69, 0x49)];
+        let fourteen = [(0x106, 0x107), (0x107, 0x106)];
         let dz = [(0x1C4, 0x1C6), (0x1C6, 0x1C4)];
-        assert_eq!(found, [both.as_slice(), &dz].concat());
+        assert_eq!(found, [both.as_slice(), &fourteen, &dz].concat());
         let table = table(&found, "16.0.0");
         assert!(
             table.contains("pub(crate) const VERSION: &str = \"16.0.0\";"),
             "{table}"
         );
-        assert!(table.contains("[(char, char); 6]"), "{table}");
+        assert!(table.contains("[(char, char); 8]"), "{table}");
+        assert!(
+            table.ends_with("    ('\\u{1c6}', '\\u{1c4}'),\n];\n"),
+            "{table}"
+        );
         assert!(table.contains("    ('\\u{1c4}', '\\u{1c6}'),\n"), "{table}");
         assert!(pairs("0041;A;Lu").is_err());
+        assert!(pairs("zz;A;Lu;0;L;;;;;N;;;;0061;").is_err());
+    }
+
+    /// The task writes the table where the crate reads it.
+    #[test]
+    fn the_table_is_written_into_the_crate() {
+        let root = std::env::temp_dir().join(format!("xtask-case-pairs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let table = root.join(TABLE);
+        std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+        let data = root.join("UnicodeData.txt");
+        std::fs::write(&data, SAMPLE).unwrap();
+        assert_eq!(write(&root, &data, "16.0.0"), Ok(8));
+        let written = std::fs::read_to_string(&table).unwrap();
+        assert_eq!(written, super::table(&pairs(SAMPLE).unwrap(), "16.0.0"));
+        assert!(write(&root, &root.join("missing.txt"), "16.0.0").is_err());
+        let short = root.join("short.txt");
+        std::fs::write(&short, "0041;A;Lu").unwrap();
+        assert!(write(&root, &short, "16.0.0").is_err());
+        std::fs::remove_file(&table).unwrap();
+        std::fs::remove_dir(table.parent().unwrap()).unwrap();
+        assert!(write(&root, &data, "16.0.0").is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

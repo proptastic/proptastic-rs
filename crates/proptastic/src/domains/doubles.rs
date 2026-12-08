@@ -295,13 +295,8 @@ impl<T: Float> Doubles<T> {
             let power = ((hint >> 3) % 121) as i32 - 60;
             drawn.stepped(power, up)
         };
-        if moved < self.min {
-            self.min
-        } else if moved > self.max {
-            self.max
-        } else {
-            moved
-        }
+        // Exact for a float too, as each float is a double.
+        T::from_f64(moved.to_f64().clamp(self.min.to_f64(), self.max.to_f64()))
     }
 
     /// The number drawn plainly: a whole one, sixteenths or any, then a special where unbounded.

@@ -413,3 +413,15 @@ fn a_cluster_is_written_whole_where_there_s_room() {
     assert!(exact.iter().any(|text| text.contains("1\u{fe0f}\u{20e3}")));
     assert!(exact.iter().all(|text| text.chars().count() == 3));
 }
+
+/// A letter's other case counts only where the domain draws it: every character but those left
+/// out, or the alphabet's.
+#[test]
+fn the_letters_hold_what_the_domain_draws() {
+    let all = Letters::All(CodePoints::all().without(&['A']));
+    assert!(!all.holds('A'));
+    assert!(all.holds('a'));
+    let alphabet = Letters::Alphabet(vec!['a']);
+    assert!(alphabet.holds('a'));
+    assert!(!alphabet.holds('A'));
+}
