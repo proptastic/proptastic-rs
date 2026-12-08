@@ -5,6 +5,6 @@ assertion `left != right` failed
 a_checkout_never_writes_into_dot_git failed after 26 tries (seed 0x1)
   shrunk counterexample: ".Git"
                  pin it: .example(".Git".to_string())
-              failed at: docs/tests/formats.rs:60:17
+              failed at: docs/tests/formats.rs:61:17
                   rerun: PROPTASTIC_SEED=0x1 cargo test -p docs --test formats -- --exact a_checkout_never_writes_into_dot_git
                   saved: target/proptastic/events/docs__formats_a_checkout_never_writes_into_dot_git-10ae8ea2.json

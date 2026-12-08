@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: "-0"
+ right: "0"
+
+a_quantity_reads_as_it_was_typed failed after 95 tries (seed 0x5eed)
+  shrunk counterexample: "-0"
+                 pin it: .example("-0".to_string())
+              failed at: docs/tests/formats.rs:74:13
+                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test formats -- --exact a_quantity_reads_as_it_was_typed
+                  saved: target/proptastic/events/docs__formats_a_quantity_reads_as_it_was_typed-00fc30cf.json
