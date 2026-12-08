@@ -17,22 +17,92 @@ pub mod money {
     // end snippet
 }
 
-pub mod clock {
-    use jiff::civil::Time;
+pub mod stamps {
+    use jiff::civil::{Date, Time};
 
-    // snippet: clock
-    pub fn format(time: Time) -> String {
-        let hour = time.hour() % 12;
-        format!("{hour:02}:{:02}:{:02}", time.minute(), time.second())
+    // snippet: stamps
+    /// A time to the minute, written with the 12-hour clock's hour where
+    /// the 24-hour clock's was meant.
+    pub fn time(time: Time) -> String {
+        format!("{:02}:{:02}", time.hour() % 12, time.minute())
     }
 
-    pub fn parse(text: &str) -> Option<Time> {
-        let parts = text.split(':').map(|part| part.parse().ok());
-        let parts: Vec<i8> = parts.collect::<Option<_>>()?;
-        let [hour, minute, second] = parts[..] else {
-            return None;
-        };
-        Time::new(hour, minute, second, 0).ok()
+    pub fn read_time(text: &str) -> Option<Time> {
+        Time::strptime("%H:%M", text).ok()
+    }
+
+    /// A date, written with the ISO week's year where the calendar's was meant.
+    pub fn date(date: Date) -> String {
+        date.strftime("%G-%m-%d").to_string()
+    }
+
+    pub fn read_date(text: &str) -> Option<Date> {
+        Date::strptime("%Y-%m-%d", text).ok()
+    }
+    // end snippet
+}
+
+/// Tasks in a queue, the most urgent first, and the people they're for.
+pub mod tasks {
+    use std::cmp::Ordering;
+    use std::hash::{Hash, Hasher};
+
+    // snippet: by-priority
+    /// Lower priorities first: the difference says which is smaller.
+    pub fn by_priority(one: &i32, other: &i32) -> Ordering {
+        one.wrapping_sub(*other).cmp(&0)
+    }
+    // end snippet
+
+    // snippet: email
+    /// An email address, the same whatever its case.
+    #[derive(Debug, proptastic::SourceForm)]
+    pub struct Email(pub String);
+
+    impl PartialEq for Email {
+        fn eq(&self, other: &Self) -> bool {
+            self.0.eq_ignore_ascii_case(&other.0)
+        }
+    }
+
+    impl Eq for Email {}
+
+    impl Hash for Email {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.0.hash(state);
+        }
+    }
+    // end snippet
+}
+
+/// Quantities typed into an order form.
+pub mod quantities {
+    // snippet: quantity-parse
+    /// The quantity typed, or none if it isn't a whole number.
+    pub fn parse(text: &str) -> Option<i32> {
+        text.trim().parse().ok()
+    }
+    // end snippet
+}
+
+/// Orders, each discounted once.
+pub mod orders {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+
+    thread_local! {
+        static DISCOUNTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    }
+
+    // snippet: discounted
+    /// An order's total, a tenth off the first time it's priced: the
+    /// orders discounted kept in a cache that outlives each call.
+    pub fn priced(order: &str, total: u32) -> u32 {
+        let first = DISCOUNTED.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            seen.insert(order.to_string())
+        });
+        if first { total - total / 10 } else { total }
     }
     // end snippet
 }

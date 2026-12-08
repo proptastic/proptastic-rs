@@ -171,6 +171,33 @@ pub fn passes(page: &str, passing: &[Passing]) {
     stale(&dir, &kept, page);
 }
 
+/// What each passing property in `passing` warned of on stderr, held to
+/// `docs/output/<page>/<name>.txt`, as [`passes`] holds what one printed.
+pub fn warns(page: &str, passing: &[Passing]) {
+    let dir = docs().join("output").join(page);
+    let mut kept = BTreeSet::new();
+    for Passing {
+        name,
+        test,
+        seed,
+        under,
+    } in passing
+    {
+        let (printed, warned) = run_alone_both(test, seed, under, &["--nocapture"]);
+        assert!(
+            printed.contains(&format!("test {test} ... ok\n")),
+            "{page}/{name} didn't pass:\n{printed}"
+        );
+        hold(
+            &dir.join(format!("{name}.txt")),
+            &warned,
+            &format!("{page}/{name}"),
+        );
+        kept.insert(format!("{name}.txt"));
+    }
+    stale(&dir, &kept, page);
+}
+
 /// Which file a failure leaves that a page shows.
 pub enum Left {
     /// The counterexample saved under `counterexamples/`, to replay first.
@@ -396,6 +423,16 @@ fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
 
 /// [`run_alone`], with more of libtest's arguments.
 fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str]) -> String {
+    run_alone_both(test, seed, under, more).0
+}
+
+/// [`run_alone_with`]: what the test binary printed, and what it wrote to stderr.
+fn run_alone_both(
+    test: &str,
+    seed: &str,
+    under: &[(&str, &str)],
+    more: &[&str],
+) -> (String, String) {
     let mut command = Command::new(std::env::current_exe().unwrap());
     for (key, _) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
@@ -417,7 +454,10 @@ fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str])
         .args(more)
         .output()
         .unwrap();
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 /// `cargo nextest run` running the ignored test `test` of `package` alone with the seed `seed`,
