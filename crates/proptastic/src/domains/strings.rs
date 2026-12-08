@@ -271,7 +271,14 @@ fn case_swapped(text: &[char], hint: u64) -> Option<Vec<char>> {
         if upper.next().is_some() || lower.next().is_some() || one_upper == one_lower {
             return None;
         }
-        Some(if c == one_upper { one_lower } else { one_upper })
+        // An upper or lower case letter, not a title case one, whose other case maps back to it.
+        let other = if c == one_upper { one_lower } else { one_upper };
+        let back = if c == one_upper {
+            other.to_uppercase().next()
+        } else {
+            other.to_lowercase().next()
+        };
+        (c.is_uppercase() != c.is_lowercase() && back == Some(c)).then_some(other)
     };
     let cased: Vec<usize> = (0..text.len())
         .filter(|&at| swapped(text[at]).is_some())
