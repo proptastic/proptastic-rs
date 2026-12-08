@@ -4,12 +4,16 @@ mod support;
 
 use std::time::Duration;
 
+use docs::patterns::tasks::{Email, by_priority};
 use docs::patterns::{
     Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split,
     stamps, tidy,
 };
 use jiff::civil::{Date, Time};
-use proptastic::{Domain, at_most, dates, elements, for_all, integers, lists, maps, one_of, times};
+use proptastic::{
+    Domain, at_most, dates, elements, equality_laws, for_all, integers, lists, maps, one_of,
+    order_laws, times,
+};
 use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
@@ -41,6 +45,24 @@ fn a_date_reads_back_as_it_was_written() {
         let text = stamps::date(date);
         assert_eq!(stamps::read_date(&text), Some(date));
     });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: order-laws
+#[test]
+fn by_priority_is_an_order() {
+    order_laws(integers::<i32>(), by_priority).check();
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: equality-laws
+#[test]
+fn emails_are_equal_as_they_hash() {
+    let emails = elements(["ada@example.com", "Ada@example.com"]);
+    let emails = emails.map(|text| Email(text.into()));
+    equality_laws(emails).check();
 }
 // end snippet
 
@@ -173,6 +195,8 @@ fn the_failures_are_the_patterns() {
             // Decisions 146 and 164: noon, a time edge, reads back as midnight.
             failing("time-round-trip", "a_time_reads_back_as_it_was_written"),
             failing("date-round-trip", "a_date_reads_back_as_it_was_written"),
+            failing("order-laws", "by_priority_is_an_order"),
+            failing("equality-laws", "emails_are_equal_as_they_hash"),
             failing("idempotence", "tidying_twice_is_tidying_once"),
             failing("invariant", "a_playlist_never_holds_more_than_five_songs"),
             failing("commutativity", "combining_baskets_in_either_order_agrees"),

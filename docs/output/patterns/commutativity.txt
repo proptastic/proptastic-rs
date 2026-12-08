@@ -11,7 +11,7 @@ combining_baskets_in_either_order_agrees failed after 1 try (seed 0x5eed)
         HashMap::from([("apple".to_string(), 2_u32)]),
     ))
   failed at:
-    docs/tests/patterns.rs:103:9
+    docs/tests/patterns.rs:125:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact combining_baskets_in_either_order_agrees
   saved:

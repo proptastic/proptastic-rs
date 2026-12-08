@@ -5,6 +5,6 @@ assertion `left == right` failed
 a_date_reads_back_as_it_was_written failed after 1 try (seed 0x5eed)
   shrunk counterexample: 2001-12-31
                  pin it: .example(Date::constant(2001, 12, 31))
-              failed at: docs/tests/patterns.rs:42:9
+              failed at: docs/tests/patterns.rs:46:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_date_reads_back_as_it_was_written
                   saved: target/proptastic/events/docs__patterns_a_date_reads_back_as_it_was_written-1ee8ea24.json
