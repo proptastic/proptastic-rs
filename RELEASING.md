@@ -65,16 +65,19 @@ skipping any whose version crates.io has already, so a re-run after a failure pu
 rest. The command line's crates stay `publish = false`: `proptastic-cli` and `cargo-proptastic`
 are reserved on crates.io, and the command ships as archives.
 
-**Trusted publishing.** No crates.io token is stored anywhere. The crates job, in the `release`
-environment, exchanges the run's OIDC token for a crates.io token with
-`rust-lang/crates-io-auth-action`; it lasts 30 minutes and is revoked when the job ends. Each crate
-trusts this repository's `release.yml` in the `release` environment, set on crates.io (the crate's
-Settings, Trusted Publishing). A new crate can't be trusted before it exists, so it's published
-once by its owner first, by hand, as the four 0.0.1 placeholders were.
+**The token.** The crates job publishes with a crates.io API token, the `release` environment's
+secret `CARGO_REGISTRY_TOKEN`, as mutastic-rs's publish job does. Only the upload step reads it:
+the crates are packaged and built before it, without it. Brian makes it, once, before the first
+release that publishes: on crates.io (Account Settings, API Tokens), with the scopes
+`publish-new` and `publish-update`, limited to the four crates and mutastic-rs's, and with an
+expiry. `.github/secrets.yml` names the secret and the Bitwarden item that keeps it, which his
+secrets tool reads to set it in the environment. A token that has expired fails the upload, and a
+re-run after it's replaced publishes what crates.io lacks.
 
 **What can start it.** Only a pushed `v*` tag, which only the owner can push (the "release tags"
 ruleset), then the `release` environment's required reviewer's approval; the job refuses if the
-environment has no reviewer. A run by hand, or a pull request's run, skips the job.
+environment has no reviewer, and the environment deploys only from a `v*` tag, so no other ref
+can read its token. A run by hand, or a pull request's run, skips the job.
 
 **Before a tag,** every pull request checks what the release would publish: CI's Linux job packages
 the four crates and builds each from its package alone (`cargo publish --dry-run`), and its
