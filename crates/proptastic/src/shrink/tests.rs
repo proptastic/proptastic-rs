@@ -1014,3 +1014,80 @@ fn swapping_characters_stops_when_the_budget_is_spent() {
         assert_eq!(part[..ran], whole[..ran], "budget {budget}");
     }
 }
+
+/// A start for a shrink, and which of its candidates fail.
+type Shape = (&'static [u64], fn(&[u64]) -> bool);
+
+/// Once the budget is spent, a try isn't run, and isn't taken.
+#[test]
+fn a_try_once_the_budget_is_spent_is_no_try() {
+    let mut test = async |candidate: &[Choice]| Some(Typed::bare(candidate.to_vec()));
+    let mut shrinker = Shrinker {
+        test: &mut test,
+        budget: 1,
+        current: Typed::bare(under(10, &[3])),
+        nested: false,
+        runs: 1,
+        steps: 0,
+    };
+    assert!(!crate::checker::now(shrinker.try_at(0, 0)));
+    assert_eq!((shrinker.runs, shrinker.steps), (1, 0));
+    assert_eq!(values(&shrinker.current.choices), [3]);
+}
+
+/// A shrink runs its test at most its budget's times, whatever the passes it's in when the budget
+/// runs out: at every budget from 0 up, on inputs whose candidates fail and pass in turn.
+#[test]
+fn a_shrink_never_runs_past_its_budget() {
+    let shapes: [Shape; 4] = [
+        (&[900, 900, 900], |values| values.iter().sum::<u64>() >= 500),
+        (&[7, 300, 9, 41, 0, 600], |values| values.len() >= 3),
+        (&[999, 1, 999], |values| {
+            values.first().is_some_and(|&first| first % 7 == 3)
+        }),
+        (&[1000, 1000, 1000, 1000], |values| {
+            values.iter().filter(|&&v| v > 10).count() >= 2
+        }),
+    ];
+    for (start, fails) in shapes {
+        for budget in 0..200 {
+            let runs = Cell::new(0);
+            let mut test = |candidate: &[Choice]| {
+                runs.set(runs.get() + 1);
+                fails(&values(candidate)).then(|| Typed::bare(candidate.to_vec()))
+            };
+            shrink(Typed::bare(under(1000, start)), &mut test, budget);
+            assert!(
+                runs.get() <= budget,
+                "{start:?} at {budget}: {} runs",
+                runs.get()
+            );
+        }
+    }
+    // Characters past ASCII, which the everyday pass tries two ways each, and none fails.
+    let text: Vec<Choice> = [1, 233, 1, 126_464, 1, 1_000, 0]
+        .iter()
+        .enumerate()
+        .map(|(at, &value)| Choice {
+            value,
+            bound: if at % 2 == 1 {
+                crate::domains::CHARACTER_BOUND
+            } else {
+                1
+            },
+        })
+        .collect();
+    for budget in 0..200 {
+        let runs = Cell::new(0);
+        let mut test = |_: &[Choice]| {
+            runs.set(runs.get() + 1);
+            None
+        };
+        shrink(Typed::bare(text.clone()), &mut test, budget);
+        assert!(
+            runs.get() <= budget,
+            "text at {budget}: {} runs",
+            runs.get()
+        );
+    }
+}
