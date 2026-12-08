@@ -1,6 +1,6 @@
 10
 
-returned_err failed after 1 try (seed 0x5eed)
+returned_err failed after 3 tries (seed 0x5eed)
   shrunk counterexample: 10
                  pin it: .example(10_u8)
                   saved: $DIR/events/proptastic__report_cases__returned_err-ecd430e9.json

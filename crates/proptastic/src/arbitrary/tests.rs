@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use proptastic_files::choices::Choices;
 
+use super::collections::UNPAIRED_UNITS;
 use super::*;
 use crate::domains::{replayed, sampled};
 use crate::{
@@ -161,6 +162,52 @@ fn a_vec_of_u8_by_type_draws_as_a_list_and_pins_as_a_byte_string() {
         by_type.source_form().unwrap().flat(),
         r#"b"\x07\x09".to_vec()"#
     );
+}
+
+/// R53: a `Vec<u16>` drawn by type leans, one list in 8, to UTF-16 with a surrogate unpaired,
+/// written as the plain choices of its units, so `String::from_utf16` refuses it and a replay of
+/// its choices draws it again; a list of any other type, and a set of `u16`s, never.
+#[test]
+fn a_vec_of_u16_by_type_leans_to_an_unpaired_surrogate() {
+    let drawn = sampled(any::<Vec<u16>>(), 0x5eed, 8_000);
+    let unpaired: Vec<&Vec<u16>> = drawn
+        .iter()
+        .filter(|units| UNPAIRED_UNITS.contains(&units.as_slice()))
+        .collect();
+    assert!((850..1_150).contains(&unpaired.len()), "{}", unpaired.len());
+    assert!(
+        unpaired
+            .iter()
+            .all(|units| String::from_utf16(units).is_err())
+    );
+    for units in UNPAIRED_UNITS {
+        assert!(
+            unpaired.iter().any(|drawn| drawn.as_slice() == units),
+            "{units:?}"
+        );
+    }
+    let mut source = Source::random(0x5eed);
+    let found = std::iter::repeat_with(|| {
+        let mark = source.mark();
+        let units = source.draw(any::<Vec<u16>>());
+        let values: Vec<u64> = source.choices().choices()[mark..]
+            .iter()
+            .map(|choice| choice.value)
+            .collect();
+        (units, values)
+    })
+    .find(|(units, _)| units.as_slice() == [0x61, 0xD83D])
+    .unwrap();
+    assert_eq!(found.1, [1, 0x61, 1, 0xD83D, 0]);
+    let text = "1/1 97/65535 1/1 55357/65535 0/1";
+    assert_eq!(
+        replayed(any::<Vec<u16>>(), text),
+        (vec![0x61, 0xD83D], text.into())
+    );
+    let words = sampled(any::<Vec<u32>>(), 0x5eed, 2_000);
+    assert!(!words.iter().any(|units| units.as_slice() == [0xD800]));
+    let sets = sampled(any::<BTreeSet<u16>>(), 0x5eed, 2_000);
+    assert!(!sets.iter().any(|units| units.iter().eq([&0xD800])));
 }
 
 #[test]

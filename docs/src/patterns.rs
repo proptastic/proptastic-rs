@@ -17,6 +17,31 @@ pub mod money {
     // end snippet
 }
 
+pub mod stamps {
+    use jiff::civil::{Date, Time};
+
+    // snippet: stamps
+    /// A time to the minute, written with the 12-hour clock's hour where
+    /// the 24-hour clock's was meant.
+    pub fn time(time: Time) -> String {
+        format!("{:02}:{:02}", time.hour() % 12, time.minute())
+    }
+
+    pub fn read_time(text: &str) -> Option<Time> {
+        Time::strptime("%H:%M", text).ok()
+    }
+
+    /// A date, written with the ISO week's year where the calendar's was meant.
+    pub fn date(date: Date) -> String {
+        date.strftime("%G-%m-%d").to_string()
+    }
+
+    pub fn read_date(text: &str) -> Option<Date> {
+        Date::strptime("%Y-%m-%d", text).ok()
+    }
+    // end snippet
+}
+
 /// Tasks in a queue, the most urgent first, and the people they're for.
 pub mod tasks {
     use std::cmp::Ordering;

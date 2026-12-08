@@ -6,9 +6,9 @@
   "run": "00628ea41d21fd55",
   "started": "2026-12-06T18:39:54.363Z",
   "id": "cd2909432",
-  "tries": 13,
+  "tries": 6,
   "discarded": 0,
-  "shrinkSteps": 18,
+  "shrinkSteps": 59,
   "fromCorpus": false,
   "seed": "0x4f1c2a9e7b3d5f60",
   "shrunk": true,
@@ -42,5 +42,5 @@
   },
   "statistics": {},
   "durationMs": 3,
-  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 13 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample: 50, 0, 50\n          fails for any: value 2\n                 pin it: .example((50_i64, 0_i64, 50_i64))\n              failed at: docs/tests/bank_account.rs:46:9\n                  rerun: PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n                  saved: target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json"
+  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 6 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample: 50, 0, 50\n          fails for any: value 2\n                 pin it: .example((50_i64, 0_i64, 50_i64))\n              failed at: docs/tests/bank_account.rs:46:9\n                  rerun: PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n                  saved: target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json"
 }

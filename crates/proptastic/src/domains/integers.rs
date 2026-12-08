@@ -125,15 +125,25 @@ pub struct Integers<T> {
 impl<T: Integer> Integers<T> {
     pub(crate) fn all() -> Self {
         let said = format!("integers::<{}>()", std::any::type_name::<T>());
-        Self::between(T::LEAST, T::MOST, said)
+        Self::between(T::LEAST, T::MOST, said, true)
     }
 
-    fn between(min: T, max: T, said: String) -> Self {
+    /// From `min` to `max`, written as `said`, leaning to the widths in range where `widths` says.
+    fn between(min: T, max: T, said: String, widths: bool) -> Self {
         Self {
             min,
             max,
-            whole: Whole::new(min.key(), max.key(), T::ZERO.key()),
+            whole: Whole::new(min.key(), max.key(), T::ZERO.key()).with_widths(widths),
             said,
+        }
+    }
+
+    /// These integers without the lean to widths: a part of another domain, a length's seconds or a
+    /// decimal's digits, whose own edges are its domain's (decision 149).
+    pub(crate) fn without_widths(self) -> Self {
+        Self {
+            whole: self.whole.with_widths(false),
+            ..self
         }
     }
 
@@ -203,7 +213,7 @@ impl<T: Integer> Integers<T> {
             let base = format!("integers::<{}>()", std::any::type_name::<T>());
             panic!("{}", empty(&written, &base, min, max));
         }
-        Self::between(min, max, written)
+        Self::between(min, max, written, self.whole.leans_to_widths())
     }
 
     /// Refuses `range` if it holds no integer, naming it as written: `10..=1`.

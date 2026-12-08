@@ -1,6 +1,6 @@
 overflow
 
-narrow failed after 3 tries (seed 0x5eed)
+narrow failed after 7 tries (seed 0x5eed)
   shrunk counterexample:
     1, 4294967295
   pin it:

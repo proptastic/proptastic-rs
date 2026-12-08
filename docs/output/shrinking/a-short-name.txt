@@ -1,6 +1,6 @@
 6 characters
 
-a_name_fits_the_field failed after 5 tries (seed 0x5eed)
+a_name_fits_the_field failed after 3 tries (seed 0x5eed)
   shrunk counterexample: "aaaaaa"
                  pin it: .example("aaaaaa".to_string())
               failed at: docs/tests/shrinking.rs:34:9

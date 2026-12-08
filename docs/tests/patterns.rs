@@ -2,12 +2,17 @@
 
 mod support;
 
+use std::time::Duration;
+
 use docs::patterns::tasks::{Email, by_priority};
 use docs::patterns::{
-    Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split, tidy,
+    Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split,
+    stamps, tidy,
 };
+use jiff::civil::{Date, Time};
 use proptastic::{
-    Domain, at_most, elements, equality_laws, for_all, integers, lists, maps, one_of, order_laws,
+    Domain, at_most, dates, elements, equality_laws, for_all, integers, lists, maps, one_of,
+    order_laws, times,
 };
 use support::Failing;
 
@@ -17,6 +22,28 @@ use support::Failing;
 fn parsing_undoes_formatting() {
     for_all(integers::<u32>().at_most(1_000_000)).check(|cents| {
         assert_eq!(money::parse(&money::format(cents)), Some(cents));
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: time-round-trip
+#[test]
+fn a_time_reads_back_as_it_was_written() {
+    let minutes = times::<Time>().every(Duration::from_secs(60));
+    for_all(minutes).check(|time| {
+        assert_eq!(stamps::read_time(&stamps::time(time)), Some(time));
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: date-round-trip
+#[test]
+fn a_date_reads_back_as_it_was_written() {
+    for_all(dates::<Date>()).check(|date| {
+        let text = stamps::date(date);
+        assert_eq!(stamps::read_date(&text), Some(date));
     });
 }
 // end snippet
@@ -165,6 +192,9 @@ fn the_failures_are_the_patterns() {
         "patterns",
         &[
             failing("round-trip", "parsing_undoes_formatting"),
+            // Decisions 146 and 164: noon, a time edge, reads back as midnight.
+            failing("time-round-trip", "a_time_reads_back_as_it_was_written"),
+            failing("date-round-trip", "a_date_reads_back_as_it_was_written"),
             failing("order-laws", "by_priority_is_an_order"),
             failing("equality-laws", "emails_are_equal_as_they_hash"),
             failing("idempotence", "tidying_twice_is_tidying_once"),
@@ -172,7 +202,15 @@ fn the_failures_are_the_patterns() {
             failing("commutativity", "combining_baskets_in_either_order_agrees"),
             failing("conservation", "splitting_a_bill_keeps_every_cent"),
             failing("reference", "binary_search_agrees_with_a_scan"),
-            failing("metamorphic", "a_heavier_parcel_never_costs_less"),
+            // The page's own seed, as Java's page has one: a run that finds a parcel over 1 kg and
+            // extra weight that tips it past 5 kg, and shrinks to the least of each, 1,001 and
+            // 4,000 grams.
+            Failing {
+                name: "metamorphic",
+                test: "a_heavier_parcel_never_costs_less",
+                seed: "0x1",
+                under: &[],
+            },
         ],
     );
 }

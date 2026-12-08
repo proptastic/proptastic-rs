@@ -1,6 +1,6 @@
 small
 
-no_source_form failed after 2 tries (seed 0x5eed)
+no_source_form failed after 1 try (seed 0x5eed)
   shrunk counterexample: Opaque(0)
                  pin it: .seed(0x5eed)  // no source form for this input
               failed at: crates/proptastic/tests/report/cases.rs:67:28

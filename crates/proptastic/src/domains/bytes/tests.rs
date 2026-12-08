@@ -32,17 +32,63 @@ fn its_least_bytes_take_no_flag_and_its_most_ends_it() {
 
 #[test]
 fn an_edge_is_empty_all_zero_or_all_0xff() {
-    assert_eq!(replayed(bytes(), "1 0"), (vec![], "1/1 0/2".into()));
+    assert_eq!(replayed(bytes(), "1 0"), (vec![], "1/1 0/8".into()));
     assert_eq!(
         replayed(bytes(), "1 1 1 1 0"),
-        (vec![0, 0], "1/1 1/2 1/1 1/1 0/1".into())
+        (vec![0, 0], "1/1 1/8 1/1 1/1 0/1".into())
     );
     assert_eq!(replayed(bytes(), "1 2 1 1 1 0").0, vec![0xff; 3]);
     let sized = bytes().of_size((at_least(2), at_most(3)));
     assert_eq!(replayed(sized, "1 0").0, vec![0, 0]);
     assert_eq!(
         replayed(sized, "1 2 1 1"),
-        (vec![0xff; 3], "1/1 2/2 1/1".into())
+        (vec![0xff; 3], "1/1 2/6 1/1".into())
+    );
+}
+
+/// Decision 148: after those three, the invalid UTF-8 a decoder must refuse, in the contract's
+/// order, each where the size bounds allow its length, and each refused by `str::from_utf8` but
+/// the byte-order mark.
+#[test]
+fn an_edge_is_also_invalid_utf8_where_the_size_allows_it() {
+    let fixed: Vec<Vec<u8>> = (3..9)
+        .map(|kind| replayed(bytes(), &format!("1 {kind}")).0)
+        .collect();
+    assert_eq!(
+        fixed,
+        [
+            vec![0xC0, 0xAF],
+            vec![0xED, 0xA0, 0x80],
+            vec![0xE2, 0x82],
+            vec![0x80],
+            vec![0xEF, 0xBB, 0xBF],
+            vec![0xF4, 0x90, 0x80, 0x80],
+        ]
+    );
+    let refused = fixed
+        .iter()
+        .filter(|bytes| std::str::from_utf8(bytes).is_err());
+    assert_eq!(refused.count(), 5);
+    assert_eq!(replayed(bytes(), "1 8").1, "1/1 8/8");
+    let three = bytes().of_size(3);
+    assert_eq!(
+        replayed(three, "1 3"),
+        (vec![0xED, 0xA0, 0x80], "1/1 3/4".into())
+    );
+    assert_eq!(replayed(three, "1 4").0, vec![0xEF, 0xBB, 0xBF]);
+    let long = bytes().of_size(at_least(5));
+    assert_eq!(replayed(long, "1 9").1, "1/1 2/2 0/1");
+}
+
+/// A fixed edge says the plain choices it's drawn from, so it shrinks byte by byte.
+#[test]
+fn a_fixed_edge_shrinks_as_its_bytes_drawn_plainly() {
+    let mut source = Source::replay(&Choices::parse("1 3").unwrap());
+    source.draw(bytes());
+    let plain = source.drawn().plain.map(Choices::from);
+    assert_eq!(
+        plain.map(|choices| choices.text().to_string()).as_deref(),
+        Some("0/0 1/1 192/255 1/1 175/255 0/1")
     );
 }
 
@@ -124,8 +170,14 @@ fn an_average_size_sets_the_bytes_drawn_on_average() {
     let drawn = sampled(averaged, 7, 2000);
     let mean = drawn.iter().map(Vec::len).sum::<usize>() as f64 / 2000.0;
     assert!((17.0..23.0).contains(&mean), "{mean}");
+    // An average isn't a bound, so the fixed edges still come up; every other draw is empty.
     let empty = sampled(bytes().average_size(0.0), 3, 50);
-    assert!(empty.iter().all(Vec::is_empty), "{empty:?}");
+    assert!(
+        empty
+            .iter()
+            .all(|drawn| drawn.is_empty() || INVALID_UTF8.contains(&drawn.as_slice())),
+        "{empty:?}"
+    );
     let refused = std::panic::catch_unwind(|| bytes().average_size(-1.0))
         .err()
         .unwrap();

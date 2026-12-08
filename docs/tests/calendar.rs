@@ -99,6 +99,11 @@ mod support;
 /// A terminal's colours, as the site shows them.
 const COLOURED: (&str, &str) = ("PROPTASTIC_COLOR", "always");
 
+/// The seed the how-sure page's runs of `calendar_follows_the_model` take: one whose first 1,000
+/// tries draw none of the 7 years in 3,000 the calendar gets wrong, as the page needs, and whose
+/// 10,000 find one. Each seed draws its own tries, so a change to what's drawn can move it.
+const SEED: &str = "0x2";
+
 #[test]
 fn the_failures_are_the_pages() {
     use support::Failing;
@@ -120,7 +125,7 @@ fn the_failures_are_the_pages() {
             Failing {
                 name: "ten-thousand-tries",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[("PROPTASTIC_TRIES", "10000")],
             },
             Failing {
@@ -142,38 +147,38 @@ fn the_passes_are_the_sites() {
             Passing {
                 name: "ten-tries",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[COLOURED, ("PROPTASTIC_TRIES", "10")],
             },
             Passing {
                 name: "a-hundred-tries",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[COLOURED, ("PROPTASTIC_TRIES", "100")],
             },
             // The docs' pages show them plain.
             Passing {
                 name: "ten-tries-plain",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[("PROPTASTIC_TRIES", "10")],
             },
             Passing {
                 name: "a-hundred-tries-plain",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[("PROPTASTIC_TRIES", "100")],
             },
             Passing {
                 name: "a-thousand-tries",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[("PROPTASTIC_TRIES", "1000")],
             },
             Passing {
                 name: "a-thousand-tries-explained",
                 test: "calendar_follows_the_model",
-                seed: "0x5eed",
+                seed: SEED,
                 under: &[("PROPTASTIC_TRIES", "1000"), ("PROPTASTIC_EXPLAIN", "1")],
             },
             Passing {

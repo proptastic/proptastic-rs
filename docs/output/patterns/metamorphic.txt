@@ -1,8 +1,8 @@
 the heavier parcel costs 650
 
-a_heavier_parcel_never_costs_less failed after 64 tries (seed 0x5eed)
-  shrunk counterexample: 1438, 3563
-                 pin it: .example((1438_u32, 3563_u32))
-              failed at: docs/tests/patterns.rs:151:9
-                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_heavier_parcel_never_costs_less
+a_heavier_parcel_never_costs_less failed after 56 tries (seed 0x1)
+  shrunk counterexample: 1001, 4000
+                 pin it: .example((1001_u32, 4000_u32))
+              failed at: docs/tests/patterns.rs:178:9
+                  rerun: PROPTASTIC_SEED=0x1 cargo test -p docs --test patterns -- --exact a_heavier_parcel_never_costs_less
                   saved: target/proptastic/events/docs__patterns_a_heavier_parcel_never_costs_less-6331a16e.json

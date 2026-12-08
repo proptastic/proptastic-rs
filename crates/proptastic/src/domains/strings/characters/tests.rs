@@ -63,13 +63,68 @@ fn a_character_is_one_choice_its_place() {
     );
 }
 
+/// Java's fifty, then the contract's later edges after them, so the fifty keep their places
+/// (decisions 143, 144, 147, 152 and 156).
 #[test]
-fn the_edges_are_java_s_fifty_each_at_its_place() {
+fn the_edges_are_java_s_fifty_then_the_survey_s_each_at_its_place() {
     let all = CodePoints::all();
-    assert_eq!(all.edges.len(), 50);
+    assert_eq!(all.edges.len(), 95);
     let edges: Vec<char> = all.edges.iter().map(|&place| char_at(place)).collect();
     assert_eq!(edges, EDGES);
     assert_eq!(&edges[..3], ['\\', '|', '"']);
+    assert_eq!(&edges[48..50], ['\u{5d0}', '\u{627}']);
+    let later: String = edges[50..].iter().collect();
+    assert_eq!(
+        later,
+        "ßİıΣς\u{212a}ſﬁǅ$\u{7b}\u{7d}()[].*+?^`٠١٢٣٤٥٦٧٨٩०０１²=-@＝ᴮＡℌаΑ"
+    );
+    assert_eq!(edges[55], '\u{212a}');
+    assert!(edges[50..].iter().all(|&c| u32::from(c) <= 0xFFFF));
+}
+
+/// Decision 147: each of the digits is numeric to Rust and none parses as a number.
+#[test]
+fn the_digits_are_numeric_and_none_parses() {
+    for &digit in &EDGES[72..86] {
+        assert!(digit.is_numeric(), "{digit}");
+        assert!(digit.to_string().parse::<u32>().is_err(), "{digit}");
+    }
+}
+
+/// Decision 143: each letter changes its length, or crosses into ASCII, when its case changes, or
+/// has no one case.
+#[test]
+fn the_letters_break_what_case_mapping_keeps() {
+    assert_eq!('ß'.to_uppercase().to_string(), "SS");
+    assert_eq!('İ'.to_lowercase().count(), 2);
+    assert_eq!('ı'.to_uppercase().to_string(), "I");
+    assert_eq!('Σ'.to_lowercase().to_string(), "σ");
+    assert_eq!('ς'.to_uppercase().to_string(), "Σ");
+    assert_eq!('\u{212a}'.to_lowercase().to_string(), "k");
+    assert_eq!('ſ'.to_uppercase().to_string(), "S");
+    assert_eq!('ﬁ'.to_uppercase().to_string(), "FI");
+    assert!(!'ǅ'.is_uppercase() && !'ǅ'.is_lowercase());
+}
+
+/// Decisions 152 and 155: the triggers, and a string's edges with the clusters after the triggers
+/// and before the confusables, each cluster's characters' places; one with a character left out is
+/// left out whole.
+#[test]
+fn a_string_s_edges_hold_the_clusters_and_its_first_character_the_triggers() {
+    let all = CodePoints::all();
+    let triggers: Vec<char> = all.triggers.iter().map(|&place| char_at(place)).collect();
+    assert_eq!(triggers, ['=', '+', '-', '@', '＝', '\t', '\r']);
+    assert_eq!(all.in_strings.len(), 99);
+    let text =
+        |places: &Vec<u64>| -> String { places.iter().map(|&place| char_at(place)).collect() };
+    let clusters: Vec<String> = all.in_strings[90..94].iter().map(text).collect();
+    assert_eq!(clusters, CLUSTERS);
+    assert_eq!(text(&all.in_strings[89]), "＝");
+    assert_eq!(text(&all.in_strings[94]), "ᴮ");
+    let without = all.without(&['\r', '\u{200d}']);
+    assert_eq!(without.triggers.len(), 6);
+    assert_eq!(without.in_strings.len(), 96);
+    assert_eq!(replayed(Plainly(&all), "5"), ('f', "5/1112063".into()));
 }
 
 #[test]

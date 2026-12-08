@@ -1,3 +1,3 @@
-followed model Trading.reserve 0.1.0 on 100 tries (Lean; proved reserve_keeps_within, reserve_rejects_only_breaches) · outcomes fits 43 · fills 15 · breach 42
+followed model Trading.reserve 0.1.0 on 100 tries (Lean; proved reserve_keeps_within, reserve_rejects_only_breaches) · outcomes fits 45 · fills 21 · breach 34
   how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% confidence)
        why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

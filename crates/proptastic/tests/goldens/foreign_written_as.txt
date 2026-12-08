@@ -1,6 +1,6 @@
 too slow
 
-foreign_written_as failed after 2 tries (seed 0x5eed)
+foreign_written_as failed after 4 tries (seed 0x5eed)
   shrunk counterexample: PT0.2S
                  pin it: .example(Duration::from_millis(200))
               failed at: crates/proptastic/tests/report/foreign.rs:25:26

@@ -20,17 +20,27 @@ pub(crate) fn limbs_as(number: u128, count: usize) -> Vec<u64> {
     both[2 - count..].to_vec()
 }
 
-/// A wide index at random, as many limbs as `bound`: `near` with chance `p`; else `bound` one time
-/// in 16, or uniform up to 3, 255 or `bound`, each a third of the rest, as a single choice leans.
+/// How often a whole number is one of its widths at random, besides its near end (decision 149).
+const WIDTH: f64 = 1.0 / 16.0;
+
+/// A wide index at random, as many limbs as `bound`: `near` with chance `p`, and one of `widths`
+/// one time in 16 besides; else `bound` one time in 16, or uniform up to 3, 255 or `bound`, each a
+/// third of the rest, as a single choice leans. One draw decides between `near`, a width and the
+/// rest, so the near end keeps its share and a range with no widths draws as it always did.
 pub(crate) fn at_random(
     random: &mut SplitMix64,
     bound: &[u64],
-    near: Option<&[u64]>,
-    p: f64,
+    (near, p): (Option<&[u64]>, f64),
+    widths: &[Vec<u64>],
 ) -> Vec<u64> {
-    if let Some(near) = near {
-        if random.unit() < p {
+    if near.is_some() || !widths.is_empty() {
+        let unit = random.unit();
+        if let Some(near) = near.filter(|_| unit < p) {
             return near.to_vec();
+        }
+        let past_near = if near.is_some() { unit - p } else { unit };
+        if !widths.is_empty() && past_near < WIDTH {
+            return widths[random.up_to(widths.len() as u64 - 1) as usize].clone();
         }
     }
     let bucket = random.next() % 16;
@@ -127,7 +137,7 @@ mod tests {
         let bound = [1_u64 << 40, 0, 0];
         let mut random = SplitMix64(3);
         let draws: Vec<Vec<u64>> = (0..3200)
-            .map(|_| at_random(&mut random, &bound, Some(&[0, 0, 9]), 1.0 / 16.0))
+            .map(|_| at_random(&mut random, &bound, (Some(&[0, 0, 9]), 1.0 / 16.0), &[]))
             .collect();
         let count = |wanted: &dyn Fn(&Vec<u64>) -> bool| draws.iter().filter(|d| wanted(d)).count();
         // The near end and the bound each about one try in 16; up to 3 or 255 each about 30%.

@@ -2,11 +2,12 @@
 //! contract's `strings.casePairs`, each letter a near draw swaps the case of beside its other
 //! case. Don't edit it: run the task again.
 
-/// The Unicode version the table is from.
+/// The Unicode version the table is from, which a test holds to the contract's.
+#[cfg(test)]
 pub(crate) const VERSION: &str = "16.0.0";
 
 /// Each letter and its other case, by the letter's code point, ascending.
-pub(crate) const CASE_PAIRS: [(char, char); 2762] = [
+pub(crate) static CASE_PAIRS: [(char, char); 2762] = [
     ('\u{41}', '\u{61}'),
     ('\u{42}', '\u{62}'),
     ('\u{43}', '\u{63}'),

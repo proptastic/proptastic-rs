@@ -1,25 +1,81 @@
 assertion failed: delivered_free(&basket)
 
-delivery_is_free_for_every_basket failed after 157 tries (seed 0xf)
+delivery_is_free_for_every_basket failed after 182 tries (seed 0xf)
   shrunk counterexample:
-    [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+    [
+        999,
+        1000,
+        436,
+        121,
+        87,
+        17,
+        895,
+        28,
+        134,
+        954,
+        89,
+        128,
+        56,
+        128,
+        197,
+        621,
+        113,
+        515,
+        215,
+        128,
+        142,
+        180,
+        351,
+        972,
+        255,
+        2,
+        1000,
+        128,
+        1000,
+        513,
+        338,
+        336,
+        1000,
+        1000,
+        922,
+    ]
   pin it:
     .example(vec![
+        999_u32,
+        1000_u32,
+        436_u32,
+        121_u32,
+        87_u32,
+        17_u32,
+        895_u32,
+        28_u32,
+        134_u32,
+        954_u32,
+        89_u32,
+        128_u32,
+        56_u32,
+        128_u32,
+        197_u32,
+        621_u32,
+        113_u32,
+        515_u32,
+        215_u32,
+        128_u32,
+        142_u32,
+        180_u32,
+        351_u32,
+        972_u32,
+        255_u32,
+        2_u32,
+        1000_u32,
+        128_u32,
+        1000_u32,
+        513_u32,
+        338_u32,
+        336_u32,
         1000_u32,
         1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
-        1000_u32,
+        922_u32,
     ])
   failed at:
     docs/tests/targeted.rs:25:9
@@ -29,7 +85,7 @@ delivery_is_free_for_every_basket failed after 157 tries (seed 0xf)
     target/proptastic/events/docs__targeted_delivery_is_free_for_every_basket-8b891ddc.json
 
   classify                tries
-  10,000 cents or more       19   12.1%  ██▍
+  10,000 cents or more       54   29.7%  █████▉
 
   sizes          p50   p90   p99
-  the value        8    23    23
+  the value       12    44    44

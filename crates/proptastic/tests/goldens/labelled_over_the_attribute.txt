@@ -1,6 +1,6 @@
 100 cents is too dear
 
-labelled_over_the_attribute failed after 3 tries (seed 0x5eed)
+labelled_over_the_attribute failed after 2 tries (seed 0x5eed)
   shrunk counterexample: amount in cents = 100, flags \u{202e} = []
           fails for any: flags \u{202e}
                  pin it: .example((/* amount in cents */ 100_u32, /* flags \u{202e} */ vec![]))

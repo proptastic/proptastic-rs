@@ -98,12 +98,12 @@ type CommonHosts = Edges<Hosts<Elements<&'static str>, &'static str>, String>;
 /// toward 0.0.0.0.
 pub fn ip_addresses() -> IpAddresses {
     let fours: Drawn<IpAddr> = |source| {
-        let part = integers::<u8>();
+        let part = integers::<u8>().without_widths();
         let [a, b, c, d] = [(); 4].map(|()| source.draw(&part));
         version_4(a, b, c, d)
     };
     let sixes: Drawn<IpAddr> = |source| {
-        let group = integers::<u16>();
+        let group = integers::<u16>().without_widths();
         version_6([(); 8].map(|()| source.draw(&group)))
     };
     IpAddresses(one_of((domain(fours), domain(sixes))).edges(IP_EDGES))
@@ -244,7 +244,12 @@ pub fn urls_at<S: AsRef<str>, H: IntoDomain<S>>(hosts: H) -> Urls<H::Domain, S> 
     Urls {
         hosts: hosts.into_domain(),
         schemes: elements(["https", "http"]),
-        ports: optionals(integers::<u16>().at_least(1).at_most(65_534)),
+        ports: optionals(
+            integers::<u16>()
+                .without_widths()
+                .at_least(1)
+                .at_most(65_534),
+        ),
         path: lists(strings().matching(SEGMENT)).of_size(at_most(3)),
         query: optionals(strings().matching(QUERY)),
         fragment: optionals(strings().matching(FRAGMENT)),

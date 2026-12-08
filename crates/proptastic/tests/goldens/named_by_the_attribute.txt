@@ -1,6 +1,6 @@
 100 cents is too dear
 
-named_by_the_attribute failed after 1 try (seed 0x5eed)
+named_by_the_attribute failed after 3 tries (seed 0x5eed)
   shrunk counterexample: cents = 100, flags = []
           fails for any: flags
                  pin it: .example((/* cents */ 100_u32, /* flags */ vec![]))

@@ -1,6 +1,6 @@
 1000 is too big
 
-[1mfailing[0m [1;31mfailed[0m after 4 tries (seed [36m0x5eed[0m)
+[1mfailing[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m [1m1000[0m
                  [2mpin it:[0m [36m.example(1000_i32)[0m
               [2mfailed at:[0m [1mcrates/proptastic/tests/report/rerun.rs:15:42[0m

@@ -1,6 +1,6 @@
 Sunday
 
-a_trade_settles_on_a_weekday failed after 4 tries (seed 0x5eed)
+a_trade_settles_on_a_weekday failed after 2 tries (seed 0x5eed)
   shrunk counterexample: 2026-01-09
                  pin it: .example(date(2026, 1, 9))
               failed at: docs/tests/another_library.rs:33:9

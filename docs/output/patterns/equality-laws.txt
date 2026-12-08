@@ -1,6 +1,6 @@
 hash: a == b, but a hashes to 9815480008756037138 and b to 1774418983774446987
 
-emails_are_equal_as_they_hash failed after 1 try (seed 0x5eed)
+emails_are_equal_as_they_hash failed after 2 tries (seed 0x5eed)
   shrunk counterexample:
     a = Email("ada@example.com"), b = Email("Ada@example.com"), c = Email("ada@example.com")
     // Email(String)

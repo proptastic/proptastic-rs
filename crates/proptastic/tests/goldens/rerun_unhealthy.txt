@@ -1,5 +1,5 @@
 unhealthy failed a health check (seed 0x5eed)
-  filter: 91 of the first 100 tries were discarded, over 3 in 4
+  filter: 89 of the first 100 tries were discarded, over 3 in 4
    rerun: PROPTASTIC_SEED=0x5eed cargo test -p proptastic --test report -- --exact rerun::unhealthy
   ! build values that meet the filter, in place of discarding the rest
   ! or say why it's fine: .allow("filter", "…")
