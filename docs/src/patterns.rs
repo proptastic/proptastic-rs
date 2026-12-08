@@ -17,22 +17,27 @@ pub mod money {
     // end snippet
 }
 
-pub mod clock {
-    use jiff::civil::Time;
+pub mod stamps {
+    use jiff::civil::{Date, Time};
 
-    // snippet: clock
-    pub fn format(time: Time) -> String {
-        let hour = time.hour() % 12;
-        format!("{hour:02}:{:02}:{:02}", time.minute(), time.second())
+    // snippet: stamps
+    /// A time to the minute, written with the 12-hour clock's hour where
+    /// the 24-hour clock's was meant.
+    pub fn time(time: Time) -> String {
+        format!("{:02}:{:02}", time.hour() % 12, time.minute())
     }
 
-    pub fn parse(text: &str) -> Option<Time> {
-        let parts = text.split(':').map(|part| part.parse().ok());
-        let parts: Vec<i8> = parts.collect::<Option<_>>()?;
-        let [hour, minute, second] = parts[..] else {
-            return None;
-        };
-        Time::new(hour, minute, second, 0).ok()
+    pub fn read_time(text: &str) -> Option<Time> {
+        Time::strptime("%H:%M", text).ok()
+    }
+
+    /// A date, written with the ISO week's year where the calendar's was meant.
+    pub fn date(date: Date) -> String {
+        date.strftime("%G-%m-%d").to_string()
+    }
+
+    pub fn read_date(text: &str) -> Option<Date> {
+        Date::strptime("%Y-%m-%d", text).ok()
     }
     // end snippet
 }

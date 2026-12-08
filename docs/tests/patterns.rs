@@ -5,11 +5,11 @@ mod support;
 use std::time::Duration;
 
 use docs::patterns::{
-    Basket, LIMIT, Playlist, PlaylistChange, clock, combine, contains, cost_in_cents, money, split,
-    tidy,
+    Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split,
+    stamps, tidy,
 };
-use jiff::civil::Time;
-use proptastic::{Domain, at_most, elements, for_all, integers, lists, maps, one_of, times};
+use jiff::civil::{Date, Time};
+use proptastic::{Domain, at_most, dates, elements, for_all, integers, lists, maps, one_of, times};
 use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
@@ -23,13 +23,23 @@ fn parsing_undoes_formatting() {
 // end snippet
 
 #[ignore = "fails on purpose: its page shows the failure"]
-// snippet: round-trip-times
+// snippet: time-round-trip
 #[test]
 fn a_time_reads_back_as_it_was_written() {
-    // The clock shows whole seconds, so only those are drawn.
-    let seconds = times::<Time>().every(Duration::from_secs(1));
-    for_all(seconds).check(|time| {
-        assert_eq!(clock::parse(&clock::format(time)), Some(time));
+    let minutes = times::<Time>().every(Duration::from_secs(60));
+    for_all(minutes).check(|time| {
+        assert_eq!(stamps::read_time(&stamps::time(time)), Some(time));
+    });
+}
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: date-round-trip
+#[test]
+fn a_date_reads_back_as_it_was_written() {
+    for_all(dates::<Date>()).check(|date| {
+        let text = stamps::date(date);
+        assert_eq!(stamps::read_date(&text), Some(date));
     });
 }
 // end snippet
@@ -161,7 +171,8 @@ fn the_failures_are_the_patterns() {
         &[
             failing("round-trip", "parsing_undoes_formatting"),
             // Decisions 146 and 164: noon, a time edge, reads back as midnight.
-            failing("round-trip-times", "a_time_reads_back_as_it_was_written"),
+            failing("time-round-trip", "a_time_reads_back_as_it_was_written"),
+            failing("date-round-trip", "a_date_reads_back_as_it_was_written"),
             failing("idempotence", "tidying_twice_is_tidying_once"),
             failing("invariant", "a_playlist_never_holds_more_than_five_songs"),
             failing("commutativity", "combining_baskets_in_either_order_agrees"),
