@@ -79,3 +79,14 @@ impl Domain<u64> for Slow {
 fn slow() {
     for_all(Slow).seed(0x5eed).tries(20).check(|_| {});
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn ordered_by_length() {
+    // An order by length levels strings `==` tells apart: a warning, not a failure.
+    proptastic::order_laws(proptastic::strings(), |x: &String, y: &String| {
+        x.len().cmp(&y.len())
+    })
+    .example(("ab".into(), "ba".into(), "ab".into()))
+    .check();
+}
