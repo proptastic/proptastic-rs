@@ -17,6 +17,71 @@ pub mod money {
     // end snippet
 }
 
+/// Tasks in a queue, the most urgent first, and the people they're for.
+pub mod tasks {
+    use std::cmp::Ordering;
+    use std::hash::{Hash, Hasher};
+
+    // snippet: by-priority
+    /// Lower priorities first: the difference says which is smaller.
+    pub fn by_priority(one: &i32, other: &i32) -> Ordering {
+        one.wrapping_sub(*other).cmp(&0)
+    }
+    // end snippet
+
+    // snippet: email
+    /// An email address, the same whatever its case.
+    #[derive(Debug, proptastic::SourceForm)]
+    pub struct Email(pub String);
+
+    impl PartialEq for Email {
+        fn eq(&self, other: &Self) -> bool {
+            self.0.eq_ignore_ascii_case(&other.0)
+        }
+    }
+
+    impl Eq for Email {}
+
+    impl Hash for Email {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.0.hash(state);
+        }
+    }
+    // end snippet
+}
+
+/// Quantities typed into an order form.
+pub mod quantities {
+    // snippet: quantity-parse
+    /// The quantity typed, or none if it isn't a whole number.
+    pub fn parse(text: &str) -> Option<i32> {
+        text.trim().parse().ok()
+    }
+    // end snippet
+}
+
+/// Orders, each discounted once.
+pub mod orders {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+
+    thread_local! {
+        static DISCOUNTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    }
+
+    // snippet: discounted
+    /// An order's total, a tenth off the first time it's priced: the
+    /// orders discounted kept in a cache that outlives each call.
+    pub fn priced(order: &str, total: u32) -> u32 {
+        let first = DISCOUNTED.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            seen.insert(order.to_string())
+        });
+        if first { total - total / 10 } else { total }
+    }
+    // end snippet
+}
+
 // snippet: tidy
 /// The name without spaces at either end, and one space between words.
 pub fn tidy(name: &str) -> String {

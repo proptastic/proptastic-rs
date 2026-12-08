@@ -85,7 +85,10 @@ fn fails_at_once() {
 #[ignore = "run by the tries come from the environment, in a child process"]
 fn counts_its_tries() {
     let mut calls = 0;
-    for_all(Numbers).tries(1_000).check(|_| calls += 1);
+    for_all(Numbers)
+        .tries(1_000)
+        .allow("nondeterministic", "counts its checks")
+        .check(|_| calls += 1);
     assert_eq!(calls, 1_000, "calls");
 }
 
@@ -93,7 +96,10 @@ fn counts_its_tries() {
 #[ignore = "run by a blank setting counts as not set, in a child process"]
 fn counts_its_tries_blank() {
     let mut calls = 0;
-    for_all(Numbers).tries(6).check(|_| calls += 1);
+    for_all(Numbers)
+        .tries(6)
+        .allow("nondeterministic", "counts its checks")
+        .check(|_| calls += 1);
     assert_eq!(calls, 6);
 }
 

@@ -6,7 +6,9 @@
 //! 3 in 4 of the values filters drew rejected. `large`: more than 1 in 4 draws taking over 10,000
 //! choices. Each fails the run, as the same seed draws the same again. `slow`: drawing those
 //! values, not checking them, took over a second; it only warns, on stderr, as the same draws take
-//! longer on a busier machine. `.allow(name, reason)` says why one is fine, and it isn't made.
+//! longer on a busier machine. `nondeterministic`: a try run again from its own choices gave
+//! another outcome; it only warns, as the run's outcome stands (decision 160). `.allow(name,
+//! reason)` says why one is fine, and it isn't made.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -17,7 +19,10 @@ use crate::report::{Fact, block};
 use crate::shares::{grouped, one_place};
 
 /// The checks, by the names `.allow` takes.
-pub(crate) const CHECKS: [&str; 3] = ["filter", "large", "slow"];
+pub(crate) const CHECKS: [&str; 4] = ["filter", "large", "slow", "nondeterministic"];
+
+/// How many tries, and how many shrink candidates, `nondeterministic` runs again at most.
+pub(crate) const AGAIN: usize = 10;
 
 /// How many random draws the checks look at.
 const WINDOW: u64 = 100;
@@ -32,6 +37,10 @@ const LARGE: usize = 10_000;
 const SLOW: Duration = Duration::from_secs(1);
 
 thread_local! {
+    /// Whether the check running on this thread is a try run again for `nondeterministic`, which
+    /// what counts the run's tries leaves out (decision 160).
+    static RUNNING_AGAIN: Cell<bool> = const { Cell::new(false) };
+
     /// The values filters drew in the draw being measured, and those they rejected.
     static FILTERED: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
 }
@@ -85,8 +94,8 @@ pub(crate) fn named(check: &str) -> Result<&'static str, String> {
         .find(|name| *name == check)
         .ok_or_else(|| {
             format!(
-                "proptastic: .allow(…) names a health check, one of filter, large or slow, not \
-                 {check}"
+                "proptastic: .allow(…) names a health check, one of filter, large, slow or \
+                 nondeterministic, not {check}"
             )
         })
 }
@@ -195,6 +204,133 @@ impl Health {
             one_place(self.drawing.as_secs_f64()),
         ))
     }
+}
+
+/// The warning for a try or a shrink candidate that gave another outcome when run again from its
+/// own choices, `what` saying which and what it did each time: `try 6 passed, then failed when run
+/// again from the same choices`, under a header naming `property` and its seed, and its rerun
+/// line where it has one (decision 160).
+pub(crate) fn nondeterministic(
+    (property, seed): (&str, u64),
+    what: &str,
+    rerun: Option<Fact>,
+    width: usize,
+) -> String {
+    let header =
+        format!("proptastic: {property} ran differently from the same choices (seed {seed:#x})");
+    let said = format!("nondeterministic: {what}");
+    let hints = [
+        said.as_str(),
+        "look for a HashMap's or HashSet's order, the clock, threads of its own, or state an \
+         earlier try left",
+        "or say why it's fine: .allow(\"nondeterministic\", \"…\")",
+    ];
+    let facts: Vec<Fact> = rerun.into_iter().collect();
+    block(&header, &facts, &hints, width)
+}
+
+/// How two runs of the same choices differ, if they do, `same` saying whether two failures are the
+/// same bug: none when both passed, or both failed alike.
+pub(crate) fn differs<F>(
+    first: Option<&F>,
+    then: Option<&F>,
+    same: impl Fn(&F, &F) -> bool,
+) -> Option<&'static str> {
+    match (first, then) {
+        (None, None) => None,
+        (None, Some(_)) => Some("passed, then failed"),
+        (Some(_), None) => Some("failed, then passed"),
+        (Some(first), Some(then)) => {
+            (!same(first, then)).then_some("failed, then failed otherwise")
+        }
+    }
+}
+
+/// The most passing tries kept to choose from: past twice this, every other one goes.
+const KEPT: usize = 1_000;
+
+/// The tries that passed, by number and choices, kept to choose up to [`AGAIN`] from: thinned to
+/// at most twice [`KEPT`], every other one going each time, so a long run keeps a spread.
+#[derive(Debug)]
+pub(crate) struct Passed<C> {
+    kept: Vec<(u32, C)>,
+    stride: usize,
+    seen: usize,
+}
+
+impl<C> Default for Passed<C> {
+    fn default() -> Self {
+        Self {
+            kept: Vec::new(),
+            stride: 1,
+            seen: 0,
+        }
+    }
+}
+
+impl<C> Passed<C> {
+    /// The try numbered `number`, which passed drawing `choices`, kept if it falls on the stride.
+    pub(crate) fn add(&mut self, number: u32, choices: C) {
+        let stride = self.stride;
+        let seen = self.seen;
+        self.seen += 1;
+        if seen % stride != 0 {
+            return;
+        }
+        self.kept.push((number, choices));
+        if self.kept.len() >= 2 * KEPT {
+            let mut at = 0;
+            self.kept.retain(|_| {
+                at += 1;
+                at % 2 == 1
+            });
+            self.stride = stride * 2;
+        }
+    }
+
+    /// The tries to run again: up to [`AGAIN`], spread evenly over those kept.
+    pub(crate) fn chosen(&self) -> impl Iterator<Item = &(u32, C)> {
+        spread(self.kept.len()).map(|at| &self.kept[at])
+    }
+}
+
+thread_local! {
+    /// What [`warn`] said on this thread, for a test to read back.
+    #[cfg(test)]
+    static WARNED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Says `warning` on stderr: a health check that only warns.
+pub(crate) fn warn(warning: &str) {
+    #[cfg(test)]
+    WARNED.with(|warned| warned.borrow_mut().push(warning.to_string()));
+    eprintln!("{warning}");
+}
+
+/// What [`warn`] said on this thread since it was last asked.
+#[cfg(test)]
+pub(crate) fn warned() -> Vec<String> {
+    WARNED.with(|warned| warned.take())
+}
+
+/// `run`, a try run again for `nondeterministic`: what counts the run's tries, a model's outcomes
+/// among them, leaves it out.
+pub(crate) async fn again<T>(run: impl Future<Output = T>) -> T {
+    RUNNING_AGAIN.with(|again| again.set(true));
+    let ran = run.await;
+    RUNNING_AGAIN.with(|again| again.set(false));
+    ran
+}
+
+/// Whether the check running on this thread is a try run again for `nondeterministic`.
+pub(crate) fn running_again() -> bool {
+    RUNNING_AGAIN.with(Cell::get)
+}
+
+/// Up to [`AGAIN`] places spread evenly over `among`, each in the middle of its share.
+pub(crate) fn spread(among: usize) -> impl Iterator<Item = usize> {
+    let count = among.min(AGAIN);
+    (0..count).map(move |at| (2 * at + 1) * among / (2 * count))
 }
 
 /// The failure: a fact for each check failed, the `rerun` fact when there is one, then what to do,

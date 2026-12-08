@@ -185,7 +185,7 @@ fn only_the_checks_can_be_allowed() {
     assert_eq!(
         named("fast"),
         Err(
-            "proptastic: .allow(…) names a health check, one of filter, large or slow, not fast"
+            "proptastic: .allow(…) names a health check, one of filter, large, slow or nondeterministic, not fast"
                 .into()
         )
     );
@@ -243,5 +243,74 @@ fn a_failure_says_each_check_then_what_to_do() {
         "h\n  filter: 80 of the first 100 tries were discarded, over 3 in 4\n   rerun: \
          PROPTASTIC_SEED=0x5eed cargo test\n  ! build values that meet the filter, in place of \
          discarding the rest\n  ! or say why it's fine: .allow(\"filter\", \"…\")"
+    );
+}
+
+/// Decision 160: up to 10 places, spread evenly, the first first.
+#[test]
+fn the_tries_run_again_are_spread_evenly_up_to_10() {
+    assert_eq!(
+        spread(25).collect::<Vec<_>>(),
+        [1, 3, 6, 8, 11, 13, 16, 18, 21, 23]
+    );
+    assert_eq!(spread(3).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(
+        spread(20).collect::<Vec<_>>(),
+        [1, 3, 5, 7, 9, 11, 13, 15, 17, 19]
+    );
+    assert_eq!(spread(0).count(), 0);
+    assert!(CHECKS.contains(&"nondeterministic"));
+}
+
+/// The tries kept to choose from are thinned past 2,000, every other one going, so a long run's
+/// choice still spreads over all of it.
+#[test]
+fn the_passing_tries_kept_are_thinned_past_two_thousand() {
+    let mut passed = Passed::default();
+    for number in 1..=5_000 {
+        passed.add(number, ());
+    }
+    let numbers: Vec<u32> = passed.chosen().map(|(number, ())| *number).collect();
+    assert_eq!(numbers.len(), 10);
+    assert!(numbers[0] < 500 && numbers[9] > 4_000, "{numbers:?}");
+    assert!(passed.kept.len() < 2_000, "{}", passed.kept.len());
+    let mut few = Passed::default();
+    few.add(7, ());
+    assert_eq!(
+        few.chosen().map(|(number, ())| *number).collect::<Vec<_>>(),
+        [7]
+    );
+}
+
+/// The warning names the property and its seed, gives its rerun line, then what ran differently,
+/// what to look for, and how to say it's fine.
+#[test]
+fn the_warning_says_who_ran_differently_and_what_to_do() {
+    let rerun = Some(fact(
+        "rerun",
+        "PROPTASTIC_SEED=0x5eed cargo test".to_string(),
+    ));
+    let warning = nondeterministic(
+        ("sort_keeps_size", 0x5eed),
+        "try 6 passed, then failed when run again from the same choices",
+        rerun,
+        100,
+    );
+    assert_eq!(
+        warning,
+        "proptastic: sort_keeps_size ran differently from the same choices (seed 0x5eed)\n  rerun: \
+         PROPTASTIC_SEED=0x5eed cargo test\n  ! nondeterministic: try 6 passed, then failed when run \
+         again from the same choices\n  ! look for a HashMap's or HashSet's order, the clock, \
+         threads of its own, or state an earlier try left\n  ! or say why it's fine: \
+         .allow(\"nondeterministic\", \"…\")"
+    );
+    let same = |one: &u8, other: &u8| one == other;
+    assert_eq!(differs(None, None, same), None);
+    assert_eq!(differs(None, Some(&1), same), Some("passed, then failed"));
+    assert_eq!(differs(Some(&1), None, same), Some("failed, then passed"));
+    assert_eq!(differs(Some(&1), Some(&1), same), None);
+    assert_eq!(
+        differs(Some(&1), Some(&2), same),
+        Some("failed, then failed otherwise")
     );
 }

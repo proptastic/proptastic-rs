@@ -13,10 +13,6 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
         "lone_surrogates",
         "Java only (decision 163): Rust's `String` and `char` can't hold one",
     ),
-    (
-        "numerals",
-        "text that looks like a number, EC11 (decision 154), for 1.1.0",
-    ),
 ];
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.

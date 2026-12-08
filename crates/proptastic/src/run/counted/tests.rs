@@ -87,6 +87,7 @@ fn one_in(dir: &Path, every: u32, variables: &[(&str, &str)]) -> (u32, Result<()
     let label = format!("one in {every}");
     let ended = for_all(booleans())
         .seed(0x5eed)
+        .allow("nondeterministic", "counts its checks")
         .run(settings(dir, variables), |_| {
             tries.set(tries.get() + 1);
             require(10, tries.get() % every == 0, &label);
@@ -102,6 +103,7 @@ fn a_share_at_least_the_one_asked_for_passes_once_it_s_sure() {
     let tries = Cell::new(0);
     let ended = for_all(1..=4_u32)
         .seed(0x5eed)
+        .allow("nondeterministic", "counts its checks")
         .run(settings(&dir, &[]), |number| {
             tries.set(tries.get() + 1);
             require(10, number == 2, "two");
@@ -452,14 +454,14 @@ fn fewer_draws_than_the_window_are_judged_once_the_tries_are_done() {
     let dir = scratch();
     let discarding = |tries: u32| {
         let seen = Cell::new(0);
-        let ended =
-            for_all(integers::<u32>())
-                .seed(0x5eed)
-                .tries(tries)
-                .run(settings(&dir, &[]), |_| {
-                    seen.set(seen.get() + 1);
-                    assume(seen.get() % 5 == 0);
-                });
+        let ended = for_all(integers::<u32>())
+            .seed(0x5eed)
+            .tries(tries)
+            .allow("nondeterministic", "counts its checks")
+            .run(settings(&dir, &[]), |_| {
+                seen.set(seen.get() + 1);
+                assume(seen.get() % 5 == 0);
+            });
         (seen.get(), ended)
     };
     // Four tries in five discarded: 20 draws are judged, 15 aren't.
@@ -511,13 +513,13 @@ fn corpus_entries_aren_t_health_checked() {
     }
     let corpus = dir.join("corpus").display().to_string();
     let seen = Cell::new(0);
-    let ended = for_all(Hundred).seed(0x5eed).run(
-        settings(&dir, &[("PROPTASTIC_CORPUS", &corpus)]),
-        |_| {
+    let ended = for_all(Hundred)
+        .seed(0x5eed)
+        .allow("nondeterministic", "counts its checks")
+        .run(settings(&dir, &[("PROPTASTIC_CORPUS", &corpus)]), |_| {
             seen.set(seen.get() + 1);
             assume(seen.get() > 90);
-        },
-    );
+        });
     assert_eq!((seen.get(), ended), (190, Ok(())));
 }
 
@@ -535,7 +537,7 @@ impl Domain<u64> for Slow {
 
 #[test]
 #[should_panic(
-    expected = "proptastic: .allow(…) names a health check, one of filter, large or slow, not fast"
+    expected = "proptastic: .allow(…) names a health check, one of filter, large, slow or nondeterministic, not fast"
 )]
 fn only_the_checks_can_be_allowed() {
     let _ = for_all(booleans()).allow("fast", "why");
@@ -558,6 +560,7 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
         targeting: crate::targeting::Targeting::new(0),
         targeted: 0,
         ran_out: false,
+        passed: crate::health::Passed::default(),
     }
 }
 
