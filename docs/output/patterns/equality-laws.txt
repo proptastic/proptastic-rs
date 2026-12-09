@@ -1,16 +1,16 @@
 hash: b == c, but b hashes to 8186225505942432243 and c to 13211085446099756707
 
-emails_are_equal_as_they_hash failed after 3 tries (seed 0x5eed)
+identifiers_are_equal_as_they_hash failed after 3 tries (seed 0x5eed)
   shrunk counterexample:
-    a = Email(""), b = Email("a"), c = Email("A")
-    // Email(String)
+    a = Identifier(""), b = Identifier("a"), c = Identifier("A")
+    // Identifier(String)
   pin it:
     .example_abc(
-        /* a */ Email("".to_string()),
-        /* b */ Email("a".to_string()),
-        /* c */ Email("A".to_string()),
+        /* a */ Identifier("".to_string()),
+        /* b */ Identifier("a".to_string()),
+        /* c */ Identifier("A".to_string()),
     )
   rerun:
-    PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact emails_are_equal_as_they_hash
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact identifiers_are_equal_as_they_hash
   saved:
-    target/proptastic/events/docs__patterns_emails_are_equal_as_they_hash-dd1fc805.json
+    target/proptastic/events/docs__patterns_identifiers_are_equal_as_they_hash-e0ccfc15.json
