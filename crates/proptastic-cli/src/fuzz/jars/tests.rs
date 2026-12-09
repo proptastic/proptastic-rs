@@ -81,7 +81,7 @@ fn the_places_are_the_homes_and_maven_centrals() {
     assert_eq!(jars.repository, Path::new("/home/ada/.m2/repository"));
     assert_eq!(jars.cache, Path::new("/home/ada/.cache/proptastic/jars"));
     assert_eq!(jars.remote, "https://repo1.maven.org/maven2");
-    assert_eq!(jars.pins.len(), 2);
+    assert_eq!(jars.pins.len(), PINS.len());
     assert_eq!(jars.curl, Path::new("curl"));
     let xdg = crate::Environment::with(&[("HOME", "/home/ada"), ("XDG_CACHE_HOME", "/var/cache")]);
     assert_eq!(
@@ -99,7 +99,12 @@ fn the_pins_are_the_released_workers() {
     let pinned: Vec<(&str, &str)> = PINS.iter().map(|pin| (pin.artifact, pin.version)).collect();
     assert_eq!(
         pinned,
-        [("proptastic-agent", "1.0.0"), ("proptastic-fuzz", "1.0.0")]
+        [
+            ("proptastic-agent", "1.0.0"),
+            ("proptastic-fuzz", "1.0.0"),
+            ("proptastic-agent", "1.1.0"),
+            ("proptastic-fuzz", "1.1.0"),
+        ]
     );
     for pin in PINS {
         assert_eq!(pin.sha256.len(), 64, "{pin:?}");
