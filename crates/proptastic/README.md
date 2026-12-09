@@ -7,7 +7,7 @@ input, and proptastic draws input after input, shrinks a failure to the smallest
 fails, prints the line that pins it as an example, and gives you the seed that replays it.
 
 ```sh
-cargo add proptastic --dev
+cargo add --dev proptastic
 ```
 
 A property is a chain inside a plain `#[test]`, so `cargo test` and nextest run it as they run
@@ -47,9 +47,9 @@ async fn totals_add_up() {
 }
 ```
 
-This is the Rust edition of proptastic, held to the same contract as the
-[Java edition](https://github.com/proptastic/proptastic): the same words, the same files and the
-same `proptastic` command to run, search and explain your properties.
+This is the Rust edition of proptastic. Every edition is built to one contract: the same words,
+the same files and the same `proptastic` command to run, search and explain your properties.
+[Editions](https://docs.proptastic.io/editions/) lists them.
 
 Another crate's types are drawn behind a feature named after that crate, so you build only what
 you use, and the `paths` module behind a feature of its own:
@@ -62,7 +62,7 @@ you use, and the `paths` module behind a feature of its own:
 | `paths`        | `paths::paths()`: path text with `..`, `.Git`, `CON.txt` and more; provisional |
 
 ```sh
-cargo add proptastic --dev --features uuid,rust_decimal
+cargo add --dev proptastic --features uuid,rust_decimal
 ```
 
 Steps raced on tasks, `.tasks(n)`, see inside your code's own `tokio::sync` and `tokio::spawn`

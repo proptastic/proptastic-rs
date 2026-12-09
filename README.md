@@ -17,8 +17,7 @@ This repository holds two things:
 
 - **The Rust library,** the crate `proptastic` in [crates/proptastic](crates/proptastic), with
   `proptastic-macros`, `proptastic-probes` and `proptastic-files` beside it. It's the Rust edition
-  of proptastic, held to the same contract as the
-  [Java edition](https://github.com/proptastic/proptastic), and nearly at parity with Java's 1.0.
+  of proptastic, built to the one contract every edition keeps.
 - **The `proptastic` command,** which runs any edition's properties through the project's own
   build: Rust's on cargo or nextest, Java's on Gradle or Maven. It makes the settings reach the
   tests, searches for longer when you ask, says what a run knows of each property, and keeps a
@@ -28,23 +27,14 @@ This repository holds two things:
 [Editions](https://docs.proptastic.io/editions/) ·
 [Commands](https://docs.proptastic.io/reference/run/) ·
 [Searching longer](https://docs.proptastic.io/guides/searching-longer/) ·
-[Keeping an example](https://docs.proptastic.io/guides/keeping-an-example/) ·
-[Java library](https://github.com/proptastic/proptastic)
+[Keeping an example](https://docs.proptastic.io/guides/keeping-an-example/)
 
 ## A property in Rust
 
-Once the library is on crates.io, you add it with:
+Add the library from crates.io:
 
 ```sh
-cargo add proptastic --dev
-```
-
-It isn't there yet: when its crates are published is the owner's call. Until then, take it from
-git, or from a clone by its path:
-
-```sh
-cargo add proptastic --dev --git https://github.com/proptastic/proptastic-rs
-cargo add proptastic --dev --path ../proptastic-rs/crates/proptastic
+cargo add --dev proptastic
 ```
 
 It builds on Rust 1.85 and later. A property is a chain inside a plain `#[test]`, so `cargo test`
@@ -114,9 +104,10 @@ proptastic example                  # the counterexamples waiting to be kept
 proptastic fuzz --for=30m           # search for longer
 ```
 
-On cargo, `fuzz` runs rounds of the built test binaries and says its search isn't
-coverage-guided; the coverage-guided build is coming in 1.1.0. In a Gradle or Maven project, the
-same commands run the Java library's properties.
+On cargo, `fuzz` builds the tests with sanitizer coverage, on stable Rust, and steers its search
+toward inputs that reach new code. Where it can't, it runs rounds of the test binaries, and its
+first line says why. In a Gradle or Maven project, the same commands run the Java library's
+properties.
 
 ## What the command does
 
@@ -136,17 +127,10 @@ layout, the same errors, and output for people, coding agents and tools.
 ## One library, one command
 
 proptastic is a library your tests call, with an edition for each language, and this command,
-which runs any of them.
-
-- **The Java library**, for Java and Kotlin, is
-  [proptastic/proptastic](https://github.com/proptastic/proptastic).
-- **The Rust library** is here, in [crates/proptastic](crates/proptastic).
-- **The Swift library** is planned.
-
-The command is written in Rust, but it isn't the Rust library: it reads the files a library
-writes, never its code. It picks the edition a project uses from its build files, so the same
-`proptastic run` works in each. In a Swift project today, it says that edition isn't released
-yet. [Editions](https://docs.proptastic.io/editions/) says how far along each one is.
+which runs any of them. The command is written in Rust, but it isn't the Rust library: it reads
+the files a library writes, never its code. It picks the edition a project uses from its build
+files, so the same `proptastic run` works in each.
+[Editions](https://docs.proptastic.io/editions/) lists the editions.
 
 ## Install
 
@@ -167,8 +151,7 @@ Each checks the download against the release's `SHA256SUMS`. Run it again to upd
 two directories to uninstall. [Install](https://docs.proptastic.io/getting-started/install/) has
 the details.
 
-The command has no release yet, and until it has one, the installer says so and installs
-nothing. Until then, build it from a clone. You need the Rust toolchain
+To build it from a clone instead, you need the Rust toolchain
 [rust-toolchain.toml](rust-toolchain.toml) pins, which rustup installs on first use, and
 [just](https://just.systems):
 
@@ -182,14 +165,10 @@ That puts `proptastic` in Cargo's `bin` directory.
 
 ## Status
 
-Nothing in this repository is released yet: not the command, and not the library's crates, whose
-names are reserved on crates.io. The Java library's 1.0.0 is.
-
-The Rust library's first release is 1.1.0, which ships once everything the contract sets for it
-is in. `run`, `fuzz`, `explain`, `example` and `corpus` work on Gradle, Maven, cargo and nextest
-today. Following a TLA+ spec, the date and time domains, and `fuzz`'s coverage-guided build on
-cargo are coming in 1.1.0. [Editions](https://docs.proptastic.io/editions/) says where each
-edition is, and the changes waiting for the first release are in [changes/](changes/).
+Each release is on GitHub, with the command built for macOS, Linux and Windows, and the
+library's crates are on crates.io: `proptastic`, `proptastic-macros`, `proptastic-probes` and
+`proptastic-files`. [CHANGELOG.md](CHANGELOG.md) says what each release changed, and the changes
+waiting for the next are in [changes/](changes/).
 
 ## Contributing
 
