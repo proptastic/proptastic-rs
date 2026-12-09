@@ -178,7 +178,8 @@ the format, every lint as an error, and the tests; `just msrv` builds the librar
 their oldest Rust. [AGENTS.md](AGENTS.md) has the conventions the code is held to, and
 [ARCHITECTURE.md](ARCHITECTURE.md) how it's built. The shared command line comes from
 mutastic-rs's `tastic-*` crates, and the contract every edition is checked against from the Java
-library's repository.
+library's repository. To report a vulnerability, see [SECURITY.md](SECURITY.md). Everyone taking
+part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 
