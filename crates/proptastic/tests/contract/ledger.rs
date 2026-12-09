@@ -364,6 +364,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/search/tests.rs#an_armed_property_searches_in_place_of_its_tries_and_claims_no_pass",
     ),
     (
+        "E22",
+        "../proptastic-cli/tests/e2e/armed.rs#a_bug_rounds_miss_is_found_by_the_search_the_counters_guide",
+    ),
+    (
         "E23",
         "src/files/tests.rs#each_golden_id_is_the_one_the_store_saves",
     ),
@@ -488,6 +492,18 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R21",
         "src/threads/tests/e2e.rs#a_thread_stuck_where_proptastic_can_t_see_fails_saying_so",
+    ),
+    (
+        "R14",
+        "../proptastic-probes/src/callbacks/tests.rs#each_comparison_arrives_with_its_width_and_whether_one_side_was_constant",
+    ),
+    (
+        "R22",
+        "../proptastic-probes/src/features/tests.rs#a_count_that_wrapped_to_zero_reaches_nothing",
+    ),
+    (
+        "R23",
+        "src/search/dictionary/tests.rs#a_wide_value_is_tried_as_written_and_byte_swapped",
     ),
     (
         "E12",
