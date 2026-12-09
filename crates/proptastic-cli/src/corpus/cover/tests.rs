@@ -104,6 +104,23 @@ fn a_search_that_stops_keeps_a_cover_with_no_entry_it_does_not_need() {
 }
 
 #[test]
+fn an_entry_that_catches_nothing_new_is_passed_over() {
+    let measured = caught(&[("a", &["1"]), ("b", &["1"]), ("c", &["2"])]);
+    let cover = cover(&measured);
+    assert_eq!(names(&cover.kept), ["a", "c"]);
+    assert_eq!(cover.steps, 7);
+}
+
+#[test]
+fn a_greedy_pick_of_the_cap_still_drops_what_it_does_not_need() {
+    let mut measured = widest_first();
+    measured.extend(apart(13));
+    let stopped = within(&measured, 0);
+    assert_eq!(stopped.kept.len(), CAP - 1, "{stopped:?}");
+    assert!(!stopped.kept.contains("a") && stopped.missed.is_empty());
+}
+
+#[test]
 fn a_search_that_stops_past_the_cap_says_what_it_misses() {
     let stopped = within(&apart(CAP + 1), 10);
     assert_eq!(stopped.kept.len(), CAP);

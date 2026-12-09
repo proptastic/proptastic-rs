@@ -67,7 +67,7 @@ pub fn within(caught: &Caught, steps: u64) -> Cover {
 /// The search ran out of steps.
 struct Stopped;
 
-/// Each measured entry that caught a mutant, in order, with what it caught as bits.
+/// Each measured entry, in order, with what it caught as bits.
 struct Sets {
     names: Vec<String>,
     mutants: Vec<String>,
@@ -86,7 +86,7 @@ impl Sets {
             .cloned()
             .collect();
         let (mut names, mut sets, mut last) = (Vec::new(), Vec::new(), vec![0; mutants.len()]);
-        for (name, those) in caught.iter().filter(|(_, those)| !those.is_empty()) {
+        for (name, those) in caught {
             let mut bits = Bits::empty(mutants.len());
             for mutant in those {
                 let at = mutants.binary_search(mutant).unwrap_or_default();
@@ -198,7 +198,7 @@ impl Search<'_> {
             .map(|at| sets.last[at])
             .min()
             .unwrap_or_default();
-        if slots == 0 || limit < start {
+        if slots == 0 {
             return Ok(false);
         }
         for (at, catches) in sets.caught.iter().enumerate().take(limit + 1).skip(start) {

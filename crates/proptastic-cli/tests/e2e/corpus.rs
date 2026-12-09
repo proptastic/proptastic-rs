@@ -307,6 +307,45 @@ fn prune_holds_each_property_to_its_cap() {
 }
 
 #[test]
+fn the_cap_keeps_the_cover_and_the_cover_only_what_the_corpus_has() {
+    let dir = project("cover");
+    let root = dir.join(corpus::DIR);
+    for year in 0..20 {
+        kept(&root, LEAP, &format!("{year}/2999"), &today());
+    }
+    let hash = |year: u32| corpus::hash(&Choices::parse(&format!("{year}/2999")).unwrap());
+    let (last, before) = (hash(19), hash(18));
+    std::fs::write(
+        dir.join("matrix.tsv"),
+        format!(
+            "{LEAP}\t0000000000000000\tm1\tcaught\tfresh\n{LEAP}\t0000000000000000\tm2\tcaught\tfresh\n\
+             {LEAP}\t{last}\tm1\tcaught\tfresh\n{LEAP}\t{last}\tm2\tcaught\tfresh\n\
+             {LEAP}\t{before}\tm1\tcaught\tfresh\n"
+        ),
+    )
+    .unwrap();
+    let pruned = proptastic(
+        &dir,
+        &["corpus", "--prune"],
+        &[("PROPTASTIC_CORPUS_MATRIX", "matrix.tsv")],
+    );
+    assert_eq!(pruned.status.code(), Some(0), "{}", stderr(&pruned));
+    let said = stdout(&pruned);
+    assert!(
+        said.contains("keeps 1 input that catches every mutant any entry caught; 1 dropped"),
+        "{said}"
+    );
+    assert!(
+        said.contains("each property holds at most 16; 3 past it dropped"),
+        "{said}"
+    );
+    let left = names(&dir, LEAP);
+    assert_eq!(left.len(), 16);
+    assert!(left.contains(&format!("{last}.txt")), "{left:?}");
+    assert!(!left.contains(&format!("{before}.txt")), "{left:?}");
+}
+
+#[test]
 fn a_corpus_turned_off_or_a_project_never_run_says_so() {
     let dir = project("off");
     let off = proptastic(&dir, &["corpus"], &[("PROPTASTIC_CORPUS", "off")]);
