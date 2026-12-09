@@ -1,7 +1,7 @@
 # Contributing to proptastic-rs
 
-proptastic's CLI isn't released yet: it's being built, and nothing here is promised yet. This page
-is how the work is done, so that it reads the same as in mutastic-rs and mutastic-swift.
+This page is how the work on proptastic-rs is done, so that it reads the same as in mutastic-rs
+and mutastic-swift.
 
 ## Reporting a bug or asking for something
 
