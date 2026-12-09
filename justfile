@@ -88,10 +88,18 @@ tiers:
 [group('check')]
 check: lint tiers test
 
-# Builds the library's crates, with every feature, on the oldest toolchain their rust-version names
+# Builds the library's crates, with every feature, on the oldest toolchain their rust-version names,
+# then the code the docs show, its tests too, as a reader copying it would build it
 [group('check')]
 msrv:
-    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)" build --locked --lib --all-features -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
+    #!/usr/bin/env sh
+    set -eu
+    oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' crates/proptastic/Cargo.toml)
+    cargo +"$oldest" build --locked --lib --all-features -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes
+    for manifest in docs/Cargo.toml docs/quickstart/Cargo.toml; do
+        grep -qx "rust-version = \"$oldest\"" "$manifest" || { echo "$manifest: rust-version isn't the library's, $oldest" >&2; exit 1; }
+    done
+    cargo +"$oldest" build --locked --lib --bins --tests -p docs -p sort
 
 # Checks the library's crates as crates.io takes them: each packaged and built alone, the API
 # against the last release, and the docs as docs.rs builds them

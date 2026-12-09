@@ -5,7 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version.workspace = true
+# The library's rust-version, not the workspace's: a reader builds this code with their own
+# toolchain, and `just msrv` builds it on that one.
+rust-version = "1.85"
 publish = false
 
 [dependencies]
