@@ -10,10 +10,14 @@
 # the same as the baseline's, between releases, is checked as a minor one: additions pass, breaks
 # fail. The release commit that moves to a new major version is the one place a break passes.
 #
+# proptastic-macros isn't in the list: it's a proc-macro crate, which has no library target, so
+# cargo-semver-checks has no API of it to read and stops the run. Its macros reach users through
+# proptastic, which re-exports them.
+#
 #   sh .github/crates-semver.sh
 set -eu
 
-crates="proptastic-files proptastic-probes proptastic-macros proptastic"
+crates="proptastic-files proptastic-probes proptastic"
 agent="proptastic-rs CI (https://github.com/proptastic/proptastic-rs)"
 
 cargo semver-checks --version > /dev/null 2>&1 || {
