@@ -4,7 +4,7 @@ mod support;
 
 use std::time::Duration;
 
-use docs::patterns::tasks::{Email, by_priority};
+use docs::patterns::tasks::{Identifier, by_priority};
 use docs::patterns::{
     Basket, LIMIT, Playlist, PlaylistChange, combine, contains, cost_in_cents, money, split,
     stamps, tidy,
@@ -59,10 +59,10 @@ fn by_priority_is_an_order() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: equality-laws
 #[test]
-fn emails_are_equal_as_they_hash() {
-    let emails = strings().from([alphabets::LETTERS, alphabets::DIGITS, "@."]);
-    let emails = emails.map(Email);
-    for_all(emails).check_eq();
+fn identifiers_are_equal_as_they_hash() {
+    let characters = [alphabets::LETTERS, alphabets::DIGITS, "_-"];
+    let identifiers = strings().from(characters).map(Identifier);
+    for_all(identifiers).check_eq();
 }
 // end snippet
 
@@ -196,7 +196,7 @@ fn the_failures_are_the_patterns() {
             failing("time-round-trip", "a_time_reads_back_as_it_was_written"),
             failing("date-round-trip", "a_date_reads_back_as_it_was_written"),
             failing("order-laws", "by_priority_is_an_order"),
-            failing("equality-laws", "emails_are_equal_as_they_hash"),
+            failing("equality-laws", "identifiers_are_equal_as_they_hash"),
             failing("idempotence", "tidying_twice_is_tidying_once"),
             failing("invariant", "a_playlist_never_holds_more_than_five_songs"),
             failing("commutativity", "combining_baskets_in_either_order_agrees"),

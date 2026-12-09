@@ -54,20 +54,21 @@ pub mod tasks {
     }
     // end snippet
 
-    // snippet: email
-    /// An email address, the same whatever its case.
+    // snippet: identifier
+    /// An identifier of ASCII letters, digits, `_` and `-`, the same whatever
+    /// its letters' case.
     #[derive(Debug, proptastic::SourceForm)]
-    pub struct Email(pub String);
+    pub struct Identifier(pub String);
 
-    impl PartialEq for Email {
+    impl PartialEq for Identifier {
         fn eq(&self, other: &Self) -> bool {
             self.0.eq_ignore_ascii_case(&other.0)
         }
     }
 
-    impl Eq for Email {}
+    impl Eq for Identifier {}
 
-    impl Hash for Email {
+    impl Hash for Identifier {
         fn hash<H: Hasher>(&self, state: &mut H) {
             self.0.hash(state);
         }
