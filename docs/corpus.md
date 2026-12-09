@@ -10,7 +10,7 @@ from, and `proptastic corpus` leaves alone.
 
 `proptastic corpus` shows what's kept, merges in another machine's, such as CI's, and prunes it:
 the directories no property uses any more, the entries a change of domains made stale, the
-entries a cover of the mutants caught doesn't need, and anything past 16 a property.
+entries a minimal cover doesn't need, and anything past 16 a property.
 
 Each output below was captured from a real run of the calendar sample (Gradle), and
 `tests/e2e/corpus.rs` holds the command to it.
@@ -63,11 +63,14 @@ the corpus is a cache; a fuzz run rebuilds it
 
 `--prune` drops the orphans; runs the properties with stale entries once, with
 `PROPTASTIC_CORPUS_REKEY=true`, so the library re-keys those whose choices still decode the same
-under the domains as they are now, and drops the rest; keeps a cover, entries that between them
-still catch every mutant any entry caught, from mutastic's record in `PROPTASTIC_CORPUS_MATRIX`; and
-holds each property to 16 entries, the cover's first. The cover is picked greedily, the entry that
-catches the most not yet caught first, so it's small but not always the fewest; and the cap wins, so
-a cover of more than 16 loses the entries past it.
+under the domains as they are now, and drops the rest; keeps a minimal cover, the fewest entries
+that still catch every mutant any entry caught, from mutastic's record in
+`PROPTASTIC_CORPUS_MATRIX`; and holds each property to 16 entries, the cover's first. The cover is
+found by a search, not picked greedily: of the covers that size, it keeps the one whose entries'
+names come first, so the same corpus always keeps the same entries. When no 16 entries catch every
+mutant, the prune keeps 16 picked greedily, the entry that catches the most not yet caught first,
+and names the mutants they miss; and a search that takes more than 1,000,000 steps stops, and the
+prune says that property's cover may not be the fewest.
 
 ```sh
 PROPTASTIC_CORPUS_MATRIX=matrix.tsv proptastic corpus --prune
