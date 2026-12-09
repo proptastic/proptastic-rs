@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://docs.proptastic.io/
+    about: Install, the Quickstart, the patterns, and every word and setting.
+  - name: Report a security problem
+    url: https://github.com/proptastic/proptastic-rs/security/advisories/new
+    about: Privately, rather than in a public issue.
