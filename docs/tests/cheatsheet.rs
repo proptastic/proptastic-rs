@@ -243,7 +243,7 @@ fn the_dates_draw_what_they_say() {
     // snippet: cheatsheet-dates
     let days = dates::<Date>().at_least(date(2026, 1, 1));
     let weekdays = dates::<Date>().excluding([Saturday, Sunday]);
-    let slots = times::<Time>().every(Duration::from_mins(15));
+    let slots = times::<Time>().every(Duration::from_secs(15 * 60));
     let waits = durations::<SignedDuration>().at_least(SignedDuration::ZERO);
     let zoned = date_times::<DateTime>().in_zones(zones());
     let cells = dates::<Date>().in_serials(Serial::Excel1900);
