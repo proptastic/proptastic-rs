@@ -25,7 +25,10 @@ pub const UNBUILT_WORDS: &[(&str, &str)] = &[
 
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
-    ("Compares", "the comparison hooks, RL19 and RL20 (R14)"),
+    (
+        "Compares",
+        "R14: `proptastic-probes` defines the sanitizer-coverage comparison callbacks, read through its safe interface",
+    ),
     (
         "Handle",
         "R10: the attribute `#[handle(\"account\")]` stands in its place",
@@ -34,7 +37,10 @@ pub const UNBUILT_TYPES: &[(&str, &str)] = &[
         "Points",
         "R13: `proptastic::sync`'s types call the crate's own points, as no rewriter outside it does",
     ),
-    ("Probes", "coverage probes, RL19 (R14)"),
+    (
+        "Probes",
+        "R14: `proptastic-probes` defines the sanitizer-coverage callbacks, read through its safe interface",
+    ),
     (
         "StepBuilder",
         "R10: the attribute macro `#[step_builder]` stands in its place",
@@ -358,6 +364,10 @@ pub const HELD: &[(&str, &str)] = &[
         "src/search/tests.rs#an_armed_property_searches_in_place_of_its_tries_and_claims_no_pass",
     ),
     (
+        "E22",
+        "../proptastic-cli/tests/e2e/armed.rs#a_bug_rounds_miss_is_found_by_the_search_the_counters_guide",
+    ),
+    (
         "E23",
         "src/files/tests.rs#each_golden_id_is_the_one_the_store_saves",
     ),
@@ -482,6 +492,18 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R21",
         "src/threads/tests/e2e.rs#a_thread_stuck_where_proptastic_can_t_see_fails_saying_so",
+    ),
+    (
+        "R14",
+        "../proptastic-probes/src/callbacks/tests.rs#each_comparison_arrives_with_its_width_and_whether_one_side_was_constant",
+    ),
+    (
+        "R22",
+        "../proptastic-probes/src/features/tests.rs#a_count_that_wrapped_to_zero_reaches_nothing",
+    ),
+    (
+        "R23",
+        "src/search/dictionary/tests.rs#a_wide_value_is_tried_as_written_and_byte_swapped",
     ),
     (
         "E12",

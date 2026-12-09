@@ -748,7 +748,7 @@ until the next release gathers it here.
   fell back to host rounds, saying the jars were found there "until it's on Maven Central". It
   now fetches them from Maven Central with curl into `~/.cache/proptastic/jars` when they aren't
   installed, and uses one only when its SHA-256 is the one pinned for its version; a jar that
-  isn't, or no network, is said as why it ran host rounds.
+  isn't, or no network, is said as why it ran host rounds. Versions 1.0.0 and 1.1.0 are pinned.
 - **A failure on threads no longer says typed pins come from `#[step_builder]`.** Steps on
   threads are built by `shared_steps`, which `#[step_builder]` doesn't type, so a pin by name is
   the only pin there, and the note pointed at one that doesn't exist.
@@ -1005,3 +1005,9 @@ until the next release gathers it here.
   that end a `for_all` chain, Rust's `check_eq`, `check_ord` and `check_ord_by` (R54), and
   `order_laws` and `equality_laws` are gone, as no release had them. The ledger lists Java's
   `checkEquals` and `checkOrdering` as R54's, and `example_abc` as Rust's own.
+- **The contract is pinned at proptastic 78695a7.** It marks Rust's coverage probes implemented:
+  E22's coverage, the sanitizer-coverage callbacks in `proptastic-probes` (R14), counters that wrap
+  at 256 (R22) and no string comparisons fed back (R23). The ledger names the test that holds each.
+- **The contract ledger binds `Probes` and `Compares` by R14.** proptastic-probes defines the
+  sanitizer-coverage callbacks and the safe interface over them, now that the coverage probes
+  are marked implemented.
