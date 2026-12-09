@@ -35,7 +35,8 @@ mutastic-swift's does.
 The library, `proptastic` and `proptastic-macros`, is built by its users, on every system and with
 their own toolchain. So its crates, and `proptastic-files` they write through, are tested on macOS
 and Windows too, and built on their MSRV, 1.85 (`just msrv`): a feature newer than that needs a
-reason and a raised `rust-version`, never a quiet one.
+reason and a raised `rust-version`, never a quiet one. The code the docs show, `docs` and
+`docs/quickstart`, is held to the same: a reader copies it into a project built on that toolchain.
 
 ## Code conventions
 
