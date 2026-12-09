@@ -3,6 +3,15 @@
 proptastic's CLI isn't released yet: it's being built, and nothing here is promised yet. This page
 is how the work is done, so that it reads the same as in mutastic-rs and mutastic-swift.
 
+## Reporting a bug or asking for something
+
+Open an [issue](https://github.com/proptastic/proptastic-rs/issues/new/choose). For a bug, the
+form asks for what helps most: proptastic's version, your `rustc`, how you ran the property
+(`cargo test`, nextest or the `proptastic` command), and what it printed. The failure's seed, and
+a small crate that shows the problem, are best of all.
+
+For a security problem, don't open an issue: see [SECURITY.md](SECURITY.md).
+
 ## Setting up
 
 You need the Rust toolchain [rust-toolchain.toml](rust-toolchain.toml) pins, with `rustfmt` and
