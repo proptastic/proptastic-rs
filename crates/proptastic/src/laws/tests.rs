@@ -125,6 +125,25 @@ fn each_order_law_is_named_where_it_breaks() {
     );
 }
 
+/// An order that calls values a step apart level, so 1 ~ 2 and 2 ~ 3 but 1 < 3, found over all
+/// of `i32`'s values, not a range picked to make it likely: what `Comparator`'s contract asks,
+/// that values level with each other compare the same way with any third.
+#[test]
+fn an_order_that_ties_neighbours_breaks_transitivity() {
+    let ties_neighbours = |x: &i32, y: &i32| {
+        if (i64::from(*x) - i64::from(*y)).abs() <= 1 {
+            Ordering::Equal
+        } else {
+            x.cmp(y)
+        }
+    };
+    let failure = failed(for_all(integers::<i32>()), Order(ties_neighbours));
+    assert!(
+        failure.starts_with("transitive: compare(a, b) is Equal, but compare(a, c) is "),
+        "{failure}"
+    );
+}
+
 #[test]
 fn each_order_law_says_what_broke_it() {
     let values = [&1_u8, &2, &3];
