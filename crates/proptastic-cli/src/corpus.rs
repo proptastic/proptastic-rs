@@ -27,6 +27,8 @@ use crate::select::{self, Known};
 use crate::summary::thousands;
 use crate::{Answer, Environment, run};
 
+use cover::Cover;
+
 /// The most entries a property keeps after a prune: a backstop above the cover, which needed at
 /// most 3 a property on the corpus lifecycle's measured runs.
 pub const CAP: usize = 16;
@@ -487,7 +489,7 @@ fn prune(held: &mut Held<'_>, chosen: &[&Known], asked: &Asked<'_>) -> Result<An
     }
     said.push(rekeyed(held, chosen, asked)?);
     let (cover_said, covers) = covered(held, asked.environment)?;
-    said.push(cover_said);
+    said.extend(cover_said);
     said.push(capped(held, &covers)?);
     let lines: Vec<String> = said.iter().map(|line| format!("{line}.\n")).collect();
     Ok(done(format!(
@@ -615,40 +617,21 @@ fn matrix(text: &str) -> BTreeMap<String, Caught> {
     read
 }
 
-/// The fewest entries that catch every mutant any entry caught, greedily: the entry that catches
-/// most not yet caught, the smallest name on a tie.
-pub fn cover(caught: &Caught) -> BTreeSet<String> {
-    let mut left: BTreeSet<&String> = caught.values().flatten().collect();
-    let mut chosen = BTreeSet::new();
-    while !left.is_empty() {
-        let best = caught
-            .iter()
-            .filter(|(hash, _)| !chosen.contains(*hash))
-            .max_by(|(a, ours), (b, theirs)| {
-                let count =
-                    |set: &BTreeSet<String>| set.iter().filter(|m| left.contains(m)).count();
-                count(ours).cmp(&count(theirs)).then_with(|| b.cmp(a))
-            });
-        let Some((hash, mutants)) = best else {
-            break;
-        };
-        for mutant in mutants {
-            left.remove(mutant);
-        }
-        chosen.insert(hash.clone());
-    }
-    chosen
-}
-
-/// The minimal cover: each property's entries that mutastic measured and that the cover doesn't
-/// need are dropped; one it never measured is kept, as nothing says what it catches.
-fn covered(held: &mut Held<'_>, environment: &Environment) -> Result<(String, Covers), Failure> {
+/// The cover (decision 173): each property's entries that mutastic measured and that the cover
+/// doesn't need are dropped; one it never measured is kept, as nothing says what it catches. An
+/// entry the record names that the corpus no longer has is left out of the search.
+fn covered(
+    held: &mut Held<'_>,
+    environment: &Environment,
+) -> Result<(Vec<String>, Covers), Failure> {
     let mut covers = Covers::new();
     let Some(file) = environment.get("PROPTASTIC_CORPUS_MATRIX") else {
         return Ok((
-            "no minimal cover: it needs a mutastic run that records which entry caught which \
-             mutant, with PROPTASTIC_CORPUS_MATRIX naming the file, then this prune with it set"
-                .to_string(),
+            vec![
+                "no minimal cover: it needs a mutastic run that records which entry caught which \
+                 mutant, with PROPTASTIC_CORPUS_MATRIX naming the file, then this prune with it set"
+                    .to_string(),
+            ],
             covers,
         ));
     };
@@ -661,31 +644,83 @@ fn covered(held: &mut Held<'_>, environment: &Environment) -> Result<(String, Co
         ))
     })?;
     let measured = matrix(&text);
-    let (mut kept, mut dropped) = (0usize, 0usize);
+    let mut said = Said::default();
     for (known, _, read) in &mut held.kept {
         let Some(caught) = measured.get(&known.1.key) else {
             continue;
         };
-        let cover = cover(caught);
+        let caught: Caught = caught
+            .iter()
+            .filter(|(hash, _)| read.entries.iter().any(|entry| &entry.hash == *hash))
+            .map(|(hash, mutants)| (hash.clone(), mutants.clone()))
+            .collect();
+        let cover = cover::cover(&caught);
         let gone: Vec<Entry> = read
             .entries
             .iter()
-            .filter(|entry| caught.contains_key(&entry.hash) && !cover.contains(&entry.hash))
+            .filter(|entry| caught.contains_key(&entry.hash) && !cover.kept.contains(&entry.hash))
             .cloned()
             .collect();
         remove(read, &gone)?;
-        dropped += gone.len();
-        kept += cover.len();
-        covers.insert(read.dir.clone(), cover);
+        said.dropped += gone.len();
+        said.add(&known.1.key, &cover);
+        covers.insert(read.dir.clone(), cover.kept);
     }
-    let said = format!(
-        "the minimal cover from {file} keeps {} that {} every mutant any entry caught; {} \
-         dropped",
-        inputs(kept),
-        if kept == 1 { "catches" } else { "catch" },
-        thousands(dropped as u64)
-    );
-    Ok((said, covers))
+    Ok((said.lines(file), covers))
+}
+
+/// What the covers kept and dropped, and where one isn't the fewest or misses a mutant.
+#[derive(Default)]
+struct Said {
+    kept: usize,
+    dropped: usize,
+    /// For each property whose cover isn't the fewest or misses a mutant, the line saying so.
+    caveats: Vec<String>,
+}
+
+impl Said {
+    fn add(&mut self, key: &str, cover: &Cover) {
+        self.kept += cover.kept.len();
+        let steps = thousands(cover::STEPS);
+        if !cover.missed.is_empty() {
+            let why = if cover.searched {
+                format!("no {CAP} inputs catch every mutant any entry caught")
+            } else {
+                format!("the search for a cover stopped after {steps} steps")
+            };
+            let count = cover.missed.len();
+            self.caveats.push(format!(
+                "{key}: {why}, so the {CAP} kept, picked greedily, miss {} {}: {}",
+                thousands(count as u64),
+                if count == 1 { "mutant" } else { "mutants" },
+                select::listed(cover.missed.iter().map(String::as_str))
+            ));
+        } else if !cover.searched {
+            self.caveats.push(format!(
+                "{key}: the search for the fewest stopped after {steps} steps, so its {} \
+                 catch every mutant any entry caught but may not be the fewest",
+                inputs(cover.kept.len())
+            ));
+        }
+    }
+
+    fn lines(self, file: &str) -> Vec<String> {
+        let dropped = thousands(self.dropped as u64);
+        let head = if self.caveats.is_empty() {
+            format!(
+                "the minimal cover from {file} keeps {} that {} every mutant any entry caught; \
+                 {dropped} dropped",
+                inputs(self.kept),
+                if self.kept == 1 { "catches" } else { "catch" },
+            )
+        } else {
+            format!(
+                "the cover from {file} keeps {}; {dropped} dropped",
+                inputs(self.kept)
+            )
+        };
+        std::iter::once(head).chain(self.caveats).collect()
+    }
 }
 
 /// Each property's cover, by its directory.
@@ -712,6 +747,8 @@ fn capped(held: &mut Held<'_>, covers: &Covers) -> Result<String, Failure> {
         thousands(dropped as u64)
     ))
 }
+
+mod cover;
 
 #[cfg(test)]
 mod tests;
