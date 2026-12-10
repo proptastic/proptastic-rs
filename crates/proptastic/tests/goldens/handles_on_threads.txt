@@ -5,18 +5,21 @@ handles_on_threads failed after 88 tries (seed 0x5eed)
     first
     1. let account1 = open()
     thread 1                                thread 2
-    1. withdraw(account1, 49)
+    1. withdraw(account1, 1)
          locks and unlocks "account"
          paused before it takes "account"
-                                            1. withdraw(account1, 52)
+                                            1. withdraw(account1, 100)
                                                  locks and unlocks "account"
                                                  locks and unlocks
          locks and unlocks
   pin it:
     .example([
         proptastic::first([proptastic::step("open", ())]),
-        proptastic::thread([proptastic::step("withdraw", (proptastic::handle("account", 1), 49_i64))]),
-        proptastic::thread([proptastic::step("withdraw", (proptastic::handle("account", 1), 52_i64))]),
+        proptastic::thread([proptastic::step("withdraw", (proptastic::handle("account", 1), 1_i64))]),
+        proptastic::thread([proptastic::step(
+            "withdraw",
+            (proptastic::handle("account", 1), 100_i64),
+        )]),
     ])
   failed at:
     crates/proptastic/tests/report/threads.rs:232:10

@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::fmt::Debug;
 
 use proptastic_files::choices::Choices;
@@ -6,7 +7,7 @@ use proptastic_files::choices::Choices;
 use super::*;
 use crate::attempt::{CheckResult, Failure};
 use crate::checker::{Synchronous, now};
-use crate::{IntoDomain, integers, lists};
+use crate::{IntoDomain, at_least, booleans, domain, integers, lists, strings};
 
 /// What shrinking a failure left, with the input drawn again from its choices.
 struct Seen<T> {
@@ -93,9 +94,18 @@ fn shrunk_from<T: Debug, D: IntoDomain<T>>(
 
 /// What the first failing try of a few seeds shrinks to under `domain`.
 fn shrunk_at_random<T: Debug, D: IntoDomain<T>>(domain: D, fails: impl Fn(&T) -> bool) -> T {
+    shrunk_at_random_from(0, domain, fails)
+}
+
+/// What the first failing try of the seeds from `first` on shrinks to under `domain`.
+fn shrunk_at_random_from<T: Debug, D: IntoDomain<T>>(
+    first: u64,
+    domain: D,
+    fails: impl Fn(&T) -> bool,
+) -> T {
     let domain = domain.into_domain();
     let mut check = |value: T| assert!(!fails(&value), "fails on {value:?}");
-    for seed in 0..1_000 {
+    for seed in first..first + 10_000 {
         let mut source = Source::random(seed);
         let outcome = now(tried(&mut source, &domain, &mut Synchronous(&mut check)));
         if let Outcome::Failed(failure) = outcome {
@@ -104,6 +114,17 @@ fn shrunk_at_random<T: Debug, D: IntoDomain<T>>(domain: D, fails: impl Fn(&T) ->
         }
     }
     panic!("no try failed");
+}
+
+/// Holds what twenty failing tries, found from seeds far apart, shrink to against `expected`.
+fn from_twenty_seeds<T: Debug + PartialEq, D>(domain: &D, fails: impl Fn(&T) -> bool, expected: &T)
+where
+    for<'d> &'d D: IntoDomain<T>,
+{
+    for at in 0..20 {
+        let found = shrunk_at_random_from(at * 10_000, domain, &fails);
+        assert_eq!(&found, expected, "from seed {}", at * 10_000);
+    }
 }
 
 #[test]
@@ -165,6 +186,86 @@ fn a_flat_map_shrinks_what_it_picks_and_what_that_draws() {
         .flat_map(|n| lists(integers::<u32>()).of_size(n));
     let fails = |row: &Vec<u32>| row.len() >= 2 && row.iter().any(|&n| n >= 5);
     assert_eq!(shrunk_at_random(rows, fails), [0, 5]);
+}
+
+#[test]
+fn a_picked_size_shrinks_with_its_items() {
+    let rows = integers::<usize>()
+        .at_most(9)
+        .flat_map(|n| lists(integers::<u32>()).of_size(n));
+    let fails = |row: &Vec<u32>| row.len() >= 2 && row.iter().any(|&n| n >= 5);
+    from_twenty_seeds(&rows, fails, &vec![0, 5]);
+}
+
+#[test]
+fn a_picked_size_may_pick_no_list() {
+    // A size under 4 draws no list, so the list the pass was in is gone.
+    let rows = integers::<usize>().at_most(9).flat_map(|n| {
+        let of_four_on = lists(integers::<u32>()).of_size(n.max(4));
+        let sevens = integers::<u32>().at_least(7).at_most(7);
+        domain(move |source: &mut Source| match n {
+            0..4 => vec![source.draw(&sevens); 2],
+            _ => source.draw(&of_four_on),
+        })
+    });
+    from_twenty_seeds(
+        &rows,
+        |row: &Vec<u32>| row.iter().any(|&n| n >= 5),
+        &vec![7, 7],
+    );
+}
+
+#[test]
+fn a_sum_of_many_items_gathers_into_the_fewest_full_ones() {
+    let items = lists(integers::<u32>().at_most(1000));
+    let fails = |items: &Vec<u32>| items.iter().sum::<u32>() >= 15_000;
+    from_twenty_seeds(&items, fails, &vec![1000; 15]);
+}
+
+#[test]
+fn the_rest_of_a_sum_goes_in_the_last_item() {
+    let cents = || integers::<u32>().at_most(1000);
+    let fails = |items: &Vec<u32>| items.iter().sum::<u32>() >= 1500;
+    from_twenty_seeds(&lists(cents()), fails, &vec![500, 1000]);
+    let pairs = (cents(), cents()).into_domain();
+    from_twenty_seeds(&pairs, |&(a, b): &(u32, u32)| a + b > 900, &(0, 901));
+}
+
+#[test]
+fn a_list_whose_order_doesn_t_matter_shrinks_sorted() {
+    let numbers = lists(integers::<u32>().at_most(1000));
+    let different = |items: &Vec<u32>| items.iter().collect::<HashSet<_>>().len() >= 20;
+    from_twenty_seeds(&numbers, different, &(0..20).collect());
+}
+
+#[test]
+fn items_of_several_choices_shrink_sorted_whole() {
+    let lines = || lists((integers::<u32>().at_most(9), booleans()).into_domain());
+    let expected = vec![(3, true), (5, false), (8, true)];
+    let wanted = expected.clone();
+    let fails = move |order: &Vec<(u32, bool)>| wanted.iter().all(|line| order.contains(line));
+    from_twenty_seeds(&lines(), &fails, &expected);
+    // The first two items of a list of at least two have no flag.
+    from_twenty_seeds(&lines().of_size(at_least(2)), &fails, &expected);
+}
+
+#[test]
+fn fields_shrink_sorted_whole() {
+    let routes = (strings(), strings()).into_domain();
+    let differ = |(from, to): &(String, String)| from != to;
+    from_twenty_seeds(&routes, differ, &(String::new(), "a".to_string()));
+}
+
+#[test]
+fn a_list_whose_order_matters_keeps_what_fails() {
+    let numbers = lists(integers::<u32>().at_most(1000));
+    let falls = |items: &Vec<u32>| items.windows(2).any(|pair| pair[0] >= pair[1] + 10);
+    from_twenty_seeds(&numbers, falls, &vec![10, 0]);
+}
+
+#[test]
+fn a_long_text_shrinks_to_everyday_characters() {
+    from_twenty_seeds(&strings(), |text: &String| text.len() > 30, &"a".repeat(31));
 }
 
 #[test]

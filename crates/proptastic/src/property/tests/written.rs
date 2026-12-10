@@ -252,9 +252,9 @@ fn a_list_and_a_tuple_of_them_are_written_through_its_domain() {
     );
     let pairs = (coins(), integers::<u8>()).into_domain();
     let paired = written_failure(pairs, &[], |(coin, n)| coin.0 + u64::from(*n) >= 3);
-    assert_eq!(pin(&paired), ".example((Coin::of(3), 0_u8))");
-    assert!(paired.contains("counterexample: Coin(3), 0\n"), "{paired}");
-    assert!(paired.contains("fails for any: value 2\n"), "{paired}");
+    assert_eq!(pin(&paired), ".example((Coin::of(0), 3_u8))");
+    assert!(paired.contains("counterexample: Coin(0), 3\n"), "{paired}");
+    assert!(paired.contains("fails for any: value 1\n"), "{paired}");
 }
 
 #[test]
