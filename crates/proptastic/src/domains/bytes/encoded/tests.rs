@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+
 use super::super::bytes;
 use super::*;
 use crate::domains::{replayed, sampled};
+use crate::for_all;
+use crate::settings::Settings;
 
 const STANDARD_PADDED: Base64 = Base64 {
     url_safe: false,
@@ -108,7 +112,7 @@ fn a_pad_bit_is_the_first_unused_bit_of_the_last_digit() {
     let padded = bytes().in_base64().non_canonical();
     assert_eq!(
         replayed(padded, "0 1 0 0 0"),
-        ("AI==".into(), "0/0 1/1 0/255 0/1 0/1".into())
+        ("AI==".into(), "0/0 1/1 0/255 0/1 0/2".into())
     );
     assert_eq!(replayed(padded, "0 1 255 0 0").0, "/4==");
     assert_eq!(replayed(padded, "0 1 0 1 0 0 0").0, "AAC=");
@@ -122,12 +126,55 @@ fn wrong_padding_is_one_short_or_one_where_none_belongs() {
     let padded = bytes().in_base64().non_canonical();
     assert_eq!(replayed(padded, "0 1 0 0 1").0, "AA=");
     assert_eq!(replayed(padded, "0 1 0 1 0 0 1").0, "AAA");
-    assert_eq!(replayed(padded, ""), ("=".into(), "0/0 0/1".into()));
+    assert_eq!(replayed(padded, ""), ("=".into(), "0/0 0/1 0/1".into()));
     assert_eq!(replayed(padded, "0 1 0 1 0 1 0 0").0, "AAAA=");
     let unpadded = bytes().in_base64().unpadded().non_canonical();
     assert_eq!(replayed(unpadded, "0 1 0 0 1").0, "AA=");
     assert_eq!(replayed(unpadded, "0 1 0 1 0 0 1").0, "AAA==");
     assert_eq!(replayed(unpadded, "").0, "=");
+}
+
+#[test]
+fn a_group_is_cut_off_after_its_first_digit() {
+    for base64 in [bytes().in_base64(), bytes().in_base64().unpadded()] {
+        let cut = base64.non_canonical();
+        // one byte, 0x00, then the third way, then each padding
+        assert_eq!(
+            replayed(cut, "0 1 0 0 2 0"),
+            ("A".into(), "0/0 1/1 0/255 0/1 2/2 0/2".into())
+        );
+        assert_eq!(replayed(cut, "0 1 0 0 2 1").0, "A=");
+        assert_eq!(replayed(cut, "0 1 0 0 2 2").0, "A===");
+        // two bytes, of which the first digit's six bits stay
+        assert_eq!(replayed(cut, "0 1 255 1 0 0 2 0").0, "/");
+        // whole groups, then one digit more
+        assert_eq!(replayed(cut, "0 0 1 0").0, "A");
+        assert_eq!(replayed(cut, "0 1 0 1 0 1 0 0 1 1").0, "AAAAA=");
+    }
+}
+
+#[test]
+fn a_decoder_that_drops_a_digit_left_over_fails_on_one_digit() {
+    let id = "left-over";
+    let dir = std::env::temp_dir().join(format!("proptastic-encoded-{}-{id}", std::process::id()));
+    let variables = HashMap::from([
+        ("PROPTASTIC_DIR", dir.display().to_string()),
+        ("PROPTASTIC_CORPUS", "off".to_string()),
+        ("PROPTASTIC_REPLAY", "false".to_string()),
+    ]);
+    let ended = for_all(bytes().in_base64().non_canonical())
+        .id(id)
+        .seed(0x5eed)
+        .run(
+            Settings::read(&|name| variables.get(name).cloned()),
+            |text: String| assert_ne!(text.trim_end_matches('=').len() % 4, 1),
+        );
+    let _ = std::fs::remove_dir_all(dir);
+    let failure = ended.unwrap_err();
+    assert!(
+        failure.contains("shrunk counterexample: \"A\"\n"),
+        "{failure}"
+    );
 }
 
 #[test]
