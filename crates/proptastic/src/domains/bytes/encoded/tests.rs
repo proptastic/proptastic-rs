@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+
 use super::super::bytes;
 use super::*;
 use crate::domains::{replayed, sampled};
+use crate::for_all;
+use crate::settings::Settings;
 
 const STANDARD_PADDED: Base64 = Base64 {
     url_safe: false,
@@ -151,17 +155,25 @@ fn a_group_is_cut_off_after_its_first_digit() {
 
 #[test]
 fn a_decoder_that_drops_a_digit_left_over_fails_on_one_digit() {
-    let failure = std::panic::catch_unwind(|| {
-        crate::for_all(bytes().in_base64().non_canonical())
-            .seed(0x5eed)
-            .check(|text| assert_ne!(text.trim_end_matches('=').len() % 4, 1));
-    })
-    .unwrap_err();
-    let shrunk = r#"shrunk counterexample: "A""#;
+    let id = "left-over";
+    let dir = std::env::temp_dir().join(format!("proptastic-encoded-{}-{id}", std::process::id()));
+    let variables = HashMap::from([
+        ("PROPTASTIC_DIR", dir.display().to_string()),
+        ("PROPTASTIC_CORPUS", "off".to_string()),
+        ("PROPTASTIC_REPLAY", "false".to_string()),
+    ]);
+    let ended = for_all(bytes().in_base64().non_canonical())
+        .id(id)
+        .seed(0x5eed)
+        .run(
+            Settings::read(&|name| variables.get(name).cloned()),
+            |text: String| assert_ne!(text.trim_end_matches('=').len() % 4, 1),
+        );
+    let _ = std::fs::remove_dir_all(dir);
+    let failure = ended.unwrap_err();
     assert!(
-        failure
-            .downcast_ref::<String>()
-            .is_some_and(|message| message.contains(shrunk))
+        failure.contains("shrunk counterexample: \"A\"\n"),
+        "{failure}"
     );
 }
 
