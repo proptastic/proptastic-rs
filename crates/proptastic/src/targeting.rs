@@ -1,10 +1,9 @@
 //! Targeted tries, for [`target`] (decision 62): the first quarter of a run's tries are drawn at
-//! random, and each one's score is kept with its choices. Every try after that takes the
-//! best-scoring try so far, a label at a time, changes one to three of its choices a little or a
-//! lot ([`crate::mutations`]), and runs that: a try that scores higher becomes the best. So a run
-//! climbs toward the inputs that score highest, where a failure that random tries rarely reach may
-//! be. The changes come from Java's own stream, keyed on the run's seed, so the random tries draw
-//! what they would without a target.
+//! random, and the best are kept with their choices. Every try after that takes the next step of a
+//! label's [`Climb`], the labels in turn. So a run climbs toward the inputs that score highest,
+//! where a failure that random tries rarely reach may be. The steps come from Java's own stream,
+//! keyed on the run's seed, so the random tries draw what they would without a target, and a seed
+//! climbs as it does in Java.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -12,8 +11,11 @@ use std::collections::BTreeMap;
 use proptastic_files::choices::Choices;
 
 use crate::checker::Scope;
-use crate::mutations::changed;
 use crate::splittable::Splittable;
+
+mod climb;
+
+use climb::Climb;
 
 /// Mixed into the run's seed for the targeted tries' own stream, so the random tries keep theirs.
 const TARGETING: u64 = 0x7A26_E7ED_5EED;
@@ -56,7 +58,7 @@ scores!(
 
 /// Scores this try, for the run to climb toward higher scores: `target(total)`, or
 /// `target((basket.len(), "items"))` for one of several, each by its label. From a quarter of the
-/// way in, each try changes the best-scoring try so far a little, so a failure at the far end of
+/// way in, each try starts from the best-scoring one so far, so a failure at the far end of
 /// something you can measure, the costliest basket or the longest queue, can be found (decision
 /// 62). A try's score for a label is the most it said; a pass's event records each label's best.
 /// Outside a property's try it does nothing.
@@ -112,17 +114,9 @@ impl Scope for Scoring {
     }
 }
 
-/// The best try for one label: its score and the choices that drew it.
-struct Best {
-    label: String,
-    score: f64,
-    drawn: Choices,
-}
-
-/// The best-scoring tries so far, one for each label in the order first scored, and the stream
-/// the changes come from.
+/// Each label's climb, in the order first scored, and the stream their steps come from.
 pub(crate) struct Targeting {
-    best: Vec<Best>,
+    climbs: Vec<(String, Climb)>,
     random: Splittable,
     turn: usize,
 }
@@ -131,7 +125,7 @@ impl Targeting {
     /// The climb of a run seeded with `seed`.
     pub(crate) fn new(seed: u64) -> Self {
         Self {
-            best: Vec::new(),
+            climbs: Vec::new(),
             random: Splittable::new(seed ^ TARGETING),
             turn: 0,
         }
@@ -139,52 +133,41 @@ impl Targeting {
 
     /// Whether any try has scored, so there's something to climb from.
     pub(crate) fn started(&self) -> bool {
-        !self.best.is_empty()
+        !self.climbs.is_empty()
     }
 
-    /// Keeps each label's score of a try, if it's that label's best so far, with the choices that
-    /// drew it, which `drawn` gives.
+    /// Keeps each label's score of a try, if it's among that label's best so far, with the choices
+    /// that drew it, which `drawn` gives.
     pub(crate) fn scored(&mut self, scores: Scores, drawn: impl Fn() -> Choices) {
         for (label, score) in scores {
-            match self.best.iter_mut().find(|best| best.label == label) {
-                Some(best) if score > best.score => {
-                    best.score = score;
-                    best.drawn = drawn();
-                }
-                Some(_) => {}
-                None => self.best.push(Best {
-                    label,
-                    score,
-                    drawn: drawn(),
-                }),
-            }
+            let at = self
+                .climbs
+                .iter()
+                .position(|(scored, _)| *scored == label)
+                .unwrap_or_else(|| {
+                    self.climbs.push((label, Climb::default()));
+                    self.climbs.len() - 1
+                });
+            self.climbs[at].1.scored(score, &drawn);
         }
     }
 
     /// The best scores so far, by label, as a pass's event records them; none before any.
     pub(crate) fn scores(&self) -> Option<BTreeMap<String, f64>> {
         self.started().then(|| {
-            self.best
+            self.climbs
                 .iter()
-                .map(|best| (best.label.clone(), best.score))
+                .map(|(label, climb)| (label.clone(), climb.best()))
                 .collect()
         })
     }
 
-    /// The next try's choices: a label's best try, the labels in turn, with one to three of its
-    /// choices changed. Only once a try has scored.
+    /// The next try's choices: a step of a label's climb, the labels in turn. Only once a try has
+    /// scored.
     pub(crate) fn next(&mut self) -> Choices {
-        let from = &self.best[self.turn % self.best.len()];
+        let label = self.turn % self.climbs.len();
         self.turn += 1;
-        let mut choices = from.drawn.choices().to_vec();
-        let mut change = self.random.below(3);
-        while !choices.is_empty() && change >= 0 {
-            let count = i32::try_from(choices.len()).unwrap_or(i32::MAX);
-            let choice = &mut choices[self.random.below(count) as usize];
-            choice.value = changed(&mut self.random, choice.value, choice.bound);
-            change -= 1;
-        }
-        Choices::from(choices)
+        self.climbs[label].1.next(&mut self.random)
     }
 }
 

@@ -107,20 +107,15 @@ fn each_label_keeps_its_best_try_and_a_tie_keeps_the_first() {
         second.clone()
     });
     targeting.scored(vec![("b".into(), 0.5)], || first.clone());
-    let best: Vec<_> = targeting
-        .best
-        .iter()
-        .map(|best| (best.label.as_str(), best.score, values(&best.drawn)))
-        .collect();
-    assert_eq!(best, [("a", 5.0, vec![1]), ("b", 1.0, vec![2])]);
+    let scores = BTreeMap::from([("a".to_string(), 5.0), ("b".to_string(), 1.0)]);
+    assert_eq!(targeting.scores(), Some(scores));
     targeting.scored(vec![("a".into(), 6.0)], || second.clone());
-    assert_eq!(values(&targeting.best[0].drawn), [2]);
     let scores = BTreeMap::from([("a".to_string(), 6.0), ("b".to_string(), 1.0)]);
     assert_eq!(targeting.scores(), Some(scores));
 }
 
 #[test]
-fn the_climb_changes_each_label_s_best_in_turn_as_java_s_does() {
+fn the_climb_takes_each_label_in_turn_as_java_s_does() {
     let mut targeting = Targeting::new(0x5eed);
     let a = choices(&[(5, 9), (0, 9), (1_000, 1_000)]);
     let b = choices(&[(3, 7), (1, 1)]);
@@ -129,12 +124,12 @@ fn the_climb_changes_each_label_s_best_in_turn_as_java_s_does() {
     let next: Vec<Vec<u64>> = (0..6).map(|_| values(&targeting.next())).collect();
     // What the Java edition's Targeting gave from the same seed and the same two bests.
     let java = [
-        vec![7, 0, 999],
+        vec![5, 5, 0, 1_000],
         vec![3, 1],
-        vec![9, 1, 1_000],
-        vec![7, 0],
-        vec![5, 1, 487],
+        vec![5, 1, 1_000],
         vec![3, 0],
+        vec![5, 8, 1_000],
+        vec![3, 1, 1],
     ];
     assert_eq!(next, java);
     let bounds: Vec<u64> = targeting

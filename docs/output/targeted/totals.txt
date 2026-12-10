@@ -1,6 +1,6 @@
 assertion failed: delivered_free(&basket)
 
-delivery_is_free_for_every_basket failed after 182 tries (seed 0xf)
+delivery_is_free_for_every_basket failed after 47 tries (seed 0xf)
   shrunk counterexample:
     [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
   pin it:
@@ -24,12 +24,12 @@ delivery_is_free_for_every_basket failed after 182 tries (seed 0xf)
   failed at:
     docs/tests/targeted.rs:25:9
   rerun:
-    PROPTASTIC_SEED=0xf PROPTASTIC_TRIES=400 cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket
+    PROPTASTIC_SEED=0xf cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket
   saved:
     target/proptastic/events/docs__targeted_delivery_is_free_for_every_basket-8b891ddc.json
 
   classify                tries
-  10,000 cents or more       54   29.7%  █████▉
+  10,000 cents or more        5   10.6%  ██▏
 
   sizes          p50   p90   p99
-  the value       12    44    44
+  the value       12    49    83
