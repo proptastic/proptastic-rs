@@ -52,9 +52,10 @@ impl InBase64 {
     }
 
     /// Text a strict decoder must refuse, made from drawn bytes in this alphabet: non-zero pad bits
-    /// where the last group has them, else padding that's wrong, short, or there when this writes
-    /// none. Many decoders accept some of it, which is the point: a signature or a hash over the
-    /// text then differs for the same bytes.
+    /// where the last group has them, padding that's wrong, short, or there when this writes none,
+    /// or a group cut off after its first character, such as `A` or `A=`, too few bits for a byte.
+    /// Many decoders accept some of it, which is the point: a signature or a hash over the text
+    /// then differs for the same bytes.
     pub fn non_canonical(self) -> NonCanonical {
         NonCanonical {
             bytes: self.bytes,
@@ -108,8 +109,8 @@ pub struct NonCanonical {
 }
 
 impl Domain<String> for NonCanonical {
-    /// The bytes, then what makes their text wrong: in base64, where the last group has pad bits,
-    /// which of two ways it's wrong; in hex, the case.
+    /// The bytes, then what makes their text wrong: in base64, which way it's wrong, of three where
+    /// the last group has pad bits and two where it has none, then a cut group's padding; in hex, the case.
     fn draw(&self, source: &mut Source) -> String {
         let bytes = source.draw(self.bytes);
         match self.encoding {
@@ -159,14 +160,23 @@ impl Base64 {
         text
     }
 
-    /// `bytes`' text made wrong: where the last group has pad bits, an even choice of setting one
-    /// or the padding wrong; else the padding wrong.
+    /// `bytes`' text made wrong: a pad bit set, where the last group has some, the padding wrong, or
+    /// the last group cut off. An even choice picks, in that order, so a saved choice keeps its
+    /// meaning.
     fn malformed(self, bytes: &[u8], source: &mut Source) -> String {
         let text = self.encoded(bytes);
         let left = bytes.len() % 3;
-        match bytes.last() {
-            Some(&last) if left != 0 && source.even(1) == 0 => self.with_pad_bit(text, last, left),
-            _ => wrong_padding(text, left),
+        let way = match bytes.last() {
+            Some(&last) if left != 0 => match source.even(2) {
+                0 => return self.with_pad_bit(text, last, left),
+                way => way,
+            },
+            _ => source.even(1) + 1,
+        };
+        if way == 1 {
+            wrong_padding(text, left)
+        } else {
+            cut_off(text, left, source)
         }
     }
 
@@ -196,6 +206,23 @@ fn wrong_padding(mut text: String, left: usize) -> String {
     }
     let padding = if left == 2 { 2 } else { 1 };
     text.extend(std::iter::repeat_n('=', padding));
+    text
+}
+
+/// `text` with its last group's first digit alone, or, where `left` is 0 and its groups are whole,
+/// one more digit, the first of either alphabet; then no padding, one `=`, or the three that fill
+/// the group.
+fn cut_off(mut text: String, left: usize, source: &mut Source) -> String {
+    if left == 0 {
+        text.push('A');
+    } else {
+        text.truncate(text.trim_end_matches('=').len() - left);
+    }
+    text.push_str(match source.even(2) {
+        0 => "",
+        1 => "=",
+        _ => "===",
+    });
     text
 }
 
