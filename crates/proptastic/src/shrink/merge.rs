@@ -46,10 +46,9 @@ impl<T: Test> Shrinker<'_, T> {
     async fn lower_size(&mut self, parent: usize) -> bool {
         let mut progress = false;
         let mut item = 0;
+        // A try past the budget is refused, as one tried before is, so this needs no check of
+        // its own.
         while let Some(lowered) = self.lower_size_without(parent, item) {
-            if self.spent() {
-                break;
-            }
             if self.try_it(lowered).await {
                 progress = true;
             } else {

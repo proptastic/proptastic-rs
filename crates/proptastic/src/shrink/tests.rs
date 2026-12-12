@@ -1129,4 +1129,106 @@ fn a_shrink_never_runs_past_its_budget() {
     }
 }
 
+/// Numbers as a path draws its names: the first with no flag, each after it after a flag that says
+/// there's one more, and a flag of 0 to end. Each number is twelve digits, so no other pass deletes
+/// a number with the flag after it.
+fn names(source: &mut Source) -> Vec<u64> {
+    let number = |source: &mut Source| (0..12).fold(0, |number, _| number * 10 + source.choice(9));
+    let first = source.open(Label::Element);
+    let mut drawn = vec![number(source)];
+    source.close(first);
+    for _ in 1..5 {
+        let flag = source.mark();
+        if !source.flag(0.5) {
+            break;
+        }
+        let element = source.open_at(Label::Element, flag);
+        drawn.push(number(source));
+        source.close(element);
+    }
+    drawn
+}
+
+/// 555555555555 then 777777777777, shrunk keeping the second: the first has no flag.
+fn merged(budget: u32) -> Trace {
+    let start = "5/9 5/9 5/9 5/9 5/9 5/9 5/9 5/9 5/9 5/9 5/9 5/9 1/1 \
+                 7/9 7/9 7/9 7/9 7/9 7/9 7/9 7/9 7/9 7/9 7/9 7/9 0/1";
+    traced_by(
+        &names,
+        start,
+        &|names: &Vec<u64>| names.contains(&777_777_777_777),
+        budget,
+    )
+}
+
+/// A list whose failing element is the second, after a first with no flag of its own, shrinks to
+/// that element alone: only deleting the first's value with the second's flag gets there, as
+/// Java's does, in as many runs.
+#[test]
+fn the_element_after_a_first_with_no_flag_takes_its_place() {
+    let trace = merged(BUDGET);
+    let found = names(&mut Source::replay(&trace.shrunk.choices.kept()));
+    assert_eq!(found, vec![777_777_777_777]);
+    assert_eq!(trace.candidates.len(), 971);
+}
+
+/// A budget that runs out between the merge pass's two tries at an element stops it there.
+#[test]
+fn the_merge_pass_keeps_to_its_budget() {
+    assert_eq!(merged(549).candidates.len(), 549);
+}
+
+/// Two strings that differ, from the first seed whose list draws them, shrunk: the trace.
+fn two_strings_that_differ() -> Trace {
+    let texts = lists(strings()).of_size(at_most(10));
+    let differ =
+        |texts: &Vec<String>| texts.iter().collect::<std::collections::HashSet<_>>().len() > 1;
+    let start = (0..)
+        .map(|seed| {
+            let mut source = Source::random(seed);
+            let drawn = source.draw(&texts);
+            (drawn, source.choices().text().to_string())
+        })
+        .find(|(drawn, _)| differ(drawn))
+        .unwrap()
+        .1;
+    traced(&texts, &start, &differ, BUDGET)
+}
+
+/// Two strings that differ shrink to the simplest two, and the merge pass tries only whole
+/// elements: a character's span ends where its string's end flag is, inside the string, but that
+/// flag starts no element.
+#[test]
+fn two_different_strings_merge_only_as_elements() {
+    let trace = two_strings_that_differ();
+    let texts = lists(strings()).of_size(at_most(10));
+    let found = Source::replay(&trace.shrunk.choices.kept()).draw(&texts);
+    assert_eq!(found, vec![String::new(), "a".to_string()]);
+}
+
+/// Lists of strings in a list, from seed 1, shrunk where there are two lists and a string of five
+/// characters or more.
+fn long_string_in_a_list() -> (Trace, Vec<Vec<String>>) {
+    let nested = lists(lists(strings()).of_size(at_most(3))).of_size(at_most(3));
+    let fails = |lists: &Vec<Vec<String>>| {
+        lists.len() >= 2 && lists.iter().flatten().any(|s| s.chars().count() >= 5)
+    };
+    let mut source = Source::random(1);
+    source.draw(&nested);
+    let start = source.choices().text().to_string();
+    let trace = traced(&nested, &start, &fails, BUDGET);
+    let found = Source::replay(&trace.shrunk.choices.kept()).draw(&nested);
+    (trace, found)
+}
+
+/// A string longer than any run the other passes delete ends where its list's end flag is: that
+/// flag starts no element, so the merge pass doesn't delete the string with it, and the shrink
+/// costs no run more.
+#[test]
+fn an_element_ending_inside_another_isn_t_merged() {
+    let (trace, found) = long_string_in_a_list();
+    assert_eq!(found, vec![vec![], vec!["aaaaa".to_string()]]);
+    assert_eq!(trace.candidates.len(), 297);
+}
+
 mod shared;
