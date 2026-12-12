@@ -35,8 +35,7 @@ fn the_failure_is_the_pages() {
             name: "totals",
             test: "delivery_is_free_for_every_basket",
             seed: "0xf",
-            // The climb is slower than the Java edition's, which fails in 100 tries from 0xf.
-            under: &[("PROPTASTIC_TRIES", "400")],
+            under: &[],
         }],
     );
 }

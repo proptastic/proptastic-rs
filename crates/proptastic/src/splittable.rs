@@ -51,6 +51,11 @@ impl Splittable {
         }
     }
 
+    /// `nextBoolean()`: whether the next 32 bits' sign is set.
+    pub(crate) fn next_boolean(&mut self) -> bool {
+        self.next_int() < 0
+    }
+
     /// `nextInt(1, 17)`: 1 to 16, the next value's low four bits and 1, as the span is a power of
     /// two.
     pub(crate) fn one_to_sixteen(&mut self) -> i64 {
@@ -132,6 +137,23 @@ mod tests {
             748_054_606,
         ];
         assert_eq!(drawn(12, |random| random.below(0x6000_0000)), big);
+    }
+
+    #[test]
+    fn a_boolean_is_java_s() {
+        let flags = [
+            false, true, false, false, false, true, false, false, true, false, true, true,
+        ];
+        assert_eq!(drawn(12, Splittable::next_boolean), flags);
+    }
+
+    #[test]
+    fn a_boolean_from_bits_of_0_is_false() {
+        // The seed whose first step lands the walk on 0, which mixes to 0: not negative, as in Java.
+        let mut random = Splittable::new(Splittable::GAMMA.wrapping_neg());
+        assert_eq!(random.next_int(), 0);
+        let mut random = Splittable::new(Splittable::GAMMA.wrapping_neg());
+        assert!(!random.next_boolean());
     }
 
     #[test]
