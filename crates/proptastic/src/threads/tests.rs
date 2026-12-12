@@ -301,16 +301,16 @@ fn a_deadlock_is_named_lock_by_lock_and_shrunk() {
     let failure = played(moves(), 2, |chain| chain.tries(50)).unwrap_err();
     assert!(
         failure.starts_with(
-            "deadlock: thread 1 holds \"London\", waits for \"NewYork\"; thread 2 holds \
-             \"NewYork\", waits for \"London\"\n\n"
+            "deadlock: thread 1 holds \"NewYork\", waits for \"London\"; thread 2 holds \
+             \"London\", waits for \"NewYork\"\n\n"
         ),
         "{failure}"
     );
     assert!(
-        failure.contains("\n    1. move(\"London\", \"NewYork\")\n"),
+        failure.contains("\n    1. move(\"NewYork\", \"London\")\n"),
         "{failure}"
     );
-    assert!(failure.contains("waits for \"London\"\n"), "{failure}");
+    assert!(failure.contains("waits for \"NewYork\"\n"), "{failure}");
     assert!(!failure.contains("failed at:"), "{failure}");
     assert!(!failure.contains("2. move"), "{failure}");
 }

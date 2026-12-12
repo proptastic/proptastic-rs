@@ -1,11 +1,7 @@
 //! Gathering: a choice's value spread over the others of its bound, and the item that held it
 //! deleted, so a sum of items up to a bound shrinks to the fewest full ones.
 
-use super::{Shrinker, Test, without};
-use crate::spans::Label;
-
-/// What a gathered item is: an element, an entry or a step, as the spans say.
-const ITEMS: [Label; 3] = [Label::Element, Label::Entry, Label::Step];
+use super::{ITEMS, Shrinker, Test, without};
 
 /// The choices an item is: from its flag, if it has one, to its last.
 #[derive(Debug, Clone, Copy)]

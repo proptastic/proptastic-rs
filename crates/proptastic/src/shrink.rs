@@ -5,35 +5,51 @@
 //!
 //! A candidate is kept when the property still fails on it and the choices it drew are simpler
 //! ([`simpler`]): fewer characters past printable ASCII, then fewer choices, then lower ones, each
-//! draw ordered by its plain choices, so an edge is no simpler than its value. The passes repeat until none makes progress or the budget is
-//! spent:
+//! draw ordered by its plain choices, so an edge is no simpler than its value. The passes repeat
+//! until none makes progress or the budget is spent, and a candidate tried once isn't run again, as
+//! it can't come out simpler than it did:
 //!
 //! 1. delete a run of choices, of each length from 8 to 1 (a list's element goes as its flag and its
 //!    own choices), then each draw's span longer than that;
-//! 2. set a run to 0, then each draw's span longer than 8;
-//! 3. lower each choice: to 0, by binary search, then by halving it again while that still fails,
-//!    as a failure can come and go along the way;
-//! 4. lower two equal choices of one bound together, as `[x, x]` needs both to stay equal;
-//! 5. swap two nearby choices of one bound when the later is lower, `[1, 0]` to `[0, 1]`;
-//! 6. spread a choice's value over the room the others of its bound have, deleting the element or
+//! 2. spread a choice's value over the room the others of its bound have, deleting the element or
 //!    entry that holds it: a sum of items up to a bound shrinks to the fewest full ones;
-//! 7. once those are stuck, step each choice down a few at a time, past values a filter rejects,
-//!    swap each character past printable ASCII for as many `a`s as its bytes, and lower a wide value as one number,
-//!    where lowering one choice can't borrow from the one before;
-//! 8. once even those are stuck, draw each edge by its domain's plain path, the same values;
-//! 9. and last, draw each plain value that is an edge as that edge, and shrink again from there,
-//!    keeping what that finds if it's simpler.
+//! 3. set a run to 0, then each draw's span longer than 8;
+//! 4. put a list's elements, a map's entries or a stateful test's steps in order, the lowest first:
+//!    all at once, or, where that passes, each two side by side; and so a tuple's fields
+//!    and a property's draws;
+//! 5. lower each choice: to 0, by binary search, then by halving it again while that still fails,
+//!    as a failure can come and go along the way;
+//! 6. move as much of a choice as fits into the next of its bound, `[700, 800]` to `[500, 1000]`:
+//!    lowering either alone drops their sum;
+//! 7. swap two nearby choices of one bound when the later is lower, `[1, 0]` to `[0, 1]`;
+//! 8. swap each character past printable ASCII for as many `a`s as its bytes;
+//! 9. once those are stuck, lower two equal choices of one bound together, as `[x, x]` needs both
+//!    to stay equal: a list of full items has a pair for every two of them, so this waits until
+//!    there are fewest;
+//! 10. once that is stuck too, step each choice down a few at a time, past values a filter rejects;
+//!     lower a wide value as one number, where lowering one choice can't borrow from the one
+//!     before; delete an element's value together with the flag that starts the next element, which
+//!     moves up into its place; and lower a list's size, picked just before it, with one of its
+//!     items deleted;
+//! 11. once even those are stuck, draw each edge by its domain's plain path, the same values;
+//! 12. and last, draw each plain value that is an edge as that edge, and shrink again from there,
+//!     keeping what that finds if it's simpler.
 
 mod delete;
 mod everyday;
+mod fill;
 mod gather;
 mod lower;
+mod merge;
+mod sort;
 mod wide;
 
+use std::collections::HashSet;
 use std::future::Future;
 
 use proptastic_files::choices::Choice;
 
+use crate::spans::Label;
 use crate::typed::{Typed, simpler};
 
 /// The most runs shrinking spends on one failure, as Java's.
@@ -45,6 +61,9 @@ const LONGEST: usize = 8;
 
 /// How far below a choice stepping down looks for a value that fails.
 const STEPS: u64 = 8;
+
+/// What an item is, to gather or to sort: an element, an entry or a step, as the spans say.
+const ITEMS: [Label; 3] = [Label::Element, Label::Entry, Label::Step];
 
 /// Runs the property on a candidate's choices: what it drew if it failed the same way, none if it
 /// passed or failed otherwise. Its run is a future, as the property's check may wait.
@@ -74,6 +93,7 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
         test,
         budget,
         current: start,
+        tried: HashSet::new(),
         nested: false,
         runs: 0,
         steps: 0,
@@ -90,6 +110,8 @@ struct Shrinker<'t, T> {
     test: &'t mut T,
     budget: u32,
     current: Typed,
+    /// Every candidate run so far: one that passed, or came out no simpler, would again.
+    tried: HashSet<Vec<Choice>>,
     /// Whether this shrinks from another's edges, so it doesn't do so again.
     nested: bool,
     runs: u32,
@@ -104,17 +126,24 @@ impl<T: Test> Shrinker<'_, T> {
             // Every pass runs each round, whether or not one before it made progress.
             progress = self.delete_spans().await;
             progress |= self.delete_long_spans().await;
+            // Before the passes that cost runs for each item, so there are fewest of them.
+            progress |= self.gather_each().await;
             progress |= self.zero_spans().await;
             progress |= self.zero_long_spans().await;
+            progress |= self.sort_items().await;
             progress |= self.lower_each().await;
-            progress |= self.lower_together().await;
+            progress |= self.fill_later().await;
             progress |= self.swap_closer().await;
-            progress |= self.gather_each().await;
+            progress |= self.everyday_each().await;
             // The dearest passes, and rarely needed: only once the others are stuck.
             if !progress {
+                progress = self.lower_together().await;
+            }
+            if !progress {
                 progress = self.step_each_down().await;
-                progress |= self.everyday_each().await;
                 progress |= self.lower_wide_each().await;
+                progress |= self.merge_elements().await;
+                progress |= self.lower_sizes().await;
             }
             if !progress {
                 progress = self.plainer().await;
@@ -144,11 +173,12 @@ impl<T: Test> Shrinker<'_, T> {
 
     /// Whether `candidate` fails, simpler than the best so far: then what it drew is the best. Not
     /// run once the budget is spent, so a pass that tries more than once a step, as the everyday
-    /// pass tries a character two ways, never runs past it.
+    /// pass tries a character two ways, never runs past it, and not run if it was tried before.
     async fn try_it(&mut self, candidate: Vec<Choice>) -> bool {
-        if self.spent() {
+        if self.spent() || self.tried.contains(&candidate) {
             return false;
         }
+        self.tried.insert(candidate.clone());
         self.runs += 1;
         match self.test.run(&candidate).await {
             Some(drawn) if simpler(&drawn, &self.current) => {
@@ -205,6 +235,7 @@ impl<T: Test> Shrinker<'_, T> {
             test: &mut *self.test,
             budget: self.budget - self.runs,
             current: start,
+            tried: HashSet::new(),
             nested: true,
             runs: 0,
             steps: 0,

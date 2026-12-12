@@ -17,7 +17,7 @@
 use std::fmt;
 
 /// One choice: its value, and the largest value it could take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Choice {
     pub value: u64,
     pub bound: u64,

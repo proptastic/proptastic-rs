@@ -108,6 +108,20 @@ impl Spans {
         self.to(span) - self.from(span)
     }
 
+    /// What kind of draw the span is.
+    pub(crate) fn label(&self, span: usize) -> Label {
+        self.spans[span].label
+    }
+
+    /// The spans labelled one of `kinds` drawn straight inside `parent`, or outside any span where
+    /// it's none, in the order drawn.
+    pub(crate) fn inside(&self, parent: Option<usize>, kinds: &[Label]) -> Vec<usize> {
+        (parent.map_or(0, |parent| parent + 1)..self.len())
+            .filter(|&span| self.spans[span].parent == parent)
+            .filter(|&span| kinds.contains(&self.label(span)))
+            .collect()
+    }
+
     /// The innermost span labelled one of `kinds` that holds the choice at `at`.
     pub(crate) fn innermost(&self, at: usize, kinds: &[Label]) -> Option<usize> {
         (0..self.len()).rev().find(|&span| {
