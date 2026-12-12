@@ -154,3 +154,93 @@ fn the_best_eight_are_kept_and_of_one_score_the_first() {
     }
     assert_eq!(kept(&climb), [3, 5, 4, 1, 2, 6, 7, 8]);
 }
+
+/// The first number, or less than any when there's none.
+fn first(choices: &[Choice]) -> f64 {
+    choices.first().map_or(-1.0, |choice| choice.value as f64)
+}
+
+#[test]
+fn a_change_that_helped_goes_further_down_too() {
+    // From 345, down one to 344 helps, so 342, 338, toward 300.
+    let near_300 = |choices: &[Choice]| {
+        choices
+            .first()
+            .map_or(-1e9, |choice| -(choice.value as f64 - 300.0).abs())
+    };
+    let expected = [
+        "346/1000", "402/1000", "", "177/1000", "", "173/1000", "345/1000", "344/1000", "342/1000",
+        "338/1000",
+    ];
+    assert_eq!(tries(1, 10, "900/1000", near_300), expected);
+}
+
+#[test]
+fn a_change_stops_at_the_most_its_choice_can_be() {
+    // From 814, twice as far is past the choice's most, 1,000, so the climb goes another way.
+    let expected = [
+        "606/1000",
+        "0/1000",
+        "619/1000",
+        "632/1000",
+        "658/1000",
+        "710/1000",
+        "814/1000",
+        "",
+        "1000/1000",
+        "",
+    ];
+    assert_eq!(tries(0, 10, "600/1000", first), expected);
+}
+
+#[test]
+fn a_change_may_reach_the_most_its_choice_can_be() {
+    // The same climb where the most is 1,671: from 839, twice as far lands on it, and it's taken.
+    let expected = [
+        "7/1671",
+        "0/1671",
+        "20/1671",
+        "33/1671",
+        "59/1671",
+        "111/1671",
+        "215/1671",
+        "423/1671",
+        "839/1671",
+        "1671/1671",
+        "",
+    ];
+    assert_eq!(tries(0, 11, "1/1671", first), expected);
+}
+
+#[test]
+fn a_big_change_is_neither_doubled_nor_wrapped() {
+    // A move of more than a quarter of every bit isn't doubled, as twice it wouldn't fit; and once
+    // the same move again would wrap past the most a choice can be, round to a small one, it stops.
+    let ran: Vec<_> = tries(5, 6, "1/18446744073709551615", first)
+        .iter()
+        .map(|text| text.replace("/18446744073709551615", ""))
+        .collect();
+    let expected = [
+        "1",
+        "1",
+        "8350974385709173517",
+        "16701948771418347033",
+        "16701948771418347032",
+        "13145571946871622659",
+    ];
+    assert_eq!(ran, expected);
+}
+
+#[test]
+fn a_shorter_best_ends_the_change_that_helped() {
+    // A best another label's try made may be shorter than where the last change that helped was:
+    // that change isn't made again, and the climb goes on from the new best.
+    let mut climb = Climb::default();
+    climb.scored(1.0, || Choices::parse("3/9 4/9").unwrap());
+    let mut random = Splittable::new(2);
+    let changed = climb.next(&mut random);
+    assert_eq!(changed.text(), "3/9 3/9");
+    climb.scored(2.0, || changed.clone());
+    climb.scored(3.0, || Choices::parse("5/9").unwrap());
+    assert_eq!(climb.next(&mut random).text(), "");
+}
