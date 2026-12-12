@@ -1,0 +1,27 @@
+# Ignores proposed and waiting for a person, written by `mutastic ignore --propose`: until
+# one is accepted (`mutastic ignore --accept ID`), its mutant still counts as missed.
+proposals:
+  - id: m6317ee32
+    at: 'targeting::climb::Climb::next, line 92'
+    change: '`<` becomes `<=`'
+    code: 'if random.next_double() * (join + self.change.odds()) < join {'
+    reason: 'Differs only when the random double times the two odds equals the join odds exactly. That can''t happen because next_double is one of 2^53 values, so such a tie is about one draw in 2^53, and a tie only swaps a join for a change, as Java''s Climb#next ignore says.'
+    kind: equivalent
+  - id: mf6a922aa
+    at: 'targeting::climb::Climb::settle, line 120'
+    change: '`<` becomes `<=`'
+    code: '(true, true) if by.wrapping_abs() < i64::MAX / 2 => by.wrapping_mul(2),'
+    reason: 'Differs only when a move that helped is exactly 2^62 - 1: the mutant doubles it to 2^63 - 2, which fits, where the code keeps it. That can''t happen in practice because a move is a random change''s difference, one of 2^64, so landing on that one value is about one climb in 2^64, and either way the climb stays correct, as Java''s Climb#settle ignore says.'
+    kind: equivalent
+  - id: m97afa574
+    at: 'targeting::climb::Climb::further, line 136'
+    change: '`>` becomes `>=`'
+    code: 'let onward = (to > choice.value) == (by > 0);'
+    reason: 'Differs only when the move is 0, so to equals the choice''s value. That can''t happen because settle, which runs before every next(), drops a move of 0, so further() returns at its first line when there''s none, as Java''s Climb#further ignores say.'
+    kind: equivalent
+  - id: m032b7b99
+    at: 'targeting::climb::Climb::further, line 136'
+    change: '`>` becomes `>=`'
+    code: 'let onward = (to > choice.value) == (by > 0);'
+    reason: 'Differs only when the move is 0, so to equals the choice''s value. That can''t happen because settle, which runs before every next(), drops a move of 0, so further() returns at its first line when there''s none, as Java''s Climb#further ignores say.'
+    kind: equivalent

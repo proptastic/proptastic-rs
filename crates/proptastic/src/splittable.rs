@@ -148,6 +148,15 @@ mod tests {
     }
 
     #[test]
+    fn a_boolean_from_bits_of_0_is_false() {
+        // The seed whose first step lands the walk on 0, which mixes to 0: not negative, as in Java.
+        let mut random = Splittable::new(Splittable::GAMMA.wrapping_neg());
+        assert_eq!(random.next_int(), 0);
+        let mut random = Splittable::new(Splittable::GAMMA.wrapping_neg());
+        assert!(!random.next_boolean());
+    }
+
+    #[test]
     fn one_to_sixteen_is_java_s_next_int_from_1_to_17() {
         let steps = [8, 9, 12, 2, 14, 2, 2, 16, 5, 14, 13, 13];
         assert_eq!(drawn(12, Splittable::one_to_sixteen), steps);

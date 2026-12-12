@@ -244,3 +244,23 @@ fn a_shorter_best_ends_the_change_that_helped() {
     climb.scored(3.0, || Choices::parse("5/9").unwrap());
     assert_eq!(climb.next(&mut random).text(), "");
 }
+
+#[test]
+fn a_try_below_the_best_eight_isn_t_kept_or_built() {
+    let mut climb = Climb::default();
+    let one = |value| Choices::from(vec![Choice { value, bound: 99 }]);
+    for value in 0..8 {
+        climb.scored(1.0, || one(value));
+    }
+    // Ninth of nine, and tied with the eighth: a later one of a score goes after it.
+    climb.scored(1.0, || panic!("a try that isn't kept isn't built"));
+    climb.scored(0.0, || panic!("a try that isn't kept isn't built"));
+    // Higher than all but none: it goes in, and the last of the eight goes.
+    climb.scored(2.0, || one(20));
+    let kept: Vec<u64> = climb
+        .good
+        .iter()
+        .map(|(_, drawn)| drawn.choices()[0].value)
+        .collect();
+    assert_eq!(kept, [20, 0, 1, 2, 3, 4, 5, 6]);
+}
