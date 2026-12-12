@@ -1,9 +1,9 @@
 //! The project's `.proptastic/` folder, where the corpus, the proposals and a search's kept inputs
 //! go. The first time the CLI or the library makes it, it writes a `.gitignore` there leaving out
-//! `fuzz/`, a search's working inputs, so nobody commits them by accident; the corpus and the
-//! proposals stay where git sees them. A `.gitignore` already there is never touched, and a folder
-//! that exists gets none: a person who deleted it meant to (decision 97). The Java library writes
-//! the same file, byte for byte, the contract's `gitignore` store's text.
+//! `fuzz/`, a search's working inputs, and `corpus/`, a cache, so neither is committed by accident;
+//! the proposals stay where git sees them. A `.gitignore` already there is never touched, and a
+//! folder that exists gets none: a person who deleted it meant to (decisions 97, 175). The Java
+//! library writes the same file, byte for byte, the contract's `gitignore` store's text.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -15,8 +15,10 @@ pub const NAME: &str = ".proptastic";
 pub const GITIGNORE: &str = "\
 # Written by proptastic when it made this folder. It's yours: edit or delete it.
 # fuzz/ holds the inputs a search kept to start the next one from: a cache.
-# The corpus and proposals.yaml are meant to be seen by git.
+# corpus/ is a cache too, so it isn't committed: machines each grow their own.
+# Remove its line to commit it. proposals.yaml is meant to be seen by git.
 fuzz/
+corpus/
 ";
 
 /// Makes `dir` and the folders above it, as [`std::fs::create_dir_all`] does; when one of them is

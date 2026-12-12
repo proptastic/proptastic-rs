@@ -254,7 +254,7 @@ fn each_golden_id_is_the_one_a_saved_counterexample_gets() {
 }
 
 /// The `.gitignore` the CLI writes when it makes `.proptastic/` is the contract's `gitignore`
-/// store's, byte for byte, as the Java library's is (decision 97).
+/// store's, byte for byte, as the Java library's is (decisions 97, 175).
 #[test]
 fn the_folders_gitignore_is_the_contracts() {
     let contract = contract();
