@@ -3,9 +3,9 @@ assertion `left == right` failed
  right: 142
 
 the_cache_answers_the_list_price failed on try 1, then passed when that input ran again (seed 0x5eed)
-  counterexample: 642
+  counterexample: sku = 642
           pin it: .example(642_u32)
-       failed at: docs/tests/shrinking.rs:64:9
+       failed at: docs/tests/shrinking.rs:67:9
            rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test shrinking -- --exact the_cache_answers_the_list_price
            saved: target/proptastic/events/docs__shrinking_the_cache_answers_the_list_price-6f45dae1.json
   ! flaky: the same input passed and failed, so the result depends on more than the input:

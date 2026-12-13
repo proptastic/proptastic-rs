@@ -19,6 +19,7 @@ use support::Failing;
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: round-trip
 #[test]
+#[proptastic::property]
 fn parsing_undoes_formatting() {
     for_all(integers::<u32>().at_most(1_000_000)).check(|cents| {
         assert_eq!(money::parse(&money::format(cents)), Some(cents));
@@ -29,6 +30,7 @@ fn parsing_undoes_formatting() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: time-round-trip
 #[test]
+#[proptastic::property]
 fn a_time_reads_back_as_it_was_written() {
     let minutes = times::<Time>().every(Duration::from_secs(60));
     for_all(minutes).check(|time| {
@@ -40,6 +42,7 @@ fn a_time_reads_back_as_it_was_written() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: date-round-trip
 #[test]
+#[proptastic::property]
 fn a_date_reads_back_as_it_was_written() {
     for_all(dates::<Date>()).check(|date| {
         let text = stamps::date(date);
@@ -69,6 +72,7 @@ fn identifiers_are_equal_as_they_hash() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: idempotence
 #[test]
+#[proptastic::property]
 fn tidying_twice_is_tidying_once() {
     for_all(names()).check(|name| {
         let once = tidy(&name);
@@ -90,6 +94,7 @@ fn names() -> impl Domain<String> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: invariant
 #[test]
+#[proptastic::property]
 fn a_playlist_never_holds_more_than_five_songs() {
     for_all(lists(changes()).of_size(at_most(20))).check(|changes| {
         let mut playlist = Playlist::new();
@@ -118,6 +123,7 @@ fn songs() -> impl Domain<String> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: commutativity
 #[test]
+#[proptastic::property]
 fn combining_baskets_in_either_order_agrees() {
     for_all((baskets(), baskets())).check(|(mine, yours)| {
         let one_way = combine(&mine, &yours);
@@ -135,6 +141,7 @@ fn baskets() -> impl Domain<Basket> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: conservation
 #[test]
+#[proptastic::property]
 fn splitting_a_bill_keeps_every_cent() {
     let totals = integers::<u64>().at_most(100_000);
     let people = integers::<usize>().at_least(1).at_most(12);
@@ -148,6 +155,7 @@ fn splitting_a_bill_keeps_every_cent() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: reference
 #[test]
+#[proptastic::property]
 fn binary_search_agrees_with_a_scan() {
     for_all((sorted_lists(), digits())).check(|(sorted, target)| {
         let expected = sorted.contains(&target);
@@ -170,6 +178,7 @@ fn digits() -> impl Domain<u32> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: metamorphic
 #[test]
+#[proptastic::property]
 fn a_heavier_parcel_never_costs_less() {
     let weights = integers::<u32>().at_least(1).at_most(10_000);
     for_all((weights.clone(), weights)).check(|(weight_in_grams, extra_grams)| {

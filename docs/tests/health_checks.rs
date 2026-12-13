@@ -10,6 +10,7 @@ use support::Passing;
 #[ignore = "the page shows what it warns of, run by its test"]
 // snippet: nondeterministic
 #[test]
+#[proptastic::property]
 fn an_order_is_priced_below_its_total() {
     for_all((strings().of_length(12), 10..=10_000_u32)).check(|(order, total)| {
         assert!(orders::priced(&order, total) < total);

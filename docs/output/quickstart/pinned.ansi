@@ -3,6 +3,6 @@ assertion `left == right` failed
  right: 1
 
 [1msort_keeps_size[0m [1;31mfailed[0m on example 1 of 1
-  [2mcounterexample:[0m [1m[0, 0][0m
-       [2mfailed at:[0m [1mdocs/quickstart/tests/sort.rs:31:25[0m
+  [2mcounterexample:[0m [1mxs = [0, 0][0m
+       [2mfailed at:[0m [1mdocs/quickstart/tests/sort.rs:33:25[0m
            [2msaved:[0m [36mtarget/proptastic/events/sort__sort_pinned__sort_keeps_size-4753d6b3.json[0m

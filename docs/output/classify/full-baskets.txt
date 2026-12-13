@@ -7,5 +7,5 @@ full_baskets_come_up covered too little in 800 tries (seed 0x5eed)
   classify                tries
   twenty items or more       66    8.3%  █▋
 
-  sizes          p50   p90   p99
-  the value        5    18    34
+  sizes       p50   p90   p99
+  basket        5    18    34

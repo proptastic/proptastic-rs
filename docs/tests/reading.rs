@@ -17,6 +17,7 @@ fn sort_by_set(xs: &[i32]) -> Vec<i32> {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: a-pin-that-fails
 #[test]
+#[proptastic::property]
 fn sort_by_set_keeps_size() {
     for_all(lists(integers::<i32>()))
         .example(vec![0, 0])
@@ -45,6 +46,7 @@ impl Basket {
 
 #[ignore = "fails on purpose: the page shows its failure"]
 #[test]
+#[proptastic::property]
 fn a_basket_costs_under_a_thousand() {
     let prices = integers::<u32>().at_least(0).at_most(500);
     for_all(lists(prices).map(Basket::new))

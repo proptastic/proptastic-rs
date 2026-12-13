@@ -28,6 +28,7 @@ fn bits(counter: u64) -> i64 {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: unsigned-past
 #[test]
+#[proptastic::property]
 fn a_larger_counter_is_past() {
     for_all((unsigned64(), unsigned64())).check(|(later, earlier)| {
         let past = is_past(bits(later), bits(earlier));
@@ -50,6 +51,7 @@ fn results() -> impl Domain<Result<i32, String>> {
 
 /// The recipes draw what the page says: every `i8`, and both sides of a result.
 #[test]
+#[proptastic::property]
 fn the_recipes_draw_what_the_page_says() {
     for_all((flags(), results())).check(|(flag, result)| {
         assert!((i8::MIN..=i8::MAX).contains(&flag));

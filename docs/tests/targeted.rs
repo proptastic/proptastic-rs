@@ -17,6 +17,7 @@ fn delivered_free(basket: &[u32]) -> bool {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: target-totals
 #[test]
+#[proptastic::property]
 fn delivery_is_free_for_every_basket() {
     let baskets = lists(integers::<u32>().at_least(0).at_most(1_000));
     for_all(baskets).check(|basket| {

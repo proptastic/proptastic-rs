@@ -7,12 +7,14 @@ use support::Failing;
 
 #[ignore = "fails on purpose: its page shows the failure"]
 #[test]
+#[proptastic::property]
 fn a_decimal_seed() {
     for_all(integers::<i32>()).check(|number| assert!(i64::from(number).abs() >= 0));
 }
 
 #[ignore = "fails on purpose: its page shows the failure"]
 #[test]
+#[proptastic::property]
 fn a_basket_costs_under_a_thousand() {
     let prices = integers::<u32>().at_most(500);
     for_all(lists(prices).of_size(at_most(5))).check(|prices| {

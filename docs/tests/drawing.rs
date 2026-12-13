@@ -117,6 +117,7 @@ fn half_the_longer_baskets_hold_twenty() {
 
 /// The domains above draw what their pages say they draw.
 #[test]
+#[proptastic::property]
 fn the_domains_draw_what_the_page_says() {
     let sides = (sides_mostly_buying(), sides_weighted());
     for_all((quantities(), sides, years(), quantities_near_the_break())).check(

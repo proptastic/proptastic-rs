@@ -4,14 +4,14 @@ assertion `left == right` failed
 
 combining_baskets_in_either_order_agrees failed after 1 try (seed 0x5eed)
   shrunk counterexample:
-    {"apple": 1}, {"apple": 2}
+    mine = {"apple": 1}, yours = {"apple": 2}
   pin it:
     .example((
-        HashMap::from([("apple".to_string(), 1_u32)]),
-        HashMap::from([("apple".to_string(), 2_u32)]),
+        /* mine */ HashMap::from([("apple".to_string(), 1_u32)]),
+        /* yours */ HashMap::from([("apple".to_string(), 2_u32)]),
     ))
   failed at:
-    docs/tests/patterns.rs:125:9
+    docs/tests/patterns.rs:131:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact combining_baskets_in_either_order_agrees
   saved:

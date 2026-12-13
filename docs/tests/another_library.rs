@@ -27,6 +27,7 @@ fn weekdays() -> impl Writes<Date> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: foreign-settles-on-a-weekday
 #[test]
+#[proptastic::property]
 fn a_trade_settles_on_a_weekday() {
     for_all(weekdays()).check(|trade| {
         let day = settle(trade).weekday();
@@ -65,6 +66,7 @@ fn minor_units(most: i64) -> impl Writes<i64> {
 
 // snippet: foreign-money-properties
 #[test]
+#[proptastic::property]
 fn adding_then_taking_away_gives_the_amount_back() {
     for_all((money(), minor_units(1_000_000))).check(|(amount, minor)| {
         let other = Money::from_minor(minor, amount.currency());
@@ -75,6 +77,7 @@ fn adding_then_taking_away_gives_the_amount_back() {
 }
 
 #[test]
+#[proptastic::property]
 fn a_split_sums_back_to_the_whole() {
     for_all((money(), 1_u32..=12)).check(|(amount, parts)| {
         let shares = amount.split(parts).unwrap();
@@ -91,6 +94,7 @@ fn a_split_sums_back_to_the_whole() {
 }
 
 #[test]
+#[proptastic::property]
 fn rounding_a_fee_keeps_the_currencys_places() {
     // a rate from 0 to 1, in four places
     let rates = integers::<i64>()
@@ -113,6 +117,7 @@ fn rounding_a_fee_keeps_the_currencys_places() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: foreign-money-fee
 #[test]
+#[proptastic::property]
 fn a_fee_is_never_zero() {
     let one_percent = Decimal::new(1, 2);
     for_all(money().filter(|amount| !amount.is_zero())).check(|amount| {

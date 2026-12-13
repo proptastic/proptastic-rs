@@ -10,6 +10,7 @@ use support::Failing;
 
 // snippet: ranges-as-bounds
 #[test]
+#[proptastic::property]
 fn a_quantity_and_a_price_are_in_range() {
     for_all((1..=10_000, 1..1_000_000)).check(|(quantity, price): (i32, i32)| {
         assert!((1..=10_000).contains(&quantity));
@@ -20,6 +21,7 @@ fn a_quantity_and_a_price_are_in_range() {
 
 // snippet: ranges-as-sizes
 #[test]
+#[proptastic::property]
 fn a_basket_holds_one_to_five_prices() {
     for_all(lists(1..=99_u32).of_size(1..=5)).check(|basket| {
         assert!((1..=5).contains(&basket.len()));
@@ -61,6 +63,7 @@ fn a_range_draws_as_its_bounds_draw() {
 
 /// A domain that's a range still takes the others' refinements once it's a domain.
 #[test]
+#[proptastic::property]
 fn a_range_becomes_a_domain_that_maps() {
     let lots = (1..=100_i32).into_domain().map(|lots| lots * 100);
     for_all(lots).check(|shares| assert_eq!(shares % 100, 0));
@@ -68,6 +71,7 @@ fn a_range_becomes_a_domain_that_maps() {
 
 #[ignore = "fails on purpose: its output says what a backward range gets"]
 #[test]
+#[proptastic::property]
 #[expect(
     clippy::reversed_empty_ranges,
     reason = "the range is backward on purpose"

@@ -3,8 +3,8 @@ assertion `left == right` failed
  right: true
 
 binary_search_agrees_with_a_scan failed after 2 tries (seed 0x5eed)
-  shrunk counterexample: [0], 0
-                 pin it: .example((vec![0_u32], 0_u32))
-              failed at: docs/tests/patterns.rs:154:9
+  shrunk counterexample: sorted = [0], target = 0
+                 pin it: .example((/* sorted */ vec![0_u32], /* target */ 0_u32))
+              failed at: docs/tests/patterns.rs:162:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact binary_search_agrees_with_a_scan
                   saved: target/proptastic/events/docs__patterns_binary_search_agrees_with_a_scan-9b8ca191.json

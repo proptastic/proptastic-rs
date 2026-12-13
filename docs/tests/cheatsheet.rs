@@ -30,6 +30,7 @@ fn by_set(xs: &[i32]) -> Vec<i32> {
 use proptastic::{for_all, integers, lists};
 
 #[test]
+#[proptastic::property]
 fn sort_keeps_size() {
     for_all(lists(integers::<i32>())) // which inputs
         .check(|xs| assert_eq!(sort(&xs).len(), xs.len()));
@@ -37,6 +38,7 @@ fn sort_keeps_size() {
 // end snippet
 
 #[test]
+#[proptastic::property]
 fn the_settings_chain() {
     // snippet: cheatsheet-chain
     for_all(lists(integers::<i32>()))
@@ -48,6 +50,7 @@ fn the_settings_chain() {
 }
 
 #[test]
+#[proptastic::property]
 fn two_draws() {
     // snippet: cheatsheet-two-draws
     for_all((integers::<i32>(), integers::<i32>())) // two draws
@@ -57,6 +60,7 @@ fn two_draws() {
 }
 
 #[test]
+#[proptastic::property]
 fn bounds_both_ways() {
     // snippet: cheatsheet-bounds
     let named = integers::<i32>().at_least(1).at_most(10);
@@ -70,6 +74,7 @@ fn bounds_both_ways() {
 }
 
 #[test]
+#[proptastic::property]
 fn the_domains_draw_what_they_say() {
     #[derive(Debug, Clone, proptastic::Arbitrary, proptastic::SourceForm)]
     struct Trade {
@@ -115,6 +120,7 @@ fn the_domains_draw_what_they_say() {
 }
 
 #[test]
+#[proptastic::property]
 fn the_formats_draw_what_they_say() {
     // snippet: cheatsheet-formats
     let ids = uuids();
@@ -138,6 +144,7 @@ fn the_formats_draw_what_they_say() {
 }
 
 #[test]
+#[proptastic::property]
 fn inside_the_check() {
     // snippet: cheatsheet-inside
     let ints = || integers::<i32>().map(i64::from);
@@ -153,6 +160,7 @@ fn inside_the_check() {
 #[ignore = "fails on purpose: the cheatsheet shows the failure"]
 // snippet: cheatsheet-failing
 #[test]
+#[proptastic::property]
 fn by_set_keeps_size() {
     for_all(lists(integers::<i32>())) // sorts through a set
         .check(|xs| assert_eq!(by_set(&xs).len(), xs.len()));
@@ -233,6 +241,7 @@ fn the_failures_are_the_pages() {
 }
 
 #[test]
+#[proptastic::property]
 fn the_dates_draw_what_they_say() {
     use jiff::SignedDuration;
     use jiff::civil::{Date, DateTime, Time, Weekday::*, date};

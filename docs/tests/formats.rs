@@ -13,6 +13,7 @@ use support::Failing;
 
 // snippet: base64-round-trip
 #[test]
+#[proptastic::property]
 fn a_base64_text_decodes_and_encodes_back() {
     for_all(bytes().in_base64()).check(|text| {
         let bytes = STANDARD.decode(&text).unwrap();
@@ -23,6 +24,7 @@ fn a_base64_text_decodes_and_encodes_back() {
 
 // snippet: base64-non-canonical
 #[test]
+#[proptastic::property]
 fn only_one_text_decodes_to_these_bytes() {
     for_all(bytes().non_empty().in_base64().non_canonical()).check(|text| {
         let Ok(bytes) = STANDARD.decode(&text) else {
@@ -42,6 +44,7 @@ fn is_short(colour: &str) -> bool {
 const COLOUR: &str = "#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
 
 #[test]
+#[proptastic::property]
 fn a_colour_parses_to_its_rgb() {
     let plain = ["#000000", "#FFFFFF", "#fff"].map(String::from);
     for_all(strings().matching(COLOUR).edges(plain)).check(|colour| {
@@ -54,6 +57,7 @@ fn a_colour_parses_to_its_rgb() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: paths-checkout
 #[test]
+#[proptastic::property]
 fn a_checkout_never_writes_into_dot_git() {
     for_all(paths()).check(|path| {
         if checkout::accepts(&path) {
@@ -68,6 +72,7 @@ fn a_checkout_never_writes_into_dot_git() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: numerals-quantity
 #[test]
+#[proptastic::property]
 fn a_quantity_reads_as_it_was_typed() {
     for_all(numerals()).check(|text| {
         if let Some(quantity) = quantities::parse(&text) {

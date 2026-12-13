@@ -24,6 +24,7 @@ fn fee(side: Side, lots: u32, urgent: bool) -> u32 {
 #[ignore = "the page shows what it prints"]
 // snippet: exhaustively-fee
 #[test]
+#[proptastic::property]
 fn a_fee_is_never_more_than_a_lot_each() {
     let lots = integers::<u32>().at_least(1).at_most(10);
     for_all((any::<Side>(), lots, booleans()))
@@ -35,6 +36,7 @@ fn a_fee_is_never_more_than_a_lot_each() {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: exhaustively-waived
 #[test]
+#[proptastic::property]
 fn an_urgent_buy_of_up_to_two_lots_is_free() {
     for_all(integers::<u32>().at_least(1).at_most(10))
         .exhaustively()
@@ -45,6 +47,7 @@ fn an_urgent_buy_of_up_to_two_lots_is_free() {
 #[ignore = "the page shows what it prints"]
 // snippet: exhaustively-hint
 #[test]
+#[proptastic::property]
 fn a_fee_is_never_more_than_a_lot() {
     let lots = integers::<u32>().at_least(1).at_most(10);
     for_all((lots, booleans())).check(|(lots, rush)| {
@@ -56,6 +59,7 @@ fn a_fee_is_never_more_than_a_lot() {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: exhaustively-too-many
 #[test]
+#[proptastic::property]
 fn a_fee_is_never_more_than_a_lot_for_any_count() {
     for_all((integers::<u32>().at_least(1), booleans()))
         .exhaustively()

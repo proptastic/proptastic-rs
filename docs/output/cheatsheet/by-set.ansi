@@ -3,8 +3,8 @@ assertion `left == right` failed
  right: 2
 
 [1mby_set_keeps_size[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
-  [2mshrunk counterexample:[0m [1m[0, 0][0m
+  [2mshrunk counterexample:[0m [1mxs = [0, 0][0m
                  [2mpin it:[0m [36m.example(vec![0_i32, 0_i32])[0m
-              [2mfailed at:[0m [1mdocs/tests/cheatsheet.rs:158:21[0m
+              [2mfailed at:[0m [1mdocs/tests/cheatsheet.rs:166:21[0m
                   [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact by_set_keeps_size[0m
                   [2msaved:[0m [36mtarget/proptastic/events/docs__cheatsheet_by_set_keeps_size-fd19c1a6.json[0m

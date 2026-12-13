@@ -24,6 +24,7 @@ use support::Failing;
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: a-year-on
 #[test]
+#[proptastic::property]
 fn a_certificate_is_valid_for_a_year() {
     for_all(dates::<Date>()).tries(1_000).check(|issued| {
         let expires = valid_to(issued);
@@ -34,6 +35,7 @@ fn a_certificate_is_valid_for_a_year() {
 
 /// The fix the page gives: jiff's own year on, which gives 28 February.
 #[test]
+#[proptastic::property]
 fn a_year_on_by_the_calendar_is_valid() {
     for_all(dates::<Date>()).tries(1_000).check(|issued| {
         let expires = issued + 1.year();
@@ -55,6 +57,7 @@ fn a_year_on_from_the_leap_day_is_the_28th() {
 
 /// The page's other words: a bounded date, jiff's other civil types, and a time on a grid.
 #[test]
+#[proptastic::property]
 fn the_other_words_draw_as_the_page_says() {
     for_all(dates::<Date>().at_least(date(2026, 1, 1)))
         .check(|day| assert!(day >= date(2026, 1, 1)));
@@ -67,6 +70,7 @@ fn the_other_words_draw_as_the_page_says() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: plus-months
 #[test]
+#[proptastic::property]
 fn a_month_on_and_back_is_the_same_day() {
     for_all(dates::<Date>()).check(|day| {
         let back = day + 1.month() - 1.month();
@@ -113,6 +117,7 @@ fn business_days() -> Dates<Date> {
 
 // snippet: adjusting
 #[test]
+#[proptastic::property]
 fn an_adjusted_day_is_a_business_day_in_its_month() {
     for_all(days_in_2025()).check(|day| {
         let adjusted = DESK.modified_following(day);
@@ -126,6 +131,7 @@ fn an_adjusted_day_is_a_business_day_in_its_month() {
 
 // snippet: counting
 #[test]
+#[proptastic::property]
 fn counting_and_stepping_agree() {
     let steps = integers::<i32>().at_least(-20).at_most(20);
     for_all((business_days(), steps)).check(|(day, steps)| {
@@ -137,6 +143,7 @@ fn counting_and_stepping_agree() {
 }
 
 #[test]
+#[proptastic::property]
 fn stepping_further_never_lands_sooner() {
     let steps = integers::<i32>().at_least(0).at_most(20);
     for_all((business_days(), steps.clone(), steps)).check(|(day, some, more)| {
@@ -151,6 +158,7 @@ fn stepping_further_never_lands_sooner() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: there-and-back
 #[test]
+#[proptastic::property]
 fn stepping_there_and_back_returns() {
     let weekends = days_in_2025().on([Weekday::Saturday, Weekday::Sunday]);
     let steps = integers::<i32>().at_least(1).at_most(5);
@@ -167,6 +175,7 @@ fn settle(trade: Date) -> Date {
 }
 
 #[test]
+#[proptastic::property]
 fn a_trade_settles_on_the_next_business_day() {
     for_all(business_days().at_least(date(2025, 5, 28))).check(|trade| {
         let settles = settle(trade);
@@ -191,6 +200,7 @@ fn elapsed(ticks: &[SignedDuration]) -> SignedDuration {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: clock-backwards
 #[test]
+#[proptastic::property]
 fn a_run_never_takes_less_than_nothing() {
     let second = SignedDuration::from_secs(1);
     let ticks = durations::<SignedDuration>()
@@ -206,6 +216,7 @@ fn a_run_never_takes_less_than_nothing() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: importing-cells
 #[test]
+#[proptastic::property]
 fn an_imported_cell_exports_as_it_was() {
     for_all(dates::<Date>().in_serials(Serial::Excel1900))
         .tries(1_000)
@@ -225,6 +236,7 @@ fn to_the_millisecond() -> impl Domain<DateTime> {
 }
 
 #[test]
+#[proptastic::property]
 fn a_cells_date_round_trips() {
     let systems = elements([DateSystem::Excel1900, DateSystem::Excel1904]);
     for_all((to_the_millisecond(), systems)).check(|(time, system)| {
@@ -237,6 +249,7 @@ fn a_cells_date_round_trips() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: serial-nanoseconds
 #[test]
+#[proptastic::property]
 fn a_cells_date_round_trips_to_the_nanosecond() {
     let first = datetime(1904, 1, 1, 0, 0, 0, 0);
     for_all(date_times::<DateTime>().at_least(first)).check(|time| {
@@ -314,6 +327,7 @@ fn an_hour_later(start: &ZonedDateTime) -> ZonedDateTime {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: an-hour-later-test
 #[test]
+#[proptastic::property]
 fn a_reminder_comes_an_hour_after_the_start() {
     for_all(date_times::<DateTime>().in_zones(zones())).check(|start| {
         let waited = start.duration_until(&an_hour_later(&start));
@@ -324,6 +338,7 @@ fn a_reminder_comes_an_hour_after_the_start() {
 
 /// The fix the page gives: an hour on the zoned time itself is an hour by the watch.
 #[test]
+#[proptastic::property]
 fn an_hour_on_the_zoned_time_is_an_hour() {
     for_all(date_times::<DateTime>().in_zones(zones())).check(|start| {
         let later = &start + 1.hour();
