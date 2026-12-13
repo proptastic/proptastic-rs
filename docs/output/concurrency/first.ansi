@@ -1,0 +1,30 @@
+[1;31mno order[0m of the threads' steps, one at a time, gives what they saw
+  [2mthey saw:[0m       thread 1: withdraw(1) → true
+                  thread 2: withdraw(1) → true
+  [2mone at a time:[0m  withdraw(1) → true, then withdraw(1) → false
+  thread 1's withdraw(1) → true began before thread 2's withdraw(1) and ended after it
+
+[1mwithdrawals_from_an_empty_account_keep_the_books[0m [1;31mfailed[0m after 4 tries (seed [36m0x90[0m)
+  [2mshrunk steps:[0m
+    first
+    [2m1.[0m [1mdeposit(1)[0m
+    [1mthread 1[0m                                [1mthread 2[0m
+    [2m1.[0m [1mwithdraw(1)[0m
+         [2mlocks and unlocks[0m [1m"account"[0m
+         paused before it takes "account"
+                                            [2m1.[0m [1mwithdraw(1)[0m
+                                                 [2mlocks and unlocks[0m [1m"account"[0m
+                                                 [2mlocks and unlocks[0m
+                                               → true
+         [2mlocks and unlocks[0m
+       → true
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::first([proptastic::step("deposit", 1_i64)]),[0m
+        [36mproptastic::thread([proptastic::step("withdraw", 1_i64)]),[0m
+        [36mproptastic::thread([proptastic::step("withdraw", 1_i64)]),[0m
+    [36m])[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x90 cargo test -p docs --test concurrency -- --exact withdrawals_from_an_empty_account_keep_the_books[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__concurrency_withdrawals_from_an_empty_account_keep_the_books-8206c582.json[0m

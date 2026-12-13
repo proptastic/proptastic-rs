@@ -1,0 +1,20 @@
+invariant [1m"money is conserved"[0m [1;31mbroke[0m after step 3: withdraw("alice", 1)
+
+[1mthe_bank_keeps_its_books[0m [1;31mfailed[0m after 72 tries (seed [36m0x1[0m)
+  [2mshrunk steps:[0m
+    [2m1.[0m [1mdeposit("alice", 1)[0m
+    [2m2.[0m [1mtransfer("alice", "bob", 1)[0m
+    [2m3.[0m [1mwithdraw("alice", 1)[0m[2m    ← alice = -1, bob = 1[0m
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mdeposit("alice".to_string(), 1_i64),[0m
+        [36mtransfer("alice".to_string(), "bob".to_string(), 1_i64),[0m
+        [36mwithdraw("alice".to_string(), 1_i64),[0m
+    [36m])[0m
+    [2m// use docs::stateful::banking_step::*[0m
+  [2mfailed at:[0m
+    [1mdocs/tests/stateful.rs:168:14[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x1 cargo test -p docs --test stateful -- --exact built::the_bank_keeps_its_books[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__stateful_built__the_bank_keeps_its_books-5bcf8d3e.json[0m

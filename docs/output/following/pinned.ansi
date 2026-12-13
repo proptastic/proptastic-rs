@@ -1,0 +1,12 @@
+invariant [1m"get() is the model's i"[0m [1;31mbroke[0m after step 4: increment()
+
+[1mthe_counter_follows_its_model_pinned[0m [1;31mfailed[0m on example 1 of 1
+  [2msteps:[0m
+    [2m1.[0m [1mincrement()[0m
+    [2m2.[0m [1mincrement()[0m
+    [2m3.[0m [1mincrement()[0m
+    [2m4.[0m [1mincrement()[0m[2m    ← get() = 0, model i = 4[0m
+  [2mfailed at:[0m
+    [1mdocs/tests/following.rs:50:10[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__following_the_counter_follows_its_model_pinned-4c6afd18.json[0m

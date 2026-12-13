@@ -1,0 +1,27 @@
+[1;31mno order[0m of the threads' steps, one at a time, gives what they saw
+  [2mthey saw:[0m       thread 1: next() → 1
+                  thread 2: next() → 1
+  [2mone at a time:[0m  next() → 1, then next() → 2
+  thread 1's next() → 1 began before thread 2's next() and ended after it
+
+[1meach_next_is_new[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
+  [2mshrunk steps:[0m
+    [1mthread 1[0m                                [1mthread 2[0m
+    [2m1.[0m [1mnext()[0m
+         [2mlocks and unlocks[0m [1m"counter"[0m
+         paused before it takes "counter"
+                                            [2m1.[0m [1mnext()[0m
+                                                 [2mlocks and unlocks[0m [1m"counter"[0m
+                                                 [2mlocks and unlocks[0m
+                                               → 1
+         [2mlocks and unlocks[0m
+       → 1
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::thread([proptastic::step("next", ())]),[0m
+        [36mproptastic::thread([proptastic::step("next", ())]),[0m
+    [36m])[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact each_next_is_new[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__cheatsheet_each_next_is_new-3f71898e.json[0m

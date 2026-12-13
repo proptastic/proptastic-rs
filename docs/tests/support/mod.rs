@@ -1,7 +1,11 @@
 //! What the docs' tests share. A page's property that fails on purpose is an ignored test, so
 //! `cargo test` passes; the page's file runs each one alone in a child process, as cargo runs it,
 //! and holds what it printed to `docs/output/<file>/<test>.txt`, so what a page shows is what the
-//! property prints. `PROPTASTIC_DOCS_WRITE=1` writes them again (`just docs-output`).
+//! property prints. It runs each again with `PROPTASTIC_COLOR=always`, as a terminal shows it, and
+//! holds that to `<test>.ansi` beside it, which the site shows in colour: with its escape codes
+//! taken out it must be the plain capture, so the colour never says anything else. Where a run
+//! prints no colour there's no `.ansi`. `PROPTASTIC_DOCS_WRITE=1` writes them again (`just
+//! docs-output`).
 //!
 //! `cfg(test)` marks the module as the tests', where clippy lets `unwrap` stand as an assertion.
 #![cfg(test)]
@@ -115,16 +119,22 @@ pub fn failures_and_on_nextest(page: &str, failing: &[Failing], on_nextest: &[On
         under,
     } in failing
     {
-        let printed = run_alone(test, seed, under);
-        let message = message_of(&printed).unwrap_or_else(|| {
-            panic!("{page}/{name} didn't fail, so a page can't show it:\n{printed}")
-        });
+        let failed = |under: &[(&str, &str)]| {
+            let printed = run_alone(test, seed, under);
+            message_of(&printed).unwrap_or_else(|| {
+                panic!("{page}/{name} didn't fail, so a page can't show it:\n{printed}")
+            })
+        };
+        let message = failed(under);
         hold(
             &dir.join(format!("{name}.txt")),
             &message,
             &format!("{page}/{name}"),
         );
         kept.insert(format!("{name}.txt"));
+        if let Some(under) = coloured(under) {
+            kept.extend(hold_coloured(&dir, page, name, &message, &failed(&under)));
+        }
     }
     stale(&dir, &kept, page);
 }
@@ -154,19 +164,25 @@ pub fn passes(page: &str, passing: &[Passing]) {
         under,
     } in passing
     {
-        let printed = run_alone_with(test, seed, under, &["--nocapture"]);
-        // libtest says the test's name before its output, and `ok` after.
-        let own = printed
-            .split_once(&format!("test {test} ... "))
-            .and_then(|(_, after)| after.split_once("ok\n"))
-            .map(|(own, _)| own)
-            .unwrap_or_else(|| panic!("{page}/{name} didn't pass:\n{printed}"));
+        let own = |under: &[(&str, &str)]| {
+            let printed = run_alone_with(test, seed, under, &["--nocapture"]);
+            // libtest says the test's name before its output, and `ok` after.
+            printed
+                .split_once(&format!("test {test} ... "))
+                .and_then(|(_, after)| after.split_once("ok\n"))
+                .map(|(own, _)| own.to_string())
+                .unwrap_or_else(|| panic!("{page}/{name} didn't pass:\n{printed}"))
+        };
+        let plain = own(under);
         hold(
             &dir.join(format!("{name}.txt")),
-            own,
+            &plain,
             &format!("{page}/{name}"),
         );
         kept.insert(format!("{name}.txt"));
+        if let Some(under) = coloured(under) {
+            kept.extend(hold_coloured(&dir, page, name, &plain, &own(&under)));
+        }
     }
     stale(&dir, &kept, page);
 }
@@ -183,17 +199,24 @@ pub fn warns(page: &str, passing: &[Passing]) {
         under,
     } in passing
     {
-        let (printed, warned) = run_alone_both(test, seed, under, &["--nocapture"]);
-        assert!(
-            printed.contains(&format!("test {test} ... ok\n")),
-            "{page}/{name} didn't pass:\n{printed}"
-        );
+        let warned = |under: &[(&str, &str)]| {
+            let (printed, warned) = run_alone_both(test, seed, under, &["--nocapture"]);
+            assert!(
+                printed.contains(&format!("test {test} ... ok\n")),
+                "{page}/{name} didn't pass:\n{printed}"
+            );
+            warned
+        };
+        let plain = warned(under);
         hold(
             &dir.join(format!("{name}.txt")),
-            &warned,
+            &plain,
             &format!("{page}/{name}"),
         );
         kept.insert(format!("{name}.txt"));
+        if let Some(under) = coloured(under) {
+            kept.extend(hold_coloured(&dir, page, name, &plain, &warned(&under)));
+        }
     }
     stale(&dir, &kept, page);
 }
@@ -548,13 +571,67 @@ fn fenced(message: &str) -> String {
     out
 }
 
+/// `under` with `PROPTASTIC_COLOR=always`, for a capture's run in colour: none where `under`
+/// already chooses the colour, as that capture is already as it asks.
+fn coloured<'a>(under: &[(&'a str, &'a str)]) -> Option<Vec<(&'a str, &'a str)>> {
+    if under.iter().any(|(key, _)| *key == "PROPTASTIC_COLOR") {
+        return None;
+    }
+    let mut coloured = under.to_vec();
+    coloured.push(("PROPTASTIC_COLOR", "always"));
+    Some(coloured)
+}
+
+/// `text` with its colour taken out, every SGR escape (`ESC [ … m`), as a reader without colour
+/// sees it.
+pub fn stripped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("\u{1b}[") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let codes = after
+            .find(|c: char| !(c.is_ascii_digit() || c == ';'))
+            .unwrap_or(after.len());
+        if after[codes..].starts_with('m') {
+            rest = &after[codes + 1..];
+        } else {
+            out.push_str(&rest[at..at + 2]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Holds `<name>.ansi` in `dir` to `now`, the run in colour, where it has any, once it's
+/// `plain` with its colour taken out: the file's name, which the page's captures keep, or none
+/// where the run printed no colour.
+fn hold_coloured(dir: &Path, page: &str, name: &str, plain: &str, now: &str) -> Option<String> {
+    assert_eq!(
+        stripped(now),
+        plain,
+        "{page}/{name} in colour, its colour taken out, isn't what it prints plain"
+    );
+    if now == plain {
+        return None;
+    }
+    hold(
+        &dir.join(format!("{name}.ansi")),
+        now,
+        &format!("{page}/{name}"),
+    );
+    Some(format!("{name}.ansi"))
+}
+
 /// Holds `file` to `now`, or writes it when the docs are being written.
 fn hold(file: &Path, now: &str, name: &str) {
     let kept = std::fs::read_to_string(file).unwrap_or_default();
     if kept != now {
         assert!(
             writing(),
-            "docs/output/{name}.txt isn't what the property prints now (just docs-output):\n{now}"
+            "docs/output/{name}.{} isn't what the property prints now (just docs-output):\n{now}",
+            file.extension().unwrap().to_string_lossy()
         );
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, now).unwrap();

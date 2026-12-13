@@ -1,0 +1,35 @@
+assertion failed: delivered_free(&basket)
+
+[1mdelivery_is_free_for_every_basket[0m [1;31mfailed[0m after 47 tries (seed [36m0xf[0m)
+  [2mshrunk counterexample:[0m
+    [1m[1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000][0m
+  [2mpin it:[0m
+    [36m.example(vec![[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+        [36m1000_u32,[0m
+    [36m])[0m
+  [2mfailed at:[0m
+    [1mdocs/tests/targeted.rs:25:9[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0xf cargo test -p docs --test targeted -- --exact delivery_is_free_for_every_basket[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__targeted_delivery_is_free_for_every_basket-8b891ddc.json[0m
+
+  classify                tries
+  10,000 cents or more        5   10.6%  ██▏
+
+  sizes          p50   p90   p99
+  the value       12    49    83

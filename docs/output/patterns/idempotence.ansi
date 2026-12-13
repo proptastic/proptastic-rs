@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: "Ada  Ada"
+ right: "Ada Ada"
+
+[1mtidying_twice_is_tidying_once[0m [1;31mfailed[0m after 13 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m"Ada   Ada"[0m
+                 [2mpin it:[0m [36m.example("Ada   Ada".to_string())[0m
+              [2mfailed at:[0m [1mdocs/tests/patterns.rs:76:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact tidying_twice_is_tidying_once[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__patterns_tidying_twice_is_tidying_once-941a8922.json[0m

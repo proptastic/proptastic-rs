@@ -1,0 +1,8 @@
+attempt to divide by zero
+
+[1many_header_reads_or_none[0m [1;31mfailed[0m after 14 tries (seed [36m0x1[0m)
+  [2mshrunk counterexample:[0m [1mb"\xca\xfe\xba\xbe\x00\x00".to_vec()[0m
+                 [2mpin it:[0m [36m.example(b"\xca\xfe\xba\xbe\x00\x00".to_vec())[0m
+              [2mfailed at:[0m [1mdocs/src/header.rs:29:21[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x1 cargo test -p docs --test fuzzing -- --exact any_header_reads_or_none[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__fuzzing_any_header_reads_or_none-9daf6d2a.json[0m

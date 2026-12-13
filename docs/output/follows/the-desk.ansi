@@ -1,0 +1,8 @@
+does not follow model Desk.can_execute (command)
+model Desk.can_execute said true, code said false (outcome fits)
+
+[1mthe_desk_follows_the_model[0m [1;31mfailed[0m after 6 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1mOrder { held: 0, quantity: 1, limit: 1 }[0m
+                 [2mpin it:[0m [36m.example(Order { held: 0_i64, quantity: 1_i64, limit: 1_i64 })[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test follows -- --exact the_desk_follows_the_model[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__follows_the_desk_follows_the_model-9afc4122.json[0m

@@ -1,0 +1,8 @@
+assertion failed: before_the_last < i64::from(items)
+
+[1mthe_last_page_is_never_empty[0m [1;31mfailed[0m after 4 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m0, 2[0m
+                 [2mpin it:[0m [36m.example((0_i32, 2_i32))[0m
+              [2mfailed at:[0m [1mdocs/tests/test_first.rs:43:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test test_first -- --exact refactor::the_last_page_is_never_empty[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__test_first_refactor__the_last_page_is_never_empty-ba4ba370.json[0m
