@@ -1,0 +1,10 @@
+assertion `left == right` failed
+  left: Some(2002-12-31)
+ right: Some(2001-12-31)
+
+[1ma_date_reads_back_as_it_was_written[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m2001-12-31[0m
+                 [2mpin it:[0m [36m.example(Date::constant(2001, 12, 31))[0m
+              [2mfailed at:[0m [1mdocs/tests/patterns.rs:46:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_date_reads_back_as_it_was_written[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__patterns_a_date_reads_back_as_it_was_written-1ee8ea24.json[0m

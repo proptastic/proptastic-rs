@@ -1,0 +1,28 @@
+the playlist holds 6
+
+[1ma_playlist_never_holds_more_than_five_songs[0m [1;31mfailed[0m after 3 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m
+    [1m[[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+        [1mPlaylistChange::Add("Blackbird"),[0m
+    [1m][0m
+    [2m// PlaylistChange::Add(String)[0m
+  [2mpin it:[0m
+    [36m.example(vec![[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+        [36mPlaylistChange::Add("Blackbird".to_string()),[0m
+    [36m])[0m
+  [2mfailed at:[0m
+    [1mdocs/tests/patterns.rs:99:13[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_playlist_never_holds_more_than_five_songs[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__patterns_a_playlist_never_holds_more_than_five_songs-f29adc44.json[0m

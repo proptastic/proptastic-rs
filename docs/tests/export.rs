@@ -3,15 +3,17 @@
 //! `scripts/pin-rust.sh`) as it pins the CLI's docs. A snippet is the code between
 //! `// snippet: <name>` and `// end snippet` in a file of this crate (`# snippet:` in a TOML
 //! file), moved left as far as its lines all go; the captures are `docs/output/`, which each
-//! page's file holds to what its properties print. So the site shows only code that compiles and
-//! runs here, and only what it printed. `just docs-output` writes the file again.
+//! page's file holds to what its properties print, and `coloured` each capture's run in colour,
+//! where it has one (`docs/output/<file>/<test>.ansi`), which the site shows in its place. So the
+//! site shows only code that compiles and runs here, and only what it printed. `just docs-output`
+//! writes the file again.
 
 mod support;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use support::{docs, writing};
+use support::{docs, stripped, writing};
 
 /// The widest a snippet's line may be: what a page's code column shows without scrolling.
 const WIDTH: usize = 80;
@@ -89,9 +91,10 @@ fn dedent(lines: &[&str]) -> String {
     format!("{}\n", body.join("\n").trim_end())
 }
 
-/// Each capture under `docs/output/`, by `<file>/<test>`.
+/// Each capture under `docs/output/` with the extension `kind`, `txt` or `ansi`, by
+/// `<file>/<test>`.
 #[cfg(test)]
-fn outputs() -> BTreeMap<String, String> {
+fn outputs(kind: &str) -> BTreeMap<String, String> {
     let root = docs().join("output");
     let mut files = Vec::new();
     if root.is_dir() {
@@ -99,7 +102,7 @@ fn outputs() -> BTreeMap<String, String> {
     }
     files
         .into_iter()
-        .filter(|file| file.extension().is_some_and(|extension| extension == "txt"))
+        .filter(|file| file.extension().is_some_and(|extension| extension == kind))
         .map(|file| {
             let name = file.strip_prefix(&root).unwrap().with_extension("");
             let name = name.to_string_lossy().replace('\\', "/");
@@ -120,7 +123,12 @@ fn the_export_is_every_snippet_and_capture() {
     }
     // In the keys' order, as serde_json writes an object with `preserve_order` (which another
     // crate of the workspace may turn on) and without it.
-    let export = serde_json::json!({ "outputs": outputs(), "snippets": snippets });
+    let (outputs, coloured) = (outputs("txt"), outputs("ansi"));
+    let export = serde_json::json!({
+        "coloured": coloured,
+        "outputs": outputs,
+        "snippets": snippets,
+    });
     let now = format!("{}\n", serde_json::to_string_pretty(&export).unwrap());
     let file = docs().join("rust.json");
     if std::fs::read_to_string(&file).unwrap_or_default() != now {
@@ -129,6 +137,26 @@ fn the_export_is_every_snippet_and_capture() {
             "docs/rust.json isn't this crate's snippets and captures: just docs-output"
         );
         std::fs::write(&file, now).unwrap();
+    }
+}
+
+/// The site shows a capture's run in colour in its place, so it must say just what the capture
+/// does: its colour taken out, it's the capture.
+#[test]
+fn each_coloured_capture_is_its_capture() {
+    let (outputs, coloured) = (outputs("txt"), outputs("ansi"));
+    assert!(
+        coloured.len() > 100,
+        "the captures in colour: {}",
+        coloured.len()
+    );
+    for (name, text) in &coloured {
+        assert!(text.contains('\u{1b}'), "{name}.ansi has no colour");
+        assert_eq!(
+            Some(&stripped(text)),
+            outputs.get(name),
+            "{name}.ansi, its colour taken out, isn't {name}.txt"
+        );
     }
 }
 
@@ -164,4 +192,10 @@ fn a_region_is_its_lines_moved_left() {
     let mut snippets = BTreeMap::new();
     regions(text, Path::new("a.rs"), &mut snippets);
     assert_eq!(snippets["two"], "fn b() {\n    c();\n}\n");
+}
+
+#[test]
+fn stripping_takes_out_only_the_colour() {
+    let text = "\u{1b}[1;31mfailed\u{1b}[0m after \u{1b}[2m3\u{1b}[m tries \u{1b}[x \u{1b}[";
+    assert_eq!(stripped(text), "failed after 3 tries \u{1b}[x \u{1b}[");
 }

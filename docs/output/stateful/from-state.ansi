@@ -1,0 +1,16 @@
+a covered withdrawal is paid
+step 2 [1;31mfailed[0m: withdraw(1)
+
+[1ma_withdrawal_the_purse_covers_is_paid[0m [1;31mfailed[0m after 2 tries (seed [36m0x1[0m)
+  [2mshrunk steps:[0m
+    [2m1.[0m [1mdeposit(1)[0m
+    [2m2.[0m [1mwithdraw(1)[0m
+  [2mpin it:[0m
+    [36m.example([proptastic::step("deposit", 1_i64), proptastic::step("withdraw", 1_i64)])[0m
+    [2m// typed pins come from #[step_builder][0m
+  [2mfailed at:[0m
+    [1mdocs/tests/stateful.rs:97:9[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x1 cargo test -p docs --test stateful -- --exact purse::a_withdrawal_the_purse_covers_is_paid[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__stateful_purse__a_withdrawal_the_purse_covers_is_paid-2d2dd028.json[0m

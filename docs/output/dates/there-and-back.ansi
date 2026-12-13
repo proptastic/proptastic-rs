@@ -1,0 +1,11 @@
+assertion `left == right` failed
+  left: 2025-01-04
+ right: 2025-01-03
+
+[1mstepping_there_and_back_returns[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1m2025-01-04, 1[0m
+          [2mfails for any:[0m [1mvalue 1, value 2[0m
+                 [2mpin it:[0m [36m.example((Date::constant(2025, 1, 4), 1_i32))[0m
+              [2mfailed at:[0m [1mdocs/tests/dates.rs:159:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact stepping_there_and_back_returns[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__dates_stepping_there_and_back_returns-a7c49536.json[0m

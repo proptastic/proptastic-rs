@@ -1,0 +1,7 @@
+antisymmetric: compare(b, c) is Less and compare(c, b) is Less
+
+[1mby_priority_is_an_order[0m [1;31mfailed[0m after 21 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m [1ma = 0, b = 0, c = -2147483648[0m
+                 [2mpin it:[0m [36m.example_abc(/* a */ 0_i32, /* b */ 0_i32, /* c */ i32::MIN)[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact by_priority_is_an_order[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__patterns_by_priority_is_an_order-66988f7d.json[0m

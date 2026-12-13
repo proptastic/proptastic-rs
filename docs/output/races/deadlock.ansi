@@ -1,0 +1,21 @@
+[1;31mdeadlock[0m: thread 1 holds Mutex made at races.rs:63, waits for Mutex made at races.rs:62; thread 2 holds Mutex made at races.rs:62, waits for Mutex made at races.rs:63
+
+[1ma_deadlock_through_two_mutexes_is_found[0m [1;31mfailed[0m after 1 try (seed [36m0x1[0m)
+  [2mshrunk steps:[0m
+    [1mthread 1[0m                                                [1mthread 2[0m
+    [2m1.[0m [1mmove_one(false)[0m
+         locks Mutex made at races.rs:63
+         paused before it takes Mutex made at races.rs:62
+                                                            [2m1.[0m [1mmove_one(true)[0m
+                                                                 locks Mutex made at races.rs:62
+                                                                 waits for Mutex made at races.rs:63
+         waits for Mutex made at races.rs:62
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::thread([proptastic::step("move_one", false)]),[0m
+        [36mproptastic::thread([proptastic::step("move_one", true)]),[0m
+    [36m])[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x1 cargo test -p docs --test races -- --exact a_deadlock_through_two_mutexes_is_found[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__races_a_deadlock_through_two_mutexes_is_found-d46cf92c.json[0m

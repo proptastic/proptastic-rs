@@ -1,0 +1,16 @@
+hash: b == c, but b hashes to 8186225505942432243 and c to 13211085446099756707
+
+[1midentifiers_are_equal_as_they_hash[0m [1;31mfailed[0m after 3 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m
+    [1ma = Identifier(""), b = Identifier("a"), c = Identifier("A")[0m
+    [2m// Identifier(String)[0m
+  [2mpin it:[0m
+    [36m.example_abc([0m
+        [36m/* a */ Identifier("".to_string()),[0m
+        [36m/* b */ Identifier("a".to_string()),[0m
+        [36m/* c */ Identifier("A".to_string()),[0m
+    [36m)[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact identifiers_are_equal_as_they_hash[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__patterns_identifiers_are_equal_as_they_hash-e0ccfc15.json[0m

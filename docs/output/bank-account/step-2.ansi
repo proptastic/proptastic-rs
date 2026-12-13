@@ -1,0 +1,11 @@
+assertion `left == right` failed
+  left: 51
+ right: 50
+
+[1ma_transfer_with_a_fee_keeps_the_total[0m [1;31mfailed[0m after 6 tries (seed [36m0x4f1c2a9e7b3d5f60[0m)
+  [2mshrunk counterexample:[0m [1m50, 0, 50[0m
+          [2mfails for any:[0m [1mvalue 2[0m
+                 [2mpin it:[0m [36m.example((50_i64, 0_i64, 50_i64))[0m
+              [2mfailed at:[0m [1mdocs/tests/bank_account.rs:46:9[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json[0m
