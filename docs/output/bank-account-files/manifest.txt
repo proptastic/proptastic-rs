@@ -16,7 +16,7 @@
       "profile": "local",
       "at": {
         "path": "docs/tests/bank_account.rs",
-        "line": 38
+        "line": 40
       }
     }
   ]
