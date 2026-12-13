@@ -81,9 +81,9 @@ people and agents type these words, so none goes or comes unseen.
 
 ## Commit messages
 
-[Conventional Commits](https://www.conventionalcommits.org) and 50/72:
+[Conventional Commits](https://www.conventionalcommits.org) and 42/72:
 
-- **Subject:** `type(scope): subject`, at most 50 characters, imperative ("add", not "adds" or
+- **Subject:** `type(scope): subject`, at most 42 characters, imperative ("add", not "adds" or
   "added") and lower case, no full stop at the end.
 - **Type:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore` or `revert`.
   A breaking change adds `!` before the colon, or a `BREAKING CHANGE:` footer.
