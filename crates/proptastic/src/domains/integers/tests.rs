@@ -286,6 +286,16 @@ fn a_domain_s_widths_are_those_in_its_range_that_aren_t_its_ends() {
     assert_eq!(widths(&integers::<u8>().without_widths()), Vec::<u8>::new());
 }
 
+/// A bound after `.excluding(…)` keeps the widths it left out left out (decisions 92 and 149).
+#[test]
+fn a_bound_after_excluding_draws_no_width_it_left_out() {
+    let domain = integers::<i32>()
+        .excluding([128, 255])
+        .at_least(0)
+        .at_most(300);
+    assert_eq!(widths(&domain), [127, 256]);
+}
+
 /// A width is only where the random draw lands: one try in 16, each as likely, and the near end
 /// keeps its own one in 16.
 #[test]
