@@ -20,6 +20,7 @@ fn baskets() -> impl Domain<Vec<u32>> {
 
 // snippet: see-the-draws
 #[test]
+#[proptastic::property]
 fn quantities_reach_both_ends() {
     for_all(quantities()).check(|quantity| {
         classify(quantity == 1, "the least");
@@ -32,6 +33,7 @@ fn quantities_reach_both_ends() {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: require-full-baskets
 #[test]
+#[proptastic::property]
 fn full_baskets_come_up() {
     let baskets = lists(integers::<u32>().at_least(1).at_most(99));
     for_all(baskets).check(|basket| {
@@ -43,6 +45,7 @@ fn full_baskets_come_up() {
 
 // snippet: require-longer-baskets
 #[test]
+#[proptastic::property]
 fn full_baskets_come_up_when_baskets_are_longer() {
     let items = integers::<u32>().at_least(1).at_most(99);
     for_all(lists(items).average_size(20.0)).check(|basket| {
@@ -55,6 +58,7 @@ fn full_baskets_come_up_when_baskets_are_longer() {
 #[ignore = "the page shows what it prints"]
 // snippet: require-eighteen
 #[test]
+#[proptastic::property]
 fn baskets_of_eighteen_come_up() {
     let baskets = lists(integers::<u32>().at_least(1).at_most(99));
     for_all(baskets).check(|basket| {
@@ -66,6 +70,7 @@ fn baskets_of_eighteen_come_up() {
 
 // snippet: require-an-example
 #[test]
+#[proptastic::property]
 fn a_full_basket_is_checked_every_run() {
     for_all(baskets())
         .example(vec![99; 20])

@@ -4,13 +4,13 @@ assertion `left == right` failed
 
 a_reminder_comes_an_hour_after_the_start failed after 13 tries (seed 0x5eed)
   shrunk counterexample:
-    1985-12-31T23:15+05:30[Asia/Kathmandu]
+    start = 1985-12-31T23:15+05:30[Asia/Kathmandu]
   tzdb:
     2026f
   pin it:
     .example(proptastic::zones::zoned("1985-12-31T23:15:00+05:30[Asia/Kathmandu]"))
   failed at:
-    docs/tests/dates.rs:320:9
+    docs/tests/dates.rs:334:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_reminder_comes_an_hour_after_the_start
   saved:

@@ -12,6 +12,7 @@ fn total(digits: &[u32]) -> u32 {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: choices-digits
 #[test]
+#[proptastic::property]
 fn digits_add_up_to_under_ten() {
     let digits = lists(integers::<u32>().at_least(0).at_most(9));
     for_all(digits).check(|digits| {

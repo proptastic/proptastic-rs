@@ -2,9 +2,9 @@
 
 a_long_order_stays_under_a_million failed after 1 try (seed 0x5eed)
   shrunk counterexample:
-    [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000]
+    prices = [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000]
   fails for any:
-    the value
+    prices
   pin it:
     .example(vec![
         50000_u32,
@@ -19,7 +19,7 @@ a_long_order_stays_under_a_million failed after 1 try (seed 0x5eed)
         550000_u32,
     ])
   failed at:
-    docs/tests/layout.rs:21:9
+    docs/tests/layout.rs:22:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test layout -- --exact a_long_order_stays_under_a_million
   saved:

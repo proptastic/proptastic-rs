@@ -2,9 +2,9 @@
 
 [1ma_long_order_stays_under_a_million[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m
-    [1m[50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000][0m
+    [1mprices = [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000][0m
   [2mfails for any:[0m
-    [1mthe value[0m
+    [1mprices[0m
   [2mpin it:[0m
     [36m.example(vec![[0m
         [36m50000_u32,[0m
@@ -19,7 +19,7 @@
         [36m550000_u32,[0m
     [36m])[0m
   [2mfailed at:[0m
-    [1mdocs/tests/layout.rs:21:9[0m
+    [1mdocs/tests/layout.rs:22:9[0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test layout -- --exact a_long_order_stays_under_a_million[0m
   [2msaved:[0m

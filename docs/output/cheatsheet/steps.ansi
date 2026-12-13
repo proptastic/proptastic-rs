@@ -8,7 +8,7 @@ invariant [1m"never below zero"[0m [1;31mbroke[0m after step 2: withdraw(acc
     [36m.example([open(), withdraw(account(1), 1_i64)])[0m
     [2m// use docs::cheatsheet::banking_step::*[0m
   [2mfailed at:[0m
-    [1mdocs/tests/cheatsheet.rs:168:10[0m
+    [1mdocs/tests/cheatsheet.rs:176:10[0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact the_bank_keeps_its_books[0m
   [2msaved:[0m

@@ -18,6 +18,7 @@ fn formats_a_price() {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: money-property
 #[test]
+#[proptastic::property]
 fn a_price_reads_back_as_its_cents() {
     for_all(integers::<u64>().at_least(0).at_most(1_000_000))
         .example(150)
@@ -45,6 +46,7 @@ mod shared {
     }
 
     #[test]
+    #[proptastic::property]
     fn any_amount_reads_back() {
         for_all(integers::<u64>().at_least(0).at_most(1_000_000))
             .examples(AMOUNTS)

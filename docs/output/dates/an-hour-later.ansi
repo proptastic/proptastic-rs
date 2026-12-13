@@ -4,13 +4,13 @@ assertion `left == right` failed
 
 [1ma_reminder_comes_an_hour_after_the_start[0m [1;31mfailed[0m after 13 tries (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m
-    [1m1985-12-31T23:15+05:30[Asia/Kathmandu][0m
+    [1mstart = 1985-12-31T23:15+05:30[Asia/Kathmandu][0m
   tzdb:
     2026f
   [2mpin it:[0m
     [36m.example(proptastic::zones::zoned("1985-12-31T23:15:00+05:30[Asia/Kathmandu]"))[0m
   [2mfailed at:[0m
-    [1mdocs/tests/dates.rs:320:9[0m
+    [1mdocs/tests/dates.rs:334:9[0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test dates -- --exact a_reminder_comes_an_hour_after_the_start[0m
   [2msaved:[0m

@@ -6,6 +6,7 @@ use proptastic::{Domain, bytes, for_all};
 
 // snippet: fuzzing-property
 #[test]
+#[proptastic::property]
 fn any_bytes_read_as_a_header_or_none() {
     for_all(bytes().of_size(6..=12)).check(|bytes| {
         read(&bytes);
@@ -14,6 +15,7 @@ fn any_bytes_read_as_a_header_or_none() {
 // end snippet
 
 #[test]
+#[proptastic::property]
 fn any_bytes_size_a_block_signed_or_none() {
     for_all(bytes().of_size(6..=12)).check(|bytes| {
         block_size_signed(&bytes);
@@ -21,6 +23,7 @@ fn any_bytes_size_a_block_signed_or_none() {
 }
 
 #[test]
+#[proptastic::property]
 fn any_bytes_size_a_block_whole_or_none() {
     for_all(bytes().of_size(6..=12)).check(|bytes| {
         block_size_whole(&bytes);
@@ -30,6 +33,7 @@ fn any_bytes_size_a_block_whole_or_none() {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: fuzzing-headers
 #[test]
+#[proptastic::property]
 fn any_header_reads_or_none() {
     for_all(headers()).check(|header| {
         read(&header);

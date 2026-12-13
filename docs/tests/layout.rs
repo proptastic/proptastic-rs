@@ -15,6 +15,7 @@ const RIGHT_TO_LEFT: char = '\u{202e}';
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: a-long-order
 #[test]
+#[proptastic::property]
 fn a_long_order_stays_under_a_million() {
     for_all(lists(big_prices()).of_size(at_least(10))).check(|prices| {
         let total = total(&prices);
@@ -30,6 +31,7 @@ fn big_prices() -> impl Domain<u32> {
 #[ignore = "fails on purpose: the page shows its failure"]
 // snippet: a-name-shown-safely
 #[test]
+#[proptastic::property]
 fn a_name_has_no_control_characters() {
     let names = strings().from(format!("ab{RIGHT_TO_LEFT}").as_str());
     for_all(names).check(|name| assert!(!name.contains(RIGHT_TO_LEFT)));

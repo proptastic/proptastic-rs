@@ -19,11 +19,11 @@ fn every_item_has_a_place() {
 }
 
 fn items() -> impl Domain<i32> {
-    integers::<i32>().at_least(0)
+    integers::<i32>().at_least(0).named("items")
 }
 
 fn per_page() -> impl Domain<i32> {
-    integers::<i32>().at_least(1)
+    integers::<i32>().at_least(1).named("per_page")
 }
 // end snippet
 

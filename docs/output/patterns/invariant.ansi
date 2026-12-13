@@ -2,7 +2,7 @@ the playlist holds 6
 
 [1ma_playlist_never_holds_more_than_five_songs[0m [1;31mfailed[0m after 3 tries (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m
-    [1m[[0m
+    [1mchanges = [[0m
         [1mPlaylistChange::Add("Blackbird"),[0m
         [1mPlaylistChange::Add("Blackbird"),[0m
         [1mPlaylistChange::Add("Blackbird"),[0m
@@ -21,7 +21,7 @@ the playlist holds 6
         [36mPlaylistChange::Add("Blackbird".to_string()),[0m
     [36m])[0m
   [2mfailed at:[0m
-    [1mdocs/tests/patterns.rs:99:13[0m
+    [1mdocs/tests/patterns.rs:104:13[0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact a_playlist_never_holds_more_than_five_songs[0m
   [2msaved:[0m

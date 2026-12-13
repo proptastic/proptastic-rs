@@ -23,6 +23,7 @@ fn prices_in_cents() -> impl Domain<i32> + Clone {
 
 // snippet: two-lots
 #[test]
+#[proptastic::property]
 fn a_quantity_splits_into_two_lots() {
     for_all(quantities()).check(|quantity| {
         let first_lot = quantity / 2;
@@ -71,6 +72,7 @@ fn account_names() -> impl Domain<String> {
 
 // snippet: names-are-never-blank
 #[test]
+#[proptastic::property]
 fn an_account_name_trims_to_something() {
     for_all(account_names()).check(|name| assert!(!name.trim().is_empty()));
 }
@@ -105,6 +107,7 @@ fn round_lots_by_filter() -> impl Domain<i32> {
 
 // snippet: round-lot-property
 #[test]
+#[proptastic::property]
 fn a_round_lot_is_a_whole_number_of_hundreds() {
     for_all(round_lots()).check(|quantity| assert_eq!(quantity % 100, 0));
 }
@@ -116,6 +119,7 @@ mod health {
     #[ignore = "fails on purpose: its page shows the failure"]
     // snippet: health-round-lots
     #[test]
+    #[proptastic::property]
     fn a_round_lot_is_a_whole_number_of_hundreds() {
         for_all(round_lots_by_filter()).check(|lot| assert_eq!(lot % 100, 0));
     }
@@ -137,6 +141,7 @@ mod health {
     #[ignore = "fails on purpose: its page shows the failure"]
     // snippet: health-large
     #[test]
+    #[proptastic::property]
     fn a_document_survives_a_round_trip() {
         for_all(strings().of_length(at_least(11_000))).check(|text| {
             let formatted = Document::format(&text);
@@ -147,6 +152,7 @@ mod health {
 
     // snippet: health-allowed
     #[test]
+    #[proptastic::property]
     fn a_round_lot_by_filter_is_a_whole_number_of_hundreds() {
         for_all(round_lots_by_filter())
             .allow("filter", "this page shows the filter's cost")
@@ -164,6 +170,7 @@ fn divisors() -> impl Domain<i32> {
 }
 
 #[test]
+#[proptastic::property]
 fn dividing_then_multiplying_gives_the_number_back() {
     // i32::MIN / -1 overflows, as proptastic found: leave it out
     let numbers = integers::<i32>().greater_than(i32::MIN);
@@ -181,6 +188,7 @@ fn clamp(value: i32, low: i32, high: i32) -> i32 {
 
 // snippet: assume-a-range
 #[test]
+#[proptastic::property]
 fn clamping_keeps_a_value_in_its_range() {
     let numbers = || integers::<i32>();
     for_all((numbers(), numbers(), numbers())).check(|(value, low, high)| {
@@ -194,6 +202,7 @@ fn clamping_keeps_a_value_in_its_range() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: assume-too-much
 #[test]
+#[proptastic::property]
 fn clamping_into_one_value_gives_that_value() {
     let numbers = || integers::<i32>();
     for_all((numbers(), numbers(), numbers())).check(|(value, low, high)| {
@@ -218,6 +227,7 @@ fn trades() -> impl Domain<Trade> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: trade-value
 #[test]
+#[proptastic::property]
 fn a_trade_s_value_is_its_quantity_times_its_price() {
     for_all(trades()).check(|trade| {
         let (quantity, price) = (trade.quantity, trade.price_in_cents);
@@ -262,6 +272,7 @@ fn limit_orders() -> impl Domain<Order> {
 
 // snippet: order-property
 #[test]
+#[proptastic::property]
 fn an_order_names_its_symbol() {
     for_all(orders()).check(|order| {
         let description = order.describe();
@@ -272,6 +283,7 @@ fn an_order_names_its_symbol() {
 
 // snippet: any-order
 #[test]
+#[proptastic::property]
 fn any_order_names_its_symbol() {
     for_all(any::<Order>()).check(|order| {
         let description = order.describe();
@@ -291,6 +303,7 @@ fn any_trades() -> impl Domain<Trade> {
 
 /// The domains the page shows but doesn't check draw what it says they draw.
 #[test]
+#[proptastic::property]
 fn the_domains_draw_what_the_page_says() {
     for_all((notes(), tickers(), order_ids(), baskets())).check(|(note, ticker, id, basket)| {
         assert!(note.chars().count() <= 20);

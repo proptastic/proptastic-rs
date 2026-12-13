@@ -16,6 +16,7 @@ fn a_bill_of_1000_splits_between_four() {
 #[ignore = "fails on purpose: the site shows its failure"]
 // snippet: bill-property
 #[test]
+#[proptastic::property]
 fn splitting_a_bill_keeps_every_cent() {
     // which inputs: any bill, between any 1 to 12 people
     let bills = integers::<u64>().at_most(100_000);
@@ -37,6 +38,7 @@ mod pinned {
 
     #[ignore = "fails on purpose: its pin is the counterexample"]
     #[test]
+    #[proptastic::property]
     fn splitting_a_bill_keeps_every_cent() {
         let bills = integers::<u64>().at_most(100_000);
         let people = integers::<u32>().at_least(1).at_most(12);

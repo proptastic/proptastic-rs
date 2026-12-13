@@ -2,7 +2,7 @@ attempt to multiply with overflow
 
 [1ma_trade_s_value_is_its_quantity_times_its_price[0m [1;31mfailed[0m after 21 tries (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m
-    [1mTrade { symbol: "AAPL", side: Side::Buy, quantity: 3416, price_in_cents: 628655 }[0m
+    [1mtrade = Trade { symbol: "AAPL", side: Side::Buy, quantity: 3416, price_in_cents: 628655 }[0m
   [2mpin it:[0m
     [36m.example(Trade {[0m
         [36msymbol: "AAPL".to_string(),[0m

@@ -16,6 +16,7 @@ fn total(prices: &[u32]) -> u32 {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: a-small-basket
 #[test]
+#[proptastic::property]
 fn a_small_basket_costs_under_a_hundred() {
     let prices = integers::<u32>().at_most(1_000);
     for_all(lists(prices).of_size(at_most(5))).check(|prices| {
@@ -28,6 +29,7 @@ fn a_small_basket_costs_under_a_hundred() {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: a-short-name
 #[test]
+#[proptastic::property]
 fn a_name_fits_the_field() {
     for_all(strings()).check(|name| {
         let length = name.chars().count();
@@ -57,6 +59,7 @@ fn list_price(sku: u32) -> u32 {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: a-cache-property
 #[test]
+#[proptastic::property]
 fn the_cache_answers_the_list_price() {
     // One cache for every try, kept between them.
     let cache = RefCell::new(PriceCache::default());

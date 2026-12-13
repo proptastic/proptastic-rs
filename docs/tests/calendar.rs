@@ -7,7 +7,7 @@ use proptastic::{Domain, Model, command, for_all, integers};
 // snippet: how-sure-years
 /// Years from 1 to 3,000.
 fn years() -> impl Domain<u32> {
-    integers::<u32>().at_least(1).at_most(3_000)
+    integers::<u32>().at_least(1).at_most(3_000).named("year")
 }
 // end snippet
 
@@ -40,7 +40,7 @@ fn calendar_follows_the_model() {
 // snippet: how-sure-this-century
 /// The years the app is used in: this century's.
 fn years_this_century() -> impl Domain<u32> {
-    integers::<u32>().at_least(2001).at_most(2099)
+    integers::<u32>().at_least(2001).at_most(2099).named("year")
 }
 
 #[ignore = "its page shows what it prints, run by its test"]

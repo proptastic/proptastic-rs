@@ -24,6 +24,7 @@ fn sort(xs: &[i32]) -> Vec<i32> {
 
 // snippet: sort-keeps-size
 #[test]
+#[proptastic::property]
 fn sort_keeps_size() {
     for_all(lists(integers::<i32>()))
         .example(vec![0, 0])

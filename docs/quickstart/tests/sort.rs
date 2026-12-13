@@ -11,6 +11,7 @@ fn sorts_three_numbers() {
 #[ignore = "fails on purpose: the quickstart shows its failure"]
 // snippet: quickstart-property
 #[test]
+#[proptastic::property]
 fn sort_keeps_size() {
     let ints = lists(integers::<i32>());
     for_all(ints).check(|xs| assert_eq!(xs.len(), sort(&xs).len()));
@@ -24,6 +25,7 @@ mod pinned {
     #[ignore = "fails on purpose: the quickstart shows its failure"]
     // snippet: quickstart-pinned
     #[test]
+    #[proptastic::property]
     fn sort_keeps_size() {
         let ints = lists(integers::<i32>());
         for_all(ints)
@@ -39,6 +41,7 @@ mod fixed {
     use sort::fixed::sort;
 
     #[test]
+    #[proptastic::property]
     fn sort_keeps_size() {
         let ints = lists(integers::<i32>());
         for_all(ints)

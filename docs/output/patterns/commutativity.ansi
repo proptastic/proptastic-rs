@@ -4,14 +4,14 @@ assertion `left == right` failed
 
 [1mcombining_baskets_in_either_order_agrees[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m
-    [1m{"apple": 1}, {"apple": 2}[0m
+    [1mmine = {"apple": 1}, yours = {"apple": 2}[0m
   [2mpin it:[0m
     [36m.example(([0m
-        [36mHashMap::from([("apple".to_string(), 1_u32)]),[0m
-        [36mHashMap::from([("apple".to_string(), 2_u32)]),[0m
+        [36m/* mine */ HashMap::from([("apple".to_string(), 1_u32)]),[0m
+        [36m/* yours */ HashMap::from([("apple".to_string(), 2_u32)]),[0m
     [36m))[0m
   [2mfailed at:[0m
-    [1mdocs/tests/patterns.rs:125:9[0m
+    [1mdocs/tests/patterns.rs:131:9[0m
   [2mrerun:[0m
     [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test patterns -- --exact combining_baskets_in_either_order_agrees[0m
   [2msaved:[0m

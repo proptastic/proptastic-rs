@@ -5,6 +5,7 @@ use proptastic::{Domain, at_most, domain_of, elements, for_all, integers, lists,
 
 // snippet: step-1
 #[test]
+#[proptastic::property]
 fn a_transfer_keeps_the_total() {
     let drawn = (balances(), balances(), amounts());
     for_all(drawn).check(|(alice_has, bob_has, amount)| {
@@ -33,6 +34,7 @@ fn amounts() -> impl Domain<i64> {
 #[ignore = "fails on purpose: its page shows the failure"]
 // snippet: step-2
 #[test]
+#[proptastic::property]
 fn a_transfer_with_a_fee_keeps_the_total() {
     let drawn = (balances(), balances(), amounts());
     for_all(drawn).check(|(alice_has, bob_has, amount)| {
@@ -50,6 +52,7 @@ fn a_transfer_with_a_fee_keeps_the_total() {
 
 // snippet: step-3
 #[test]
+#[proptastic::property]
 fn transfers_keep_the_total() {
     for_all(lists(transfers()).of_size(at_most(20))).check(|transfers| {
         let mut bank = Bank::new();
@@ -83,6 +86,7 @@ fn small_amounts() -> impl Domain<i64> {
 
 // snippet: step-4
 #[test]
+#[proptastic::property]
 fn no_balance_goes_below_zero() {
     for_all(lists(operations()).of_size(at_most(20))).check(|operations| {
         let mut bank = Bank::new();

@@ -9,6 +9,7 @@ use support::Failing;
 #[ignore = "fails on purpose: the page shows its refusal"]
 // snippet: error-bounds
 #[test]
+#[proptastic::property]
 fn a_quantity_is_positive() {
     let lots = integers::<i32>().at_least(10).at_most(1);
     for_all(lots).check(|lot| assert!(lot > 0));
@@ -18,6 +19,7 @@ fn a_quantity_is_positive() {
 #[ignore = "fails on purpose: the page shows its refusal"]
 // snippet: error-regex
 #[test]
+#[proptastic::property]
 fn a_code_is_not_a_word() {
     let codes = strings().matching("(?!word)[a-z]{4}");
     for_all(codes).check(|code| assert_ne!(code, "word"));
@@ -27,6 +29,7 @@ fn a_code_is_not_a_word() {
 #[ignore = "fails on purpose: the page shows its refusal"]
 // snippet: error-allow
 #[test]
+#[proptastic::property]
 fn a_list_is_allowed_to_be_long() {
     for_all(lists(integers::<i32>()))
         .allow("size", "long lists are the point")

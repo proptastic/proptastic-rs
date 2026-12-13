@@ -14,33 +14,33 @@
   "shrunk": true,
   "flaky": false,
   "counterexample": {
-    "text": "50, 0, 50",
+    "text": "alice_has = 50, bob_has = 0, amount = 50",
     "values": [
       {
-        "name": null,
+        "name": "alice_has",
         "text": "50"
       },
       {
-        "name": null,
+        "name": "bob_has",
         "text": "0"
       },
       {
-        "name": null,
+        "name": "amount",
         "text": "50"
       }
     ]
   },
-  "pin": ".example((50_i64, 0_i64, 50_i64))",
+  "pin": ".example((/* alice_has */ 50_i64, /* bob_has */ 0_i64, /* amount */ 50_i64))",
   "failsForAny": [
-    "value 2"
+    "bob_has"
   ],
   "rerun": "PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total",
   "assertion": "assertion `left == right` failed\n  left: 51\n right: 50",
   "location": {
     "path": "docs/tests/bank_account.rs",
-    "line": 46
+    "line": 48
   },
   "statistics": {},
   "durationMs": 3,
-  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 6 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample: 50, 0, 50\n          fails for any: value 2\n                 pin it: .example((50_i64, 0_i64, 50_i64))\n              failed at: docs/tests/bank_account.rs:46:9\n                  rerun: PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n                  saved: target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json"
+  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 6 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample:\n    alice_has = 50, bob_has = 0, amount = 50\n  fails for any:\n    bob_has\n  pin it:\n    .example((/* alice_has */ 50_i64, /* bob_has */ 0_i64, /* amount */ 50_i64))\n  failed at:\n    docs/tests/bank_account.rs:48:9\n  rerun:\n    PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n  saved:\n    target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json"
 }
