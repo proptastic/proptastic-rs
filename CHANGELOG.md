@@ -8,6 +8,49 @@ The newest come first. A release's notes on GitHub are its section here.
 What's merged since the last release waits in [`changes/`](changes/), one file for each entry,
 until the next release gathers it here.
 
+## 1.2.0 (2026-12-12)
+
+### Additions
+
+- **`.non_canonical()` draws base64 cut off part way through a group.** It set a pad bit or got the
+  padding wrong, but never left one character over, as `A`, `A=` and `AAAAA` do, so a decoder that
+  dropped that character passed. Now it draws that too, and such a failure shrinks to `A`. *Draws
+  change* for `.non_canonical()` base64: the same seed draws other texts. Counterexamples already
+  saved replay the same text.
+- **`target()` climbs much faster.** It changed one to three choices of the best try and hoped. Now
+  it also joins the best try to another good one, takes whichever of the two has been paying off,
+  and makes a change that helped again, twice as far each time. Over 200 seeds, a basket that must
+  reach 15,000 of prices up to 1,000 is found in 100 tries from 92% of seeds, up from 22%, and a
+  list of 60 in 400 tries from every seed, up from 2%. *Draws change* for a property with a
+  `target`: after its random quarter, the same seed runs other tries.
+
+### Changes
+
+- **The generated `.gitignore` leaves the corpus out.** `.proptastic/.gitignore` now lists
+  `corpus/` beside `fuzz/`: the corpus is a cache, so a new project doesn't commit it by accident,
+  and machines each grow their own. A team that wants git as the corpus's channel removes the
+  line; `proposals.yaml` stays where git sees it.
+- **A long list shrinks to the fewest items, in order.** A failure of many items could run out of
+  its 2,000 runs part way: a basket that must reach 15,000 of prices up to 1,000 ended at 35 items
+  in no order. It now shrinks to fifteen 1,000s, and twenty different numbers to 0 to 19. A size
+  picked by `flat_map` shrinks with the list it sizes, and what's left of a sum goes in one item,
+  `[500, 1000]`. *Counterexamples change:* the same seed draws the same tries, but may shrink to a
+  simpler input than it did.
+
+### Fixes
+
+- **`corpus --prune` keeps the fewest entries that catch every mutant, as it says.** It picked them
+  greedily, so entries catching {1,2,3,4}, {1,2,5} and {3,4,6} kept all three where the last two
+  do. A search now finds the fewest, the first in order on a tie. When no 16 entries catch every
+  mutant it keeps 16 picked greedily and names the mutants they miss, and a search past 1,000,000
+  steps says its cover may not be the fewest.
+
+### Internal
+
+- **Setup points git blame at .git-blame-ignore-revs.** git skips the commits listed there only
+  when told to, and fails when the config names a missing file; `just setup` now sets
+  blame.ignoreRevsFile where the file exists, so local blame looks past any reformat listed.
+
 ## 1.1.0 (2026-12-08)
 
 ### Additions
