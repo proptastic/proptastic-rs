@@ -157,8 +157,10 @@ mod health {
 
 // snippet: excluding-zero
 fn divisors() -> impl Domain<i32> {
-    let divisors = integers::<i32>().at_least(-1_000).at_most(1_000);
-    divisors.filter(|divisor| *divisor != 0)
+    integers::<i32>()
+        .at_least(-1_000)
+        .at_most(1_000)
+        .excluding([0])
 }
 
 #[test]

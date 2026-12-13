@@ -153,6 +153,103 @@ fn a_domain_left_with_no_value_is_refused_when_it_s_built() {
     assert_eq!(replayed(last, "").0, 1);
 }
 
+/// A bound after `.excluding(…)` keeps every value it left out, one outside the range before as
+/// well, and none of them is drawn (decision 92, amended 13 Dec 2026).
+#[test]
+fn a_bound_after_excluding_keeps_what_it_left_out() {
+    let divisors = integers::<i32>().excluding([0]).at_least(-5);
+    assert!(!sampled(divisors.clone(), 0x5eed, 5_000).contains(&0));
+    assert_eq!(divisors.plain_choices(&0), None);
+    let small = integers::<i8>().excluding([0]).at_least(-5).at_most(5);
+    let drawn: BTreeSet<i8> = (0..=9)
+        .map(|index| replayed(small.clone(), &index.to_string()).0)
+        .collect();
+    assert_eq!(drawn, (-5..=5).filter(|n| *n != 0).collect());
+    assert_eq!(replayed(small, "10"), (-5, "9/9".to_string()));
+    let widened = integers::<i8>().at_least(0).excluding([-1]).at_least(-5);
+    assert!(!sampled(widened, 0x5eed, 2_000).contains(&-1));
+}
+
+/// Whether bounds come before `.excluding(…)` or after it, the domain draws the same values from
+/// the same choices, at random and by index, ends and widths included.
+#[test]
+fn a_bound_after_excluding_draws_as_a_bound_before_it() {
+    let pairs = [
+        (
+            integers::<i32>()
+                .excluding([0, -5])
+                .at_least(-5)
+                .at_most(300),
+            integers::<i32>()
+                .at_least(-5)
+                .at_most(300)
+                .excluding([0, -5]),
+        ),
+        (
+            integers::<i32>()
+                .excluding([1, 128])
+                .greater_than(-3)
+                .less_than(256),
+            integers::<i32>()
+                .greater_than(-3)
+                .less_than(256)
+                .excluding([1, 128]),
+        ),
+        (
+            integers::<i32>()
+                .excluding([3, -3])
+                .at_least(-3)
+                .at_most(10),
+            integers::<i32>()
+                .at_least(-3)
+                .at_most(10)
+                .excluding([3, -3]),
+        ),
+    ];
+    for (after, before) in pairs {
+        assert_eq!(
+            sampled(after.clone(), 0x5eed, 2_000),
+            sampled(before.clone(), 0x5eed, 2_000)
+        );
+        for index in (0..20)
+            .map(|index| index.to_string())
+            .chain(["max".to_string()])
+        {
+            let index = index.replace("max", &u64::MAX.to_string());
+            assert_eq!(
+                replayed(after.clone(), &index),
+                replayed(before.clone(), &index)
+            );
+        }
+    }
+}
+
+/// A failure over a bound after `.excluding(…)` shrinks past what it left out.
+#[test]
+fn a_bound_after_excluding_never_shrinks_to_what_it_left_out() {
+    let integer = smallest(integers::<i32>().excluding([0]).at_least(-5), "bounded");
+    assert!(integer.contains("counterexample: 1\n"), "{integer}");
+    let below = smallest(integers::<i32>().excluding([0, -1]).at_most(0), "below");
+    assert!(below.contains("counterexample: -2\n"), "{below}");
+}
+
+/// A bound after `.excluding(…)` that leaves no value is refused, naming the domain as written.
+#[test]
+fn a_bound_after_excluding_that_leaves_no_value_is_refused() {
+    assert_eq!(
+        refused(|| integers::<u8>().excluding([5]).at_least(5).at_most(5)),
+        "proptastic: integers::<u8>().excluding(…).at_least(5).at_most(5) leaves no value to draw"
+    );
+    assert_eq!(
+        refused(|| integers::<i64>()
+            .excluding([4, 5])
+            .greater_than(3)
+            .less_than(6)),
+        "proptastic: integers::<i64>().excluding(…).greater_than(3).less_than(6) leaves no value \
+         to draw"
+    );
+}
+
 /// Each shape `.excluding(…)` takes leaves out the same values.
 #[test]
 fn each_shape_leaves_out_its_values() {

@@ -1,6 +1,7 @@
 //! `integers::<T>()`, every integer type from `i8` to `u128`, bounded by the words of decision 8.
 
 use std::fmt::{Debug, Display};
+use std::rc::Rc;
 
 use super::whole::Whole;
 use super::written_range::WrittenRange;
@@ -118,6 +119,9 @@ pub struct Integers<T> {
     min: T,
     max: T,
     whole: Whole,
+    /// The keys `.excluding` left out, in or out of range, so a bound after it leaves them out too
+    /// (decision 92).
+    left_out: Rc<[u128]>,
     /// How the domain was written, `integers::<i32>().at_least(10)`, for an error to quote.
     said: String,
 }
@@ -134,6 +138,7 @@ impl<T: Integer> Integers<T> {
             min,
             max,
             whole: Whole::new(min.key(), max.key(), T::ZERO.key()).with_widths(widths),
+            left_out: Rc::new([]),
             said,
         }
     }
@@ -189,20 +194,29 @@ impl<T: Integer> Integers<T> {
 
     /// This domain without `values`, each stepped over by its index, so the rest are drawn in the
     /// same order and a shrink never lands on one left out (decision 92): `.excluding([0])`. An end
-    /// left out passes its edge to the next number in on its side. Refused if none is left.
+    /// left out passes its edge to the next number in on its side, and a bound after it keeps them
+    /// left out. Refused if none is left.
     #[track_caller]
     pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
         let said = format!("{}.excluding(…)", self.said);
         let values = values.into_excluded().values(&said);
-        let keys = values.into_iter().map(|value| value.key());
-        let Some(whole) = self.whole.without(keys) else {
-            panic!("proptastic: {said} leaves no value to draw");
-        };
+        let keys: Vec<u128> = values.into_iter().map(|value| value.key()).collect();
+        let left_out = self.left_out.iter().chain(&keys).copied().collect();
         Self {
-            whole,
             said,
+            left_out,
             ..self
         }
+        .without(keys)
+    }
+
+    /// This domain with the keys `keys` stepped over: refused, as it's written, if none is left.
+    #[track_caller]
+    fn without(self, keys: impl IntoIterator<Item = u128>) -> Self {
+        let Some(whole) = self.whole.without(keys) else {
+            panic!("proptastic: {} leaves no value to draw", self.said);
+        };
+        Self { whole, ..self }
     }
 
     /// This domain from `min` to `max`, said with `word` after it: an empty range refused.
@@ -213,7 +227,13 @@ impl<T: Integer> Integers<T> {
             let base = format!("integers::<{}>()", std::any::type_name::<T>());
             panic!("{}", empty(&written, &base, min, max));
         }
-        Self::between(min, max, written, self.whole.leans_to_widths())
+        let bounded = Self::between(min, max, written, self.whole.leans_to_widths());
+        let keys = self.left_out.to_vec();
+        Self {
+            left_out: self.left_out,
+            ..bounded
+        }
+        .without(keys)
     }
 
     /// Refuses `range` if it holds no integer, naming it as written: `10..=1`.
