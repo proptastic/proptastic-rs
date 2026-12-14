@@ -742,6 +742,23 @@ mod tests {
         assert!(!is_counterexample_id("c4f1a2b9"));
     }
 
+    #[test]
+    fn a_swift_package_without_the_library_is_told_how_to_add_it_from_where_it_is() {
+        let package = tree(&["Package.swift"]);
+        let here = no_swift_library(&package, &package);
+        assert!(
+            here.message
+                .contains("\n  swift package add-dependency https://github.com/proptastic/")
+        );
+        let elsewhere = no_swift_library(&package, Path::new("/"));
+        let path = format!(
+            "\n  swift package --package-path {} add-dependency",
+            package.display()
+        );
+        assert!(elsewhere.message.contains(&path), "{}", elsewhere.message);
+        std::fs::remove_dir_all(package).ok();
+    }
+
     /// The tests that start a process or wait on the clock: the end-to-end tier.
     mod e2e;
 }
