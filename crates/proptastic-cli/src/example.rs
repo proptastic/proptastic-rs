@@ -20,6 +20,11 @@
 //! rustfmt kept on one line, and `--remove` finds it by its tokens wherever `cargo fmt` moved it
 //! (decision 126). cargo compiles the property's own test binary first, `cargo test
 //! --no-run`, so a pinned line that doesn't compile is taken out before anything runs.
+//!
+//! On a Swift package the chain starts with `forAll(…)`, in the file the manifest's `#fileID`
+//! names under the module's `Tests` or `Sources`, a chain `swift format` kept on one line broken
+//! to take the pin ([`proptastic_pin::swift`]); SwiftPM builds the tests first, `swift build
+//! --build-tests`, so a pinned line that doesn't compile is taken out before anything runs.
 
 use std::path::{Path, PathBuf};
 
@@ -445,17 +450,20 @@ fn inserted(
             let function = &pending.known.1.method;
             proptastic_pin::rust::insert(before, line, &pending.pin, &pending.id, function)
         }
-        Host::Gradle | Host::Maven | Host::SwiftPM => {
+        Host::Gradle | Host::Maven => {
             proptastic_pin::insert(before, line, &pending.pin, &pending.id)
         }
+        Host::SwiftPM => proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id),
     }
 }
 
-/// The call a chain starts with in `project`'s edition: `for_all` in Rust, `forAll` in Java.
+/// The call a chain starts with in `project`'s edition: `for_all` in Rust, `forAll` in Java and
+/// Swift.
 fn call(project: &Project) -> &'static str {
     match project.host {
         Host::Cargo(_) => proptastic_pin::rust::CALL,
-        Host::Gradle | Host::Maven | Host::SwiftPM => proptastic_pin::JAVA,
+        Host::Gradle | Host::Maven => proptastic_pin::JAVA,
+        Host::SwiftPM => proptastic_pin::swift::CALL,
     }
 }
 

@@ -22,6 +22,10 @@ use std::process::{Command, Output};
 const SWIFT: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > swift-args.txt
 echo "$*" >> swift-calls.txt
+if [ "$1" = build ]; then
+  echo "error: ${FAKE_BUILD_SAYS:-}" >&2
+  exit "${FAKE_BUILD_EXIT:-0}"
+fi
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > swift-env.txt
 echo "Building for debugging..."
 run=$FAKE_RUN
@@ -266,6 +270,89 @@ fn a_crash_of_a_property_not_yet_registered_runs_every_test_once_more() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The fixture's property that fails, as its source has it.
+const BALANCES: &str = "Tests/LedgerTests/Balances.swift";
+
+/// The id of the counterexample the fixture's first run saved.
+const SHARES: &str = "ce705ede6";
+
+#[test]
+fn a_counterexample_is_pinned_in_its_chain_checked_and_taken_out_again() {
+    let dir = package("pinned");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let listed = stand_in(&dir, &["example"], None, &[]);
+    assert!(
+        text(&listed.stdout).contains(SHARES),
+        "{}",
+        text(&listed.stdout)
+    );
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let pinned = stand_in(&dir, &["example", SHARES], Some("pinned"), &FAILING);
+    assert_eq!(pinned.status.code(), Some(0), "{}", text(&pinned.stderr));
+    let after = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    assert_eq!(
+        after,
+        before.replace(
+            "      .example(10, 2)\n",
+            "      .example(10, 2)\n      .example(1, 2).via(\"proptastic: ce705ede6\")\n"
+        )
+    );
+    let calls = lines(dir.join("swift-calls.txt"));
+    assert_eq!(
+        calls[1..],
+        [
+            "build --build-tests",
+            r"test --filter LedgerTests.Balances/sharesAreFair\("
+        ]
+    );
+    assert_eq!(
+        lines(dir.join("swift-env.txt"))[2],
+        "0",
+        "the examples alone"
+    );
+    let said = text(&pinned.stdout);
+    assert!(
+        said.starts_with("pinned ce705ede6 in Tests/LedgerTests/Balances.swift:14,"),
+        "{said}"
+    );
+    assert!(said.contains("still fails on it"), "{said}");
+    let removed = stand_in(&dir, &["example", SHARES, "--remove"], None, &[]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_pinned_line_swiftpm_cant_build_is_taken_out_again() {
+    let dir = package("not-compiling");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let broken = [
+        ("FAKE_BUILD_EXIT", "1"),
+        (
+            "FAKE_BUILD_SAYS",
+            "value of type 'Property<Int, Int>' has no member 'via'",
+        ),
+    ];
+    let pinned = stand_in(&dir, &["example", SHARES], Some("pinned"), &broken);
+    assert_eq!(pinned.status.code(), Some(1), "{}", text(&pinned.stderr));
+    let stderr = text(&pinned.stderr);
+    assert!(
+        stderr.starts_with(
+            "proptastic: the line pinning ce705ede6 in Tests/LedgerTests/Balances.swift didn't \
+             compile"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("has no member 'via'"), "{stderr}");
+    assert!(
+        stderr.ends_with("  swift build --build-tests\n"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
@@ -407,4 +494,26 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
         said.starts_with("A try of the property at LedgerTests/Days.swift:11"),
         "{warnings}"
     );
+}
+
+#[test]
+fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
+    if !swift_here() {
+        return;
+    }
+    let dir = real("example");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let pinned = swift(&dir, &["example", SHARES]);
+    let stderr = text(&pinned.stderr);
+    // The library at the fixture's pin has no `.via(…)` yet, so the line the binding writes
+    // doesn't build, and is taken out again: this is the CLI's half, built by the real swift.
+    assert_eq!(pinned.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.starts_with("proptastic: the line pinning ce705ede6 in "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("has no member 'via'"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }

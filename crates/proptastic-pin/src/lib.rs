@@ -16,8 +16,12 @@
 //! lay it out, a chain on one line broken to take it, and two more refusals, a chain inside a
 //! macro and one built outside the test function; and its pins are found by their tokens, wherever
 //! `cargo fmt` moved them.
+//!
+//! Swift's chains, which start with `forAll(…)` as Java's do, are [`swift`]'s: the same edit, a
+//! chain `swift format` kept on one line broken to take it.
 
 pub mod rust;
+pub mod swift;
 
 /// What `.via` says of an example proptastic pinned: `proptastic: c4f1a2b9e`.
 pub fn via(id: &str) -> String {
