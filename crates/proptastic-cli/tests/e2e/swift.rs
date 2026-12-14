@@ -846,7 +846,7 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
 }
 
 #[test]
-fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
+fn swiftpm_builds_and_runs_a_pinned_line() {
     if !swift_here() {
         return;
     }
@@ -856,15 +856,28 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
     let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
     let pinned = swift(&dir, &["example", SHARES]);
-    let stderr = text(&pinned.stderr);
-    // The library at the fixture's pin has no `.via(…)` yet, so the line the binding writes
-    // doesn't build, and is taken out again: this is the CLI's half, built by the real swift.
-    assert_eq!(pinned.status.code(), Some(1), "{stderr}");
-    assert!(
-        stderr.starts_with("proptastic: the line pinning ce705ede6 in "),
-        "{stderr}"
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{}{said}",
+        text(&pinned.stderr)
     );
-    assert!(stderr.contains("has no member 'via'"), "{stderr}");
+    assert!(
+        said.starts_with("pinned ce705ede6 in Tests/LedgerTests/Balances.swift:14,"),
+        "{said}"
+    );
+    assert!(said.contains("still fails on it"), "{said}");
+    let line = "      .example(1, 2).via(\"proptastic: ce705ede6\")\n";
+    assert_eq!(
+        std::fs::read_to_string(dir.join(BALANCES)).unwrap(),
+        before.replace(
+            "      .example(10, 2)\n",
+            &format!("      .example(10, 2)\n{line}")
+        )
+    );
+    let removed = swift(&dir, &["example", SHARES, "--remove"]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }
 
@@ -963,4 +976,39 @@ fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
         " of a search (seed "
     };
     assert!(stdout.contains(header), "{stdout}");
+}
+
+/// Where the build with coverage counters fails, fuzz runs rounds of `swift test`, each ended by
+/// its share of `--for` through `PROPTASTIC_BUDGET`, which the library honours in an ordinary run:
+/// a search of 4 seconds ends in seconds, not when its tries run out. A file where the build's
+/// scratch path goes makes it fail on any system.
+#[test]
+fn swiftpm_fuzz_rounds_end_inside_their_budget() {
+    if !swift_here() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let dir = real("rounds");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    std::fs::remove_dir_all(dir.join(".build/proptastic-coverage")).ok();
+    std::fs::write(dir.join(".build/proptastic-coverage"), "").unwrap();
+    let began = std::time::Instant::now();
+    let args = ["fuzz", "--only=keepsTheTotal()", "--for=4s"];
+    let searched = swift_within(&dir, &args, FUZZ_LIMIT);
+    let took = began.elapsed();
+    std::fs::remove_file(dir.join(".build/proptastic-coverage")).ok();
+    let stderr = text(&searched.stderr);
+    assert_eq!(searched.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("fuzz: host rounds, not coverage-guided: the build with coverage"),
+        "{stderr}"
+    );
+    assert!(text(&searched.stdout).contains("nothing found"));
+    // The rounds' 4 seconds, swift test's build checked each round, and the slack fuzz gives a
+    // round past its share; a billion tries would take minutes.
+    assert!(
+        took < std::time::Duration::from_secs(90),
+        "{took:?}: {stderr}"
+    );
 }
