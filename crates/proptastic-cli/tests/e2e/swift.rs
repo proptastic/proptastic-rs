@@ -642,7 +642,7 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
 }
 
 #[test]
-fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
+fn swiftpm_builds_and_runs_a_pinned_line() {
     if !swift_here() {
         return;
     }
@@ -652,14 +652,27 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
     let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
     let pinned = swift(&dir, &["example", SHARES]);
-    let stderr = text(&pinned.stderr);
-    // The library at the fixture's pin has no `.via(…)` yet, so the line the binding writes
-    // doesn't build, and is taken out again: this is the CLI's half, built by the real swift.
-    assert_eq!(pinned.status.code(), Some(1), "{stderr}");
-    assert!(
-        stderr.starts_with("proptastic: the line pinning ce705ede6 in "),
-        "{stderr}"
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{}{said}",
+        text(&pinned.stderr)
     );
-    assert!(stderr.contains("has no member 'via'"), "{stderr}");
+    assert!(
+        said.starts_with("pinned ce705ede6 in Tests/LedgerTests/Balances.swift:14,"),
+        "{said}"
+    );
+    assert!(said.contains("still fails on it"), "{said}");
+    let line = "      .example(1, 2).via(\"proptastic: ce705ede6\")\n";
+    assert_eq!(
+        std::fs::read_to_string(dir.join(BALANCES)).unwrap(),
+        before.replace(
+            "      .example(10, 2)\n",
+            &format!("      .example(10, 2)\n{line}")
+        )
+    );
+    let removed = swift(&dir, &["example", SHARES, "--remove"]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }
