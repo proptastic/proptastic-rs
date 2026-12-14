@@ -816,6 +816,7 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("crash");
     let crashing = proptastic(&dir, &["run", "--format=jsonl"])
         .env("LEDGER_CRASH", "1")
@@ -849,6 +850,7 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("example");
     let first = swift(&dir, &["run"]);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
@@ -866,40 +868,87 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }
 
+/// How long a fuzz of the real `swift` may take, its build among it, before the test gives up on
+/// it, stops it and fails with what it said: a search that doesn't end fails, never hangs.
+const FUZZ_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// `proptastic` run in `dir` with `args`, by the real `swift`, stopped and failed when it runs
+/// past `limit`, with what it said.
+fn swift_within(dir: &Path, args: &[&str], limit: std::time::Duration) -> Output {
+    use std::io::Read as _;
+    let mut child = proptastic(dir, args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let read = |stream: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            stream.unwrap().read_to_end(&mut said).ok();
+            said
+        })
+    };
+    let stdout = read(child.stdout.take().map(|s| Box::new(s) as _));
+    let stderr = read(child.stderr.take().map(|s| Box::new(s) as _));
+    let began = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if began.elapsed() > limit {
+            child.kill().ok();
+            child.wait().ok();
+            panic!(
+                "proptastic {} ran past {limit:?}, and was stopped. It said:\n{}{}",
+                args.join(" "),
+                text(&stdout.join().unwrap()),
+                text(&stderr.join().unwrap())
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    Output {
+        status,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
+    }
+}
+
+/// The real `swift` searches coverage-guided on Linux; on macOS, where a test target is a bundle
+/// fuzz doesn't start yet (S15), it runs rounds of `swift test` and says why. Either finds the
+/// fixture's bug.
 #[test]
 fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("fuzz");
     let first = swift(&dir, &["run"]);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
-    let searched = swift(
-        &dir,
-        &[
-            "fuzz",
-            "--only=keepsTheTotal()",
-            "--only=testTotalOfOne",
-            "--for=4s",
-        ],
-    );
+    let only = [
+        "--only=keepsTheTotal()",
+        "--only=testTotalOfOne",
+        "--for=4s",
+    ];
+    let searched = swift_within(&dir, &[&["fuzz"], &only[..]].concat(), FUZZ_LIMIT);
     let stderr = text(&searched.stderr);
     assert_eq!(searched.status.code(), Some(0), "{stderr}");
-    assert!(
-        stderr.contains("fuzz: coverage-guided, counting branches in LedgerTests, Ledger"),
-        "{stderr}"
-    );
+    let said = if cfg!(target_os = "macos") {
+        "fuzz: host rounds, not coverage-guided: swift build --build-tests"
+    } else {
+        "fuzz: coverage-guided, counting branches in LedgerTests, Ledger"
+    };
+    assert!(stderr.contains(said), "{stderr}");
     assert!(text(&searched.stdout).contains("nothing found"));
     std::fs::remove_dir_all(dir.join(".build/proptastic/counterexamples")).unwrap();
-    let found = swift(
-        &dir,
-        &[
-            "fuzz",
-            "--only=sharesAreFair()",
-            "--for=20s",
-            "--format=jsonl",
-        ],
-    );
+    let args = [
+        "fuzz",
+        "--only=sharesAreFair()",
+        "--for=20s",
+        "--format=jsonl",
+    ];
+    let found = swift_within(&dir, &args, FUZZ_LIMIT);
     let stdout = text(&found.stdout);
     assert_eq!(
         found.status.code(),
@@ -907,6 +956,11 @@ fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
         "{}{stdout}",
         text(&found.stderr)
     );
-    // The library's header for a failure its armed search found.
-    assert!(stdout.contains(" of a search (seed "), "{stdout}");
+    // The library's header for a failure its armed search found, or a round's.
+    let header = if cfg!(target_os = "macos") {
+        "sharesAreFair() failed after "
+    } else {
+        " of a search (seed "
+    };
+    assert!(stdout.contains(header), "{stdout}");
 }
