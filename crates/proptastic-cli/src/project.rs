@@ -243,9 +243,8 @@ pub fn find(
             Host::Maven
         }
         "rust" => Host::Cargo(rust(&route.project, path)?),
-        "swift" if route.build == swiftpm::MANIFEST && swift_library(&route.project) => {
-            Host::SwiftPM
-        }
+        // A directory with an Xcode project beside its Package.swift is run as SwiftPM's.
+        "swift" if swift_library(&route.project) => Host::SwiftPM,
         other => return Err(not_released(other, route.build, &route.project)),
     };
     Ok(Project {

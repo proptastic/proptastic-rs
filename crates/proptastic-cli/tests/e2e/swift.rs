@@ -339,11 +339,23 @@ fn swift(dir: &Path, args: &[&str]) -> Output {
     proptastic(dir, args).output().unwrap()
 }
 
+/// Held by each test of the real `swift` while it runs: each builds the package and the library
+/// in a copy of its own, and several at once on a small machine fail as they run out of room.
+static ONE_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The lock that runs the real `swift` one test at a time, whatever an earlier test's failure did.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_BUILD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn swiftpm_runs_the_properties_the_cli_chose() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("run");
     let first = swift(&dir, &["run", "--format=jsonl"]);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
