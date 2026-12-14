@@ -56,7 +56,7 @@ fn a_source_is_found_under_a_source_set_test_sets_first() {
 }
 
 #[test]
-fn a_swift_pass_whose_event_doesnt_say_how_sure_isnt_said_to_draw_nothing() {
+fn a_pass_whose_event_doesnt_say_how_sure_drew_nothing_in_every_edition() {
     let event = |edition: &str, tries: u64| -> Passed {
         serde_json::from_value(serde_json::json!({
             "edition": edition, "property": "keepsTheTotal()", "run": "0", "started": "",
@@ -65,11 +65,8 @@ fn a_swift_pass_whose_event_doesnt_say_how_sure_isnt_said_to_draw_nothing() {
         }))
         .unwrap()
     };
-    assert_eq!(
-        how_sure(&event("swift", 100)),
-        ["its event doesn't say: the Swift edition doesn't work out how sure a pass is yet"]
-    );
     let nothing = ["nothing was drawn at random, so a pass claims no share of inputs"];
+    assert_eq!(how_sure(&event("swift", 100)), nothing);
     assert_eq!(how_sure(&event("swift", 0)), nothing);
     assert_eq!(how_sure(&event("java", 100)), nothing);
 }
