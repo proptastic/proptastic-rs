@@ -117,7 +117,8 @@ impl SwiftPM {
     }
 
     /// The test binary the build with coverage counters made: the package's `….xctest` in
-    /// [`COVERAGE`]'s `debug`, else its `release`; `None` when there's none.
+    /// [`COVERAGE`]'s `debug`, else its `release`, a program, as on Linux; `None` when there's
+    /// none, as on macOS, where it's a bundle `xctest` loads.
     pub fn covered_binary(&self) -> Option<PathBuf> {
         ["debug", "release"].iter().find_map(|configuration| {
             let dir = self.root.join(COVERAGE).join(configuration);
@@ -126,6 +127,7 @@ impl SwiftPM {
                 .filter_map(Result::ok)
                 .map(|entry| entry.path())
                 .filter(|path| path.extension().is_some_and(|ending| ending == "xctest"))
+                .filter(|path| path.is_file())
                 .collect();
             tests.into_iter().next()
         })
