@@ -124,7 +124,7 @@ proptastic run --edition=java
 
 ### `--host`
 
-`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build. One of `gradle`, `maven`, `cargo`, `nextest`.
+`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package. One of `gradle`, `maven`, `cargo`, `nextest`, `swiftpm`, `xcode`.
 
 ```sh
 proptastic corpus --host=cargo

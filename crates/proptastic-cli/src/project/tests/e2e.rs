@@ -101,20 +101,52 @@ fn a_rust_build_cargo_cant_read_is_said() {
 }
 
 #[test]
-fn a_swift_build_waits_for_its_edition() {
+fn an_xcode_project_alone_waits_for_its_host() {
     let swift = tree(&["Shop.xcodeproj/"]);
     let error = found(&swift).unwrap_err();
     assert_eq!(error.code, Code::EditionNotReleased);
     assert_eq!(
         error.message,
         format!(
-            "{} is a Swift project, by its .xcodeproj, and proptastic's Swift edition isn't \
-                 released yet. For now proptastic runs the Java edition's properties, with Gradle \
-                 or Maven, and the Rust edition's, with cargo.",
+            "{} is an Xcode project, by its .xcodeproj, and proptastic doesn't run an Xcode \
+                 project's properties yet. It runs a Swift package's, by its Package.swift, with \
+                 SwiftPM.",
             swift.display()
         )
     );
-    std::fs::remove_dir_all(swift).ok();
+    let both = tree(&["Shop.xcodeproj/", "Package.swift"]);
+    let dir = both.display().to_string();
+    let xcode = find(&dir, None, Some("xcode"), &[], None).unwrap_err();
+    assert_eq!(xcode.code, Code::EditionNotReleased);
+    assert!(
+        xcode
+            .message
+            .starts_with(&format!("{dir} is an Xcode project"))
+    );
+    let empty = tree(&[]);
+    let nowhere = find(&empty.display().to_string(), None, Some("xcode"), &[], None);
+    assert!(
+        nowhere
+            .unwrap_err()
+            .message
+            .contains("--host=xcode looks for a .xcodeproj or .xcworkspace there or above it")
+    );
+    let nowhere = find(
+        &empty.display().to_string(),
+        None,
+        Some("swiftpm"),
+        &[],
+        None,
+    );
+    assert!(
+        nowhere
+            .unwrap_err()
+            .message
+            .starts_with("there's no Swift package in ")
+    );
+    for dir in [swift, both, empty] {
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
 
 #[test]
@@ -137,12 +169,19 @@ fn a_swift_package_on_the_library_is_run_by_swiftpm_and_any_other_waits() {
     )
     .unwrap();
     let error = found(&swift).unwrap_err();
-    assert_eq!(error.code, Code::EditionNotReleased);
-    assert!(
-        error.message.starts_with(&format!(
-            "{} is a Swift project, by its Package.swift, and proptastic's Swift edition isn't",
+    assert_eq!(error.code, Code::NoLibrary);
+    let elsewhere = format!(" --package-path {}", swift.display());
+    assert_eq!(
+        error.message,
+        format!(
+            "{} is a Swift project, by its Package.swift, but nothing in it depends on \
+             proptastic, so it has no properties to run. To add it to the package's tests:\n  \
+             swift package{elsewhere} add-dependency \
+             https://github.com/proptastic/proptastic-swift.git --from 1.2.0\n  swift \
+             package{elsewhere} add-target-dependency Proptastic <test target> --package \
+             proptastic-swift",
             swift.display()
-        )),
+        ),
         "{}",
         error.message
     );
@@ -248,16 +287,18 @@ fn an_edition_named_reads_its_own_builds_alone() {
         Code::NoProject
     );
     std::fs::remove_dir_all(swift_only).ok();
-    let here = no_rust_project(".", &[]);
+    let here = no_edition_project(".", "rust", &[]);
     assert!(here.message.starts_with("there's no Rust project here "));
     assert!(here.message.contains("\n  proptastic run <project"));
     let swift = find(&dir, Some("swift"), None, &[], None).unwrap_err();
-    assert_eq!(swift.code, Code::EditionNotReleased);
+    assert_eq!(swift.code, Code::NoProject);
     assert_eq!(
         swift.message,
-        "--edition=swift names proptastic's Swift edition, which isn't released yet. For now \
-             proptastic runs the Java edition's properties, with Gradle or Maven, and the Rust \
-             edition's, with cargo."
+        format!(
+            "there's no Swift project in {dir} for proptastic to run: --edition=swift looks for \
+             a Package.swift there or above it.\nGo to your project, or name its directory:\n  \
+             proptastic run <project directory> --edition=swift"
+        )
     );
     assert_eq!(title(""), "");
     std::fs::remove_dir_all(gradle).ok();
