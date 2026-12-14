@@ -445,7 +445,7 @@ fn inserted(
             let function = &pending.known.1.method;
             proptastic_pin::rust::insert(before, line, &pending.pin, &pending.id, function)
         }
-        Host::Gradle | Host::Maven => {
+        Host::Gradle | Host::Maven | Host::SwiftPM => {
             proptastic_pin::insert(before, line, &pending.pin, &pending.id)
         }
     }
@@ -455,7 +455,7 @@ fn inserted(
 fn call(project: &Project) -> &'static str {
     match project.host {
         Host::Cargo(_) => proptastic_pin::rust::CALL,
-        Host::Gradle | Host::Maven => proptastic_pin::JAVA,
+        Host::Gradle | Host::Maven | Host::SwiftPM => proptastic_pin::JAVA,
     }
 }
 
@@ -750,7 +750,7 @@ fn remove(
 fn removed(project: &Project, text: &str, id: &str) -> Option<(String, proptastic_pin::Found)> {
     match project.host {
         Host::Cargo(_) => proptastic_pin::rust::remove(text, id),
-        Host::Gradle | Host::Maven => proptastic_pin::remove(text, id),
+        Host::Gradle | Host::Maven | Host::SwiftPM => proptastic_pin::remove(text, id),
     }
 }
 

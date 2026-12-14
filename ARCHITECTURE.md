@@ -10,7 +10,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven, cargo and nextest |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven, cargo and SwiftPM | Now: Gradle, Maven, cargo, nextest and SwiftPM |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
@@ -57,7 +57,9 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
+  is, by every command; a Swift package that depends on proptastic's Swift library is run on
+  SwiftPM, and any other Swift build, an Xcode project or a package without it, waits for its
+  edition (`edition-not-released`), as the contract's error cases have it. `--host` routes
   every command by its own host's build files alone, Maven's beside Gradle's, and says whether
   nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
   (decision 132);
@@ -151,7 +153,13 @@ binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home
 PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
 filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`; `--host=cargo` keeps
-cargo where nextest is installed, so doctests run. `process` runs the command with the variables, its output on stderr as it
+cargo where nextest is installed, so doctests run. `swiftpm` runs a Swift package's tests in its root: `swift test` on a first run, and for chosen
+properties a `--filter` for each, its id as the anchored regex the library's rerun line writes,
+`'LedgerTests.Balances/sharesAreFair\('` for Swift Testing's, `'LedgerTests.LedgerCase/testTotal$'`
+for an XCTest method; a test target with a property written since the manifest runs whole,
+`--filter '^LedgerTests\.'`. The files are the package's `.build/proptastic`, and a manifest's `at`
+is a `#fileID`, `LedgerTests/Balances.swift`, which `swiftpm::source` finds under the module's
+`Tests` or `Sources` directory. `process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
 it as it runs and may stop it, as `fuzz` does a test binary.
