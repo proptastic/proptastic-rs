@@ -100,13 +100,17 @@ fn proptastic(dir: &Path, args: &[&str]) -> Command {
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
         command.env_remove(name);
     }
-    for name in [
-        "NO_COLOR",
-        "FORCE_COLOR",
+    let fakes = [
         "FAKE_RUN",
+        "FAKE_AGAIN",
         "FAKE_EXIT",
         "FAKE_SAYS",
-    ] {
+        "FAKE_BUILD_EXIT",
+        "FAKE_BUILD_SAYS",
+        "LEDGER_CRASH",
+    ];
+    // CI is set where CI runs these, and `example` pins nothing there.
+    for name in ["NO_COLOR", "FORCE_COLOR", "CI"].iter().chain(&fakes) {
         command.env_remove(name);
     }
     command
