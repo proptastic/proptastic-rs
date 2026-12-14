@@ -499,6 +499,7 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("crash");
     let crashing = proptastic(&dir, &["run", "--format=jsonl"])
         .env("LEDGER_CRASH", "1")
