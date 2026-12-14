@@ -11,7 +11,7 @@ let package = Package(
   dependencies: [
     .package(
       url: "https://github.com/proptastic/proptastic-swift.git",
-      revision: "b2538fef4f774ca0d821edabc285bf94aa056d42")
+      revision: "f8678f4bfdb0104d8caa3d5980f4082df71a19ae")
   ],
   targets: [
     .target(name: "Ledger"),
