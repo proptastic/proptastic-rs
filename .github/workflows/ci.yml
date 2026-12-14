@@ -156,8 +156,8 @@ jobs:
   # tests/fixtures/swift-ledger, which depends on proptastic's Swift library at one commit, where
   # the other tests replay what its runs wrote through a stand-in. Swift is the oldest the library
   # builds with, 6.2, in swift.org's image pinned by digest; cargo needs `cc`, which the image has
-  # as clang, and the actions need curl. The tests skip where there's no swift 6.2 or later; here
-  # there is, so they never skip.
+  # as clang, and the actions need curl. The tests run only where PROPTASTIC_TEST_SWIFT=required
+  # asks, as here, and fail without a swift 6.2 or later.
   swift:
     name: CLI on Swift packages
     runs-on: ubuntu-latest
