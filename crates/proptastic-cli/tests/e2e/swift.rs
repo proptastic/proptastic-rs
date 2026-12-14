@@ -37,7 +37,9 @@ fi
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > swift-env.txt
 echo "Building for debugging..."
 run=$FAKE_RUN
-if [ -n "$FAKE_AGAIN" ] && [ -f .build/ran-once ]; then run=$FAKE_AGAIN; fi
+again=
+[ -f .build/ran-once ] && again=1
+if [ -n "$FAKE_AGAIN" ] && [ -n "$again" ]; then run=$FAKE_AGAIN; fi
 if [ -n "$run" ]; then
   mkdir -p .build/proptastic
   touch .build/ran-once
@@ -48,6 +50,8 @@ if [ -n "$run" ]; then
     mv "$event.new" "$event"
   done
 fi
+[ -n "$again" ] && [ -n "$FAKE_INTERRUPT_AGAIN" ] && kill -INT "$PPID"
+[ -n "$FAKE_BREAK" ] && printf '#!/nonexistent/sh\n' > "$0"
 echo "Test run with 2 tests in 1 suite ${FAKE_SAYS:-passed}." >&2
 exit "${FAKE_EXIT:-0}"
 "#;
@@ -65,6 +69,22 @@ fn package(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     script(&dir.join("bin/swift"), SWIFT);
     std::fs::canonicalize(dir).unwrap()
+}
+
+/// A directory in `dir` of links to the programs the stand-in runs, found on the PATH, and none
+/// other: its directory.
+fn tools(dir: &Path) -> PathBuf {
+    let tools = dir.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for tool in ["cp", "mkdir", "touch", "sed", "mv", "cat", "chmod", "sh"] {
+        let found = std::env::split_paths(&path)
+            .map(|dir| dir.join(tool))
+            .find(|file| file.is_file())
+            .unwrap();
+        std::os::unix::fs::symlink(found, tools.join(tool)).unwrap();
+    }
+    tools
 }
 
 /// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
@@ -279,12 +299,17 @@ fn a_crash_of_a_property_not_yet_registered_runs_every_test_once_more() {
     let dir = package("unregistered");
     let crashed = dir.join("crashed-run");
     copied(&fixtures().join("swift-runs/crashed"), &crashed);
+    // A property the manifest has no place for, and a crash at a place it has no property for.
     let manifest = crashed.join("properties.json");
-    let kept: Vec<String> = lines(manifest.clone())
-        .into_iter()
-        .filter(|line| !line.contains("namesEveryDay"))
-        .collect();
-    std::fs::write(&manifest, kept.join("\n")).unwrap();
+    let placeless = r#"{"id":"LedgerTests.Days/elsewhere()","class":"LedgerTests.Days","method":"elsewhere()","signature":"elsewhere()","key":"LedgerTests.Days/elsewhere()","domains":"","seed":"0x1","seeded":"random","tries":100,"budget":null,"profile":"local","at":null}"#;
+    let written = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &manifest,
+        written.replace("\n]}", &format!(",\n{placeless}\n]}}")),
+    )
+    .unwrap();
+    let unknown = "at=LedgerTests/Weeks.swift:4\nexample=1\ncrashed\n";
+    std::fs::write(crashed.join("running/LedgerTests.Weeks-0.txt"), unknown).unwrap();
     let again = fixtures().join("swift-runs/replayed");
     let env = [
         FAILING[0],
@@ -295,6 +320,70 @@ fn a_crash_of_a_property_not_yet_registered_runs_every_test_once_more() {
     let first = stand_in(&dir, &["run", "--format=jsonl"], None, &env);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
     assert_eq!(lines(dir.join("swift-calls.txt")), ["test", "test"]);
+    let events = json_lines(&first.stdout);
+    assert_eq!(
+        events.last().unwrap()["warnings"][0],
+        "Tries of the properties at LedgerTests/Days.swift:11 and LedgerTests/Weeks.swift:4 \
+         crashed their tests' processes, so proptastic ran swift test once more, and the library \
+         replayed the crash in child processes."
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_crash_replay_stopped_or_unrun_is_said() {
+    let dir = package("replay-stopped");
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_AGAIN", "/nowhere"),
+        ("FAKE_INTERRUPT_AGAIN", "1"),
+    ];
+    let stopped = stand_in(&dir, &["run"], Some("crashed"), &env);
+    assert_eq!(
+        stopped.status.code(),
+        Some(130),
+        "{}",
+        text(&stopped.stderr)
+    );
+    assert_eq!(lines(dir.join("swift-calls.txt")).len(), 2);
+    std::fs::remove_dir_all(dir).ok();
+
+    let dir = package("replay-unrun");
+    // Only the stand-in and what it runs: a real swift further on the PATH would run instead.
+    let path = format!("{}:{}", dir.join("bin").display(), tools(&dir).display());
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_BREAK", "1"),
+        ("PATH", path.as_str()),
+    ];
+    let unrun = stand_in(&dir, &["run"], Some("crashed"), &env);
+    let stderr = text(&unrun.stderr);
+    assert_eq!(unrun.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("proptastic: couldn't run swift test --filter"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+
+    let dir = package("replay-unread");
+    let broken = dir.join("broken-run");
+    copied(&fixtures().join("swift-runs/crashed"), &broken);
+    std::fs::write(broken.join("properties.json"), "{").unwrap();
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_RUN", broken.to_str().unwrap()),
+    ];
+    let unread = stand_in(&dir, &["run"], None, &env);
+    let stderr = text(&unread.stderr);
+    assert_eq!(unread.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("proptastic: couldn't read the manifest: "),
+        "{stderr}"
+    );
+    assert_eq!(lines(dir.join("swift-calls.txt")), ["test"]);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -347,6 +436,28 @@ fn a_counterexample_is_pinned_in_its_chain_checked_and_taken_out_again() {
     let removed = stand_in(&dir, &["example", SHARES, "--remove"], None, &[]);
     assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_line_that_moved_is_refused_with_the_line_to_paste() {
+    let dir = package("moved");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let file = dir.join(BALANCES);
+    let before = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("// moved down a line\n{before}")).unwrap();
+    let refused = stand_in(&dir, &["example", SHARES], None, &[]);
+    let stderr = text(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("that line has no forAll( now: the code moved"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with("  .example(1, 2).via(\"proptastic: ce705ede6\")\n"),
+        "{stderr}"
+    );
+    assert_eq!(lines(dir.join("swift-calls.txt")), ["test"]);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -539,11 +650,23 @@ fn swift(dir: &Path, args: &[&str]) -> Output {
     proptastic(dir, args).output().unwrap()
 }
 
+/// Held by each test of the real `swift` while it runs: each builds the package and the library
+/// in a copy of its own, and several at once on a small machine fail as they run out of room.
+static ONE_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The lock that runs the real `swift` one test at a time, whatever an earlier test's failure did.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_BUILD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn swiftpm_runs_the_properties_the_cli_chose() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("run");
     let first = swift(&dir, &["run", "--format=jsonl"]);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
