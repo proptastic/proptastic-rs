@@ -65,7 +65,7 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
+- `run.rs` runs a Gradle, Maven, cargo or SwiftPM build's properties, the same way on each: the first run
   runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
   by `--only` and `--at`, and on a host that builds its tests apart, as cargo does, the build comes
   first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
@@ -75,6 +75,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   its test's path, the name its failure prints or its function's; `--at` reads a Rust path from
   where it's typed, as the manifest's are from the workspace's root, and a command the CLI offers
   names a property by its id when its header is another's too (`select::name_in`).
+  A Swift property whose try trapped ends its test's process (S10): its running file, marked
+  `crashed`, names its place, and `run` runs that test once more with the same variables, so the
+  library replays the crash in child processes and reports it; every test, when the manifest
+  doesn't have the property yet.
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a

@@ -1,0 +1,4 @@
+at=LedgerTests/Days.swift:11
+seed=0xec9893a78cd22ace
+try=0
+crashed

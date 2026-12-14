@@ -39,6 +39,14 @@ const PROGRAM: &str = "swift";
 /// The directories a package keeps its targets in, tests' first.
 const TARGETS: &[&str] = &["Tests", "Sources"];
 
+/// The folder in proptastic's directory where a property writes the try it's running, before it
+/// runs it (S10).
+pub const RUNNING: &str = "running";
+
+/// The line a running file ends with once the signal handler has marked its try as the one that
+/// trapped.
+const CRASHED: &str = "crashed";
+
 /// The call a Swift property starts with.
 const FOR_ALL: &str = "forAll(";
 
@@ -136,6 +144,34 @@ fn named(dir: &Path, name: &str) -> Option<PathBuf> {
     subdirectories.iter().find_map(|sub| named(sub, name))
 }
 
+/// The places, `LedgerTests/Days.swift:11`, of the properties whose try trapped since `since`, by
+/// the running files in proptastic's directory `files`: each written since, and marked `crashed`,
+/// its `at=` line naming the place; in order of the files' names. A running file without the mark
+/// was a try running beside the one that trapped, or one killed otherwise.
+pub fn crashed(files: &Path, since: std::time::SystemTime) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(files.join(RUNNING)) else {
+        return Vec::new();
+    };
+    let running: BTreeSet<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ending| ending == "txt"))
+        .filter(|path| {
+            let modified = path.metadata().and_then(|metadata| metadata.modified());
+            modified.is_ok_and(|modified| modified >= since)
+        })
+        .collect();
+    running
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .filter(|text| text.lines().any(|line| line == CRASHED))
+        .filter_map(|text| {
+            let at = text.lines().find_map(|line| line.strip_prefix("at="))?;
+            Some(at.to_string())
+        })
+        .collect()
+}
+
 /// The test targets with a source changed since `since` that calls `forAll(`, by their names, in
 /// order: each directory in `Tests` with such a file in it or below it.
 fn changed(root: &Path, since: std::time::SystemTime) -> BTreeSet<String> {
@@ -188,6 +224,11 @@ impl Host for SwiftPM {
     /// Every test of the package: `swift test`, and the build's words.
     fn everything(&self, build: &[String]) -> Invocation {
         self.invocation([vec!["test".to_string()], build.to_vec()].concat())
+    }
+
+    /// The places of the properties whose try trapped since `since`, by their running files.
+    fn crashed(&self, since: std::time::SystemTime) -> Vec<String> {
+        crashed(&self.files(), since)
     }
 
     /// The test targets with a source changed since `since` that calls `forAll(`, to run whole.

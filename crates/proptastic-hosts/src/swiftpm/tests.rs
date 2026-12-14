@@ -252,3 +252,50 @@ fn a_test_target_with_a_property_written_since_is_run_whole() {
     assert!(empty.added(&empty.module(), since).is_empty());
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_try_that_trapped_since_is_found_by_its_running_files_mark() {
+    let dir = tree(&[
+        (
+            "running/b.txt",
+            "at=LedgerTests/Days.swift:11\nseed=0x1\ntry=0\ncrashed\n",
+        ),
+        (
+            "running/a.txt",
+            "at=LedgerTests/Balances.swift:7\nexample=1\ncrashed\n",
+        ),
+        (
+            "running/c.txt",
+            "at=LedgerTests/Balances.swift:12\nseed=0x1\ntry=3\n",
+        ),
+        ("running/d.txt", "seed=0x1\ntry=3\ncrashed\n"),
+        (
+            "running/e.child",
+            "at=LedgerTests/Days.swift:11\nchoices=7/1000\ncrashed\n",
+        ),
+        ("running/f.txt", ""),
+    ]);
+    let since = std::time::SystemTime::UNIX_EPOCH;
+    assert_eq!(
+        crashed(&dir, since),
+        ["LedgerTests/Balances.swift:7", "LedgerTests/Days.swift:11"]
+    );
+    let swift = SwiftPM {
+        root: dir.clone(),
+        files: Some(".".into()),
+    };
+    assert_eq!(swift.crashed(since).len(), 2);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    assert!(crashed(&dir, later).is_empty());
+    let written = |file: &str| {
+        let metadata = std::fs::metadata(dir.join("running").join(file)).unwrap();
+        metadata.modified().unwrap()
+    };
+    let at_last = written("a.txt").max(written("b.txt"));
+    let (first, last) = (written("a.txt"), written("b.txt"));
+    let both = crashed(&dir, first.min(last));
+    assert_eq!(both.len(), 2, "a file written at `since` is since");
+    assert!(!crashed(&dir, at_last).is_empty());
+    assert!(crashed(&dir.join("nowhere"), since).is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}

@@ -21,11 +21,15 @@ use std::process::{Command, Output};
 /// The stand-in for `swift`: what a real run wrote, as if it ran now, to `.build/proptastic`.
 const SWIFT: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > swift-args.txt
+echo "$*" >> swift-calls.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > swift-env.txt
 echo "Building for debugging..."
-if [ -n "$FAKE_RUN" ]; then
+run=$FAKE_RUN
+if [ -n "$FAKE_AGAIN" ] && [ -f .build/ran-once ]; then run=$FAKE_AGAIN; fi
+if [ -n "$run" ]; then
   mkdir -p .build/proptastic
-  cp -R "$FAKE_RUN"/. .build/proptastic/
+  touch .build/ran-once
+  cp -R "$run"/. .build/proptastic/
   for event in .build/proptastic/events/*.json; do
     [ -f "$event" ] || continue
     sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" > "$event.new"
@@ -193,6 +197,76 @@ fn a_later_run_chooses_each_property_by_its_anchored_filter() {
 }
 
 #[test]
+fn a_try_that_crashed_its_test_is_replayed_by_running_that_test_once_more() {
+    let dir = package("crashed");
+    let again = fixtures().join("swift-runs/replayed");
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_AGAIN", again.to_str().unwrap()),
+    ];
+    let first = stand_in(&dir, &["run", "--format=jsonl"], Some("crashed"), &env);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    assert_eq!(
+        lines(dir.join("swift-calls.txt")),
+        ["test", r"test --filter LedgerTests.Days/namesEveryDay\("]
+    );
+    let events = json_lines(&first.stdout);
+    let failed: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["reason"] == "property-failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "{events:?}");
+    assert_eq!(failed[0]["property"], "namesEveryDay()");
+    let rendered = failed[0]["rendered"].as_str().unwrap();
+    assert!(
+        rendered.contains("shrunk in 17 child processes"),
+        "{rendered}"
+    );
+    let finished = events.last().unwrap();
+    assert_eq!(
+        finished["warnings"][0],
+        "A try of the property at LedgerTests/Days.swift:11 crashed its test's process, so \
+         proptastic ran swift test --filter 'LedgerTests.Days/namesEveryDay\\(' once more, and \
+         the library replayed the crash in child processes."
+    );
+
+    let later = stand_in(&dir, &["run", "--format=jsonl"], Some("replayed"), &FAILING);
+    assert_eq!(later.status.code(), Some(1), "{}", text(&later.stderr));
+    let calls = lines(dir.join("swift-calls.txt"));
+    assert_eq!(
+        calls.len(),
+        3,
+        "a crash the library reported isn't replayed again: {calls:?}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_crash_of_a_property_not_yet_registered_runs_every_test_once_more() {
+    let dir = package("unregistered");
+    let crashed = dir.join("crashed-run");
+    copied(&fixtures().join("swift-runs/crashed"), &crashed);
+    let manifest = crashed.join("properties.json");
+    let kept: Vec<String> = lines(manifest.clone())
+        .into_iter()
+        .filter(|line| !line.contains("namesEveryDay"))
+        .collect();
+    std::fs::write(&manifest, kept.join("\n")).unwrap();
+    let again = fixtures().join("swift-runs/replayed");
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_RUN", crashed.to_str().unwrap()),
+        ("FAKE_AGAIN", again.to_str().unwrap()),
+    ];
+    let first = stand_in(&dir, &["run", "--format=jsonl"], None, &env);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    assert_eq!(lines(dir.join("swift-calls.txt")), ["test", "test"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
     std::fs::remove_file(dir.join("bin/swift")).unwrap();
@@ -299,5 +373,38 @@ fn swiftpm_runs_the_properties_the_cli_chose() {
     assert_eq!(
         failed[0]["tries"], 0,
         "the saved counterexample, failing again"
+    );
+}
+
+#[test]
+fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
+    if !swift_here() {
+        return;
+    }
+    let dir = real("crash");
+    let crashing = proptastic(&dir, &["run", "--format=jsonl"])
+        .env("LEDGER_CRASH", "1")
+        .output()
+        .unwrap();
+    assert_eq!(
+        crashing.status.code(),
+        Some(1),
+        "{}",
+        text(&crashing.stderr)
+    );
+    let events = json_lines(&crashing.stdout);
+    let crashed = events
+        .iter()
+        .find(|event| event["property"] == "namesEveryDay()")
+        .unwrap_or_else(|| panic!("no event of the crashed property: {events:?}"));
+    assert_eq!(crashed["reason"], "property-failed");
+    assert_eq!(crashed["pin"], ".example(7)");
+    let rendered = crashed["rendered"].as_str().unwrap();
+    assert!(rendered.contains(" child processes"), "{rendered}");
+    let warnings = &events.last().unwrap()["warnings"];
+    let said = warnings[0].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("A try of the property at LedgerTests/Days.swift:11"),
+        "{warnings}"
     );
 }

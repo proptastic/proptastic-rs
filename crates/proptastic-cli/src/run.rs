@@ -157,7 +157,8 @@ fn hosted(
     let chosen = select::chosen(&known, &only, &at, args)?;
     let first = known.is_empty();
     let began = std::time::Instant::now();
-    let start = Instant::from_system(SystemTime::now())
+    let began_at = SystemTime::now();
+    let start = Instant::from_system(began_at)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
     let planned = Planned {
         known: &known,
@@ -168,11 +169,14 @@ fn hosted(
     let Some((shown, ran, unmade)) = ran(host, &planned, asked)? else {
         return Ok(stopped(args));
     };
+    let Some(replayed) = crash_replayed(host, &planned, asked, (began_at, start))? else {
+        return Ok(stopped(args));
+    };
     let after = owned(host, self::known(&host.registered())?);
     let report = Report {
         registered: first.then_some(after.len()),
         ran: shown,
-        warnings: [warned(&after), unmade.said()].concat(),
+        warnings: [warned(&after), unmade.said(), replayed].concat(),
         unmade: unmade.properties.into_iter().map(|(id, _)| id).collect(),
         project: asked.project.dir.display().to_string(),
         edition: asked.project.edition(),
@@ -285,6 +289,74 @@ fn ran(
             .map(|ran| Some((shown.clone(), ran, unmade)))
             .map_err(|error| couldnt_run(&shown, &error)),
     }
+}
+
+/// The tests whose property's try ended their process since the run began (S10), as `began` says it
+/// twice, by the clock and as the events stamp it, run once more with the same variables: the
+/// library sees the crash its running file marked, replays the try in child processes, shrinks it
+/// there and reports it as any failure. What the run says of it, nothing when no try crashed, or
+/// the crashes were reported; `None` when Ctrl-C stopped it. A crash of a property the manifest
+/// doesn't have yet, as one on a pinned example is, runs every test once more.
+fn crash_replayed(
+    host: &dyn Host,
+    planned: &Planned<'_>,
+    asked: &Asked<'_>,
+    began: (SystemTime, Instant),
+) -> Result<Option<Vec<String>>, Failure> {
+    let places = host.crashed(began.0);
+    if places.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let known = owned(host, known(&host.registered())?);
+    let at = |property: &Property| {
+        let at = property.at.as_ref()?;
+        Some(format!("{}:{}", at.path, at.line))
+    };
+    let crashed: Vec<(&Module, &Property)> = known
+        .iter()
+        .filter(|(_, property)| at(property).is_some_and(|place| places.contains(&place)))
+        .filter(|(module, property)| !reported_since(module, property, began.1))
+        .map(|(module, property)| (module, property))
+        .collect();
+    let unknown = places
+        .iter()
+        .any(|place| !known.iter().any(|(_, p)| at(p).as_ref() == Some(place)));
+    if crashed.is_empty() && !unknown {
+        return Ok(Some(Vec::new()));
+    }
+    let build = &asked.line.build;
+    let invocation = if unknown {
+        host.everything(build)
+    } else {
+        host.only(&crashed, &[], build)
+    };
+    let shown = invocation.shown(&asked.environment.cwd);
+    let output = said(asked.said, "replaying a crash, running", &shown);
+    match caught(|| process::run(&invocation, planned.variables, output)) {
+        Ok(_) if tastic_terminal::stopping() => Ok(None),
+        Ok(_) => Ok(Some(vec![crashes_said(&places, &shown)])),
+        Err(error) => Err(couldnt_run(&shown, &error)),
+    }
+}
+
+/// Whether `property` in `module` wrote an event since `start`.
+fn reported_since(module: &Module, property: &Property, start: Instant) -> bool {
+    let event = events::read(&module.files, &property.id).ok().flatten();
+    event.is_some_and(|event| event.started_since(start))
+}
+
+/// What a run says of the tries at `places` that crashed their test's process, replayed by `shown`.
+fn crashes_said(places: &[String], shown: &str) -> String {
+    let (tries, processes) = if places.len() == 1 {
+        ("A try of the property", "its test's process")
+    } else {
+        ("Tries of the properties", "their tests' processes")
+    };
+    format!(
+        "{tries} at {} crashed {processes}, so proptastic ran {shown} once more, and the library \
+         replayed the crash in child processes.",
+        select::listed(places.iter().map(String::as_str))
+    )
 }
 
 /// Where the build's output goes as `said` asks: kept back for a tool or an agent; else shown,
@@ -765,6 +837,22 @@ mod tests {
         );
         assert_eq!(unmade.built, ["time::tests"]);
         assert_eq!(Unmade::default().said(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_crash_replayed_is_said_with_its_place_and_the_command() {
+        let one = crashes_said(&["Days.swift:11".to_string()], "swift test");
+        assert!(one.starts_with("A try of the property at Days.swift:11 crashed its test's"));
+        let two = crashes_said(
+            &["A.swift:1".to_string(), "B.swift:2".to_string()],
+            "swift test",
+        );
+        assert_eq!(
+            two,
+            "Tries of the properties at A.swift:1 and B.swift:2 crashed their tests' processes, \
+             so proptastic ran swift test once more, and the library replayed the crash in child \
+             processes."
+        );
     }
 
     /// The tests that start a process or wait on the clock: the end-to-end tier.
