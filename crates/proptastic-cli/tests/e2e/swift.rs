@@ -936,3 +936,38 @@ fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
     };
     assert!(stdout.contains(header), "{stdout}");
 }
+
+/// Where the build with coverage counters fails, fuzz runs rounds of `swift test`, each ended by
+/// its share of `--for` through `PROPTASTIC_BUDGET`, which the library honours in an ordinary run:
+/// a search of 4 seconds ends in seconds, not when its tries run out. A file where the build's
+/// scratch path goes makes it fail on any system.
+#[test]
+fn swiftpm_fuzz_rounds_end_inside_their_budget() {
+    if !swift_here() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let dir = real("rounds");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    std::fs::remove_dir_all(dir.join(".build/proptastic-coverage")).ok();
+    std::fs::write(dir.join(".build/proptastic-coverage"), "").unwrap();
+    let began = std::time::Instant::now();
+    let args = ["fuzz", "--only=keepsTheTotal()", "--for=4s"];
+    let searched = swift_within(&dir, &args, FUZZ_LIMIT);
+    let took = began.elapsed();
+    std::fs::remove_file(dir.join(".build/proptastic-coverage")).ok();
+    let stderr = text(&searched.stderr);
+    assert_eq!(searched.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("fuzz: host rounds, not coverage-guided: the build with coverage"),
+        "{stderr}"
+    );
+    assert!(text(&searched.stdout).contains("nothing found"));
+    // The rounds' 4 seconds, swift test's build checked each round, and the slack fuzz gives a
+    // round past its share; a billion tries would take minutes.
+    assert!(
+        took < std::time::Duration::from_secs(90),
+        "{took:?}: {stderr}"
+    );
+}
