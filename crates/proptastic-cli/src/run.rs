@@ -12,7 +12,8 @@
 //!
 //! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
 //! build failed and no property did: the build itself, or a test that isn't a property. Gradle,
-//! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
+//! Maven, cargo and SwiftPM run the same way; only the commands differ, which `proptastic-hosts`
+//! writes.
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
 //! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
@@ -27,6 +28,7 @@ use proptastic_hosts::cargo::Cargo;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
+use proptastic_hosts::swiftpm::SwiftPM;
 use proptastic_hosts::{Host, Module, Whole};
 
 use crate::failure::{Code, Failure};
@@ -51,7 +53,7 @@ impl Said<'_> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle, Maven or cargo build, typed as `args`.
+/// Runs `line`'s properties in `project`, a Gradle, Maven, cargo or SwiftPM build, typed as `args`.
 pub fn run(
     line: &Line,
     project: &Project,
@@ -99,7 +101,24 @@ pub fn run(
             let cargo = cargo(workspace, project, environment);
             hosted(&cargo, &asked, &|_| Vec::new())
         }
+        project::Host::SwiftPM => {
+            let swift = swiftpm(project, environment)?;
+            hosted(&swift, &asked, &|_| Vec::new())
+        }
     }
+}
+
+/// The Swift package `project` is, run by the `swift` on the PATH: none there is said.
+pub(crate) fn swiftpm(project: &Project, environment: &Environment) -> Result<SwiftPM, Failure> {
+    let files = environment.get("PROPTASTIC_DIR");
+    SwiftPM::at(&project.dir, environment.get("PATH"), files).ok_or_else(|| {
+        Code::Other.with(format!(
+            "{} is a Swift package, by its Package.swift, and there's no swift on the PATH to run \
+             its tests with. Put Swift's toolchain on the PATH, as swift.org's installer or Xcode \
+             does, and run again.",
+            project.dir.display()
+        ))
+    })
 }
 
 /// `workspace`'s tests, run from `project`'s directory, by nextest where the project says.
@@ -644,6 +663,7 @@ pub(crate) fn host(
                 .ok_or_else(|| no_host(&project.dir, "Maven", "mvnw", "mvn"))?,
         )),
         project::Host::Cargo(workspace) => Ok(Box::new(cargo(workspace, project, environment))),
+        project::Host::SwiftPM => Ok(Box::new(swiftpm(project, environment)?)),
     }
 }
 

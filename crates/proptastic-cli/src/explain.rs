@@ -225,12 +225,18 @@ fn kept(root: &Path, property: &Property) -> Kept {
 }
 
 /// The source file `path`, as the manifest's `at` names it under a source root, in `module`: under
-/// `src/<set>/<language>/`, the test sets first.
+/// `src/<set>/<language>/`, the test sets first; or a Swift package's, its `#fileID`, in the
+/// module's directory under `Tests` or `Sources`.
 pub fn source(module: &Path, path: &str) -> Option<PathBuf> {
     let direct = module.join(path);
     if direct.is_file() {
         return Some(direct);
     }
+    in_source_sets(module, path).or_else(|| proptastic_hosts::swiftpm::source(module, path))
+}
+
+/// The file `path` in one of `module`'s source sets, `src/<set>/<language>/`, the test sets first.
+fn in_source_sets(module: &Path, path: &str) -> Option<PathBuf> {
     let mut sets: Vec<PathBuf> = std::fs::read_dir(module.join("src"))
         .ok()?
         .filter_map(Result::ok)

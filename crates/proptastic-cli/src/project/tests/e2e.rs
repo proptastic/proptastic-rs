@@ -118,6 +118,38 @@ fn a_swift_build_waits_for_its_edition() {
 }
 
 #[test]
+fn a_swift_package_on_the_library_is_run_by_swiftpm_and_any_other_waits() {
+    let swift = tree(&["Tests/LedgerTests/"]);
+    let manifest = ".product(name: \"Proptastic\", package: \"proptastic-swift\")";
+    std::fs::write(swift.join("Package.swift"), manifest).unwrap();
+    assert_eq!(
+        found(&swift.join("Tests/LedgerTests")).unwrap(),
+        Project {
+            dir: swift.clone(),
+            host: Host::SwiftPM,
+            nextest: false
+        }
+    );
+    assert_eq!(found(&swift).unwrap().edition(), "swift");
+    std::fs::write(
+        swift.join("Package.swift"),
+        "let package = Package(name: \"shop\")",
+    )
+    .unwrap();
+    let error = found(&swift).unwrap_err();
+    assert_eq!(error.code, Code::EditionNotReleased);
+    assert!(
+        error.message.starts_with(&format!(
+            "{} is a Swift project, by its Package.swift, and proptastic's Swift edition isn't",
+            swift.display()
+        )),
+        "{}",
+        error.message
+    );
+    std::fs::remove_dir_all(swift).ok();
+}
+
+#[test]
 fn two_editions_are_the_persons_to_choose() {
     let both = tree(&["pom.xml"]);
     package(&both, "");
@@ -157,9 +189,9 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         error.message,
         format!(
             "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
-                 directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml or \
-                 Cargo.toml.\nGo to your project, or name its directory:\n  proptastic run \
-                 <project directory>"
+                 directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, \
+                 Cargo.toml or Package.swift.\nGo to your project, or name its directory:\n  \
+                 proptastic run <project directory>"
         )
     );
     assert_eq!(

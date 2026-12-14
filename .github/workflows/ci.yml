@@ -2,8 +2,8 @@
 # and the tests, measured against the coverage floor. Actions are pinned to a commit: a tag can be
 # moved.
 #
-# The CLI on Linux: it drives Gradle, Maven, cargo and nextest and reads their files, all of which
-# run there. A macOS job for it comes with the code that needs one (fuzz's terminal and Ctrl-C). The
+# The CLI on Linux: it drives Gradle, Maven, cargo, nextest and SwiftPM and reads their files, all of
+# which run there; the real swift runs in a job of its own. A macOS job for it comes with the code that needs one (fuzz's terminal and Ctrl-C). The
 # library is built by its users on every system, with their own toolchain, so its crates are also
 # tested on macOS and Windows, and built on their MSRV.
 name: CI
@@ -151,6 +151,34 @@ jobs:
       - run: just test -p docs --test walkthrough --test counter_lean
         env:
           PROPTASTIC_TEST_LEAN: required
+
+  # The CLI on a Swift package with the real `swift`: tests/e2e/swift.rs runs
+  # tests/fixtures/swift-ledger, which depends on proptastic's Swift library at one commit, where
+  # the other tests replay what its runs wrote through a stand-in. Swift is the oldest the library
+  # builds with, 6.2, in swift.org's image pinned by digest; cargo needs `cc`, which the image has
+  # as clang, and the actions need curl. The tests skip where there's no swift 6.2 or later; here
+  # there is, so they never skip.
+  swift:
+    name: CLI on Swift packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.2-noble@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends curl && ln -s /usr/bin/clang /usr/local/bin/cc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - run: swift --version
+      - run: just test -p proptastic-cli --test e2e -- e2e::swift::
+        env:
+          PROPTASTIC_TEST_SWIFT: required
 
   # What users of the library's crates get beyond the code: their API held to semver against the
   # last release on crates.io, a no-op until 1.1.0 is published (.github/crates-semver.sh says
