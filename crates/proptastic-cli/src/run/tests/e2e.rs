@@ -20,3 +20,28 @@ fn a_rust_project_is_run_by_nextest_where_the_project_says() {
     assert_eq!(named(true).ok(), Some("nextest"));
     assert_eq!(named(false).ok(), Some("cargo"));
 }
+
+#[test]
+fn a_swift_package_runs_on_the_swift_the_path_finds() {
+    let dir = std::env::temp_dir().join(format!("proptastic-run-swift-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/swift"), "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("bin/swift"), executable).unwrap();
+    }
+    let project = Project {
+        dir: dir.clone(),
+        host: project::Host::SwiftPM,
+        nextest: false,
+    };
+    let path = dir.join("bin").display().to_string();
+    let found = host(&project, &Environment::with(&[("PATH", &path)]), false).unwrap();
+    assert_eq!(found.name(), "SwiftPM");
+    assert_eq!(found.files(), dir.join(".build/proptastic"));
+    let none = host(&project, &Environment::with(&[("PATH", "")]), false);
+    assert!(none.is_err());
+    std::fs::remove_dir_all(dir).ok();
+}
