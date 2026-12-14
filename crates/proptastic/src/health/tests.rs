@@ -55,7 +55,7 @@ fn checks_are_judged_once_and_count_nothing_after() {
     assert!(!health.waiting());
     health.count(1, true, drawing(5_000, 0, 0));
     assert_eq!(health.draws, 100);
-    assert_eq!(health.slow("p"), None);
+    assert_eq!(health.slow(("p", 1), None, 100), None);
 }
 
 #[test]
@@ -163,18 +163,39 @@ fn an_allowed_check_isn_t_made() {
 fn slow_drawing_only_warns() {
     let mut health = counted(&[], 100, |_| (10, false, drawing(20, 0, 0)));
     assert_eq!(judged(&mut health), []);
+    let rerun = Some(fact(
+        "rerun",
+        "PROPTASTIC_SEED=0x5eed cargo test".to_string(),
+    ));
     assert_eq!(
-        health.slow("draws_slowly"),
+        health.slow(("draws_slowly", 0x5eed), rerun, 100),
         Some(
-            "proptastic: draws_slowly drew slowly: drawing its first 100 tries' values took 2.0 \
-             s, not counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")"
+            "proptastic: draws_slowly drew slowly (seed 0x5eed)\n  rerun: PROPTASTIC_SEED=0x5eed \
+             cargo test\n  ! slow: drawing the first 100 tries' values took 2.0 s, not counting the \
+             checks\n  ! look for costly work in map, filter or flat_map: do it once, outside the \
+             domain, or in the check\n  ! or bound the sizes: .of_size(at_most(…)), \
+             .of_length(at_most(…)) or average_size(…)\n  ! or say why it's fine: \
+             .allow(\"slow\", \"…\")"
                 .into()
         )
     );
     let at = counted(&[], 100, |_| (10, false, drawing(10, 0, 0)));
-    assert_eq!(at.slow("p"), None);
+    assert_eq!(at.slow(("p", 1), None, 100), None);
     let allowed = counted(&["slow"], 1, |_| (10, false, drawing(2_000, 0, 0)));
-    assert_eq!(allowed.slow("p"), None);
+    assert_eq!(allowed.slow(("p", 1), None, 100), None);
+}
+
+/// Where there's no rerun line, the warning goes from its header to what drawing took.
+#[test]
+fn a_slow_warning_without_a_rerun_line_has_none() {
+    let health = counted(&[], 1, |_| (10, false, drawing(1_500, 0, 0)));
+    let warning = health.slow(("draws_once", 0x2a), None, 100).unwrap();
+    assert!(
+        warning.starts_with(
+            "proptastic: draws_once drew slowly (seed 0x2a)\n  ! slow: drawing the first 1 tries'"
+        ),
+        "{warning}"
+    );
 }
 
 #[test]

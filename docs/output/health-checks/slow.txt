@@ -1,0 +1,6 @@
+proptastic: a_credential_matches_its_password drew slowly (seed 0x5eed)
+  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test health_checks -- --exact a_credential_matches_its_password
+  ! slow: drawing the first 100 tries' values took 2.3 s, not counting the checks
+  ! look for costly work in map, filter or flat_map: do it once, outside the domain, or in the check
+  ! or bound the sizes: .of_size(at_most(…)), .of_length(at_most(…)) or average_size(…)
+  ! or say why it's fine: .allow("slow", "…")
