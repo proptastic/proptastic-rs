@@ -14,7 +14,6 @@
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
 )]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -55,10 +54,25 @@ fn package(name: &str) -> PathBuf {
     std::fs::remove_dir_all(&dir).ok();
     copied(&fixtures().join("swift-ledger"), &dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
-    let swift = dir.join("bin/swift");
-    std::fs::write(&swift, SWIFT).unwrap();
-    std::fs::set_permissions(&swift, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script(&dir.join("bin/swift"), SWIFT);
     std::fs::canonicalize(dir).unwrap()
+}
+
+/// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
+/// the file open for writing: a thread that writes a script itself has it open while another
+/// forks, and the child's copy of the descriptor makes exec'ing it fail with "Text file busy".
+fn script(file: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(file)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writer.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    assert!(writer.wait().unwrap().success(), "couldn't write {file:?}");
 }
 
 /// `from`'s files copied into `to`, but its `.build`.
