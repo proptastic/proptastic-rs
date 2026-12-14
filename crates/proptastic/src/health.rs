@@ -36,6 +36,10 @@ const LARGE: usize = 10_000;
 /// Drawing the window's values for longer than this is slow.
 const SLOW: Duration = Duration::from_secs(1);
 
+/// What to do about draws that are too large, or too slow.
+const BOUND: &str =
+    "bound the sizes: .of_size(at_most(…)), .of_length(at_most(…)) or average_size(…)";
+
 thread_local! {
     /// Whether the check running on this thread is a try run again for `nondeterministic`, which
     /// what counts the run's tries leaves out (decision 160).
@@ -192,17 +196,35 @@ impl Health {
         None
     }
 
-    /// The warning for a slow window, unless it's allowed.
-    pub(crate) fn slow(&self, property: &str) -> Option<String> {
+    /// The warning for a slow window, unless it's allowed: a header naming `property` and its
+    /// seed, its rerun line where it has one, how long drawing took, then what to do. Slow drawing
+    /// is most often costly work in a `map`, `filter` or `flat_map`, which each try and each shrink
+    /// candidate pays again, so that comes first, and bounding the sizes second (decision 46).
+    pub(crate) fn slow(
+        &self,
+        (property, seed): (&str, u64),
+        rerun: Option<Fact>,
+        width: usize,
+    ) -> Option<String> {
         if self.drawing <= SLOW || self.allows("slow") {
             return None;
         }
-        Some(format!(
-            "proptastic: {property} drew slowly: drawing its first {} tries' values took {} s, not \
-             counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")",
+        let header = format!("proptastic: {property} drew slowly (seed {seed:#x})");
+        let took = format!(
+            "slow: drawing the first {} tries' values took {} s, not counting the checks",
             grouped(&self.draws.to_string()),
             one_place(self.drawing.as_secs_f64()),
-        ))
+        );
+        let bound = format!("or {BOUND}");
+        let hints = [
+            took.as_str(),
+            "look for costly work in map, filter or flat_map: do it once, outside the domain, or \
+             in the check",
+            bound.as_str(),
+            "or say why it's fine: .allow(\"slow\", \"…\")",
+        ];
+        let facts: Vec<Fact> = rerun.into_iter().collect();
+        Some(block(&header, &facts, &hints, width))
     }
 }
 
@@ -342,8 +364,7 @@ pub(crate) fn failure(header: &str, failed: &[Fact], rerun: Option<Fact>, width:
             if fact.key == "filter" {
                 "build values that meet the filter, in place of discarding the rest".to_string()
             } else {
-                "bound the sizes: .of_size(at_most(…)), .of_length(at_most(…)) or average_size(…)"
-                    .to_string()
+                BOUND.to_string()
             }
         })
         .collect();
