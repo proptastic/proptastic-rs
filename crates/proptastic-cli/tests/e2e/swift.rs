@@ -430,6 +430,28 @@ fn a_counterexample_is_pinned_in_its_chain_checked_and_taken_out_again() {
 }
 
 #[test]
+fn a_line_that_moved_is_refused_with_the_line_to_paste() {
+    let dir = package("moved");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let file = dir.join(BALANCES);
+    let before = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("// moved down a line\n{before}")).unwrap();
+    let refused = stand_in(&dir, &["example", SHARES], None, &[]);
+    let stderr = text(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("that line has no forAll( now: the code moved"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with("  .example(1, 2).via(\"proptastic: ce705ede6\")\n"),
+        "{stderr}"
+    );
+    assert_eq!(lines(dir.join("swift-calls.txt")), ["test"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_pinned_line_swiftpm_cant_build_is_taken_out_again() {
     let dir = package("not-compiling");
     stand_in(&dir, &["run"], Some("first"), &FAILING);
