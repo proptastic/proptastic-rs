@@ -310,7 +310,12 @@ fn fuzz_builds_the_tests_with_counters_in_a_scratch_path_and_runs_each_alone() {
             "",
         ),
         (".build/proptastic-coverage/debug/Ledger.build/x.o", ""),
+        (".build/proptastic-coverage/debug/description.json", ""),
         (".build/proptastic-coverage/release/other.xctest", ""),
+        (
+            ".build/proptastic-coverage/release/Bundle.xctest/Contents/MacOS/x",
+            "",
+        ),
     ]);
     let swift = SwiftPM {
         root: dir.clone(),

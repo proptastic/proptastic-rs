@@ -31,6 +31,8 @@ if [ "$1" = build ]; then
     fi
     shift
   done
+  [ -n "$FAKE_BUILD_INTERRUPT" ] && kill -INT "$PPID"
+  echo "error: an earlier error" >&2
   echo "error: ${FAKE_BUILD_SAYS:-}" >&2
   exit "${FAKE_BUILD_EXIT:-0}"
 fi
@@ -151,6 +153,7 @@ fn proptastic(dir: &Path, args: &[&str]) -> Command {
         "FAKE_BUILD_EXIT",
         "FAKE_BUILD_SAYS",
         "FAKE_BINARY",
+        "FAKE_BUILD_INTERRUPT",
         "LEDGER_CRASH",
     ];
     // CI is set where CI runs these, and `example` pins nothing there.
@@ -552,6 +555,57 @@ fn fuzz_searches_each_property_in_the_test_binary_built_with_counters() {
     let said = text(&fuzzed.stdout);
     assert!(said.contains("200 tries"), "{said}");
     assert!(said.contains("nothing found"), "{said}");
+    assert!(
+        stderr.contains("proptastic: building swift build --build-tests --scratch-path "),
+        "{stderr}"
+    );
+    let jsonl = [args.as_slice(), &["--format=jsonl"]].concat();
+    let streamed = stand_in(&dir, &jsonl, None, &env);
+    assert_eq!(streamed.status.code(), Some(0));
+    assert_eq!(text(&streamed.stderr), "", "nothing but the events");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_stopped_while_building_or_with_no_swift_is_said() {
+    let dir = package("fuzz-stopped");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let env = [("FAKE_BUILD_INTERRUPT", "1"), ("FAKE_BUILD_EXIT", "1")];
+    let stopped = stand_in(&dir, &["fuzz", "--only=keepsTheTotal()"], None, &env);
+    assert_eq!(
+        stopped.status.code(),
+        Some(130),
+        "{}",
+        text(&stopped.stderr)
+    );
+    assert_eq!(
+        lines(dir.join("swift-calls.txt")).len(),
+        2,
+        "the build alone"
+    );
+    let unrun = proptastic(&dir, &["fuzz"])
+        .env("PATH", dir.join("nowhere"))
+        .output()
+        .unwrap();
+    let stderr = text(&unrun.stderr);
+    assert_eq!(unrun.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("there's no swift on the PATH"), "{stderr}");
+    script(&dir.join("bin/swift"), "#!/nonexistent/sh\n");
+    // Only the stand-in: a real swift further on the PATH would run in its place.
+    let path = format!("{}:{}", dir.join("bin").display(), tools(&dir).display());
+    let unstarted = proptastic(&dir, &["fuzz"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let stderr = text(&unstarted.stderr);
+    assert!(
+        stderr.starts_with("proptastic: building swift build"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("not coverage-guided: couldn't run swift build --build-tests"),
+        "{stderr}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

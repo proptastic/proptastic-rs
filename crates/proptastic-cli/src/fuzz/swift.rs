@@ -13,9 +13,9 @@
 //! ([`super::armed`]).
 //!
 //! Where it can't search, it says why, and fuzz runs host rounds, `swift test` with a filter for
-//! each property ([`super::rounds`]): the build with the counters failed, it made no test binary,
-//! the first binary said `NOT-READY`, or the system isn't Linux, where a SwiftPM test binary is a
-//! program of its own; on macOS it's a bundle `xctest` loads, which this doesn't start yet.
+//! each property ([`super::rounds`]): the build with the counters failed, it made no test binary, or
+//! the first binary said `NOT-READY`. On macOS the build makes no binary to start: a test target
+//! is a bundle `xctest` loads, which this doesn't start yet.
 
 use std::io::Write as _;
 
@@ -30,18 +30,10 @@ use super::live::Live;
 use super::{Asked, Plan, Searched};
 use crate::failure::Failure;
 
-/// Why the search runs rounds on a system that isn't Linux.
-const NOT_LINUX: &str = "the coverage-guided search on SwiftPM starts the package's test binary \
-                         as Linux runs it, and on macOS a test bundle runs under xctest, which \
-                         fuzz doesn't start yet";
-
 /// Searches `plan`'s properties in the test binary `swift` builds with coverage counters; or why
 /// it can't.
 pub fn search(plan: &Plan<'_>, swift: &SwiftPM, asked: &Asked<'_>) -> Result<Guided, Failure> {
-    if !cfg!(target_os = "linux") {
-        return Ok(Guided::Rounds(NOT_LINUX.to_string()));
-    }
-    let mut searched = Searched {
+    let searched = Searched {
         valid: Some(0),
         reached: Some(0),
         loaded: Some(0),
@@ -49,7 +41,6 @@ pub fn search(plan: &Plan<'_>, swift: &SwiftPM, asked: &Asked<'_>) -> Result<Gui
     };
     let building = swift.covered_build(&asked.line.build);
     let shown = building.shown(&asked.environment.cwd);
-    searched.ran.clone_from(&shown);
     if let Err(why) = built(&building, &shown, asked) {
         return Ok(Guided::Rounds(why));
     }
@@ -58,7 +49,8 @@ pub fn search(plan: &Plan<'_>, swift: &SwiftPM, asked: &Asked<'_>) -> Result<Gui
     }
     let Some(binary) = swift.covered_binary() else {
         return Ok(Guided::Rounds(format!(
-            "{shown} made no test binary, in {}",
+            "{shown} made no test binary fuzz can start, in {}: on macOS a test target is a \
+             bundle xctest loads, which fuzz doesn't start yet",
             swiftpm::COVERAGE
         )));
     };
