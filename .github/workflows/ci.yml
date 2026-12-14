@@ -176,7 +176,7 @@ jobs:
         with:
           tool: just@1.59.0
       - run: swift --version
-      - run: just test -p proptastic-cli --test e2e -- e2e::swift::
+      - run: just test -p proptastic-cli --test e2e -- 'e2e::swift::'
         env:
           PROPTASTIC_TEST_SWIFT: required
 
