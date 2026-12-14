@@ -33,6 +33,9 @@ pub const LIBRARY: &str = "Proptastic";
 /// The library's package, as a package's dependency names its repository.
 pub const PACKAGE: &str = "proptastic-swift";
 
+/// Where the library's package is, as `swift package add-dependency` takes it.
+pub const REPOSITORY: &str = "https://github.com/proptastic/proptastic-swift.git";
+
 /// `swift`, as the PATH finds it.
 const PROGRAM: &str = "swift";
 
