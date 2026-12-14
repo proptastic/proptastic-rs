@@ -124,8 +124,10 @@ impl Run {
     /// on any check it fails.
     pub(super) fn healthy(&self, health: &mut Health) -> Result<(), String> {
         let failed = health.judge();
-        if let Some(slow) = health.slow(&self.identity.name) {
-            eprintln!("{slow}");
+        let seed = self.seeding.seed;
+        let property = (self.identity.name.as_str(), seed);
+        if let Some(slow) = health.slow(property, self.rerun_fact(seed), self.width) {
+            health::warn(&slow);
         }
         if failed.is_empty() {
             return Ok(());
