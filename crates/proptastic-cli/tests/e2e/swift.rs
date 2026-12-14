@@ -58,6 +58,22 @@ fn package(name: &str) -> PathBuf {
     std::fs::canonicalize(dir).unwrap()
 }
 
+/// A directory in `dir` of links to the programs the stand-in runs, found on the PATH, and none
+/// other: its directory.
+fn tools(dir: &Path) -> PathBuf {
+    let tools = dir.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for tool in ["cp", "mkdir", "touch", "sed", "mv", "cat", "chmod", "sh"] {
+        let found = std::env::split_paths(&path)
+            .map(|dir| dir.join(tool))
+            .find(|file| file.is_file())
+            .unwrap();
+        std::os::unix::fs::symlink(found, tools.join(tool)).unwrap();
+    }
+    tools
+}
+
 /// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
 /// the file open for writing: a thread that writes a script itself has it open while another
 /// forks, and the child's copy of the descriptor makes exec'ing it fail with "Text file busy".
@@ -316,7 +332,14 @@ fn a_crash_replay_stopped_or_unrun_is_said() {
     std::fs::remove_dir_all(dir).ok();
 
     let dir = package("replay-unrun");
-    let env = [FAILING[0], FAILING[1], ("FAKE_BREAK", "1")];
+    // Only the stand-in and what it runs: a real swift further on the PATH would run instead.
+    let path = format!("{}:{}", dir.join("bin").display(), tools(&dir).display());
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_BREAK", "1"),
+        ("PATH", path.as_str()),
+    ];
     let unrun = stand_in(&dir, &["run"], Some("crashed"), &env);
     let stderr = text(&unrun.stderr);
     assert_eq!(unrun.status.code(), Some(2), "{stderr}");
