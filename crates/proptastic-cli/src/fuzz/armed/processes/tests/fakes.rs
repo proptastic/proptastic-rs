@@ -16,7 +16,8 @@ fn scripted<'a>(module: &'a Module, property: &'a Property, script: &str) -> Tar
             dir: PathBuf::from("."),
             elsewhere: "",
         },
-        binary: "bank::transfers".into(),
+        armed: vec!["--nocapture".into()],
+        runner: binaries::as_cargo_runs(Path::new("/w/bank"), "bank::transfers").to_vec(),
     }
 }
 

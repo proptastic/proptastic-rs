@@ -51,8 +51,12 @@ pub(super) struct Target<'a> {
     pub(super) module: &'a Module,
     pub(super) property: &'a Property,
     pub(super) invocation: Invocation,
-    /// Its binary id, `bank::transfers`.
-    pub(super) binary: String,
+    /// The words after the invocation's that arm it: libtest's `--nocapture`, so its answers reach
+    /// fuzz; none for a Swift test binary, whose output isn't captured.
+    pub(super) armed: Vec<String>,
+    /// The variables its runner gives it: what cargo and nextest tell a test, or the modules a
+    /// Swift search covers.
+    pub(super) runner: Vec<Variable>,
 }
 
 /// Searches `plan`'s properties by rounds of the test binaries `cargo` builds, having said `why`
@@ -175,11 +179,13 @@ fn target<'a>(
         dir: cargo.home(module, property),
         elsewhere: "",
     };
+    let runner = as_cargo_runs(&invocation.dir, binary).to_vec();
     Some(Target {
         module,
         property,
         invocation,
-        binary: binary.to_string(),
+        armed: vec!["--nocapture".to_string()],
+        runner,
     })
 }
 
@@ -281,22 +287,19 @@ fn ran(
 /// test of its package and binary, so its id is the one the manifest has.
 fn variables(target: &Target<'_>, round: Round) -> Vec<Variable> {
     let mut variables = rounds::variables(round.tries, round.share, round.seed);
-    variables.extend(as_cargo_runs(target));
+    variables.extend(target.runner.iter().cloned());
     variables
 }
 
-/// What cargo and nextest tell a test of its package and binary, so its id is the one the manifest
-/// has.
-pub(super) fn as_cargo_runs(target: &Target<'_>) -> [Variable; 3] {
+/// What cargo and nextest tell a test in `dir` of its package and binary `binary`, so its id is the
+/// one the manifest has.
+pub(super) fn as_cargo_runs(dir: &Path, binary: &str) -> [Variable; 3] {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
-    let (package, _) = cargo::target(&target.binary);
+    let (package, _) = cargo::target(binary);
     [
-        set(
-            "CARGO_MANIFEST_DIR",
-            target.invocation.dir.display().to_string(),
-        ),
+        set("CARGO_MANIFEST_DIR", dir.display().to_string()),
         set("CARGO_PKG_NAME", package.to_string()),
-        set("NEXTEST_BINARY_ID", target.binary.clone()),
+        set("NEXTEST_BINARY_ID", binary.to_string()),
     ]
 }
 

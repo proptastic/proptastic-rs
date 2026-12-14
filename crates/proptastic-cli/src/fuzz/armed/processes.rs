@@ -26,25 +26,25 @@ use crate::select;
 
 /// How the search speaks: whether its answer streams, with nothing else on stderr; where it was
 /// typed, from which a command is shown; and the directory as typed, after a command it offers.
-pub(super) struct Talk {
-    pub(super) streams: bool,
-    pub(super) cwd: PathBuf,
-    pub(super) dir: String,
+pub(in crate::fuzz) struct Talk {
+    pub(in crate::fuzz) streams: bool,
+    pub(in crate::fuzz) cwd: PathBuf,
+    pub(in crate::fuzz) dir: String,
 }
 
 /// How long the search waits on a test binary.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Timing {
+pub(in crate::fuzz) struct Timing {
     /// How often it looks at the binaries, and draws the line.
-    pub(super) poll: Duration,
+    pub(in crate::fuzz) poll: Duration,
     /// How long a binary may take to end once it's answered, or been told to stop.
-    pub(super) ending: Duration,
+    pub(in crate::fuzz) ending: Duration,
     /// How long a binary may run past its share, at least, before it's stopped.
-    pub(super) overrun: Duration,
+    pub(in crate::fuzz) overrun: Duration,
 }
 
 impl Timing {
-    pub(super) const ACTUAL: Timing = Timing {
+    pub(in crate::fuzz) const ACTUAL: Timing = Timing {
         poll: Duration::from_millis(200),
         ending: Duration::from_secs(10),
         overrun: binaries::OVERRUN,
@@ -90,7 +90,7 @@ struct Slot<'a> {
 /// Searches each of `targets` in a process of its own, `--workers` at once, showing how it goes on
 /// the live line given with the timing:
 /// what it searched, or why it couldn't, when the first binary said `NOT-READY`.
-pub(super) fn searching(
+pub(in crate::fuzz) fn searching(
     plan: &Plan<'_>,
     targets: &[Target<'_>],
     searched: Searched,
@@ -391,7 +391,7 @@ fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown:
 /// How `target`'s test binary runs its property armed: alone and exact, its output not captured.
 fn armed(target: &Target<'_>) -> Invocation {
     let mut invocation = target.invocation.clone();
-    invocation.args.push("--nocapture".to_string());
+    invocation.args.extend(target.armed.iter().cloned());
     invocation
 }
 
@@ -428,7 +428,7 @@ fn variables(
         Variable::Removed("PROPTASTIC_EVENTS".to_string()),
         set("PROPTASTIC_DIR", target.module.files.display().to_string()),
     ];
-    variables.extend(binaries::as_cargo_runs(target));
+    variables.extend(target.runner.iter().cloned());
     variables
 }
 
