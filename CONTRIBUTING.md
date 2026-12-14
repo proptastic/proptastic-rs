@@ -51,6 +51,7 @@ family: `just --list` shows them.
 | `test` | The tests, or those the arguments pick: `just test --test contract` |
 | `test-unit` | The unit tier: every test that starts no process, opens no connection and never waits on the clock |
 | `test-e2e` | The end-to-end tier: every other test |
+| `test-swift` | The end-to-end tests of the real `swift`, 6.2 or later, which the others leave ignored: minutes a test, and CI's Swift job runs them |
 | `tiers` | Each test held to its tier: `cargo xtask tiers` ([ARCHITECTURE.md](ARCHITECTURE.md#test-tiers)) |
 | `check` | `lint`, `tiers` and `test`: everything a pull request needs |
 | `ci` | What CI runs |

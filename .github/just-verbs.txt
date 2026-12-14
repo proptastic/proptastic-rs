@@ -23,5 +23,6 @@ setup
 start-here
 test
 test-e2e
+test-swift
 test-unit
 tiers
