@@ -12,6 +12,8 @@
 //!   test(=keeps_the_total)'` where nextest is installed; and how the CLI routes a Rust project:
 //!   the workspace's root, its target directory, its members, and whether the library is in its
 //!   dependency graph, from `cargo metadata`.
+//! - [`swiftpm`]: SwiftPM, `swift test --filter 'Ledger.Balances/sharesAreFair\('`, a property by
+//!   its id as an anchored regex, as the Swift edition's rerun line writes it.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
@@ -28,6 +30,7 @@ pub mod runtime;
 #[cfg(test)]
 #[cfg(unix)]
 mod script;
+pub mod swiftpm;
 
 /// A build tool that runs a project's tests: where proptastic's files are in each module, and the
 /// commands that run every test or only the properties chosen, forced to run where the build would
@@ -219,7 +222,7 @@ pub struct Invocation {
     /// Where it runs.
     pub dir: PathBuf,
     /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`, cargo's
-    /// `--manifest-path`, which names the `Cargo.toml` in `dir`.
+    /// `--manifest-path`, which names the `Cargo.toml` in `dir`, swift's `--package-path`.
     pub elsewhere: &'static str,
 }
 
@@ -243,11 +246,13 @@ impl Invocation {
         }
         let mut args: Vec<String> = self.args.iter().map(|word| option_quoted(word)).collect();
         if self.dir != here {
-            // cargo takes its manifest's path after its subcommand; the others, their directory
-            // before their tasks.
+            // cargo takes its manifest's path after its subcommand, and swift its package's; the
+            // others, their directory before their tasks.
             let (at, place) = if self.elsewhere == cargo::MANIFEST_PATH {
                 let manifest = from(here, &self.dir.join("Cargo.toml"), false);
                 (args.len().min(1), manifest)
+            } else if self.elsewhere == swiftpm::PACKAGE_PATH {
+                (args.len().min(1), from(here, &self.dir, false))
             } else {
                 (0, from(here, &self.dir, false))
             };
