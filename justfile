@@ -81,6 +81,12 @@ test-e2e *args:
     mapfile -t names < <(cargo xtask tiers --skips)
     cargo test --locked --workspace "$@" -- e2e:: "${names[@]}"
 
+# Runs the end-to-end tests of the real `swift`, 6.2 or later, which the others leave ignored as
+# each builds a Swift package and proptastic's library, minutes a test; they fail without one
+[group('check')]
+test-swift:
+    cargo test --locked -p proptastic-cli --test e2e -- --include-ignored e2e::swift::
+
 # Checks each test is in its tier: no unit test starts a process, opens a connection, waits on the
 # clock or writes into the sources, and each end-to-end test does (xtask/src/tiers.rs)
 [group('check')]
