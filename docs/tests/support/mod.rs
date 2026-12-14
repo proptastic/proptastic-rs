@@ -188,7 +188,9 @@ pub fn passes(page: &str, passing: &[Passing]) {
 }
 
 /// What each passing property in `passing` warned of on stderr, held to
-/// `docs/output/<page>/<name>.txt`, as [`passes`] holds what one printed.
+/// `docs/output/<page>/<name>.txt`, as [`passes`] holds what one printed, but for how many seconds
+/// a `slow` warning says drawing took, which no two runs agree on: where only that differs, the
+/// capture keeps the figure of the run that wrote it.
 pub fn warns(page: &str, passing: &[Passing]) {
     let dir = docs().join("output").join(page);
     let mut kept = BTreeSet::new();
@@ -207,18 +209,74 @@ pub fn warns(page: &str, passing: &[Passing]) {
             );
             warned
         };
-        let plain = warned(under);
-        hold(
-            &dir.join(format!("{name}.txt")),
-            &plain,
-            &format!("{page}/{name}"),
+        let file = dir.join(format!("{name}.txt"));
+        let plain = as_kept(&file, &warned(under));
+        assert!(
+            !plain.is_empty(),
+            "{page}/{name} passed, but warned of nothing"
         );
+        hold(&file, &plain, &format!("{page}/{name}"));
         kept.insert(format!("{name}.txt"));
         if let Some(under) = coloured(under) {
-            kept.extend(hold_coloured(&dir, page, name, &plain, &warned(&under)));
+            let now = with_seconds_of(&warned(&under), &plain);
+            kept.extend(hold_coloured(&dir, page, name, &plain, &now));
         }
     }
     stale(&dir, &kept, page);
+}
+
+/// What comes before and after how long a `slow` warning says drawing took.
+const SECONDS: (&str, &str) = (" values took ", " s, not counting the checks");
+
+/// `text` with each figure of seconds a `slow` warning gives replaced by what `with` makes of it.
+fn seconds_replaced(text: &str, mut with: impl FnMut(&str) -> String) -> String {
+    let (before, after) = SECONDS;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(before) {
+        let start = at + before.len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let figure = rest.find(after).map(|end| &rest[..end]);
+        if let Some(figure) = figure.filter(|figure| {
+            !figure.is_empty()
+                && figure
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ",.".contains(c))
+        }) {
+            out.push_str(&with(figure));
+            rest = &rest[figure.len()..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with how long a `slow` warning says drawing took masked, as no two runs agree on it.
+fn seconds_masked(text: &str) -> String {
+    seconds_replaced(text, |_| "…".to_string())
+}
+
+/// `text` with the seconds `from` gives in place of its own.
+fn with_seconds_of(text: &str, from: &str) -> String {
+    let mut figures = Vec::new();
+    seconds_replaced(from, |figure| {
+        figures.push(figure.to_string());
+        String::new()
+    });
+    let mut figures = figures.into_iter();
+    seconds_replaced(text, |figure| {
+        figures.next().unwrap_or_else(|| figure.to_string())
+    })
+}
+
+/// What `file` keeps, when `now` differs from it only in the seconds a `slow` warning took, so a
+/// page keeps the figure of the run that wrote it; else `now`.
+fn as_kept(file: &Path, now: &str) -> String {
+    match std::fs::read_to_string(file) {
+        Ok(kept) if seconds_masked(&kept) == seconds_masked(now) => kept,
+        _ => now.to_string(),
+    }
 }
 
 /// Which file a failure leaves that a page shows.

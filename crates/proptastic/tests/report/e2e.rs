@@ -258,15 +258,22 @@ fn slow_drawing_warns_on_stderr() {
     let (stdout, stderr) = printed("counted::slow", &dir, &[]);
     let hint = "slow passed 20 tries · this draws 10 values: .exhaustively() checks them all\n";
     assert_eq!(stdout, hint);
+    assert!(
+        stderr.starts_with("proptastic: slow drew slowly (seed 0x5eed)\n"),
+        "{stderr}"
+    );
     // At least the 1.2 s the draws sleep, and more on a busy machine.
     let took = stderr
-        .strip_prefix("proptastic: slow drew slowly: drawing its first 20 tries' values took ")
-        .and_then(|rest| rest.split_once(" s,"))
+        .split_once("\n  ! slow: drawing the first 20 tries' values took ")
+        .and_then(|(_, rest)| rest.split_once(" s, not counting the checks\n"))
         .and_then(|(seconds, _)| seconds.parse::<f64>().ok());
     assert!(took.is_some_and(|seconds| seconds >= 1.2), "{stderr}");
     assert!(
         stderr.ends_with(
-            " s, not counting the checks. Bound the sizes, or say why with .allow(\"slow\", \"…\")\n"
+            " s, not counting the checks\n  ! look for costly work in map, filter or flat_map: do it \
+             once, outside the domain, or in the check\n  ! or bound the sizes: \
+             .of_size(at_most(…)), .of_length(at_most(…)) or average_size(…)\n  ! or say why it's \
+             fine: .allow(\"slow\", \"…\")\n"
         ),
         "{stderr}"
     );
