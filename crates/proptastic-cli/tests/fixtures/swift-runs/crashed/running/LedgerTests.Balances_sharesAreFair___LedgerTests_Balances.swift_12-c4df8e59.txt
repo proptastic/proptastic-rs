@@ -1,2 +1,2 @@
 at=LedgerTests/Balances.swift:12
-example=1
+choices=1/100 1/9

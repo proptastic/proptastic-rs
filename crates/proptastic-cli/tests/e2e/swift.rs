@@ -675,7 +675,10 @@ fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
     }
     let passed = text(&stand_in(&dir, &["explain", "testTotalOfOne"], None, &[]).stdout);
     assert!(
-        passed.contains("how sure: its event doesn't say: the Swift edition doesn't work out"),
+        passed.contains(
+            "how sure: 0 of 100 tries failed, so under 3% of inputs drawn this way fail it (95% \
+             confidence)\n"
+        ),
         "{passed}"
     );
     let corpus = stand_in(&dir, &["corpus"], None, &[]);
