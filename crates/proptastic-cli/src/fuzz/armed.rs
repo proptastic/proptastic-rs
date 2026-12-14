@@ -36,7 +36,7 @@ use super::live::Live;
 use super::{Asked, Plan, Searched};
 use crate::failure::Failure;
 
-mod processes;
+pub(super) mod processes;
 
 use processes::{Talk, Timing};
 

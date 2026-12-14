@@ -128,7 +128,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   tests failed to link, and arms each property in a process of its own, `--workers` at once, a
   scoped thread each, reading protocol 1's answers through `guided.rs`'s. Where the build fails, a
   `RUSTC_WORKSPACE_WRAPPER` of the person's own is set, or the first binary says `NOT-READY`, it
-  says why, and the rounds run. `fuzz/live.rs` draws the live line or the heartbeat.
+  says why, and the rounds run. On a Swift package, `fuzz/swift.rs` has SwiftPM build the tests
+  with sanitizer coverage in `.build/proptastic-coverage` (`swift build --build-tests` with the
+  flags proptastic-swift's `just probes` uses, `PROPTASTIC_INSTRUMENTED=1` leaving the library's
+  macros out) and arms each property in the package's test binary, started as `swift test`
+  starts it on Linux for that test alone, through the same processes as Rust's armed binaries,
+  `PROPTASTIC_FUZZ_COVER` naming the modules; where the build fails, it makes no binary, the
+  binary says `NOT-READY`, or the system isn't Linux, it says why and runs host rounds of `swift
+  test`. `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 

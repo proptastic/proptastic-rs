@@ -22,6 +22,17 @@ const SWIFT: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > swift-args.txt
 echo "$*" >> swift-calls.txt
 if [ "$1" = build ]; then
+  echo "$PROPTASTIC_INSTRUMENTED" > swift-instrumented.txt
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --scratch-path ] && [ -n "$FAKE_BINARY" ]; then
+      mkdir -p "$2/debug"
+      cp "$FAKE_BINARY" "$2/debug/ledgerPackageTests.xctest"
+      chmod 755 "$2/debug/ledgerPackageTests.xctest"
+    fi
+    shift
+  done
+  [ -n "$FAKE_BUILD_INTERRUPT" ] && kill -INT "$PPID"
+  echo "error: an earlier error" >&2
   echo "error: ${FAKE_BUILD_SAYS:-}" >&2
   exit "${FAKE_BUILD_EXIT:-0}"
 fi
@@ -141,6 +152,8 @@ fn proptastic(dir: &Path, args: &[&str]) -> Command {
         "FAKE_SAYS",
         "FAKE_BUILD_EXIT",
         "FAKE_BUILD_SAYS",
+        "FAKE_BINARY",
+        "FAKE_BUILD_INTERRUPT",
         "LEDGER_CRASH",
     ];
     // CI is set where CI runs these, and `example` pins nothing there.
@@ -482,6 +495,156 @@ fn a_pinned_line_swiftpm_cant_build_is_taken_out_again() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A stand-in for the package's test binary built with coverage counters: it records how it was
+/// armed, and answers as a search of a hundred tries that found nothing.
+const ARMED: &str = r#"#!/bin/sh
+printf '%s\n' "$@" >> armed-args.txt
+printf '%s %s %s\n' "$PROPTASTIC_FUZZ" "$PROPTASTIC_FUZZ_COVER" "${PROPTASTIC_BUDGET:-}" >> armed-env.txt
+echo "◇ Test run started."
+printf '\nSTARTED\t%s\t140\n' "$PROPTASTIC_FUZZ"
+printf 'PROGRESS\t50\t50\t2\t9\t9\t140\n'
+printf 'SEARCHED\t100\t100\t3\t9\t140\n'
+"#;
+
+#[test]
+fn fuzz_searches_each_property_in_the_test_binary_built_with_counters() {
+    let dir = package("guided");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let binary = dir.join("armed.sh");
+    std::fs::write(&binary, ARMED).unwrap();
+    let env = [("FAKE_BINARY", binary.to_str().unwrap())];
+    let args = [
+        "fuzz",
+        "--only=keepsTheTotal()",
+        "--only=testTotalOfOne",
+        "--for=2s",
+    ];
+    let fuzzed = stand_in(&dir, &args, None, &env);
+    let stderr = text(&fuzzed.stderr);
+    assert_eq!(fuzzed.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains(
+            "fuzz: coverage-guided, counting branches in LedgerTests, Ledger: 1 worker, a test \
+             binary built with coverage counters"
+        ),
+        "{stderr}"
+    );
+    let build = &lines(dir.join("swift-calls.txt"))[1];
+    assert!(
+        build.starts_with("build --build-tests --scratch-path "),
+        "{build}"
+    );
+    assert!(build.ends_with("-sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp"));
+    assert_eq!(lines(dir.join("swift-instrumented.txt")), ["1"]);
+    assert_eq!(
+        lines(dir.join("armed-args.txt")),
+        [
+            "--testing-library",
+            "swift-testing",
+            "--filter",
+            r"LedgerTests.Balances/keepsTheTotal\(",
+            "LedgerTests.LedgerCase/testTotalOfOne"
+        ]
+    );
+    let armed = lines(dir.join("armed-env.txt"));
+    assert_eq!(armed.len(), 2);
+    assert!(
+        armed[0].starts_with("LedgerTests.Balances/keepsTheTotal() LedgerTests,Ledger "),
+        "{armed:?}"
+    );
+    let said = text(&fuzzed.stdout);
+    assert!(said.contains("200 tries"), "{said}");
+    assert!(said.contains("nothing found"), "{said}");
+    assert!(
+        stderr.contains("proptastic: building swift build --build-tests --scratch-path "),
+        "{stderr}"
+    );
+    let jsonl = [args.as_slice(), &["--format=jsonl"]].concat();
+    let streamed = stand_in(&dir, &jsonl, None, &env);
+    assert_eq!(streamed.status.code(), Some(0));
+    assert_eq!(text(&streamed.stderr), "", "nothing but the events");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_stopped_while_building_or_with_no_swift_is_said() {
+    let dir = package("fuzz-stopped");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let env = [("FAKE_BUILD_INTERRUPT", "1"), ("FAKE_BUILD_EXIT", "1")];
+    let stopped = stand_in(&dir, &["fuzz", "--only=keepsTheTotal()"], None, &env);
+    assert_eq!(
+        stopped.status.code(),
+        Some(130),
+        "{}",
+        text(&stopped.stderr)
+    );
+    assert_eq!(
+        lines(dir.join("swift-calls.txt")).len(),
+        2,
+        "the build alone"
+    );
+    let unrun = proptastic(&dir, &["fuzz"])
+        .env("PATH", dir.join("nowhere"))
+        .output()
+        .unwrap();
+    let stderr = text(&unrun.stderr);
+    assert_eq!(unrun.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("there's no swift on the PATH"), "{stderr}");
+    script(&dir.join("bin/swift"), "#!/nonexistent/sh\n");
+    // Only the stand-in: a real swift further on the PATH would run in its place.
+    let path = format!("{}:{}", dir.join("bin").display(), tools(&dir).display());
+    let unstarted = proptastic(&dir, &["fuzz"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let stderr = text(&unstarted.stderr);
+    assert!(
+        stderr.starts_with("proptastic: building swift build"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("not coverage-guided: couldn't run swift build --build-tests"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_runs_rounds_where_the_build_with_counters_fails() {
+    let dir = package("rounds");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let env = [
+        ("FAKE_BUILD_EXIT", "1"),
+        ("FAKE_BUILD_SAYS", "no such module 'ProptasticMacros'"),
+    ];
+    let args = [
+        "fuzz",
+        "--only=keepsTheTotal()",
+        "--tries=10",
+        "--format=jsonl",
+    ];
+    let fuzzed = stand_in(&dir, &args, Some("first"), &env);
+    let stdout = text(&fuzzed.stdout);
+    assert_eq!(
+        fuzzed.status.code(),
+        Some(0),
+        "{}{stdout}",
+        text(&fuzzed.stderr)
+    );
+    assert!(
+        stdout.contains(
+            "the build with coverage counters failed: error: no such module 'ProptasticMacros'"
+        ),
+        "{stdout}"
+    );
+    let calls = lines(dir.join("swift-calls.txt"));
+    assert_eq!(
+        calls.last().unwrap(),
+        r"test --filter LedgerTests.Balances/keepsTheTotal\("
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
@@ -675,4 +838,136 @@ fn swiftpm_builds_and_runs_a_pinned_line() {
     let removed = swift(&dir, &["example", SHARES, "--remove"]);
     assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+}
+
+/// How long a fuzz of the real `swift` may take, its build among it, before the test gives up on
+/// it, stops it and fails with what it said: a search that doesn't end fails, never hangs.
+const FUZZ_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// `proptastic` run in `dir` with `args`, by the real `swift`, stopped and failed when it runs
+/// past `limit`, with what it said.
+fn swift_within(dir: &Path, args: &[&str], limit: std::time::Duration) -> Output {
+    use std::io::Read as _;
+    let mut child = proptastic(dir, args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let read = |stream: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            stream.unwrap().read_to_end(&mut said).ok();
+            said
+        })
+    };
+    let stdout = read(child.stdout.take().map(|s| Box::new(s) as _));
+    let stderr = read(child.stderr.take().map(|s| Box::new(s) as _));
+    let began = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if began.elapsed() > limit {
+            child.kill().ok();
+            child.wait().ok();
+            panic!(
+                "proptastic {} ran past {limit:?}, and was stopped. It said:\n{}{}",
+                args.join(" "),
+                text(&stdout.join().unwrap()),
+                text(&stderr.join().unwrap())
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    Output {
+        status,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
+    }
+}
+
+/// The real `swift` searches coverage-guided on Linux; on macOS, where a test target is a bundle
+/// fuzz doesn't start yet (S15), it runs rounds of `swift test` and says why. Either finds the
+/// fixture's bug.
+#[test]
+fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
+    if !swift_here() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let dir = real("fuzz");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    let only = [
+        "--only=keepsTheTotal()",
+        "--only=testTotalOfOne",
+        "--for=4s",
+    ];
+    let searched = swift_within(&dir, &[&["fuzz"], &only[..]].concat(), FUZZ_LIMIT);
+    let stderr = text(&searched.stderr);
+    assert_eq!(searched.status.code(), Some(0), "{stderr}");
+    let said = if cfg!(target_os = "macos") {
+        "fuzz: host rounds, not coverage-guided: swift build --build-tests"
+    } else {
+        "fuzz: coverage-guided, counting branches in LedgerTests, Ledger"
+    };
+    assert!(stderr.contains(said), "{stderr}");
+    assert!(text(&searched.stdout).contains("nothing found"));
+    std::fs::remove_dir_all(dir.join(".build/proptastic/counterexamples")).unwrap();
+    let args = [
+        "fuzz",
+        "--only=sharesAreFair()",
+        "--for=20s",
+        "--format=jsonl",
+    ];
+    let found = swift_within(&dir, &args, FUZZ_LIMIT);
+    let stdout = text(&found.stdout);
+    assert_eq!(
+        found.status.code(),
+        Some(1),
+        "{}{stdout}",
+        text(&found.stderr)
+    );
+    // The library's header for a failure its armed search found, or a round's.
+    let header = if cfg!(target_os = "macos") {
+        "sharesAreFair() failed after "
+    } else {
+        " of a search (seed "
+    };
+    assert!(stdout.contains(header), "{stdout}");
+}
+
+/// Where the build with coverage counters fails, fuzz runs rounds of `swift test`, each ended by
+/// its share of `--for` through `PROPTASTIC_BUDGET`, which the library honours in an ordinary run:
+/// a search of 4 seconds ends in seconds, not when its tries run out. A file where the build's
+/// scratch path goes makes it fail on any system.
+#[test]
+fn swiftpm_fuzz_rounds_end_inside_their_budget() {
+    if !swift_here() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let dir = real("rounds");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    std::fs::remove_dir_all(dir.join(".build/proptastic-coverage")).ok();
+    std::fs::write(dir.join(".build/proptastic-coverage"), "").unwrap();
+    let began = std::time::Instant::now();
+    let args = ["fuzz", "--only=keepsTheTotal()", "--for=4s"];
+    let searched = swift_within(&dir, &args, FUZZ_LIMIT);
+    let took = began.elapsed();
+    std::fs::remove_file(dir.join(".build/proptastic-coverage")).ok();
+    let stderr = text(&searched.stderr);
+    assert_eq!(searched.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("fuzz: host rounds, not coverage-guided: the build with coverage"),
+        "{stderr}"
+    );
+    assert!(text(&searched.stdout).contains("nothing found"));
+    // The rounds' 4 seconds, swift test's build checked each round, and the slack fuzz gives a
+    // round past its share; a billion tries would take minutes.
+    assert!(
+        took < std::time::Duration::from_secs(90),
+        "{took:?}: {stderr}"
+    );
 }
