@@ -182,10 +182,11 @@ const OPTIONS: &[CliOption] = &[
         value: "HOST",
         kind: Kind::Value,
         group: "Which properties",
-        choices: &["gradle", "maven", "cargo", "nextest"],
+        choices: &["gradle", "maven", "cargo", "nextest", "swiftpm", "xcode"],
         help: "Which host runs the tests, one of the edition's, where proptastic would choose \
                another, and whose files are read: cargo where nextest is installed, so a Rust \
-               project's doctests run, or maven beside a Gradle build",
+               project's doctests run, maven beside a Gradle build, or xcode beside a Swift \
+               package",
         commands: EVERY,
         environment: "",
         example: "--host=cargo",

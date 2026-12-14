@@ -258,9 +258,11 @@
         "gradle",
         "maven",
         "cargo",
-        "nextest"
+        "nextest",
+        "swiftpm",
+        "xcode"
       ],
-      "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, or maven beside a Gradle build",
+      "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package",
       "commands": [
         "corpus",
         "example",
