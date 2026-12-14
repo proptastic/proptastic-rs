@@ -646,6 +646,7 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     if !swift_here() {
         return;
     }
+    let _one = one_at_a_time();
     let dir = real("example");
     let first = swift(&dir, &["run"]);
     assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
