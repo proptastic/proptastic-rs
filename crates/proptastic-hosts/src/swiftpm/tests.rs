@@ -117,6 +117,8 @@ fn every_test_runs_on_a_first_run_and_each_property_by_its_filter_after() {
             "--parallel"
         ]
     );
+    let compile = swift.compile(&[(&module, &shares)]).unwrap();
+    assert_eq!(compile.args, ["build", "--build-tests"]);
     assert_eq!(
         only.shown(Path::new("/work")),
         r"swift test --package-path ledger --filter 'LedgerTests.Balances/sharesAreFair\(' \

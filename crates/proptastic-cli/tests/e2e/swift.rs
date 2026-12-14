@@ -21,6 +21,10 @@ use std::process::{Command, Output};
 const SWIFT: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > swift-args.txt
 echo "$*" >> swift-calls.txt
+if [ "$1" = build ]; then
+  echo "error: ${FAKE_BUILD_SAYS:-}" >&2
+  exit "${FAKE_BUILD_EXIT:-0}"
+fi
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > swift-env.txt
 echo "Building for debugging..."
 run=$FAKE_RUN
@@ -130,13 +134,17 @@ fn proptastic(dir: &Path, args: &[&str]) -> Command {
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
         command.env_remove(name);
     }
-    for name in [
-        "NO_COLOR",
-        "FORCE_COLOR",
+    let fakes = [
         "FAKE_RUN",
+        "FAKE_AGAIN",
         "FAKE_EXIT",
         "FAKE_SAYS",
-    ] {
+        "FAKE_BUILD_EXIT",
+        "FAKE_BUILD_SAYS",
+        "LEDGER_CRASH",
+    ];
+    // CI is set where CI runs these, and `example` pins nothing there.
+    for name in ["NO_COLOR", "FORCE_COLOR", "CI"].iter().chain(&fakes) {
         command.env_remove(name);
     }
     command
@@ -369,6 +377,111 @@ fn a_crash_replay_stopped_or_unrun_is_said() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The fixture's property that fails, as its source has it.
+const BALANCES: &str = "Tests/LedgerTests/Balances.swift";
+
+/// The id of the counterexample the fixture's first run saved.
+const SHARES: &str = "ce705ede6";
+
+#[test]
+fn a_counterexample_is_pinned_in_its_chain_checked_and_taken_out_again() {
+    let dir = package("pinned");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let listed = stand_in(&dir, &["example"], None, &[]);
+    assert!(
+        text(&listed.stdout).contains(SHARES),
+        "{}",
+        text(&listed.stdout)
+    );
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let pinned = stand_in(&dir, &["example", SHARES], Some("pinned"), &FAILING);
+    assert_eq!(pinned.status.code(), Some(0), "{}", text(&pinned.stderr));
+    let after = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    assert_eq!(
+        after,
+        before.replace(
+            "      .example(10, 2)\n",
+            "      .example(10, 2)\n      .example(1, 2).via(\"proptastic: ce705ede6\")\n"
+        )
+    );
+    let calls = lines(dir.join("swift-calls.txt"));
+    assert_eq!(
+        calls[1..],
+        [
+            "build --build-tests",
+            r"test --filter LedgerTests.Balances/sharesAreFair\("
+        ]
+    );
+    assert_eq!(
+        lines(dir.join("swift-env.txt"))[2],
+        "0",
+        "the examples alone"
+    );
+    let said = text(&pinned.stdout);
+    assert!(
+        said.starts_with("pinned ce705ede6 in Tests/LedgerTests/Balances.swift:14,"),
+        "{said}"
+    );
+    assert!(said.contains("still fails on it"), "{said}");
+    let removed = stand_in(&dir, &["example", SHARES, "--remove"], None, &[]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_line_that_moved_is_refused_with_the_line_to_paste() {
+    let dir = package("moved");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let file = dir.join(BALANCES);
+    let before = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("// moved down a line\n{before}")).unwrap();
+    let refused = stand_in(&dir, &["example", SHARES], None, &[]);
+    let stderr = text(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("that line has no forAll( now: the code moved"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with("  .example(1, 2).via(\"proptastic: ce705ede6\")\n"),
+        "{stderr}"
+    );
+    assert_eq!(lines(dir.join("swift-calls.txt")), ["test"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_pinned_line_swiftpm_cant_build_is_taken_out_again() {
+    let dir = package("not-compiling");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let broken = [
+        ("FAKE_BUILD_EXIT", "1"),
+        (
+            "FAKE_BUILD_SAYS",
+            "value of type 'Property<Int, Int>' has no member 'via'",
+        ),
+    ];
+    let pinned = stand_in(&dir, &["example", SHARES], Some("pinned"), &broken);
+    assert_eq!(pinned.status.code(), Some(1), "{}", text(&pinned.stderr));
+    let stderr = text(&pinned.stderr);
+    assert!(
+        stderr.starts_with(
+            "proptastic: the line pinning ce705ede6 in Tests/LedgerTests/Balances.swift didn't \
+             compile"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("has no member 'via'"), "{stderr}");
+    assert!(
+        stderr.ends_with("  swift build --build-tests\n"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
@@ -526,4 +639,40 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
         said.starts_with("A try of the property at LedgerTests/Days.swift:11"),
         "{warnings}"
     );
+}
+
+#[test]
+fn swiftpm_builds_and_runs_a_pinned_line() {
+    if !swift_here() {
+        return;
+    }
+    let _one = one_at_a_time();
+    let dir = real("example");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    let before = std::fs::read_to_string(dir.join(BALANCES)).unwrap();
+    let pinned = swift(&dir, &["example", SHARES]);
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{}{said}",
+        text(&pinned.stderr)
+    );
+    assert!(
+        said.starts_with("pinned ce705ede6 in Tests/LedgerTests/Balances.swift:14,"),
+        "{said}"
+    );
+    assert!(said.contains("still fails on it"), "{said}");
+    let line = "      .example(1, 2).via(\"proptastic: ce705ede6\")\n";
+    assert_eq!(
+        std::fs::read_to_string(dir.join(BALANCES)).unwrap(),
+        before.replace(
+            "      .example(10, 2)\n",
+            &format!("      .example(10, 2)\n{line}")
+        )
+    );
+    let removed = swift(&dir, &["example", SHARES, "--remove"]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }

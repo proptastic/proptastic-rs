@@ -226,6 +226,13 @@ impl Host for SwiftPM {
         self.invocation([vec!["test".to_string()], build.to_vec()].concat())
     }
 
+    /// The package's tests built and not run, `swift build --build-tests`, so a pinned line that
+    /// doesn't compile is told from a property that fails: SwiftPM builds every target's tests at
+    /// once.
+    fn compile(&self, _chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        Some(self.invocation(vec!["build".to_string(), "--build-tests".to_string()]))
+    }
+
     /// The places of the properties whose try trapped since `since`, by their running files.
     fn crashed(&self, since: std::time::SystemTime) -> Vec<String> {
         crashed(&self.files(), since)
