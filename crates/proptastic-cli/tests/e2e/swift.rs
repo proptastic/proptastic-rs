@@ -22,6 +22,15 @@ const SWIFT: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > swift-args.txt
 echo "$*" >> swift-calls.txt
 if [ "$1" = build ]; then
+  echo "$PROPTASTIC_INSTRUMENTED" > swift-instrumented.txt
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --scratch-path ] && [ -n "$FAKE_BINARY" ]; then
+      mkdir -p "$2/debug"
+      cp "$FAKE_BINARY" "$2/debug/ledgerPackageTests.xctest"
+      chmod 755 "$2/debug/ledgerPackageTests.xctest"
+    fi
+    shift
+  done
   echo "error: ${FAKE_BUILD_SAYS:-}" >&2
   exit "${FAKE_BUILD_EXIT:-0}"
 fi
@@ -121,6 +130,7 @@ fn proptastic(dir: &Path, args: &[&str]) -> Command {
         "FAKE_SAYS",
         "FAKE_BUILD_EXIT",
         "FAKE_BUILD_SAYS",
+        "FAKE_BINARY",
         "LEDGER_CRASH",
     ];
     // CI is set where CI runs these, and `example` pins nothing there.
@@ -371,6 +381,105 @@ fn a_pinned_line_swiftpm_cant_build_is_taken_out_again() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A stand-in for the package's test binary built with coverage counters: it records how it was
+/// armed, and answers as a search of a hundred tries that found nothing.
+const ARMED: &str = r#"#!/bin/sh
+printf '%s\n' "$@" >> armed-args.txt
+printf '%s %s %s\n' "$PROPTASTIC_FUZZ" "$PROPTASTIC_FUZZ_COVER" "${PROPTASTIC_BUDGET:-}" >> armed-env.txt
+echo "◇ Test run started."
+printf '\nSTARTED\t%s\t140\n' "$PROPTASTIC_FUZZ"
+printf 'PROGRESS\t50\t50\t2\t9\t9\t140\n'
+printf 'SEARCHED\t100\t100\t3\t9\t140\n'
+"#;
+
+#[test]
+fn fuzz_searches_each_property_in_the_test_binary_built_with_counters() {
+    let dir = package("guided");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let binary = dir.join("armed.sh");
+    std::fs::write(&binary, ARMED).unwrap();
+    let env = [("FAKE_BINARY", binary.to_str().unwrap())];
+    let args = [
+        "fuzz",
+        "--only=keepsTheTotal()",
+        "--only=testTotalOfOne",
+        "--for=2s",
+    ];
+    let fuzzed = stand_in(&dir, &args, None, &env);
+    let stderr = text(&fuzzed.stderr);
+    assert_eq!(fuzzed.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains(
+            "fuzz: coverage-guided, counting branches in LedgerTests, Ledger: 1 worker, a test \
+             binary built with coverage counters"
+        ),
+        "{stderr}"
+    );
+    let build = &lines(dir.join("swift-calls.txt"))[1];
+    assert!(
+        build.starts_with("build --build-tests --scratch-path "),
+        "{build}"
+    );
+    assert!(build.ends_with("-sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp"));
+    assert_eq!(lines(dir.join("swift-instrumented.txt")), ["1"]);
+    assert_eq!(
+        lines(dir.join("armed-args.txt")),
+        [
+            "--testing-library",
+            "swift-testing",
+            "--filter",
+            r"LedgerTests.Balances/keepsTheTotal\(",
+            "LedgerTests.LedgerCase/testTotalOfOne"
+        ]
+    );
+    let armed = lines(dir.join("armed-env.txt"));
+    assert_eq!(armed.len(), 2);
+    assert!(
+        armed[0].starts_with("LedgerTests.Balances/keepsTheTotal() LedgerTests,Ledger "),
+        "{armed:?}"
+    );
+    let said = text(&fuzzed.stdout);
+    assert!(said.contains("200 tries"), "{said}");
+    assert!(said.contains("nothing found"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_runs_rounds_where_the_build_with_counters_fails() {
+    let dir = package("rounds");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let env = [
+        ("FAKE_BUILD_EXIT", "1"),
+        ("FAKE_BUILD_SAYS", "no such module 'ProptasticMacros'"),
+    ];
+    let args = [
+        "fuzz",
+        "--only=keepsTheTotal()",
+        "--tries=10",
+        "--format=jsonl",
+    ];
+    let fuzzed = stand_in(&dir, &args, Some("first"), &env);
+    let stdout = text(&fuzzed.stdout);
+    assert_eq!(
+        fuzzed.status.code(),
+        Some(0),
+        "{}{stdout}",
+        text(&fuzzed.stderr)
+    );
+    assert!(
+        stdout.contains(
+            "the build with coverage counters failed: error: no such module 'ProptasticMacros'"
+        ),
+        "{stdout}"
+    );
+    let calls = lines(dir.join("swift-calls.txt"));
+    assert_eq!(
+        calls.last().unwrap(),
+        r"test --filter LedgerTests.Balances/keepsTheTotal\("
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
@@ -534,4 +643,49 @@ fn swiftpm_builds_a_pinned_line_before_it_runs_the_property() {
     );
     assert!(stderr.contains("has no member 'via'"), "{stderr}");
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
+}
+
+#[test]
+fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
+    if !swift_here() {
+        return;
+    }
+    let dir = real("fuzz");
+    let first = swift(&dir, &["run"]);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    let searched = swift(
+        &dir,
+        &[
+            "fuzz",
+            "--only=keepsTheTotal()",
+            "--only=testTotalOfOne",
+            "--for=4s",
+        ],
+    );
+    let stderr = text(&searched.stderr);
+    assert_eq!(searched.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("fuzz: coverage-guided, counting branches in LedgerTests, Ledger"),
+        "{stderr}"
+    );
+    assert!(text(&searched.stdout).contains("nothing found"));
+    std::fs::remove_dir_all(dir.join(".build/proptastic/counterexamples")).unwrap();
+    let found = swift(
+        &dir,
+        &[
+            "fuzz",
+            "--only=sharesAreFair()",
+            "--for=20s",
+            "--format=jsonl",
+        ],
+    );
+    let stdout = text(&found.stdout);
+    assert_eq!(
+        found.status.code(),
+        Some(1),
+        "{}{stdout}",
+        text(&found.stderr)
+    );
+    // The library's header for a failure its armed search found.
+    assert!(stdout.contains(" of a search (seed "), "{stdout}");
 }

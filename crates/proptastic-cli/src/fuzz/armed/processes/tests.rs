@@ -50,7 +50,9 @@ fn target<'a>(module: &'a Module, property: &'a Property) -> Target<'a> {
             dir: PathBuf::from("/w/bank"),
             elsewhere: "",
         },
-        binary: "bank::transfers".into(),
+        armed: vec!["--nocapture".into()],
+        runner: binaries::as_cargo_runs(std::path::Path::new("/w/bank"), "bank::transfers")
+            .to_vec(),
     }
 }
 

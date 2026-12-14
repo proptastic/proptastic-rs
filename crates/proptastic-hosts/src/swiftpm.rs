@@ -47,6 +47,29 @@ pub const RUNNING: &str = "running";
 /// trapped.
 const CRASHED: &str = "crashed";
 
+/// Where `fuzz` builds the tests with coverage counters, in the package's root: a scratch path of
+/// its own, so the plain build is never replaced (E21).
+pub const COVERAGE: &str = ".build/proptastic-coverage";
+
+/// The flags that build the tests with sanitizer coverage, as proptastic-swift's `just probes`
+/// builds its own (E22): inline 8-bit counters, the PC table and trace-compares, given to the
+/// frontend so the driver links no libFuzzer.
+pub const COVERAGE_FLAGS: &[&str] = &[
+    "-Xswiftc",
+    "-Xfrontend",
+    "-Xswiftc",
+    "-sanitize=fuzzer",
+    "-Xswiftc",
+    "-Xfrontend",
+    "-Xswiftc",
+    "-sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp",
+];
+
+/// The variable that leaves the library's macros out of its package, as `just probes` sets it: a
+/// macro runs in the compiler, and its plugin, an executable of its own, would call the coverage
+/// callbacks without linking them.
+pub const INSTRUMENTED: &str = "PROPTASTIC_INSTRUMENTED";
+
 /// The call a Swift property starts with.
 const FOR_ALL: &str = "forAll(";
 
@@ -78,6 +101,34 @@ impl SwiftPM {
             dir: self.root.clone(),
             elsewhere: PACKAGE_PATH,
         }
+    }
+
+    /// The package's tests built with coverage counters in [`COVERAGE`], and not run: `swift build
+    /// --build-tests` with [`COVERAGE_FLAGS`], and the build's own words of `build`.
+    pub fn covered_build(&self, build: &[String]) -> Invocation {
+        let scratch = self.root.join(COVERAGE).display().to_string();
+        let mut args: Vec<String> = ["build", "--build-tests", "--scratch-path", &scratch]
+            .iter()
+            .chain(COVERAGE_FLAGS)
+            .map(|word| (*word).to_string())
+            .collect();
+        args.extend(build.iter().cloned());
+        self.invocation(args)
+    }
+
+    /// The test binary the build with coverage counters made: the package's `….xctest` in
+    /// [`COVERAGE`]'s `debug`, else its `release`; `None` when there's none.
+    pub fn covered_binary(&self) -> Option<PathBuf> {
+        ["debug", "release"].iter().find_map(|configuration| {
+            let dir = self.root.join(COVERAGE).join(configuration);
+            let tests: BTreeSet<PathBuf> = std::fs::read_dir(dir)
+                .ok()?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ending| ending == "xctest"))
+                .collect();
+            tests.into_iter().next()
+        })
     }
 
     /// The package's one module, at its root.
@@ -116,6 +167,24 @@ pub fn filter(id: &str) -> String {
         })
         .collect();
     format!("{escaped}{anchor}")
+}
+
+/// The words a SwiftPM test binary runs the test `id` alone with, as `swift test` starts it on
+/// Linux: a Swift Testing test's by `--testing-library swift-testing` and its [`filter`]; an XCTest
+/// method's by its id, `LedgerTests.LedgerCase/testTotalOfOne`.
+pub fn alone(id: &str) -> Vec<String> {
+    if id.ends_with(')') {
+        [
+            "--testing-library",
+            "swift-testing",
+            "--filter",
+            &filter(id),
+        ]
+        .map(str::to_string)
+        .to_vec()
+    } else {
+        vec![id.to_string()]
+    }
 }
 
 /// The source file `at`, a `#fileID`, `LedgerTests/Balances.swift`, names in the package at
