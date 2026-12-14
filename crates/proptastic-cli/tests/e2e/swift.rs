@@ -481,6 +481,47 @@ fn fuzz_runs_rounds_where_the_build_with_counters_fails() {
 }
 
 #[test]
+fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
+    let dir = package("explain");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    for asked in [
+        "sharesAreFair()",
+        "LedgerTests.Balances/sharesAreFair()",
+        "--at=Tests/LedgerTests/Balances.swift:12",
+        "--at=LedgerTests/Balances.swift:12",
+    ] {
+        let card = stand_in(&dir, &["explain", asked], None, &[]);
+        let said = text(&card.stdout);
+        assert_eq!(
+            card.status.code(),
+            Some(0),
+            "{asked}: {}",
+            text(&card.stderr)
+        );
+        assert!(
+            said.starts_with("  ✗ FAILED  sharesAreFair()\n"),
+            "{asked}: {said}"
+        );
+        assert!(
+            said.contains("Tests/LedgerTests/Balances.swift:12\n"),
+            "{asked}: {said}"
+        );
+        assert!(said.contains("pin it: .example(1, 2)"), "{said}");
+    }
+    let passed = text(&stand_in(&dir, &["explain", "testTotalOfOne"], None, &[]).stdout);
+    assert!(
+        passed.contains("how sure: its event doesn't say: the Swift edition doesn't work out"),
+        "{passed}"
+    );
+    let corpus = stand_in(&dir, &["corpus"], None, &[]);
+    let said = text(&corpus.stdout);
+    assert_eq!(corpus.status.code(), Some(0), "{}", text(&corpus.stderr));
+    assert!(said.contains("  sharesAreFair()  none"), "{said}");
+    assert!(said.contains("Corpus  .proptastic/corpus"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_package_with_no_swift_on_the_path_is_said() {
     let dir = package("no-swift");
     std::fs::remove_file(dir.join("bin/swift")).unwrap();

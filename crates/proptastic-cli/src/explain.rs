@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use proptastic_files::events::{self, Event, Failed, Outcome, Passed};
-use proptastic_files::manifest::Property;
+use proptastic_files::manifest::{Edition, Property};
 use proptastic_files::proposals::{self, Proposal};
 use proptastic_files::{corpus, counterexamples};
 use proptastic_hosts::process::{self, Output, Variable};
@@ -554,10 +554,16 @@ fn profile(profile: &proptastic_files::manifest::Profile) -> String {
         .unwrap_or_default()
 }
 
-/// The `how sure` fact: the line, then decision 41's long form, from the event's numbers.
+/// The `how sure` fact: the line, then decision 41's long form, from the event's numbers. An event
+/// without them drew nothing at random, but a Swift pass's: its edition doesn't say yet.
 fn how_sure(passed: &Passed) -> Vec<String> {
     let Some(sure) = &passed.how_sure else {
-        return vec!["nothing was drawn at random, so a pass claims no share of inputs".into()];
+        let said = if passed.stamp.edition == Edition::Swift && passed.tries > 0 {
+            "its event doesn't say: the Swift edition doesn't work out how sure a pass is yet"
+        } else {
+            "nothing was drawn at random, so a pass claims no share of inputs"
+        };
+        return vec![said.into()];
     };
     let Some(unit) = Unit::named(&sure.unit) else {
         return vec![format!("{} {} passed", thousands(sure.passed), sure.unit)];
