@@ -304,9 +304,6 @@ fn crash_replayed(
     began: (SystemTime, Instant),
 ) -> Result<Option<Vec<String>>, Failure> {
     let places = host.crashed(began.0);
-    if places.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
     let known = owned(host, known(&host.registered())?);
     let at = |property: &Property| {
         let at = property.at.as_ref()?;
