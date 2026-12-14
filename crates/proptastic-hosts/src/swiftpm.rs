@@ -11,6 +11,7 @@
 //! `forAll(…)` is by `#fileID`, `LedgerTests/Balances.swift`: the module and the file's name,
 //! which [`source`] finds in the package.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::{self, Property};
@@ -126,31 +127,25 @@ fn named(dir: &Path, name: &str) -> Option<PathBuf> {
     if direct.is_file() {
         return Some(direct);
     }
-    let mut subdirectories: Vec<PathBuf> = std::fs::read_dir(dir)
+    let subdirectories: BTreeSet<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
         .collect();
-    subdirectories.sort();
     subdirectories.iter().find_map(|sub| named(sub, name))
 }
 
-/// The test targets with a source changed since `since` that calls `forAll(`, by their names: each
-/// directory in `Tests` with such a file in it or below it.
-fn changed(root: &Path, since: std::time::SystemTime) -> Vec<String> {
+/// The test targets with a source changed since `since` that calls `forAll(`, by their names, in
+/// order: each directory in `Tests` with such a file in it or below it.
+fn changed(root: &Path, since: std::time::SystemTime) -> BTreeSet<String> {
     let Ok(entries) = std::fs::read_dir(root.join(TARGETS[0])) else {
-        return Vec::new();
+        return BTreeSet::new();
     };
-    let mut targets: Vec<PathBuf> = entries
+    entries
         .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect();
-    targets.sort();
-    targets
-        .iter()
-        .filter(|target| calls_since(target, since))
-        .filter_map(|target| Some(target.file_name()?.to_string_lossy().into_owned()))
+        .filter(|entry| calls_since(&entry.path(), since))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect()
 }
 

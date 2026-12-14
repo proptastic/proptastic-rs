@@ -213,6 +213,7 @@ fn a_test_target_with_a_property_written_since_is_run_whole() {
             "Tests/LedgerTests/Balances.swift",
             "await forAll(integers())",
         ),
+        ("Tests/LedgerTests/Plain.swift", "#expect(true)"),
         ("Tests/PlainTests/Plain.swift", "#expect(true)"),
         ("Tests/DeepTests/sub/Deep.swift", "await forAll(integers())"),
         ("Tests/NotSwiftTests/notes.txt", "forAll(integers())"),
@@ -233,6 +234,17 @@ fn a_test_target_with_a_property_written_since_is_run_whole() {
     );
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
     assert!(swift.added(&swift.module(), later).is_empty());
+    let written = |file: &str| {
+        let metadata = std::fs::metadata(dir.join(file)).unwrap();
+        metadata.modified().unwrap()
+    };
+    let deep = written("Tests/DeepTests/sub/Deep.swift");
+    let ledger = written("Tests/LedgerTests/Balances.swift");
+    let at_last = swift.added(&swift.module(), deep.max(ledger));
+    assert!(
+        at_last.is_empty(),
+        "a file written at `since` isn't since: {at_last:?}"
+    );
     let empty = SwiftPM {
         root: dir.join("Tests/LedgerTests"),
         files: None,
