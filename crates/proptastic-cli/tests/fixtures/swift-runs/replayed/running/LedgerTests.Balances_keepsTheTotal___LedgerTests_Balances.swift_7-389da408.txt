@@ -1,0 +1,3 @@
+at=LedgerTests/Balances.swift:7
+seed=0xa29a19aca185fcb2
+try=8

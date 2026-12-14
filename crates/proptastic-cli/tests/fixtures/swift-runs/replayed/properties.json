@@ -1,0 +1,5 @@
+{"schema":"proptastic.manifest/v1","edition":"swift","properties":[
+{"id":"LedgerTests.Balances/keepsTheTotal()","class":"LedgerTests.Balances","method":"keepsTheTotal()","signature":"keepsTheTotal()","key":"LedgerTests.Balances/keepsTheTotal()","domains":"Proptastic.Lists<Proptastic.Integers<Swift.Int>>","seed":"0xa29a19aca185fcb2","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"LedgerTests/Balances.swift","line":7}},
+{"id":"LedgerTests.Days/namesEveryDay()","class":"LedgerTests.Days","method":"namesEveryDay()","signature":"namesEveryDay()","key":"LedgerTests.Days/namesEveryDay()","domains":"Proptastic.Integers<Swift.Int>","seed":"0xec9893a78cd22ace","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"LedgerTests/Days.swift","line":11}},
+{"id":"LedgerTests.LedgerCase/testTotalOfOne","class":"LedgerTests.LedgerCase","method":"testTotalOfOne","signature":"testTotalOfOne","key":"LedgerTests.LedgerCase/testTotalOfOne","domains":"Proptastic.Integers<Swift.Int>","seed":"0x617262d454b5c896","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"LedgerTests/LedgerCase.swift","line":7}}
+]}

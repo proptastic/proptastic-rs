@@ -99,6 +99,13 @@ pub trait Host {
     fn alone(&self, _property: &Property) -> bool {
         true
     }
+    /// The places, `LedgerTests/Days.swift:11` as the manifest's `at` writes them, of the
+    /// properties whose try ended its test's process since `since`, which only a run of that test
+    /// can report: a trap ends a Swift test's process (S10). None on a host whose tests can't end
+    /// so.
+    fn crashed(&self, _since: std::time::SystemTime) -> Vec<String> {
+        Vec::new()
+    }
     /// The directory `property`'s test runs in, where a path it's given that isn't whole is
     /// read from, as its corpus's is: its module's.
     fn home(&self, module: &Module, _property: &Property) -> PathBuf {
