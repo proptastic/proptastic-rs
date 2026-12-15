@@ -6,8 +6,8 @@
 //!   back, anywhere these tests run.
 //! - The real `swift`, 6.2 or later, on `tests/fixtures/swift-ledger`, which depends on
 //!   proptastic's Swift library at one commit: that the words the CLI writes run the properties it
-//!   chose, under SwiftPM. They run where `PROPTASTIC_TEST_SWIFT=required` asks, as CI's Swift
-//!   job sets, and fail there without such a `swift`; elsewhere they don't run.
+//!   chose, under SwiftPM. They're ignored, so a run without them says so, but by `just
+//!   test-swift`, as CI's Swift job runs them, and fail there without such a `swift`.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -707,14 +707,10 @@ fn a_package_with_no_swift_on_the_path_is_said() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// Whether the tests of the real `swift` run here: where `PROPTASTIC_TEST_SWIFT` asks for them,
-/// as CI's Swift job does, and then there must be a `swift` 6.2 or later, the oldest the library
-/// builds with, on the PATH. Each builds the package and the library, minutes a run, so
-/// elsewhere, as under mutastic, where a runner may have a swift, they don't run.
-fn swift_here() -> bool {
-    if std::env::var_os("PROPTASTIC_TEST_SWIFT").is_none_or(|value| value != "required") {
-        return false;
-    }
+/// The real `swift`, 6.2 or later, the oldest the library builds with, on the PATH, for a test
+/// that runs it. Each builds the package and the library, minutes a run, so they're ignored but
+/// by `just test-swift`, as CI's Swift job runs them, and fail there without one.
+fn require_swift() {
     let said = Command::new("swift").arg("--version").output();
     let version = said.ok().map(|said| text(&said.stdout)).unwrap_or_default();
     let found = version
@@ -726,9 +722,8 @@ fn swift_here() -> bool {
         .is_some_and(|release| release >= (6, 2));
     assert!(
         found,
-        "PROPTASTIC_TEST_SWIFT=required, and there's no swift 6.2 or later on the PATH: {version}"
+        "there's no swift 6.2 or later on the PATH: {version}"
     );
-    true
 }
 
 /// A copy of the fixture's package of its own, called `name`, for the real `swift`, kept between
@@ -760,10 +755,9 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
 fn swiftpm_runs_the_properties_the_cli_chose() {
-    if !swift_here() {
-        return;
-    }
+    require_swift();
     let _one = one_at_a_time();
     let dir = real("run");
     let first = swift(&dir, &["run", "--format=jsonl"]);
@@ -812,10 +806,9 @@ fn swiftpm_runs_the_properties_the_cli_chose() {
 }
 
 #[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
 fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
-    if !swift_here() {
-        return;
-    }
+    require_swift();
     let _one = one_at_a_time();
     let dir = real("crash");
     let crashing = proptastic(&dir, &["run", "--format=jsonl"])
@@ -846,10 +839,9 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
 }
 
 #[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
 fn swiftpm_builds_and_runs_a_pinned_line() {
-    if !swift_here() {
-        return;
-    }
+    require_swift();
     let _one = one_at_a_time();
     let dir = real("example");
     let first = swift(&dir, &["run"]);
@@ -931,10 +923,9 @@ fn swift_within(dir: &Path, args: &[&str], limit: std::time::Duration) -> Output
 /// fuzz doesn't start yet (S15), it runs rounds of `swift test` and says why. Either finds the
 /// fixture's bug.
 #[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
 fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
-    if !swift_here() {
-        return;
-    }
+    require_swift();
     let _one = one_at_a_time();
     let dir = real("fuzz");
     let first = swift(&dir, &["run"]);
@@ -983,10 +974,9 @@ fn swiftpm_fuzz_searches_coverage_guided_and_finds_the_bug() {
 /// a search of 4 seconds ends in seconds, not when its tries run out. A file where the build's
 /// scratch path goes makes it fail on any system.
 #[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
 fn swiftpm_fuzz_rounds_end_inside_their_budget() {
-    if !swift_here() {
-        return;
-    }
+    require_swift();
     let _one = one_at_a_time();
     let dir = real("rounds");
     let first = swift(&dir, &["run"]);
