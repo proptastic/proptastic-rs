@@ -236,6 +236,39 @@ fn a_later_run_names_each_property_and_each_setting_as_xcodebuild_takes_them() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A package beside the project, which SwiftPM would run, run on Xcode by `--host=xcode`: the
+/// rerun line names the host, so it runs on Xcode as printed, and never on `swift test`.
+#[test]
+fn a_package_beside_the_project_is_run_again_on_xcode() {
+    let dir = project("beside-package");
+    let manifest =
+        ".package(url: \"https://github.com/proptastic/proptastic-swift\", from: \"1.2.0\")";
+    std::fs::write(dir.join("Package.swift"), manifest).unwrap();
+    let first = stand_in(&dir, &["run", "--host=xcode"], Some("first"), &FAILING);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    let rerun = "proptastic run --host=xcode --only='LedgerTests.Balances/sharesAreFair()' \
+                 --seed=0x6c771f13df9d6e5a";
+    let said = text(&first.stdout);
+    assert!(said.contains(&format!("rerun: {rerun}\n")), "{said}");
+    assert!(said.contains(&format!(" Next: {rerun}\n")), "{said}");
+    assert!(!said.contains("proptastic run --only"), "{said}");
+
+    let unquoted = rerun.replace('\'', "");
+    let again: Vec<&str> = unquoted.split(' ').skip(1).collect();
+    let rerun_ran = stand_in(&dir, &again, Some("first"), &FAILING);
+    assert_eq!(
+        rerun_ran.status.code(),
+        Some(1),
+        "{}",
+        text(&rerun_ran.stderr)
+    );
+    assert_eq!(
+        lines(dir.join("xcodebuild-calls.txt")).last().unwrap(),
+        &format!("test {CHOSEN} -only-testing:LedgerTests/Balances/sharesAreFair()")
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_project_of_several_schemes_is_told_which_and_later_commands_keep_it() {
     let dir = project("schemes");

@@ -127,3 +127,27 @@ fn an_agent_is_told_once_of_a_property_whose_binary_wasnt_made() {
         ]
     );
 }
+
+#[test]
+fn an_agent_is_told_to_run_each_failure_again_on_the_host_typed() {
+    let id = "com.example.SurefireProperties#aFailurePrintsMavensRerunLine()";
+    let mut report = Report {
+        failed: vec![
+            (id.into(), failed(FAILED)),
+            ("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE)),
+        ],
+        typed_host: Some("maven".into()),
+        ..Report::default()
+    };
+    report.hosted();
+    let text = agent(&report, "0badc0de");
+    for said in [
+        format!("reproduce: proptastic run --host=maven --only='{id}' --seed=0xaaa2364ca95a90c\n"),
+        format!("done when: proptastic run --host=maven --only='{id}' passes\n"),
+        "reproduce: proptastic run --host=maven --only='shop.CartTest#totals()'\n".to_string(),
+        "done when: proptastic run --host=maven --only='shop.CartTest#totals()' passes\n"
+            .to_string(),
+    ] {
+        assert!(text.contains(&said), "{said}\n{text}");
+    }
+}

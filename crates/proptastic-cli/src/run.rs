@@ -267,6 +267,7 @@ fn hosted(
         started: start.written(),
         asked_reports,
         files: host.files(),
+        typed_host: line.value("host").map(str::to_string),
         ..Report::default()
     };
     let new: Vec<&Known> = after
@@ -614,6 +615,7 @@ fn answered(
 ) -> Result<Answer, Failure> {
     let said = asked.said;
     sorted(found, &mut report);
+    report.hosted();
     report.overridden = overridden::overridden(asked.line, &ran_with(after, &report));
     // Rust's settings are its environment's alone (E1): only a chain's own `.seed(…)` beats an
     // option, and a property whose saved counterexample failed again kept its last line.

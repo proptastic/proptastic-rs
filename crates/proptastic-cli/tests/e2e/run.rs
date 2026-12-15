@@ -495,6 +495,64 @@ fn a_class_surefire_doesnt_include_is_named_with_its_include() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A Maven build beside a Gradle one, run on Maven by `--host=maven`: each failure's rerun line
+/// names the host, so it runs on Maven as printed and not on the Gradle the files would choose.
+#[test]
+fn a_maven_build_beside_gradle_is_run_again_on_maven() {
+    let dir = maven("beside-gradle", "<project/>\n");
+    std::fs::write(
+        dir.join("settings.gradle.kts"),
+        "rootProject.name = \"x\"\n",
+    )
+    .unwrap();
+    let failing = [("FAKE_EXIT", "1"), ("FAKE_SAYS", "FAILURE")];
+    let id = "com.example.SurefireProperties#aFailurePrintsMavensRerunLine()";
+    let rerun = format!("proptastic run --host=maven --only='{id}' --seed=0xaaa2364ca95a90c");
+    let full = proptastic(
+        &dir,
+        &["run", "--host=maven", "--format=full"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    assert_eq!(full.status.code(), Some(1), "{}", text(&full.stderr));
+    let said = text(&full.stdout);
+    assert!(said.contains(&format!("rerun: {rerun}\n")), "{said}");
+    assert!(said.contains(&format!(" Next: {rerun}\n")), "{said}");
+    assert!(!said.contains("proptastic run --only"), "{said}");
+    let jsonl = proptastic(
+        &dir,
+        &["run", "--host=maven", "--format=jsonl"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    let failed = json_lines(&jsonl.stdout)
+        .into_iter()
+        .find(|event| event["reason"] == "property-failed")
+        .unwrap();
+    assert_eq!(failed["rerun"], rerun.as_str());
+    assert!(failed["rendered"].as_str().unwrap().contains(&rerun));
+    // The event the library wrote is as it wrote it: only what the CLI prints names the host.
+    let written = std::fs::read_dir(dir.join("target/proptastic/events"))
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .find(|line| line.contains("aFailurePrintsMavensRerunLine"))
+        .unwrap();
+    assert!(!written.contains("--host"), "{written}");
+
+    // The line as a shell reads it: its words, the id's quotes taken away.
+    let unquoted = rerun.replace('\'', "");
+    let again: Vec<&str> = unquoted.split(' ').skip(1).collect();
+    let rerun_ran = proptastic(&dir, &again, Some("sample-maven/rerun"), &failing);
+    assert_eq!(
+        rerun_ran.status.code(),
+        Some(1),
+        "{}",
+        text(&rerun_ran.stderr)
+    );
+    assert!(text(&rerun_ran.stderr).starts_with("proptastic: running ./mvnw test -Dtest="));
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_maven_build_with_no_wrapper_and_no_maven_is_said() {
     let dir = maven("nomvnw", "<project/>\n");
