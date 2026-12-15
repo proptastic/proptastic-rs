@@ -14,6 +14,8 @@
 //!   dependency graph, from `cargo metadata`.
 //! - [`swiftpm`]: SwiftPM, `swift test --filter 'Ledger.Balances/sharesAreFair\('`, a property by
 //!   its id as an anchored regex, as the Swift edition's rerun line writes it.
+//! - [`xcode`]: Xcode, `xcodebuild test -only-testing:'LedgerTests/Balances/sharesAreFair()'`, a
+//!   property by the name xcodebuild gives its test, each setting as `TEST_RUNNER_PROPTASTIC_*`.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
@@ -31,6 +33,7 @@ pub mod runtime;
 #[cfg(unix)]
 mod script;
 pub mod swiftpm;
+pub mod xcode;
 
 /// A build tool that runs a project's tests: where proptastic's files are in each module, and the
 /// commands that run every test or only the properties chosen, forced to run where the build would
@@ -229,17 +232,26 @@ pub struct Invocation {
     /// Where it runs.
     pub dir: PathBuf,
     /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`, cargo's
-    /// `--manifest-path`, which names the `Cargo.toml` in `dir`, swift's `--package-path`.
+    /// `--manifest-path`, which names the `Cargo.toml` in `dir`, swift's `--package-path`; or
+    /// [`xcode::IN`], a shell's `cd` before it, as xcodebuild has no such option.
     pub elsewhere: &'static str,
 }
 
 impl Invocation {
     /// The command as a person types it from `here`: the wrapper as `./gradlew` from its own
     /// directory, else by its path from `here`; `-p` (or the host's own option) and the directory
-    /// it runs in when that isn't `here`; each word quoted for a shell where it needs it, an
-    /// option's value after its `=`, as `-Dtest='SortTest#sortKeepsSize'`.
+    /// it runs in when that isn't `here`, or `cd` to it first for xcodebuild; each word quoted for
+    /// a shell where it needs it, an option's value after its `=`, as
+    /// `-Dtest='SortTest#sortKeepsSize'`.
     pub fn shown(&self, here: &Path) -> String {
         let mut words: Vec<String> = Vec::new();
+        if self.elsewhere == xcode::IN && self.dir != here {
+            words.extend([
+                xcode::IN.to_string(),
+                quoted(&from(here, &self.dir, false)),
+                "&&".to_string(),
+            ]);
+        }
         let (last, before) = match self.program.split_last() {
             Some((last, before)) => (last.as_str(), before),
             None => ("", &[][..]),
@@ -252,7 +264,7 @@ impl Invocation {
             words.push(quoted(last));
         }
         let mut args: Vec<String> = self.args.iter().map(|word| option_quoted(word)).collect();
-        if self.dir != here {
+        if self.dir != here && self.elsewhere != xcode::IN {
             // cargo takes its manifest's path after its subcommand, and swift its package's; the
             // others, their directory before their tasks.
             let (at, place) = if self.elsewhere == cargo::MANIFEST_PATH {

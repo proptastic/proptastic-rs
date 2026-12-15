@@ -225,14 +225,19 @@ fn kept(root: &Path, property: &Property) -> Kept {
 }
 
 /// The source file `path`, as the manifest's `at` names it under a source root, in `module`: under
-/// `src/<set>/<language>/`, the test sets first; or a Swift package's, its `#fileID`, in the
-/// module's directory under `Tests` or `Sources`.
+/// `src/<set>/<language>/`, the test sets first; or a Swift file's, its `#fileID`, in the module's
+/// directory under a package's `Tests` or `Sources`, else in an Xcode project's folders.
 pub fn source(module: &Path, path: &str) -> Option<PathBuf> {
     let direct = module.join(path);
     if direct.is_file() {
         return Some(direct);
     }
-    in_source_sets(module, path).or_else(|| proptastic_hosts::swiftpm::source(module, path))
+    let swift = || {
+        path.ends_with(".swift")
+            .then(|| proptastic_hosts::xcode::source(module, path))
+            .flatten()
+    };
+    in_source_sets(module, path).or_else(swift)
 }
 
 /// The file `path` in one of `module`'s source sets, `src/<set>/<language>/`, the test sets first.

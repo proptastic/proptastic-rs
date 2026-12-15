@@ -3,7 +3,7 @@
 proptastic-rs builds proptastic's Rust library (`proptastic`, `proptastic-macros`,
 `proptastic-probes` and `proptastic-files`) and `proptastic`, the command line, which runs the Java
 edition's properties on Gradle and Maven, the Rust edition's on cargo and nextest, and the Swift
-edition's on SwiftPM. Neither is
+edition's on SwiftPM and Xcode. Neither is
 released yet: the first release is 1.1.0, the two together. Read the [README](README.md) for what
 they do and [ARCHITECTURE.md](ARCHITECTURE.md) for how they're built. This file is the conventions
 the code is held to, and why. Some are enforced by CI; the rest are judgement, written down so

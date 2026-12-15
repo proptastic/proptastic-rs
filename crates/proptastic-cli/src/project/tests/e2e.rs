@@ -101,36 +101,87 @@ fn a_rust_build_cargo_cant_read_is_said() {
 }
 
 #[test]
-fn an_xcode_project_alone_waits_for_its_host() {
+fn an_xcode_project_on_the_library_is_run_by_xcode() {
+    let on_library = "XCRemoteSwiftPackageReference \"proptastic-swift\" */ = {";
     let swift = tree(&["Shop.xcodeproj/"]);
-    let error = found(&swift).unwrap_err();
-    assert_eq!(error.code, Code::EditionNotReleased);
+    std::fs::write(swift.join("Shop.xcodeproj/project.pbxproj"), on_library).unwrap();
+    let xcode = |dir: &PathBuf| Project {
+        dir: dir.clone(),
+        host: Host::Xcode,
+        nextest: false,
+    };
+    assert_eq!(found(&swift).unwrap(), xcode(&swift));
+    assert_eq!(found(&swift).unwrap().edition(), "swift");
+    let workspace = tree(&["Shop.xcworkspace/", "Sources/"]);
+    assert_eq!(
+        found(&workspace.join("Sources")).unwrap(),
+        xcode(&workspace)
+    );
+    let without = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(without.join("Shop.xcodeproj/project.pbxproj"), "{}").unwrap();
+    let error = found(&without).unwrap_err();
+    assert_eq!(error.code, Code::NoLibrary);
     assert_eq!(
         error.message,
         format!(
-            "{} is an Xcode project, by its .xcodeproj, and proptastic doesn't run an Xcode \
-                 project's properties yet. It runs a Swift package's, by its Package.swift, with \
-                 SwiftPM.",
-            swift.display()
+            "{} is an Xcode project, by its .xcodeproj, but nothing in it depends on proptastic, \
+             so it has no properties to run. To add it to the project's tests, in Xcode choose \
+             File > Add Package Dependencies, enter \
+             https://github.com/proptastic/proptastic-swift.git, and add its Proptastic library \
+             to the test target.",
+            without.display()
         )
     );
-    let both = tree(&["Shop.xcodeproj/", "Package.swift"]);
+    for dir in [swift, workspace, without] {
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn a_package_beside_an_xcode_project_is_swiftpms_unless_the_host_says() {
+    let on_library = ".product(name: \"Proptastic\", package: \"proptastic-swift\")";
+    let both = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(both.join("Package.swift"), on_library).unwrap();
+    std::fs::write(both.join("Shop.xcodeproj/project.pbxproj"), "{}").unwrap();
     let dir = both.display().to_string();
-    let xcode = find(&dir, None, Some("xcode"), &[], None).unwrap_err();
-    assert_eq!(xcode.code, Code::EditionNotReleased);
-    assert!(
-        xcode
-            .message
-            .starts_with(&format!("{dir} is an Xcode project"))
+    assert_eq!(found(&both).unwrap().host, Host::SwiftPM);
+    let hosted = find(&dir, None, Some("xcode"), &[], None).unwrap();
+    assert_eq!(hosted.host, Host::Xcode);
+    let package = tree(&[]);
+    std::fs::write(package.join("Package.swift"), on_library).unwrap();
+    let alone = find(
+        &package.display().to_string(),
+        None,
+        Some("xcode"),
+        &[],
+        None,
     );
+    assert_eq!(alone.unwrap().host, Host::Xcode);
+    // A package that doesn't depend on the library, beside a project that does, is the project's.
+    let app = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(
+        app.join("Package.swift"),
+        "let package = Package(name: \"tools\")",
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("Shop.xcodeproj/project.pbxproj"),
+        "productName = Proptastic;",
+    )
+    .unwrap();
+    assert_eq!(found(&app).unwrap().host, Host::Xcode);
+    for dir in [both, package, app] {
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn a_host_with_no_build_of_its_own_says_what_it_looks_for() {
     let empty = tree(&[]);
     let nowhere = find(&empty.display().to_string(), None, Some("xcode"), &[], None);
-    assert!(
-        nowhere
-            .unwrap_err()
-            .message
-            .contains("--host=xcode looks for a .xcodeproj or .xcworkspace there or above it")
-    );
+    assert!(nowhere.unwrap_err().message.contains(
+        "--host=xcode looks for a .xcodeproj, .xcworkspace or Package.swift there or above it"
+    ));
     let nowhere = find(
         &empty.display().to_string(),
         None,
@@ -144,9 +195,7 @@ fn an_xcode_project_alone_waits_for_its_host() {
             .message
             .starts_with("there's no Swift package in ")
     );
-    for dir in [swift, both, empty] {
-        std::fs::remove_dir_all(dir).ok();
-    }
+    std::fs::remove_dir_all(empty).ok();
 }
 
 #[test]
@@ -229,8 +278,8 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         format!(
             "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
                  directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, \
-                 Cargo.toml or Package.swift.\nGo to your project, or name its directory:\n  \
-                 proptastic run <project directory>"
+                 Cargo.toml, Package.swift, .xcodeproj or .xcworkspace.\nGo to your project, or \
+                 name its directory:\n  proptastic run <project directory>"
         )
     );
     assert_eq!(

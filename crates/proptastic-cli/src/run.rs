@@ -12,8 +12,9 @@
 //!
 //! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
 //! build failed and no property did: the build itself, or a test that isn't a property. Gradle,
-//! Maven, cargo and SwiftPM run the same way; only the commands differ, which `proptastic-hosts`
-//! writes.
+//! Maven, cargo, SwiftPM and Xcode run the same way; only the commands differ, which
+//! `proptastic-hosts` writes. Under Xcode each variable is set again as `TEST_RUNNER_PROPTASTIC_*`,
+//! as only those reach a test there (S12).
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
 //! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
@@ -29,6 +30,7 @@ use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
 use proptastic_hosts::swiftpm::SwiftPM;
+use proptastic_hosts::xcode::{Unchosen, Xcode};
 use proptastic_hosts::{Host, Module, Whole};
 
 use crate::failure::{Code, Failure};
@@ -53,7 +55,8 @@ impl Said<'_> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle, Maven, cargo or SwiftPM build, typed as `args`.
+/// Runs `line`'s properties in `project`, a Gradle, Maven, cargo, SwiftPM or Xcode build, typed as
+/// `args`.
 pub fn run(
     line: &Line,
     project: &Project,
@@ -105,7 +108,85 @@ pub fn run(
             let swift = swiftpm(project, environment)?;
             hosted(&swift, &asked, &|_| Vec::new())
         }
+        project::Host::Xcode => {
+            let xcode = xcode_of(project, environment, &line.build)?;
+            hosted(&xcode, &asked, &|_| Vec::new())
+        }
     }
+}
+
+/// The Xcode project `project` is, run by the `xcodebuild` on the PATH, `build` the words given for
+/// it after `--`: what it builds and its scheme chosen, or why not, with the words that choose.
+pub(crate) fn xcode_of(
+    project: &Project,
+    environment: &Environment,
+    build: &[String],
+) -> Result<Xcode, Failure> {
+    let files = environment.get("PROPTASTIC_DIR");
+    Xcode::at(&project.dir, environment.get("PATH"), files, build)
+        .map_err(|unchosen| unchosen_said(&project.dir, &environment.cwd, &unchosen))
+}
+
+/// Why no Xcode run could be chosen in `dir`, with the words that choose one, typed in `cwd`.
+fn unchosen_said(dir: &Path, cwd: &Path, unchosen: &Unchosen) -> Failure {
+    let shown = dir.display();
+    let place = if std::fs::canonicalize(cwd).is_ok_and(|cwd| cwd == dir) {
+        String::new()
+    } else {
+        format!(" {}", proptastic_hosts::quoted(&shown.to_string()))
+    };
+    let tool = <crate::declared::Proptastic as tastic_cli::commands::Declaring>::TOOL;
+    let choose = |option: &str, names: &[String]| -> String {
+        names
+            .iter()
+            .map(|name| {
+                let word = proptastic_hosts::quoted(name);
+                format!("\n  {tool} run{place} -- {option} {word}")
+            })
+            .collect()
+    };
+    Code::Other.with(match unchosen {
+        Unchosen::NoXcodebuild => format!(
+            "{shown} is an Xcode project, and there's no xcodebuild on the PATH to run its tests \
+             with: it comes with Xcode, on macOS. Install Xcode, and choose it with:\n  sudo \
+             xcode-select --switch /Applications/Xcode.app"
+        ),
+        Unchosen::Containers(names) => format!(
+            "{shown} has {}, so proptastic can't tell which to build: name one after --, and \
+             later commands use the scheme it ran:{}",
+            crate::select::listed(names.iter().map(String::as_str)),
+            choose(
+                if names[0].ends_with(".xcworkspace") {
+                    "-workspace"
+                } else {
+                    "-project"
+                },
+                names
+            )
+        ),
+        Unchosen::NoContainer => format!(
+            "{shown} has no .xcworkspace, .xcodeproj or Package.swift for xcodebuild to build."
+        ),
+        Unchosen::Unlisted(tail) => format!(
+            "xcodebuild couldn't list the schemes of {shown}. Its last lines:\n{}\nTo see why:\n  \
+             cd {} && xcodebuild -list",
+            tail.iter()
+                .map(|line| format!("  {line}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            proptastic_hosts::quoted(&shown.to_string())
+        ),
+        Unchosen::NoSchemes => format!(
+            "{shown} has no scheme for xcodebuild to test: share one in Xcode's Manage Schemes, \
+             or name one after --:\n  {tool} run{place} -- -scheme <scheme>"
+        ),
+        Unchosen::Schemes(names) => format!(
+            "{shown} has the schemes {}, and none is named as the project, so proptastic can't \
+             tell which to test: name one after --, and later commands use the scheme it ran:{}",
+            crate::select::listed(names.iter().map(String::as_str)),
+            choose("-scheme", names)
+        ),
+    })
 }
 
 /// The Swift package `project` is, run by the `swift` on the PATH: none there is said.
@@ -733,6 +814,7 @@ pub(crate) fn host(
         )),
         project::Host::Cargo(workspace) => Ok(Box::new(cargo(workspace, project, environment))),
         project::Host::SwiftPM => Ok(Box::new(swiftpm(project, environment)?)),
+        project::Host::Xcode => Ok(Box::new(xcode_of(project, environment, &[])?)),
     }
 }
 
@@ -834,6 +916,41 @@ mod tests {
         );
         assert_eq!(unmade.built, ["time::tests"]);
         assert_eq!(Unmade::default().said(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_xcode_run_not_chosen_is_said_with_the_words_that_choose_it() {
+        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let said = |unchosen: Unchosen| unchosen_said(&dir, Path::new("/"), &unchosen).message;
+        let place = format!(" {}", proptastic_hosts::quoted(&dir.display().to_string()));
+        let two = vec!["A.xcworkspace".to_string(), "B.xcworkspace".to_string()];
+        assert!(said(Unchosen::Containers(two)).ends_with(&format!(
+            "use the scheme it ran:\n  proptastic run{place} -- -workspace A.xcworkspace\n  \
+                 proptastic run{place} -- -workspace B.xcworkspace"
+        )));
+        let projects = vec!["A.xcodeproj".to_string(), "B.xcodeproj".to_string()];
+        assert!(said(Unchosen::Containers(projects)).contains(" -- -project A.xcodeproj\n"));
+        assert_eq!(
+            said(Unchosen::NoContainer),
+            format!(
+                "{} has no .xcworkspace, .xcodeproj or Package.swift for xcodebuild to build.",
+                dir.display()
+            )
+        );
+        assert!(said(Unchosen::NoSchemes).ends_with(&format!(
+            "name one after --:\n  proptastic run{place} -- -scheme <scheme>"
+        )));
+        let unlisted = said(Unchosen::Unlisted(vec!["a".to_string(), "b".to_string()]));
+        assert!(unlisted.contains(". Its last lines:\n  a\n  b\nTo see why:\n  cd "));
+        let here = unchosen_said(&dir, &dir, &Unchosen::NoSchemes).message;
+        assert!(
+            here.ends_with(":\n  proptastic run -- -scheme <scheme>"),
+            "{here}"
+        );
+        assert_eq!(
+            unchosen_said(&dir, &dir, &Unchosen::NoXcodebuild).code,
+            Code::Other
+        );
     }
 
     #[test]
