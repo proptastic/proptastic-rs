@@ -816,7 +816,7 @@ fn a_find_says_how_to_search_the_same_way_again() {
 }
 
 #[test]
-fn a_host_typed_is_searched_on_again() {
+fn a_host_typed_is_searched_on_and_run_on_again() {
     let dir = project("again-hosted", "25");
     let found = proptastic(
         &dir,
@@ -836,6 +836,14 @@ fn a_host_typed_is_searched_on_again() {
         stdout(&found).contains(
             " · search again: proptastic fuzz --seed=0x5eed --host=gradle --tries=100000 \
              --workers=1 --only=anyBytesReadAsAHeaderOrNone\n"
+        ),
+        "{}",
+        stdout(&found)
+    );
+    assert!(
+        stdout(&found).contains(
+            "rerun: proptastic run --host=gradle \
+             --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4\n"
         ),
         "{}",
         stdout(&found)
