@@ -1,16 +1,16 @@
 //! The cheatsheet: a property, its settings, domains, inside the check, a failure, steps from a
-//! trait, and threads.
+//! trait, threads, and async: a property and steps that await, and steps on tasks.
 
 mod support;
 
 use std::collections::BTreeSet;
 
-use docs::cheatsheet::{Bank, BankingSteps, Counter};
+use docs::cheatsheet::{Bank, BankingSteps, Counter, Tally};
 use proptastic::alphabets::UPPERCASE;
 use proptastic::{
     Domain, SharedSteps, any, assume, at_least, at_most, bytes, classify, domain_of, doubles,
     elements, ibans, isbns, lock, luhn_numbers, maps, one_of, optionals, record, require, sets,
-    shared_steps, strings, uuids, weighted,
+    shared_steps, steps, strings, uuids, weighted,
 };
 use support::Failing;
 
@@ -212,6 +212,54 @@ fn each_next_is_new() {
 }
 // end snippet
 
+/// Sorts as [`sort`] does, awaited, as a service would answer.
+async fn sorted(xs: &[i32]) -> Vec<i32> {
+    tokio::task::yield_now().await;
+    sort(xs)
+}
+
+/// A payment in cents, awaited, as a service would convert it.
+async fn convert(cents: i64) -> i64 {
+    tokio::task::yield_now().await;
+    cents
+}
+
+// snippet: cheatsheet-async-property
+#[tokio::test]
+async fn sort_keeps_size_awaited() {
+    for_all(lists(integers::<i32>()))
+        .check_async(async |xs| assert_eq!(sorted(&xs).await.len(), xs.len()))
+        .await;
+}
+// end snippet
+
+// snippet: cheatsheet-async-steps
+#[tokio::test]
+async fn the_purse_stays_in_credit() {
+    let purse = steps(|| 0_i64)
+        .step_async("pay", 1..=9_i64, async |cents, paid| {
+            *cents += convert(paid).await;
+        })
+        .invariant("never in debt", |cents| *cents >= 0);
+    for_all(purse).check_async().await;
+}
+// end snippet
+
+// snippet: cheatsheet-tasks
+fn a_tally() -> SharedSteps<Tally> {
+    let next = async |tally: &Tally, ()| record(tally.next().await);
+    shared_steps(Tally::default).step_async("next", (), next)
+}
+// end snippet
+
+#[ignore = "fails on purpose: the cheatsheet shows the failure"]
+// snippet: cheatsheet-tasks-check
+#[tokio::test]
+async fn each_next_is_new_on_tasks() {
+    for_all(a_tally()).tasks(2).check_async().await;
+}
+// end snippet
+
 /// What the cheatsheet shows each failure print.
 #[test]
 fn the_failures_are_the_pages() {
@@ -233,6 +281,12 @@ fn the_failures_are_the_pages() {
             Failing {
                 name: "threads",
                 test: "each_next_is_new",
+                seed: "0x5eed",
+                under: &[],
+            },
+            Failing {
+                name: "tasks",
+                test: "each_next_is_new_on_tasks",
                 seed: "0x5eed",
                 under: &[],
             },

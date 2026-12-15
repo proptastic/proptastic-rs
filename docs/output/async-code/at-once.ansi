@@ -1,0 +1,24 @@
+no order of the tasks' steps, one at a time, gives what they saw
+  [2mthey saw:[0m       task 1: take(1) → true
+                  task 2: take(100) → true
+  [2mone at a time:[0m  take(100) → true, then take(1) → false
+                  take(1) → true,   then take(100) → false
+  task 1's take(1) → true began before task 2's take(100) and ended after it
+
+[1morders_at_once_never_oversell[0m [1;31mfailed[0m after 6 tries (seed [36m0x5eed[0m)
+  [2mshrunk steps:[0m
+    task 1                                       task 2
+    [2m1.[0m [1mtake(1)[0m
+         paused before it locks at stock.rs:56
+                                                 [2m1.[0m [1mtake(100)[0m
+                                                    → true
+       → true
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::task([proptastic::step("take", 1_u32)]),[0m
+        [36mproptastic::task([proptastic::step("take", 100_u32)]),[0m
+    [36m])[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test async_code -- --exact orders_at_once_never_oversell[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__async_code_orders_at_once_never_oversell-7f3b6cff.json[0m

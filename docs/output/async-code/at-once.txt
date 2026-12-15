@@ -1,0 +1,24 @@
+no order of the tasks' steps, one at a time, gives what they saw
+  they saw:       task 1: take(1) → true
+                  task 2: take(100) → true
+  one at a time:  take(100) → true, then take(1) → false
+                  take(1) → true,   then take(100) → false
+  task 1's take(1) → true began before task 2's take(100) and ended after it
+
+orders_at_once_never_oversell failed after 6 tries (seed 0x5eed)
+  shrunk steps:
+    task 1                                       task 2
+    1. take(1)
+         paused before it locks at stock.rs:56
+                                                 1. take(100)
+                                                    → true
+       → true
+  pin it:
+    .example([
+        proptastic::task([proptastic::step("take", 1_u32)]),
+        proptastic::task([proptastic::step("take", 100_u32)]),
+    ])
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test async_code -- --exact orders_at_once_never_oversell
+  saved:
+    target/proptastic/events/docs__async_code_orders_at_once_never_oversell-7f3b6cff.json

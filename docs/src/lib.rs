@@ -23,4 +23,5 @@ pub mod reservation;
 pub mod settlement;
 pub mod shared_account;
 pub mod stateful;
+pub mod stock;
 pub mod trading;
