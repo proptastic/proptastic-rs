@@ -140,26 +140,30 @@ fn an_argument_from_the_state_draws_on_what_the_first_steps_left() {
 }
 
 #[test]
-fn a_step_whose_precondition_doesn_t_hold_draws_no_arguments_first_or_on_a_thread() {
+fn a_step_whose_precondition_doesn_t_hold_draws_no_arguments_and_a_thread_s_isn_t_placed() {
     let never = shared_steps(Bank::new)
         .step("withdraw", handles::<usize>("account"), |_: &Bank, _| ())
         .when(|_| false);
     let threads = Threads::new(never, 1).unwrap();
-    let shown = |steps: &[Drawn<Bank>]| -> Vec<String> {
-        steps.iter().map(|drawn| drawn.said.shown.flat()).collect()
-    };
-    let mut both = 0;
+    let mut first = 0;
     for seed in 0..10 {
-        let run = threads.draw(&mut Source::random(seed));
-        // Decisions 106 and 109: checked on the state it's drawn on, first or on a thread.
-        assert_eq!(shown(&run.first), vec!["withdraw()"; run.first.len()]);
-        assert_eq!(
-            shown(&run.threads[0]),
-            vec!["withdraw()"; run.threads[0].len()]
-        );
-        both += usize::from(!run.first.is_empty() && !run.threads[0].is_empty());
+        let mut source = Source::random(seed);
+        let run = threads.draw(&mut source);
+        // Decisions 106 and 109: checked on the state it's drawn on. A first step is drawn
+        // skipped, with no handle; one on a thread isn't placed at all.
+        let shown: Vec<String> = run
+            .first
+            .iter()
+            .map(|drawn| drawn.said.shown.flat())
+            .collect();
+        assert_eq!(shown, vec!["withdraw()"; run.first.len()]);
+        assert!(run.threads[0].is_empty(), "seed {seed}");
+        // Each step drawn is its flag, its part and its pick, and a stop flag ends them: on a
+        // thread too, though it isn't placed, so more were drawn than the first steps.
+        let steps = (source.choices().choices().len() - 1) / 3;
+        first += usize::from(steps > run.first.len() && !run.first.is_empty());
     }
-    assert!(both > 0);
+    assert!(first > 0);
 }
 
 /// An account's steps whose `spend` draws an amount the balance covers, from 1, a domain that
@@ -190,25 +194,27 @@ fn spending(emptied: &Arc<AtomicUsize>) -> SharedSteps<Account> {
 fn a_thread_step_whose_precondition_doesn_t_hold_leaves_its_domain_unasked() {
     let emptied = Arc::new(AtomicUsize::new(0));
     let threads = Threads::new(spending(&emptied), 2).unwrap();
-    let mut on_threads = 0;
+    let mut spent = 0;
     for seed in 0..40 {
         let run = threads.draw(&mut Source::random(seed));
-        let spends = run.threads.iter().flatten();
-        on_threads += spends
-            .filter(|drawn| drawn.said.shown.flat() == "spend()")
-            .count();
+        for drawn in run.threads.iter().flatten() {
+            let shown = drawn.said.shown.flat();
+            assert_ne!(shown, "spend()", "seed {seed}");
+            spent += usize::from(shown.starts_with("spend("));
+        }
     }
-    assert!(on_threads > 0);
+    // A spend on a thread is drawn only after a first deposit, on a balance it covers.
+    assert!(spent > 0);
     assert_eq!(emptied.load(Ordering::SeqCst), 0);
 }
 
 #[test]
-fn a_thread_step_skipped_at_draw_leaves_the_choices_after_it_to_the_next() {
+fn a_thread_step_skipped_at_draw_isn_t_placed_and_leaves_the_choices_after_it_to_the_next() {
     use proptastic_files::choices::Choice;
     let emptied = Arc::new(AtomicUsize::new(0));
     // A spend on thread 1, then a deposit of 42 on thread 1, then stop: the spend's precondition
-    // doesn't hold of a balance of 0, so it draws nothing, and the deposit's amount is the
-    // choice right after its pick.
+    // doesn't hold of a balance of 0, so it draws nothing and isn't placed, and the deposit's
+    // amount is the choice right after its pick.
     let choices: Vec<Choice> = [(1, 1), (1, 1), (0, 1), (1, 1), (1, 1), (1, 1), (41, 99)]
         .into_iter()
         .chain([(0, 1)])
@@ -220,7 +226,7 @@ fn a_thread_step_skipped_at_draw_leaves_the_choices_after_it_to_the_next() {
         .iter()
         .map(|drawn| drawn.said.shown.flat())
         .collect();
-    assert_eq!(shown, ["spend()", "deposit(42)"]);
+    assert_eq!(shown, ["deposit(42)"]);
     assert_eq!(
         source.drawn().spans.text(),
         "draw[0,8){steps[0,8){step[0,3) step[3,7){argument[6,7)}}}"
