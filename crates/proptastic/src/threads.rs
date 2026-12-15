@@ -558,7 +558,7 @@ fn place(at: &std::panic::Location<'_>) -> Place {
 
 /// A run's parts as they're drawn: steps drawn one after another, as a stateful run's are, each
 /// with the part it's in drawn before it, 0 for the first steps, else its thread's number (decision
-/// 109); a step drawn for a full part, not kept.
+/// 109); a step drawn for a full part, not kept, nor a thread's step drawn skipped.
 struct Parts<S> {
     parts: Vec<Vec<Drawn<S>>>,
     another: f64,
@@ -577,8 +577,8 @@ impl<S: 'static> Parts<S> {
     }
 
     /// The next step, drawn from `source`, with what the first steps did, `drawing`, when the
-    /// steps draw from it: the part it's kept in, or none for a full part; none at all once the
-    /// flag says stop.
+    /// steps draw from it: the part it's kept in, or none for a full part or a thread's step drawn
+    /// skipped; none at all once the flag says stop.
     fn drawn(
         &mut self,
         steps: &SharedSteps<S>,
@@ -593,8 +593,13 @@ impl<S: 'static> Parts<S> {
         // A step's span is its flag, its part, its pick and its arguments, deleted as one.
         let step = source.open_at(Label::Step, flag);
         let part = source.choice((self.parts.len() - 1) as u64) as usize;
-        let drawn = steps.drawn(source, drawing, part == 0);
+        let drawn = steps.drawn(source, drawing);
         source.close(step);
+        if part > 0 && drawn.skipped {
+            // A thread's step whose precondition doesn't hold of the drawing state drew nothing,
+            // and isn't placed: no schedule takes it, and no failure shows it.
+            return Some(None);
+        }
         let kept = self.parts[part].len() < LONGEST;
         if kept {
             self.parts[part].push(drawn);

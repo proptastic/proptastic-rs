@@ -174,6 +174,9 @@ impl<S> Clone for Invariant<S> {
 pub(crate) struct Drawn<S> {
     pub kind: usize,
     pub said: Said,
+    /// Whether it was drawn skipped, as its precondition didn't hold of the state it was drawn
+    /// on: a thread's such step isn't placed on its thread (decision 109).
+    pub skipped: bool,
     body: Rc<Made<S>>,
 }
 
@@ -182,6 +185,7 @@ impl<S> Clone for Drawn<S> {
         Self {
             kind: self.kind,
             said: self.said.clone(),
+            skipped: self.skipped,
             body: Rc::clone(&self.body),
         }
     }
@@ -310,6 +314,7 @@ impl<S: 'static> Kind<S> {
             Drawn {
                 kind: index,
                 said: named_said(&named, &drawn, Pins::default()),
+                skipped: false,
                 body: Rc::new(move |pool: &Pool| {
                     let arguments = X::resolved(drawn.clone(), pool)?;
                     Some(taker(arguments))
@@ -422,7 +427,11 @@ impl<S: 'static> SharedSteps<S> {
     }
 
     /// The step before this is taken only when `holds` says the state allows it, checked on the
-    /// thread that takes it; otherwise it's skipped, its arguments still drawn.
+    /// thread that takes it; otherwise it's skipped, its arguments still drawn. Where the steps
+    /// draw as the run goes, as they do when one draws handles or from the state, it's also
+    /// checked once the step is picked, on the state it's drawn on, the first steps' or the one
+    /// the threads start from, and a step it skips draws no arguments, so an argument's domain
+    /// can rely on it; one on a thread isn't placed there, so no failure shows it.
     #[track_caller]
     pub fn when(mut self, holds: impl Fn(&S) -> bool + Send + Sync + 'static) -> Self {
         match self.kinds.last_mut() {
@@ -469,14 +478,10 @@ impl<S: 'static> SharedSteps<S> {
     }
 
     /// The step taken from `source`: its pick, then its arguments, with what the first steps did
-    /// when the steps draw as the run goes, `drawing`; when `checked` too, a step whose
-    /// precondition doesn't hold of `drawing`'s state is drawn skipped, with no arguments.
-    pub(super) fn drawn(
-        &self,
-        source: &mut Source,
-        drawing: Option<&Drawing<'_, S>>,
-        checked: bool,
-    ) -> Drawn<S> {
+    /// when the steps draw as the run goes, `drawing`. Then a step whose precondition doesn't hold
+    /// of `drawing`'s state, first or on a thread, is drawn skipped, with no arguments, so an
+    /// argument's domain can rely on it (decisions 106 and 109); a thread's isn't placed.
+    pub(super) fn drawn(&self, source: &mut Source, drawing: Option<&Drawing<'_, S>>) -> Drawn<S> {
         let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
         let kind = &self.kinds[pick];
         let allowed = |drawing: &Drawing<'_, S>| {
@@ -484,9 +489,10 @@ impl<S: 'static> SharedSteps<S> {
             caught(|| when.is_none_or(|when| when(drawing.state))).unwrap_or(false)
         };
         match drawing {
-            Some(drawing) if checked && !allowed(drawing) => Drawn {
+            Some(drawing) if !allowed(drawing) => Drawn {
                 kind: pick,
                 said: named_said(&kind.name, &(), Pins::default()),
+                skipped: true,
                 body: Rc::new(|_| None),
             },
             _ => (kind.draw)(source, drawing),
