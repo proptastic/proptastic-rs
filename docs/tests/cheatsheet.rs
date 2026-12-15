@@ -224,26 +224,26 @@ async fn convert(cents: i64) -> i64 {
     cents
 }
 
-// snippet: cheatsheet-async-property
 #[tokio::test]
-async fn sort_keeps_size_awaited() {
+async fn sort_sorts_awaited() {
+    // snippet: cheatsheet-async-property
     for_all(lists(integers::<i32>()))
-        .check_async(async |xs| assert_eq!(sorted(&xs).await.len(), xs.len()))
-        .await;
+        .check_async(async |xs| assert!(sorted(&xs).await.is_sorted()))
+        .await; // in a #[tokio::test]
+    // end snippet
 }
-// end snippet
 
-// snippet: cheatsheet-async-steps
 #[tokio::test]
 async fn the_purse_stays_in_credit() {
+    // snippet: cheatsheet-async-steps
     let purse = steps(|| 0_i64)
         .step_async("pay", 1..=9_i64, async |cents, paid| {
             *cents += convert(paid).await;
         })
         .invariant("never in debt", |cents| *cents >= 0);
-    for_all(purse).check_async().await;
+    for_all(purse).check_async().await; // in a #[tokio::test]
+    // end snippet
 }
-// end snippet
 
 // snippet: cheatsheet-tasks
 fn a_tally() -> SharedSteps<Tally> {
