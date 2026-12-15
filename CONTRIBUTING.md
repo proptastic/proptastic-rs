@@ -52,7 +52,7 @@ family: `just --list` shows them.
 | `test-unit` | The unit tier: every test that starts no process, opens no connection and never waits on the clock |
 | `test-e2e` | The end-to-end tier: every other test |
 | `test-swift` | The end-to-end tests of the real `swift`, 6.2 or later, which the others leave ignored: minutes a test, and CI's Swift job runs them |
-| `test-xcode` | The end-to-end tests of the real `xcodebuild`, on macOS with Xcode, which the others leave ignored: a minute or more a test, and no CI job runs them yet |
+| `test-xcode` | The end-to-end tests of the real `xcodebuild`, on macOS with Xcode, which the others leave ignored: a minute or more a test, run by `xcode.yml` when the Xcode host changes |
 | `tiers` | Each test held to its tier: `cargo xtask tiers` ([ARCHITECTURE.md](ARCHITECTURE.md#test-tiers)) |
 | `check` | `lint`, `tiers` and `test`: everything a pull request needs |
 | `ci` | What CI runs |
