@@ -1,0 +1,23 @@
+no order of the tasks' steps, one at a time, gives what they saw
+  they saw:       task 1: next() → 1
+                  task 2: next() → 1
+  one at a time:  next() → 1, then next() → 2
+  task 1's next() → 1 began before task 2's next() and ended after it
+
+each_next_is_new_on_tasks failed after 1 try (seed 0x5eed)
+  shrunk steps:
+    task 1                                             task 2
+    1. next()
+         paused before it locks at cheatsheet.rs:102
+                                                       1. next()
+                                                          → 1
+       → 1
+  pin it:
+    .example([
+        proptastic::task([proptastic::step("next", ())]),
+        proptastic::task([proptastic::step("next", ())]),
+    ])
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test cheatsheet -- --exact each_next_is_new_on_tasks
+  saved:
+    target/proptastic/events/docs__cheatsheet_each_next_is_new_on_tasks-4f900017.json

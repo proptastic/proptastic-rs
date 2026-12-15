@@ -1,0 +1,16 @@
+no order of the tasks' steps, one at a time, gives what they saw
+  [2mthey saw:[0m       task 1: take(60) → true
+                  task 2: take(60) → true
+  [2mone at a time:[0m  take(60) → true, then take(60) → false
+  task 1's take(60) → true began before task 2's take(60) and ended after it
+
+[1morders_at_once_never_oversell_pinned[0m [1;31mfailed[0m on example 1 of 1
+  [2msteps:[0m
+    task 1                                       task 2
+    [2m1.[0m [1mtake(60)[0m
+         paused before it locks at stock.rs:56
+                                                 [2m1.[0m [1mtake(60)[0m
+                                                    → true
+       → true
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__async_code_orders_at_once_never_oversell_pinned-9fa2911d.json[0m

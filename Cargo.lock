@@ -184,6 +184,7 @@ dependencies = [
  "rusty-money",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

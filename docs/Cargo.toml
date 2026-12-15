@@ -12,7 +12,10 @@ publish = false
 
 [dependencies]
 # The pages' own types derive `SourceForm`, so a failure writes them as Rust.
-proptastic = { path = "../crates/proptastic", features = ["jiff", "paths", "serials", "uuid", "zones"] }
+proptastic = { path = "../crates/proptastic", features = ["jiff", "paths", "serials", "tokio", "uuid", "zones"] }
+# "Async code": a shelf behind tokio's lock, which takes `proptastic::tokio`'s under
+# `cfg(proptastic)`, as a reader's code does. Only its `sync`, as the code under test needs no more.
+tokio = { version = "1.54", default-features = false, features = ["sync"] }
 # A model's values come to it as JSON (`.follows`), and its binary reads them.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,3 +32,5 @@ base64 = "0.22"
 rusty-money = "0.5"
 # The decimal rusty-money counts in, for a fee's rate.
 rust_decimal = "1"
+# The async properties' runtime, `#[tokio::test]`: the test's own, as proptastic depends on none.
+tokio = { version = "1.54", features = ["macros", "rt"] }

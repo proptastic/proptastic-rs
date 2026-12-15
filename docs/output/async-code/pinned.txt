@@ -1,0 +1,16 @@
+no order of the tasks' steps, one at a time, gives what they saw
+  they saw:       task 1: take(60) → true
+                  task 2: take(60) → true
+  one at a time:  take(60) → true, then take(60) → false
+  task 1's take(60) → true began before task 2's take(60) and ended after it
+
+orders_at_once_never_oversell_pinned failed on example 1 of 1
+  steps:
+    task 1                                       task 2
+    1. take(60)
+         paused before it locks at stock.rs:56
+                                                 1. take(60)
+                                                    → true
+       → true
+  saved:
+    target/proptastic/events/docs__async_code_orders_at_once_never_oversell_pinned-9fa2911d.json

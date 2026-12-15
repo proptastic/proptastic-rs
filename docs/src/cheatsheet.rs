@@ -1,5 +1,6 @@
 //! The cheatsheet's code: a bank whose withdrawal lets a balance go below zero, as steps from a
-//! trait, and a counter whose `next` reads and writes under its lock but not in one hold.
+//! trait; a counter whose `next` reads and writes under its lock but not in one hold; and a tally
+//! that does the same across an `.await`, over tokio's lock.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -83,6 +84,22 @@ impl Counter {
         };
         let _held = self.lock.lock();
         self.count.store(seen + 1, Ordering::SeqCst);
+        seen + 1
+    }
+}
+
+/// A tally tasks share, behind tokio's lock, as `proptastic::tokio` has it so each `lock().await`
+/// is a point: `next` reads under it, lets go, then writes.
+#[derive(Debug, Default)]
+pub struct Tally {
+    count: proptastic::tokio::sync::Mutex<u64>,
+}
+
+impl Tally {
+    /// The next number, one more than the last.
+    pub async fn next(&self) -> u64 {
+        let seen = *self.count.lock().await;
+        *self.count.lock().await = seen + 1;
         seen + 1
     }
 }
