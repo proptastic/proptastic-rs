@@ -156,8 +156,8 @@ jobs:
   # tests/fixtures/swift-ledger, which depends on proptastic's Swift library at one commit, where
   # the other tests replay what its runs wrote through a stand-in. Swift is the oldest the library
   # builds with, 6.2, in swift.org's image pinned by digest; cargo needs `cc`, which the image has
-  # as clang, and the actions need curl. The tests run only where PROPTASTIC_TEST_SWIFT=required
-  # asks, as here, and fail without a swift 6.2 or later.
+  # as clang, and the actions need curl. The tests that run the real swift are ignored but by
+  # `just test-swift`, as here, and fail without a swift 6.2 or later.
   swift:
     name: CLI on Swift packages
     runs-on: ubuntu-latest
@@ -176,9 +176,7 @@ jobs:
         with:
           tool: just@1.59.0
       - run: swift --version
-      - run: just test -p proptastic-cli --test e2e -- 'e2e::swift::'
-        env:
-          PROPTASTIC_TEST_SWIFT: required
+      - run: just test-swift
 
   # What users of the library's crates get beyond the code: their API held to semver against the
   # last release on crates.io, a no-op until 1.1.0 is published (.github/crates-semver.sh says
