@@ -24,6 +24,6 @@ start-here
 test
 test-e2e
 test-swift
-test-xcode
 test-unit
+test-xcode
 tiers
