@@ -1,12 +1,12 @@
 {
-  "originHash" : "d94e3c59f15a9c9e73d3951fc7f2add276cebefb7a7c04cfab56cf20b2b778c6",
+  "originHash" : "fb4410076eb0706bc13a8ad6d32464d3f11202fd8d56a672030f3d598847001b",
   "pins" : [
     {
       "identity" : "proptastic-swift",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/proptastic/proptastic-swift.git",
       "state" : {
-        "revision" : "f8678f4bfdb0104d8caa3d5980f4082df71a19ae"
+        "revision" : "bf56641a54e74768a6f86994044def8c14257a2b"
       }
     },
     {
