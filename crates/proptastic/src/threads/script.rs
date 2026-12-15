@@ -422,7 +422,11 @@ impl<S: 'static> SharedSteps<S> {
     }
 
     /// The step before this is taken only when `holds` says the state allows it, checked on the
-    /// thread that takes it; otherwise it's skipped, its arguments still drawn.
+    /// thread that takes it; otherwise it's skipped, its arguments still drawn. Where the steps
+    /// draw as the run goes, as they do when one draws handles or from the state, it's also
+    /// checked once the step is picked, on the state it's drawn on, the first steps' or the one
+    /// the threads start from, and a step it skips draws no arguments, so an argument's domain
+    /// can rely on it.
     #[track_caller]
     pub fn when(mut self, holds: impl Fn(&S) -> bool + Send + Sync + 'static) -> Self {
         match self.kinds.last_mut() {
@@ -469,14 +473,10 @@ impl<S: 'static> SharedSteps<S> {
     }
 
     /// The step taken from `source`: its pick, then its arguments, with what the first steps did
-    /// when the steps draw as the run goes, `drawing`; when `checked` too, a step whose
-    /// precondition doesn't hold of `drawing`'s state is drawn skipped, with no arguments.
-    pub(super) fn drawn(
-        &self,
-        source: &mut Source,
-        drawing: Option<&Drawing<'_, S>>,
-        checked: bool,
-    ) -> Drawn<S> {
+    /// when the steps draw as the run goes, `drawing`. Then a step whose precondition doesn't hold
+    /// of `drawing`'s state, first or on a thread, is drawn skipped, with no arguments, so an
+    /// argument's domain can rely on it (decisions 106 and 109).
+    pub(super) fn drawn(&self, source: &mut Source, drawing: Option<&Drawing<'_, S>>) -> Drawn<S> {
         let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
         let kind = &self.kinds[pick];
         let allowed = |drawing: &Drawing<'_, S>| {
@@ -484,7 +484,7 @@ impl<S: 'static> SharedSteps<S> {
             caught(|| when.is_none_or(|when| when(drawing.state))).unwrap_or(false)
         };
         match drawing {
-            Some(drawing) if checked && !allowed(drawing) => Drawn {
+            Some(drawing) if !allowed(drawing) => Drawn {
                 kind: pick,
                 said: named_said(&kind.name, &(), Pins::default()),
                 body: Rc::new(|_| None),

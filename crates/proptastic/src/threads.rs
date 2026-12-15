@@ -593,7 +593,7 @@ impl<S: 'static> Parts<S> {
         // A step's span is its flag, its part, its pick and its arguments, deleted as one.
         let step = source.open_at(Label::Step, flag);
         let part = source.choice((self.parts.len() - 1) as u64) as usize;
-        let drawn = steps.drawn(source, drawing, part == 0);
+        let drawn = steps.drawn(source, drawing);
         source.close(step);
         let kept = self.parts[part].len() < LONGEST;
         if kept {

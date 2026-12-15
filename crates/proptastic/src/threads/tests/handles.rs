@@ -140,7 +140,7 @@ fn an_argument_from_the_state_draws_on_what_the_first_steps_left() {
 }
 
 #[test]
-fn a_first_step_whose_precondition_doesn_t_hold_draws_no_arguments() {
+fn a_step_whose_precondition_doesn_t_hold_draws_no_arguments_first_or_on_a_thread() {
     let never = shared_steps(Bank::new)
         .step("withdraw", handles::<usize>("account"), |_: &Bank, _| ())
         .when(|_| false);
@@ -151,14 +151,81 @@ fn a_first_step_whose_precondition_doesn_t_hold_draws_no_arguments() {
     let mut both = 0;
     for seed in 0..10 {
         let run = threads.draw(&mut Source::random(seed));
-        // A first step draws no handle; one on a thread draws, its precondition checked when
-        // it's taken.
+        // Decisions 106 and 109: checked on the state it's drawn on, first or on a thread.
         assert_eq!(shown(&run.first), vec!["withdraw()"; run.first.len()]);
-        let on_the_thread = vec!["withdraw(account0)"; run.threads[0].len()];
-        assert_eq!(shown(&run.threads[0]), on_the_thread);
+        assert_eq!(
+            shown(&run.threads[0]),
+            vec!["withdraw()"; run.threads[0].len()]
+        );
         both += usize::from(!run.first.is_empty() && !run.threads[0].is_empty());
     }
     assert!(both > 0);
+}
+
+/// An account's steps whose `spend` draws an amount the balance covers, from 1, a domain that
+/// relies on `spend`'s precondition, a balance above 0: each time it's asked on a balance of 0,
+/// where it would refuse an empty range, counted in `emptied`.
+fn spending(emptied: &Arc<AtomicUsize>) -> SharedSteps<Account> {
+    let counted = Arc::clone(emptied);
+    shared_steps(|| Account::new(0))
+        .step(
+            "spend",
+            from_state(move |account: &Account| {
+                if account.balance() <= 0 {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+                integers::<i64>().at_least(1).at_most(account.balance())
+            }),
+            |account: &Account, amount| {
+                account.withdraw(amount);
+            },
+        )
+        .when(|account| account.balance() > 0)
+        .step("deposit", amounts(), |account: &Account, amount| {
+            account.balance.fetch_add(amount, Ordering::SeqCst);
+        })
+}
+
+#[test]
+fn a_thread_step_whose_precondition_doesn_t_hold_leaves_its_domain_unasked() {
+    let emptied = Arc::new(AtomicUsize::new(0));
+    let threads = Threads::new(spending(&emptied), 2).unwrap();
+    let mut on_threads = 0;
+    for seed in 0..40 {
+        let run = threads.draw(&mut Source::random(seed));
+        let spends = run.threads.iter().flatten();
+        on_threads += spends
+            .filter(|drawn| drawn.said.shown.flat() == "spend()")
+            .count();
+    }
+    assert!(on_threads > 0);
+    assert_eq!(emptied.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_thread_step_skipped_at_draw_leaves_the_choices_after_it_to_the_next() {
+    use proptastic_files::choices::Choice;
+    let emptied = Arc::new(AtomicUsize::new(0));
+    // A spend on thread 1, then a deposit of 42 on thread 1, then stop: the spend's precondition
+    // doesn't hold of a balance of 0, so it draws nothing, and the deposit's amount is the
+    // choice right after its pick.
+    let choices: Vec<Choice> = [(1, 1), (1, 1), (0, 1), (1, 1), (1, 1), (1, 1), (41, 99)]
+        .into_iter()
+        .chain([(0, 1)])
+        .map(|(value, bound)| Choice { value, bound })
+        .collect();
+    let mut source = Source::spanned(&choices);
+    let run = source.draw_in(Label::Draw, &Threads::new(spending(&emptied), 1).unwrap());
+    let shown: Vec<String> = run.threads[0]
+        .iter()
+        .map(|drawn| drawn.said.shown.flat())
+        .collect();
+    assert_eq!(shown, ["spend()", "deposit(42)"]);
+    assert_eq!(
+        source.drawn().spans.text(),
+        "draw[0,8){steps[0,8){step[0,3) step[3,7){argument[6,7)}}}"
+    );
+    assert_eq!(emptied.load(Ordering::SeqCst), 0);
 }
 
 #[test]
