@@ -64,6 +64,44 @@ fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing
 }
 
 #[test]
+fn a_property_named_that_didnt_run_blames_the_runners_filter_before_the_manifest() {
+    let named = |missing: &[&str], concise: bool| {
+        let report = Report {
+            missing: missing.iter().map(|id| (*id).to_string()).collect(),
+            ran: "./mvnw test -Dtest='A#a+b+c'".into(),
+            named: true,
+            ..Report::default()
+        };
+        render(
+            &report,
+            Style {
+                concise,
+                ..Style::default()
+            },
+        )
+    };
+    let one = " ! didn't run: A#b(). The test runner selected no test for it, though the \
+               manifest has it, so the filter proptastic made from its id names its test \
+               otherwise than the runner does. If it's gone or renamed instead, delete the \
+               manifest, properties.json, and run again to register the properties afresh.\n";
+    assert_eq!(
+        named(&["A#b()"], false),
+        format!(" Properties  none ran\n        Ran  ./mvnw test -Dtest='A#a+b+c'\n\n{one}")
+    );
+    assert!(named(&["A#b()"], true).ends_with(one));
+    let two = named(&["A#b()", "A#c()"], false);
+    assert!(
+        two.ends_with(
+            " ! didn't run: A#b() and A#c(). The test runner selected no test for them, though \
+             the manifest has them, so the filters proptastic made from their ids name their \
+             tests otherwise than the runner does. If they're gone or renamed instead, delete \
+             the manifest, properties.json, and run again to register the properties afresh.\n"
+        ),
+        "{two}"
+    );
+}
+
+#[test]
 fn a_property_whose_binary_the_build_didnt_make_is_said_so_and_not_gone() {
     let time = |path: &str| {
         (

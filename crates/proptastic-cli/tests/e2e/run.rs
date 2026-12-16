@@ -339,6 +339,43 @@ fn a_property_that_didnt_run_is_said_beside_those_that_did() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `--only` naming two properties the manifest has, of which the runner selected a test for one:
+/// the one that didn't run blames the filter made from its id, in the summary and to an agent,
+/// with deleting the manifest left for a test that's gone or renamed.
+#[test]
+fn a_property_named_that_didnt_run_beside_one_that_did_blames_the_filter() {
+    let dir = project("partly-named");
+    let manifest =
+        std::fs::read_to_string(fixtures().join("quickstart/passes/properties.json")).unwrap();
+    let line = manifest.lines().nth(1).unwrap();
+    let other = line.replace("sortKeepsSize", "sortIsOrdered");
+    let two = manifest.replace(line, &format!("{line},\n{other}"));
+    let files = dir.join("build/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("properties.json"), &two).unwrap();
+    let both = ["run", "--only=sortKeepsSize", "--only=sortIsOrdered"];
+    let blamed = "didn't run: SortTest#sortIsOrdered(). The test runner selected no test for it, \
+                  though the manifest has it, so the filter proptastic made from its id names \
+                  its test otherwise than the runner does. If it's gone or renamed instead, \
+                  delete the manifest, properties.json, and run again to register the \
+                  properties afresh.";
+    let said = proptastic(&dir, &both, Some("quickstart/passes"), &[]);
+    assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
+    let summary = text(&said.stdout);
+    assert!(summary.contains(&format!("\n ! {blamed}\n")), "{summary}");
+    std::fs::write(files.join("properties.json"), &two).unwrap();
+    let agent = proptastic(
+        &dir,
+        &[both.as_slice(), &["--format=agent"]].concat(),
+        Some("quickstart/passes"),
+        &[],
+    );
+    assert_eq!(agent.status.code(), Some(0), "{}", text(&agent.stderr));
+    let notes = text(&agent.stdout);
+    assert!(notes.contains(&format!("\nnote: {blamed}\n")), "{notes}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn settings_reach_the_build_as_variables() {
     let dir = project("settings");

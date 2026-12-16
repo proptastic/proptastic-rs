@@ -764,21 +764,13 @@ fn nothing_ran(report: &Report) -> Failure {
 /// the host's filter is the first suspect, not the manifest.
 fn none_selected(report: &Report) -> Failure {
     let one = report.missing.len() == 1;
-    let (it, its, filter, names, test) = if one {
-        ("it", "its", "filter", "names", "test")
-    } else {
-        ("them", "their", "filters", "name", "tests")
-    };
-    let gone = if one { "it's" } else { "they're" };
     Code::Other.with(format!(
         "{} passed, and the test runner selected no test for {}: the host's filter matched no \
-         test, though the manifest has {it}, so the {filter} proptastic made from {its} \
-         {} {names} {its} {test} otherwise than the runner does. If {gone} gone or renamed \
-         instead, delete the manifest, properties.json, and run again to register the \
-         properties afresh.",
+         test, though the manifest has {}, {}",
         report.ran,
         crate::select::listed(report.missing.iter().map(String::as_str)),
-        if one { "id" } else { "ids" },
+        if one { "it" } else { "them" },
+        crate::summary::unselected(one),
     ))
 }
 
