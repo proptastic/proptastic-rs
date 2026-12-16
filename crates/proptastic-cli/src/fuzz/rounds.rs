@@ -20,7 +20,7 @@ use super::live::{Live, Now};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
-use crate::select;
+use crate::names;
 
 /// The tries a round asks for when `--tries` doesn't: past any round's reach.
 const UNLIMITED: &str = "1000000000";
@@ -159,7 +159,7 @@ pub(super) fn heard(
         }
         Some(Event::Failed(failed)) if failed.example.is_some() || failed.tries == Some(0) => {
             let said = failed.assertion.clone().unwrap_or_default();
-            searched.before = Some((select::header(property), said));
+            searched.before = Some((names::shown(property), said));
             Heard::Over
         }
         Some(Event::Failed(failed)) => {
@@ -214,6 +214,7 @@ mod tests {
             profile: Profile::Local,
             at: None,
             task: None,
+            display_name: None,
         }
     }
 

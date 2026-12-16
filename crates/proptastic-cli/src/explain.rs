@@ -22,6 +22,7 @@ use tastic_output::{glyphs, paint, similar};
 use crate::failure::{Code, Failure};
 use crate::how_sure::{self, Unit};
 use crate::line::Line;
+use crate::names;
 use crate::project::{self, Project, Words};
 use crate::select::{self, Known};
 use crate::summary::thousands;
@@ -175,6 +176,7 @@ impl<'a> Found<'a> {
         json!({
             "id": self.property.id,
             "name": select::header(self.property),
+            "displayName": self.property.display_name,
             "at": self.property.at,
             "source": self.source.as_ref().map(|file| shown(file, self.project)),
             "task": self.property.task,
@@ -276,7 +278,7 @@ fn ran_once(known: &Known, asked: &Asked<'_>) -> Result<Option<Event>, Failure> 
     let _ = writeln!(
         std::io::stderr(),
         "proptastic: there's no last run of {}, so it runs once: {shown}",
-        select::header(property)
+        names::shown(property)
     );
     let variables = [Variable::Set(
         "PROPTASTIC_COMMANDS".to_string(),
@@ -312,7 +314,7 @@ fn listed(reading: &Reading<'_>, said: Said<'_>) -> String {
         first.get_or_insert_with(|| found.name.clone());
         rows.push((
             verdict(&found, said.color),
-            found.name.clone(),
+            names::with_display(found.name.clone(), found.property),
             summary_of(&found),
         ));
     }
@@ -392,7 +394,7 @@ fn failed_said(failed: &Failed) -> String {
 /// About.
 fn card(found: &Found<'_>, said: Said<'_>, words: &Words) -> String {
     let color = said.color;
-    let name = select::header(found.property);
+    let name = names::shown(found.property);
     let (label, code) = match found.last_run() {
         Some(Event::Passed(_)) => (format!("{} PASSED", glyphs::PASS), paint::GREEN),
         Some(Event::Failed(_)) => (format!("{} FAILED", glyphs::FAIL), paint::RED),

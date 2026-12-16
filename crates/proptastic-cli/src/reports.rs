@@ -12,11 +12,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use proptastic_files::manifest::Property;
 use proptastic_files::{corpus, counterexamples};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
+use crate::names;
 use crate::select::{self, Known};
 use crate::summary::Report;
 
@@ -224,9 +226,8 @@ fn property(id: &str, verdict: &str, report: &Report, sources: &Sources<'_>) -> 
     ))
     .map(|kept| kept.entries.len())
     .unwrap_or(0);
-    json!({
-        "id": id,
-        "name": select::header(property),
+    let mut fields = identified(property);
+    if let Value::Object(rest) = json!({
         "module": shown(&module.dir, Path::new(&report.project)),
         "task": property.task,
         "at": property.at,
@@ -234,7 +235,30 @@ fn property(id: &str, verdict: &str, report: &Report, sources: &Sources<'_>) -> 
         "event": event,
         "counterexample": counterexample,
         "corpus": kept,
-    })
+    }) {
+        fields.extend(rest);
+    }
+    Value::Object(fields)
+}
+
+/// Who a report's property is, as its fields begin: its id, its name, and then the name its
+/// framework shows only where there's one, as the report's schema has it (decision 180).
+fn identified(property: &Property) -> Map<String, Value> {
+    let mut fields = Map::new();
+    fields.insert("id".into(), json!(property.id));
+    fields.insert("name".into(), json!(select::header(property)));
+    if let Some(display) = &property.display_name {
+        fields.insert("displayName".into(), json!(display));
+    }
+    fields
+}
+
+/// A report's property as people read it: its `name`, then its `displayName`, quoted, when it has
+/// one (decision 180).
+pub(crate) fn named(property: &Value) -> String {
+    let name = property["name"].as_str().unwrap_or_default().to_string();
+    let id = property["id"].as_str().unwrap_or_default();
+    names::labelled(name, property["displayName"].as_str(), id)
 }
 
 /// What changed since `previous`: the properties newly failing, and those fixed.

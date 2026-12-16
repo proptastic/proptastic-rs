@@ -255,7 +255,8 @@ fn the_java_manifest_is_the_closed_schemas_and_read_whole() {
 }
 
 /// A manifest a later library wrote, under Gradle's `test` and `docsTest`, which has every field
-/// the schema names, `task` among them (decision 75): read whole, and written back the same.
+/// the schema names, `task` (decision 75) and `displayName` (decision 180) among them: read whole,
+/// and written back the same.
 #[test]
 fn a_manifest_with_the_task_is_the_closed_schemas_and_read_whole() {
     let validator = validator("manifest");
@@ -266,6 +267,11 @@ fn a_manifest_with_the_task_is_the_closed_schemas_and_read_whole() {
     let read = manifest::read(&dir).unwrap().unwrap();
     assert_eq!(serde_json::to_value(&read).unwrap(), value);
     assert_eq!(read.properties[0].task.as_deref(), Some("docsTest"));
+    assert_eq!(
+        read.properties[0].display_name.as_deref(),
+        Some("the docs hold")
+    );
+    assert_eq!(read.properties[1].display_name, None);
     let schema = schema("manifest");
     let fields = schema["$defs"]["property"]["properties"]
         .as_object()

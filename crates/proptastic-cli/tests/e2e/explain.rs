@@ -289,6 +289,53 @@ fn a_tool_reads_each_property_as_a_line_of_json() {
     assert_eq!(read["corpus"]["entries"], 2);
 }
 
+/// The manifest's property that follows the model, given the name its framework shows, as a
+/// JUnit `@DisplayName` gives one (decision 180).
+fn display_named(dir: &Path) {
+    let manifest = dir.join("build/proptastic/properties.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let named = text.replace(
+        r#""line":13},"task":"test"}"#,
+        r#""line":13},"task":"test","displayName":"follows the \"leap\" rule"}"#,
+    );
+    assert_ne!(named, text);
+    std::fs::write(manifest, named).unwrap();
+}
+
+#[test]
+fn a_display_name_is_shown_after_the_name_and_names_the_property() {
+    let dir = project("display");
+    display_named(&dir);
+    let shown = r#"CalendarTest#followsTheLeapYearRule ("follows the \"leap\" rule")"#;
+    let listed = proptastic(&dir, &["explain"], &[]);
+    assert_eq!(listed.status.code(), Some(0), "{}", stderr(&listed));
+    assert!(stdout(&listed).contains(shown), "{}", stdout(&listed));
+    let card = proptastic(&dir, &["explain", r#"follows the "leap" rule"#], &[]);
+    assert_eq!(card.status.code(), Some(0), "{}", stderr(&card));
+    assert!(
+        stdout(&card).lines().next().unwrap().ends_with(shown),
+        "{}",
+        stdout(&card)
+    );
+    let lines = proptastic(
+        &dir,
+        &[
+            "explain",
+            "CalendarTest#followsTheLeapYearRule",
+            "--format=jsonl",
+        ],
+        &[],
+    );
+    let read: serde_json::Value = serde_json::from_str(stdout(&lines).trim_end()).unwrap();
+    assert_eq!(read["id"], FOLLOWS);
+    assert_eq!(read["name"], "CalendarTest#followsTheLeapYearRule");
+    assert_eq!(read["displayName"], r#"follows the "leap" rule"#);
+    let all = proptastic(&dir, &["explain", "--format=jsonl"], &[]);
+    let first: serde_json::Value =
+        serde_json::from_str(stdout(&all).lines().next().unwrap()).unwrap();
+    assert_eq!(first["displayName"], serde_json::Value::Null);
+}
+
 #[test]
 fn host_maven_beside_a_gradle_build_reads_what_maven_wrote() {
     let dir = project("hosts");

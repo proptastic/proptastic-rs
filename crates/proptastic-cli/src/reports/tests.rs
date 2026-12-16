@@ -297,3 +297,53 @@ fn every_kind_asked_for_is_written_where_it_was_asked() {
     assert!(again.warnings[0].starts_with("couldn't write the report"));
     std::fs::remove_dir_all(root).ok();
 }
+
+#[test]
+fn a_display_name_follows_the_name_and_shows_quoted_on_the_page_and_in_sarif() {
+    let mut property = Property {
+        id: "com.example.SortTest$WhenSorting#keepsSizeNamed()".into(),
+        class: "com.example.SortTest$WhenSorting".into(),
+        method: "keepsSizeNamed".into(),
+        signature: "keepsSizeNamed()".into(),
+        key: "com.example.SortTest$WhenSorting#keepsSizeNamed()".into(),
+        domains: String::new(),
+        seed: "0x5eed".into(),
+        seeded: proptastic_files::manifest::Seeded::Random,
+        tries: 100,
+        budget: None,
+        profile: proptastic_files::manifest::Profile::Local,
+        at: None,
+        task: None,
+        display_name: None,
+    };
+    let plain: Vec<String> = identified(&property).keys().cloned().collect();
+    assert_eq!(plain, ["id", "name"]);
+    property.display_name = Some("sorting keeps \"every\" element".into());
+    let fields = identified(&property);
+    let keys: Vec<&str> = fields.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["id", "name", "displayName"]);
+    assert_eq!(fields["name"], "SortTest$WhenSorting#keepsSizeNamed");
+    let shown = "SortTest$WhenSorting#keepsSizeNamed (\"sorting keeps \\\"every\\\" element\")";
+    assert_eq!(named(&Value::Object(fields.clone())), shown);
+    let mut report = fuller();
+    let failing = &mut report["properties"][2];
+    for (key, value) in &fields {
+        failing[key] = value.clone();
+    }
+    let page = html::page(&report);
+    assert!(
+        page.contains(
+            "SortTest$WhenSorting#keepsSizeNamed (&quot;sorting keeps \\&quot;every\\&quot; \
+             element&quot;)"
+        ),
+        "{page}"
+    );
+    let document = sarif::document(&report);
+    let said = document["runs"][0]["results"][1]["message"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        said.starts_with(&format!("{shown} has a counterexample")),
+        "{said}"
+    );
+}

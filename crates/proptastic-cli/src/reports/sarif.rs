@@ -66,7 +66,7 @@ pub fn document(report: &Value) -> Value {
 /// A failed property as a result, at its `forAll` where the manifest says where that is.
 fn result(property: &Value, project: &Path, base: &Path) -> Value {
     let event = &property["event"];
-    let name = property["name"].as_str().unwrap_or_default();
+    let name = super::named(property);
     let input = event["counterexample"]["text"].as_str().unwrap_or_default();
     let mut said = match event["example"].as_u64() {
         Some(example) => format!("{name} failed on its example {example}"),

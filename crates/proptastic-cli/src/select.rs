@@ -1,8 +1,9 @@
 //! Which properties a run runs: every one the manifests have, or those `--only` and `--at` name,
-//! each by its exact id in its host's form (decision 50). `--only` also takes the name a failure's
-//! header prints, `SortTest#sortKeepsSize` or `tests::sort_keeps_size`, a Rust test's path, or the
-//! method's or function's name alone, when exactly one property has it; `--at` takes the line its
-//! `forAll` is on. A name or line that matches nothing is an error with the one close name or the
+//! each by its exact id in its host's form (decision 50). `--only` also takes its name from its
+//! outermost class, module or suite, `NestedTest$Inner#keepsSize` or `tests::inner::keeps_size`, a
+//! Rust test's path, its innermost one's alone, `Inner#keepsSize`, the method's or function's name
+//! alone, or the name its framework shows (decision 180), when exactly one property has it; `--at`
+//! takes the line its `forAll` is on. A name or line that matches nothing is an error with the one close name or the
 //! lines that have one, never a run of nothing that passes.
 //!
 //! In a Rust workspace, whose manifest has each `for_all` by its path from the workspace's root,
@@ -16,6 +17,7 @@ use proptastic_hosts::{Module, quoted};
 use tastic_output::similar;
 
 use crate::failure::{Code, Failure};
+use crate::names;
 
 /// A property the manifests have, and the module whose manifest it's in.
 pub type Known = (Module, Property);
@@ -87,27 +89,7 @@ pub fn chosen_in<'a>(
     Ok(chosen)
 }
 
-/// The name a failure's header gives `property`: Java's class's own name and its method,
-/// `SortTest#sortKeepsSize`; Rust's, whose ids have no `#`, the last part of its module's path and
-/// its function's name, `tests::sort_keeps_size`, or the name alone at a crate's top.
-pub fn header(property: &Property) -> String {
-    if !property.id.contains('#') {
-        let module = property
-            .class
-            .split_once(' ')
-            .map_or("", |(_, module)| module);
-        return match module.rsplit("::").next().filter(|last| !last.is_empty()) {
-            Some(last) => format!("{last}::{}", property.method),
-            None => property.method.clone(),
-        };
-    }
-    let class = property
-        .class
-        .rsplit(['.', '$'])
-        .next()
-        .unwrap_or(&property.class);
-    format!("{class}#{}", property.method)
-}
+pub use crate::names::header;
 
 /// The name a command proptastic offers gives `property`, one of `known`: its header's, when it
 /// names that property alone, else its id, as a Rust test's header can be two packages'.
@@ -119,13 +101,21 @@ pub fn name_in(known: &[Known], property: &Property) -> String {
     }
 }
 
-/// A Rust property's test path, its id after the binary's, `account::tests::sort_keeps_size`, as
-/// cargo's own output names the test; none for Java's.
-fn test_path(property: &Property) -> Option<&str> {
-    property.id.split_once(' ').map(|(_, path)| path)
+/// The names `--only` and `explain` take for `property` besides its id (decision 180): from its
+/// outermost class, module or suite, `NestedTest$Inner#keepsSize` or `tests::inner::keeps_size`,
+/// its innermost one's alone, `Inner#keepsSize` or `inner::keeps_size`, its method's or
+/// function's, and the name its framework shows, where the code gives one.
+fn names(property: &Property) -> Vec<String> {
+    let mut names = vec![
+        header(property),
+        names::innermost(property),
+        property.method.clone(),
+    ];
+    names.extend(property.display_name.clone());
+    names
 }
 
-/// The properties `name` names: by exact id, else by its header's name or its method's.
+/// The properties `name` names: by exact id, else by one of its [`names`].
 fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a Known>, Failure> {
     let exact: Vec<&Known> = known.iter().filter(|(_, p)| p.id == name).collect();
     if !exact.is_empty() {
@@ -133,7 +123,7 @@ fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a 
     }
     let called: Vec<&Known> = known
         .iter()
-        .filter(|(_, p)| header(p) == name || p.method == name || test_path(p) == Some(name))
+        .filter(|(_, p)| names(p).iter().any(|each| each == name))
         .collect();
     match called.as_slice() {
         [] => Err(unknown(known, name, args)),
@@ -146,12 +136,7 @@ fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a 
 fn unknown(known: &[Known], name: &str, args: &[String]) -> Failure {
     let names: Vec<String> = known
         .iter()
-        .flat_map(|(_, p)| {
-            let path = test_path(p).map(str::to_string);
-            [p.id.clone(), header(p), p.method.clone()]
-                .into_iter()
-                .chain(path)
-        })
+        .flat_map(|(_, p)| std::iter::once(p.id.clone()).chain(names(p)))
         .collect();
     let close = similar::closest(name, names.iter().map(String::as_str));
     let said = format!("there's no property {name}.");

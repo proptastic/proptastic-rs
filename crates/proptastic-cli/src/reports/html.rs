@@ -220,7 +220,7 @@ fn card(property: &Value) -> String {
     format!(
         "<section class=\"{class}\"><h3><span class=\"pill {verdict}\">{shown}</span>{}</h3>\
          <dl>{rows}</dl>{extra}</section>\n",
-        escaped(text(&property["name"]))
+        escaped(&super::named(property))
     )
 }
 

@@ -37,7 +37,7 @@ pub struct Property {
     pub id: String,
     /// The test's class, module or file, as the host names it.
     pub class: String,
-    /// The test's name, as a failure's header prints it.
+    /// The test's name, as a failure's header prints it, before any display name.
     pub method: String,
     /// The name the random stream is keyed on.
     pub signature: String,
@@ -60,6 +60,15 @@ pub struct Property {
     /// where the edition can't tell, or in a manifest written before the library said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// The name the test's framework shows for it, as the code gives it (decision 180): JUnit's
+    /// `@DisplayName`, a TestNG `@Test`'s `description`, Swift Testing's `@Test("…")`. Last, and
+    /// `None` where the code gives none, as libtest never does, or in a manifest written before.
+    #[serde(
+        default,
+        rename = "displayName",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub display_name: Option<String>,
 }
 
 /// Which edition wrote a file.

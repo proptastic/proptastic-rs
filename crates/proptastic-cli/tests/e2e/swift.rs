@@ -651,6 +651,7 @@ fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
     stand_in(&dir, &["run"], Some("first"), &FAILING);
     for asked in [
         "sharesAreFair()",
+        "Balances/sharesAreFair()",
         "LedgerTests.Balances/sharesAreFair()",
         "--at=Tests/LedgerTests/Balances.swift:12",
         "--at=LedgerTests/Balances.swift:12",
@@ -664,7 +665,7 @@ fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
             text(&card.stderr)
         );
         assert!(
-            said.starts_with("  ✗ FAILED  sharesAreFair()\n"),
+            said.starts_with("  ✗ FAILED  Balances/sharesAreFair()\n"),
             "{asked}: {said}"
         );
         assert!(
@@ -684,7 +685,7 @@ fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
     let corpus = stand_in(&dir, &["corpus"], None, &[]);
     let said = text(&corpus.stdout);
     assert_eq!(corpus.status.code(), Some(0), "{}", text(&corpus.stderr));
-    assert!(said.contains("  sharesAreFair()  none"), "{said}");
+    assert!(said.contains("  Balances/sharesAreFair()   none"), "{said}");
     assert!(said.contains("Corpus  .proptastic/corpus"), "{said}");
     std::fs::remove_dir_all(dir).ok();
 }

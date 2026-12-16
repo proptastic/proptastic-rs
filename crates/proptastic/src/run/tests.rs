@@ -125,6 +125,44 @@ fn digits_shape() -> String {
     std::any::type_name::<Digits>().to_string()
 }
 
+/// A test in a module below another (decision 180): its events name it from its outermost module,
+/// and its id, the stream's key, its corpus's key and its files' names are what they were.
+mod inner {
+    use super::*;
+
+    #[test]
+    fn keeps_size_deep() {
+        let dir = scratch();
+        let (seen, ended) = checked(&dir, &[], |digit| digit == 3);
+        assert!(ended.is_err(), "{seen:?}");
+        let binary = crate::binary::binary_id(&crate::binary::Seen::here(), file!()).unwrap();
+        let id = format!("{binary} run::tests::inner::keeps_size_deep");
+        assert_eq!(id, super::id());
+        let failed = failed(&dir);
+        assert_eq!(failed.stamp.property, "run::tests::inner::keeps_size_deep");
+        assert_eq!(failed.stamp.display_name, None);
+        let manifest = manifest::read(&dir.join("out")).unwrap().unwrap();
+        let line = manifest.property(&id).unwrap();
+        assert_eq!(line.class, format!("{binary} run::tests::inner"));
+        assert_eq!(
+            (line.method.as_str(), line.signature.as_str()),
+            ("keeps_size_deep", "keeps_size_deep")
+        );
+        assert_eq!(
+            (line.key.as_str(), line.display_name.as_deref()),
+            (id.as_str(), None)
+        );
+        let named = proptastic_files::name(&id);
+        let event = events::file(&dir.join("out"), &id);
+        assert_eq!(event.file_stem().unwrap().to_str(), Some(named.as_str()));
+        assert!(event.is_file(), "{}", event.display());
+        let saved = counterexamples::file(&dir.join("out"), &id);
+        assert_eq!(saved.file_stem().unwrap().to_str(), Some(named.as_str()));
+        assert!(saved.is_file(), "{}", saved.display());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn a_pass_writes_its_event() {
     let dir = scratch();
@@ -132,7 +170,8 @@ fn a_pass_writes_its_event() {
     assert_eq!((seen.len(), ended), (5, Ok(())));
     let passed = passed(&dir);
     assert_eq!(passed.stamp.edition, Edition::Rust);
-    assert_eq!(passed.stamp.property, "tests::a_pass_writes_its_event");
+    assert_eq!(passed.stamp.property, "run::tests::a_pass_writes_its_event");
+    assert_eq!(passed.stamp.display_name, None);
     assert_eq!(passed.stamp.run, run_stamp());
     assert_eq!(passed.stamp.run.len(), 16);
     assert!(passed.stamp.started().is_some(), "{}", passed.stamp.started);

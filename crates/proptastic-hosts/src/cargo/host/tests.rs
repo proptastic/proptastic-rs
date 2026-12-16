@@ -45,6 +45,7 @@ fn property(id: &str, class: &str) -> Property {
         profile: manifest::Profile::Local,
         at: None,
         task: None,
+        display_name: None,
     }
 }
 

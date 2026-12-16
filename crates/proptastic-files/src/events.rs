@@ -46,9 +46,18 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
     pub edition: Edition,
-    /// The property as a failure's header names it: `SortTest#sortKeepsSize`. Its exact id is
-    /// the manifest's.
+    /// The property named after its test's class, suite or module from the outermost (decision
+    /// 180): `SortTest#sortKeepsSize`, `NestedTest$Inner#keepsSize`, `tests::inner::keeps_size`.
+    /// Its exact id is the manifest's.
     pub property: String,
+    /// The name the test's framework shows for it, where the code gives one (decision 180), which
+    /// the failure's header shows after the test's name; libtest gives none.
+    #[serde(
+        default,
+        rename = "displayName",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub display_name: Option<String>,
     /// The run's stamp, 16 hex digits, the same in every event one test process writes.
     pub run: String,
     /// When the property started, in UTC to the millisecond: `2026-12-02T21:24:13.120Z`.
