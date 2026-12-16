@@ -46,7 +46,11 @@
     },
     "property": {
       "type": "string",
-      "description": "The property as a failure's header names it, after its test's class or module: `SortTest#sortKeepsSize`. Its exact id is the manifest's `id`."
+      "description": "The property named after its test's class, suite or module, from the outermost (decision 180): `SortTest#sortKeepsSize`, `NestedTest$Inner$Deeper#keepsSizeDeep` for a class nested in others, as the edition's `testNames` binding (E36) gives it. Its exact id is the manifest's `id`."
+    },
+    "displayName": {
+      "type": "string",
+      "description": "The name the test's framework shows for it, as the code gives it, which a failure's header shows after the test's name (decision 180): JUnit's `@DisplayName`, a TestNG `@Test`'s `description`, Swift Testing's `@Test(\"…\")`. Added within v1: absent where the code gives none, and from events written before."
     },
     "seed": {
       "type": "string",
@@ -133,6 +137,7 @@
         "edition": { "$ref": "#/$defs/edition" },
         "reason": { "const": "property-passed" },
         "property": { "$ref": "#/$defs/property" },
+        "displayName": { "$ref": "#/$defs/displayName" },
         "run": { "$ref": "#/$defs/run" },
         "started": { "$ref": "#/$defs/started" },
         "tries": {
@@ -280,6 +285,7 @@
         "edition": { "$ref": "#/$defs/edition" },
         "reason": { "const": "property-failed" },
         "property": { "$ref": "#/$defs/property" },
+        "displayName": { "$ref": "#/$defs/displayName" },
         "run": { "$ref": "#/$defs/run" },
         "started": { "$ref": "#/$defs/started" },
         "id": {
