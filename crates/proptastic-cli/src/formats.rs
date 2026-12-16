@@ -111,10 +111,14 @@ fn notes(report: &Report) -> Vec<String> {
     notes.extend(report.warnings.iter().cloned());
     let gone = report.gone();
     if !gone.is_empty() {
-        notes.push(format!(
-            "didn't run, though the manifest has them: {}",
-            gone.join(", ")
-        ));
+        notes.push(if report.named {
+            crate::summary::missing(&gone, true)
+        } else {
+            format!(
+                "didn't run, though the manifest has them: {}",
+                gone.join(", ")
+            )
+        });
     }
     if !report.added.is_empty() {
         notes.push(crate::summary::added(&report.added));
