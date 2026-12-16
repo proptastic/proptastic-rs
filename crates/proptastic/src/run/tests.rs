@@ -140,7 +140,9 @@ mod inner {
         assert_eq!(id, super::id());
         let failed = failed(&dir);
         assert_eq!(failed.stamp.property, "run::tests::inner::keeps_size_deep");
-        assert_eq!(failed.stamp.display_name, None);
+        let out = dir.join("out");
+        assert_eq!(events::read_display_name(&out, &id).unwrap(), None);
+        assert!(manifest::read_display_names(&out).unwrap().is_empty());
         let manifest = manifest::read(&dir.join("out")).unwrap().unwrap();
         let line = manifest.property(&id).unwrap();
         assert_eq!(line.class, format!("{binary} run::tests::inner"));
@@ -148,10 +150,7 @@ mod inner {
             (line.method.as_str(), line.signature.as_str()),
             ("keeps_size_deep", "keeps_size_deep")
         );
-        assert_eq!(
-            (line.key.as_str(), line.display_name.as_deref()),
-            (id.as_str(), None)
-        );
+        assert_eq!(line.key, id);
         let named = proptastic_files::name(&id);
         let event = events::file(&dir.join("out"), &id);
         assert_eq!(event.file_stem().unwrap().to_str(), Some(named.as_str()));
@@ -171,7 +170,6 @@ fn a_pass_writes_its_event() {
     let passed = passed(&dir);
     assert_eq!(passed.stamp.edition, Edition::Rust);
     assert_eq!(passed.stamp.property, "run::tests::a_pass_writes_its_event");
-    assert_eq!(passed.stamp.display_name, None);
     assert_eq!(passed.stamp.run, run_stamp());
     assert_eq!(passed.stamp.run.len(), 16);
     assert!(passed.stamp.started().is_some(), "{}", passed.stamp.started);

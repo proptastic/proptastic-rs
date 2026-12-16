@@ -28,7 +28,7 @@ use super::rounds::{self, Heard};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
-use crate::select;
+use crate::select::{self, Named};
 
 /// How long a test binary may run past its share of a round, at least, to shrink what it found and
 /// write it, before it's stopped; one with a longer share may run as long again.
@@ -49,7 +49,7 @@ struct Round {
 /// A property chosen, and how its test binary runs it.
 pub(super) struct Target<'a> {
     pub(super) module: &'a Module,
-    pub(super) property: &'a Property,
+    pub(super) property: &'a Named,
     pub(super) invocation: Invocation,
     /// The words after the invocation's that arm it: libtest's `--nocapture`, so its answers reach
     /// fuzz; none for a Swift test binary, whose output isn't captured.
@@ -147,7 +147,7 @@ pub(super) fn targets<'a>(
     for (module, property) in &plan.chosen {
         match target(module, property, cargo, binaries) {
             Some(target) => targets.push(target),
-            None => unbuilt.push(property),
+            None => unbuilt.push(&property.property),
         }
     }
     if targets.is_empty() {
@@ -167,7 +167,7 @@ pub(super) fn targets<'a>(
 /// when cargo didn't build it, or it has no test's path, as a property named by `.id(…)` alone.
 fn target<'a>(
     module: &'a Module,
-    property: &'a Property,
+    property: &'a Named,
     cargo: &Cargo,
     binaries: &[cargo::Binary],
 ) -> Option<Target<'a>> {

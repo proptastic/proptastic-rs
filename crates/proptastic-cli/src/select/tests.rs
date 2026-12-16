@@ -1,9 +1,9 @@
 use super::*;
-use proptastic_files::manifest::{At, Profile, Seeded};
+use proptastic_files::manifest::{At, Profile, Property, Seeded};
 use std::path::{Path, PathBuf};
 
-fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
-    Property {
+fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Named {
+    Named::from(Property {
         id: format!("{class}#{method}()"),
         class: class.into(),
         method: method.into(),
@@ -20,8 +20,7 @@ fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
             line,
         }),
         task: None,
-        display_name: None,
-    }
+    })
 }
 
 fn module(path: &str) -> Module {

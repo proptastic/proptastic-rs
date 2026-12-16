@@ -36,7 +36,6 @@ fn property(id: &str) -> Property {
         profile: Profile::Local,
         at: None,
         task: None,
-        display_name: None,
     }
 }
 

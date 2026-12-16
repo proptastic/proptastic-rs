@@ -50,14 +50,6 @@ pub struct Stamp {
     /// 180): `SortTest#sortKeepsSize`, `NestedTest$Inner#keepsSize`, `tests::inner::keeps_size`.
     /// Its exact id is the manifest's.
     pub property: String,
-    /// The name the test's framework shows for it, where the code gives one (decision 180), which
-    /// the failure's header shows after the test's name; libtest gives none.
-    #[serde(
-        default,
-        rename = "displayName",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub display_name: Option<String>,
     /// The run's stamp, 16 hex digits, the same in every event one test process writes.
     pub run: String,
     /// When the property started, in UTC to the millisecond: `2026-12-02T21:24:13.120Z`.
@@ -386,6 +378,34 @@ pub fn read(dir: &Path, property: &str) -> Result<Option<Event>, Error> {
         .map_err(|problem| Error::new(&file, problem))
 }
 
+/// The name the test's framework shows for the property whose exact id is `property`, as its last
+/// event in proptastic's directory `dir` gives it (decision 180); `None` when it has no event, or
+/// the code gives no name, as libtest never does.
+pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, Error> {
+    let file = file(dir, property);
+    let Some(text) = crate::read_if_there(&file)? else {
+        return Ok(None);
+    };
+    display_name(&text).map_err(|problem| Error::new(&file, problem))
+}
+
+/// The name the test's framework shows for an event's property, from the event's line, which must
+/// be one [`parse`] reads: the `displayName` beside its `property`, where the code gives one. Read
+/// apart from [`Stamp`], which a user of this crate may build whole, so it keeps the fields it had
+/// at 1.1.0.
+pub fn display_name(line: &str) -> Result<Option<String>, String> {
+    parse(line)?;
+    let value: Value = serde_json::from_str(line.trim())
+        .map_err(|error| format!("isn't an event proptastic can read: {error}"))?;
+    match &value["displayName"] {
+        Value::Null => Ok(None),
+        Value::String(name) => Ok(Some(name.clone())),
+        other => Err(format!(
+            "isn't an event proptastic can read: its displayName is {other}, not text"
+        )),
+    }
+}
+
 /// Every property's last event in proptastic's directory `dir`, in order of their files' names;
 /// none when there's no events directory.
 pub fn read_all(dir: &Path) -> Result<Vec<Event>, Error> {
@@ -596,5 +616,29 @@ mod tests {
         std::fs::write(&dir, "a file where the directory should be").unwrap();
         assert!(read_all(&dir).is_err());
         std::fs::remove_file(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_event_s_display_name_is_read_beside_it() {
+        let named = PASSED.replace(
+            r#""property":"A#b","#,
+            r#""property":"A#b","displayName":"b holds","#,
+        );
+        assert_eq!(display_name(&named).unwrap().as_deref(), Some("b holds"));
+        assert_eq!(display_name(PASSED).unwrap(), None);
+        assert!(display_name(&named.replace(r#""b holds""#, "7")).is_err());
+        assert!(display_name(&named.replace("events/v1", "events/v2")).is_err());
+        let dir = std::env::temp_dir().join(format!("proptastic-named-{}", std::process::id()));
+        assert_eq!(read_display_name(&dir, "a.B#c()").unwrap(), None);
+        let file = file(&dir, "a.B#c()");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("{named}\n")).unwrap();
+        assert_eq!(
+            read_display_name(&dir, "a.B#c()").unwrap().as_deref(),
+            Some("b holds")
+        );
+        std::fs::write(&file, "{").unwrap();
+        assert_eq!(read_display_name(&dir, "a.B#c()").unwrap_err().file, file);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

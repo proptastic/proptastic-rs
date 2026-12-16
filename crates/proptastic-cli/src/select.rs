@@ -20,7 +20,40 @@ use crate::failure::{Code, Failure};
 use crate::names;
 
 /// A property the manifests have, and the module whose manifest it's in.
-pub type Known = (Module, Property);
+pub type Known = (Module, Named);
+
+/// A property as its manifest has it, with the name its test's framework shows, where the code
+/// gives one (decision 180), which `proptastic-files` reads apart from the [`Property`]
+/// (`manifest::read_display_names`) so that its fields stay those it had at 1.1.0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub property: Property,
+    pub display_name: Option<String>,
+}
+
+impl From<Property> for Named {
+    /// `property`, whose code gives it no display name.
+    fn from(property: Property) -> Self {
+        Self {
+            property,
+            display_name: None,
+        }
+    }
+}
+
+impl std::ops::Deref for Named {
+    type Target = Property;
+
+    fn deref(&self) -> &Property {
+        &self.property
+    }
+}
+
+impl std::ops::DerefMut for Named {
+    fn deref_mut(&mut self) -> &mut Property {
+        &mut self.property
+    }
+}
 
 /// The properties `only` and `at` name among `known`, in the order they're named, each once;
 /// every one of `known` when neither names any. `args` is the line as typed, to write it again.
@@ -105,7 +138,7 @@ pub fn name_in(known: &[Known], property: &Property) -> String {
 /// outermost class, module or suite, `NestedTest$Inner#keepsSize` or `tests::inner::keeps_size`,
 /// its innermost one's alone, `Inner#keepsSize` or `inner::keeps_size`, its method's or
 /// function's, and the name its framework shows, where the code gives one.
-fn names(property: &Property) -> Vec<String> {
+fn names(property: &Named) -> Vec<String> {
     let mut names = vec![
         header(property),
         names::innermost(property),

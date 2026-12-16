@@ -556,7 +556,7 @@ fn rekeying(staled: &[&Known], asked: &Asked<'_>) -> Result<(), Failure> {
     let host = run::host(asked.project, asked.environment, true)?;
     let pairs: Vec<_> = staled
         .iter()
-        .map(|(module, property)| (module, property))
+        .map(|(module, property)| (module, &property.property))
         .collect();
     let invocation = if staled.iter().all(|(_, property)| host.alone(property)) {
         host.only(&pairs, &[], &[])

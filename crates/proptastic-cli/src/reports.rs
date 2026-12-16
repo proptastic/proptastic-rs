@@ -12,14 +12,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use proptastic_files::manifest::Property;
 use proptastic_files::{corpus, counterexamples};
 use serde_json::{Map, Value, json};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
 use crate::names;
-use crate::select::{self, Known};
+use crate::select::{self, Known, Named};
 use crate::summary::Report;
 
 /// Each report's file name, in its directory.
@@ -243,7 +242,7 @@ fn property(id: &str, verdict: &str, report: &Report, sources: &Sources<'_>) -> 
 
 /// Who a report's property is, as its fields begin: its id, its name, and then the name its
 /// framework shows only where there's one, as the report's schema has it (decision 180).
-fn identified(property: &Property) -> Map<String, Value> {
+fn identified(property: &Named) -> Map<String, Value> {
     let mut fields = Map::new();
     fields.insert("id".into(), json!(property.id));
     fields.insert("name".into(), json!(select::header(property)));

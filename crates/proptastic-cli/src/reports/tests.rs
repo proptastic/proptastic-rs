@@ -300,7 +300,7 @@ fn every_kind_asked_for_is_written_where_it_was_asked() {
 
 #[test]
 fn a_display_name_follows_the_name_and_shows_quoted_on_the_page_and_in_sarif() {
-    let mut property = Property {
+    let mut property = Named::from(proptastic_files::manifest::Property {
         id: "com.example.SortTest$WhenSorting#keepsSizeNamed()".into(),
         class: "com.example.SortTest$WhenSorting".into(),
         method: "keepsSizeNamed".into(),
@@ -314,8 +314,7 @@ fn a_display_name_follows_the_name_and_shows_quoted_on_the_page_and_in_sarif() {
         profile: proptastic_files::manifest::Profile::Local,
         at: None,
         task: None,
-        display_name: None,
-    };
+    });
     let plain: Vec<String> = identified(&property).keys().cloned().collect();
     assert_eq!(plain, ["id", "name"]);
     property.display_name = Some("sorting keeps \"every\" element".into());

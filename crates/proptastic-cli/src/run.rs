@@ -36,7 +36,7 @@ use proptastic_hosts::{Host, Module, Whole};
 use crate::failure::{Code, Failure};
 use crate::line::Line;
 use crate::project::{self, Project};
-use crate::select::{self, Known};
+use crate::select::{self, Known, Named};
 use crate::summary::{self, Report, Style};
 use crate::{Answer, Environment};
 use crate::{formats, overridden, reports};
@@ -396,7 +396,7 @@ fn crash_replayed(
         .iter()
         .filter(|(_, property)| at(property).is_some_and(|place| places.contains(&place)))
         .filter(|(module, property)| !reported_since(module, property, began.1))
-        .map(|(module, property)| (module, property))
+        .map(|(module, property)| (module, &property.property))
         .collect();
     let unknown = places
         .iter()
@@ -470,7 +470,7 @@ fn invocation(
     }
     let pairs: Vec<_> = chosen
         .iter()
-        .map(|(module, property)| (module, property))
+        .map(|(module, property)| (module, &property.property))
         .collect();
     let whole = if bare { added(host, known) } else { Vec::new() };
     host.only(&pairs, &whole, build)
@@ -508,13 +508,21 @@ fn added(host: &dyn Host, known: &[Known]) -> Vec<Whole> {
 pub(crate) fn known(modules: &[Module]) -> Result<Vec<Known>, Failure> {
     let mut known = Vec::new();
     for module in modules {
-        let manifest = manifest::read(&module.files)
-            .map_err(|error| Code::Disk.with(format!("couldn't read the manifest: {error}")))?;
+        let unread = |error| Code::Disk.with(format!("couldn't read the manifest: {error}"));
+        let manifest = manifest::read(&module.files).map_err(unread)?;
+        let mut display_names = manifest::read_display_names(&module.files).map_err(unread)?;
         for property in manifest
             .map(|manifest| manifest.properties)
             .unwrap_or_default()
         {
-            known.push((module.clone(), property));
+            let display_name = display_names.remove(&property.id);
+            known.push((
+                module.clone(),
+                Named {
+                    property,
+                    display_name,
+                },
+            ));
         }
     }
     Ok(known)
@@ -571,7 +579,7 @@ fn sorted(found: &[Found<'_>], report: &mut Report) {
 fn ran_with<'a>(after: &'a [Known], report: &Report) -> Vec<(&'a Property, bool)> {
     after
         .iter()
-        .map(|(_, property)| property)
+        .map(|(_, property)| &property.property)
         .filter_map(|property| {
             let id = &property.id;
             let failed = report.failed.iter().find(|(had, _)| had == id);
@@ -924,7 +932,7 @@ mod tests {
             ("time::tests b", "time::tests"),
             ("leap-february", "time::tests"),
         ]
-        .map(|(id, class)| (module.clone(), property(id, class)))
+        .map(|(id, class)| (module.clone(), property(id, class).into()))
         .to_vec();
         let chosen: Vec<&Known> = known.iter().collect();
         let unmade = Unmade::of(&cargo, &chosen, vec!["time::tests".to_string()]);

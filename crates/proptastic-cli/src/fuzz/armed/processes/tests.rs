@@ -4,6 +4,7 @@ use proptastic_files::manifest::{Profile, Property, Seeded};
 use proptastic_hosts::Module;
 
 use super::*;
+use crate::select::Named;
 
 mod fakes;
 
@@ -14,8 +15,8 @@ const QUICK: Timing = Timing {
     overrun: Duration::from_millis(50),
 };
 
-fn property(id: &str) -> Property {
-    Property {
+fn property(id: &str) -> Named {
+    Named::from(Property {
         id: id.into(),
         class: "bank::transfers".into(),
         method: "keeps".into(),
@@ -29,8 +30,7 @@ fn property(id: &str) -> Property {
         profile: Profile::Local,
         at: None,
         task: None,
-        display_name: None,
-    }
+    })
 }
 
 fn module() -> Module {
@@ -41,7 +41,7 @@ fn module() -> Module {
     }
 }
 
-fn target<'a>(module: &'a Module, property: &'a Property) -> Target<'a> {
+fn target<'a>(module: &'a Module, property: &'a Named) -> Target<'a> {
     Target {
         module,
         property,
@@ -97,7 +97,7 @@ fn an_armed_binary_runs_its_property_alone_with_a_fresh_seed_and_its_share() {
 #[test]
 fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
     let module = module();
-    let properties: Vec<Property> = ["a", "b", "c"]
+    let properties: Vec<Named> = ["a", "b", "c"]
         .iter()
         .map(|path| property(&format!("bank::transfers {path}")))
         .collect();

@@ -408,7 +408,6 @@ impl Run {
             profile: profile(self.profile),
             at: Some(self.identity.at.clone()),
             task: None,
-            display_name: None,
         });
     }
 
@@ -768,7 +767,6 @@ impl Run {
             property: self.identity.shown(),
             run: run_stamp().to_string(),
             started: written(self.started),
-            display_name: None,
         }
     }
 

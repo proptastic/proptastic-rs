@@ -11,6 +11,8 @@
 use proptastic_files::escaping;
 use proptastic_files::manifest::Property;
 
+use crate::select::Named;
+
 /// The edition whose manifest a property is in, as its id tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Edition {
@@ -102,7 +104,7 @@ fn rust_module(property: &Property) -> &str {
 
 /// `name`, then the name `property`'s framework shows, quoted, when the code gives one:
 /// `SortTest#keepsSize ("sorting keeps every element")`.
-pub fn with_display(name: String, property: &Property) -> String {
+pub fn with_display(name: String, property: &Named) -> String {
     labelled(name, property.display_name.as_deref(), &property.id)
 }
 
@@ -116,7 +118,7 @@ pub fn labelled(name: String, display: Option<&str>, id: &str) -> String {
 }
 
 /// A property as people read it: its [`header`], then the name its framework shows, quoted.
-pub fn shown(property: &Property) -> String {
+pub fn shown(property: &Named) -> String {
     with_display(header(property), property)
 }
 

@@ -2,8 +2,8 @@ use super::*;
 use proptastic_files::manifest::{Profile, Seeded};
 
 /// A property of the manifest's, its id, class and method as given.
-fn property(id: &str, class: &str, method: &str) -> Property {
-    Property {
+fn property(id: &str, class: &str, method: &str) -> Named {
+    Named::from(Property {
         id: id.into(),
         class: class.into(),
         method: method.into(),
@@ -17,15 +17,14 @@ fn property(id: &str, class: &str, method: &str) -> Property {
         profile: Profile::Local,
         at: None,
         task: None,
-        display_name: None,
-    }
+    })
 }
 
-fn java(class: &str, method: &str) -> Property {
+fn java(class: &str, method: &str) -> Named {
     property(&format!("{class}#{method}()"), class, method)
 }
 
-fn swift(class: &str, method: &str) -> Property {
+fn swift(class: &str, method: &str) -> Named {
     property(&format!("{class}/{method}"), class, method)
 }
 

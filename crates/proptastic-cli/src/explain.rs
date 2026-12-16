@@ -24,7 +24,7 @@ use crate::how_sure::{self, Unit};
 use crate::line::Line;
 use crate::names;
 use crate::project::{self, Project, Words};
-use crate::select::{self, Known};
+use crate::select::{self, Known, Named};
 use crate::summary::thousands;
 use crate::{Answer, Environment, run};
 
@@ -106,7 +106,7 @@ struct Reading<'a> {
 /// its corpus.
 struct Found<'a> {
     module: &'a Module,
-    property: &'a Property,
+    property: &'a Named,
     name: String,
     rust: bool,
     event: Option<Event>,

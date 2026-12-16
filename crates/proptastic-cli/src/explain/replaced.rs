@@ -36,7 +36,7 @@ pub(super) fn by<'a>(
             let event = events::read(&module.files, &other.id).ok().flatten();
             started(event.as_ref()).is_some_and(|other_started| other_started > since)
         })
-        .map(|(_, other)| other)
+        .map(|(_, other)| &other.property)
 }
 
 fn started(event: Option<&Event>) -> Option<Instant> {
@@ -67,6 +67,7 @@ mod tests {
     use proptastic_hosts::Module;
 
     use super::*;
+    use crate::select::Named;
 
     /// A module of its own under the temporary directory, with `Test.java` holding `source`.
     fn module_in(name: &str, source: &str) -> (Module, PathBuf) {
@@ -85,13 +86,14 @@ mod tests {
     }
 
     /// The property `Test#method()`, its `forAll` at `Test.java:line`.
-    fn property(method: &str, line: u32) -> Property {
+    fn property(method: &str, line: u32) -> Named {
         serde_json::from_value(serde_json::json!({
             "id": format!("Test#{method}()"), "class": "Test", "method": method,
             "signature": format!("{method}()"), "key": format!("Test#{method}()"),
             "domains": "integers[1,3000]", "seed": "0x1", "seeded": "random", "tries": 100,
             "budget": null, "profile": "local", "at": {"path": "Test.java", "line": line},
         }))
+        .map(Property::into)
         .unwrap()
     }
 

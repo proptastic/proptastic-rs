@@ -36,7 +36,7 @@ fn a_compile_that_cant_start_is_said_before_anything_runs() {
         files,
         path: String::new(),
     };
-    let failure = checked(&(module, property), &asked).err().unwrap();
+    let failure = checked(&(module, property.into()), &asked).err().unwrap();
     assert_eq!(failure.code, Code::Other);
     assert!(
         failure.message.starts_with("couldn't run cargo test ")

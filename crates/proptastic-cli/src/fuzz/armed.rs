@@ -152,7 +152,11 @@ fn built(
     let target = cargo.workspace.target.join(TARGET);
     // Where the system can't say, it's on the PATH.
     let ours = std::env::current_exe().unwrap_or_else(|_| "proptastic".into());
-    let chosen: Vec<_> = plan.chosen.iter().map(|(module, p)| (module, p)).collect();
+    let chosen: Vec<_> = plan
+        .chosen
+        .iter()
+        .map(|(module, p)| (module, &p.property))
+        .collect();
     let building = cargo.covered_binaries(&chosen, &target, &asked.line.build);
     if !streams(asked) {
         let shown = building.shown(&asked.environment.cwd);

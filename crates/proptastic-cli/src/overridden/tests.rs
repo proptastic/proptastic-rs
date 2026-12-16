@@ -25,7 +25,6 @@ fn ran(method: &str, seed: &str, seeded: Seeded, tries: u64) -> Property {
         profile: Profile::Local,
         at: None,
         task: None,
-        display_name: None,
     }
 }
 
