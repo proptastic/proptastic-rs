@@ -32,6 +32,9 @@ pub struct Report {
     pub edition: &'static str,
     pub host: String,
     pub chosen: Vec<String>,
+    /// Whether `--only` or `--at` named the properties chosen, so the build's filter selected
+    /// each by its id, where a bare run runs every one the manifests have.
+    pub named: bool,
     /// How long the run took.
     pub duration_ms: u64,
     /// The run's events, each line as the library wrote it.
