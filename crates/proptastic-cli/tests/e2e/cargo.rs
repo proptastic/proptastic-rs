@@ -905,6 +905,9 @@ impl Drop for Removed {
     }
 }
 
+/// `from`'s files copied into `to`, each modified now. macOS's copy keeps a file's time, and cargo
+/// calls a source older than its last build unchanged: a copy made again in place of one a case
+/// edited would run that edit's build, as the cases share a target directory.
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -913,9 +916,28 @@ fn copy(from: &Path, to: &Path) {
         if entry.file_type().unwrap().is_dir() {
             copy(&entry.path(), &target);
         } else {
-            std::fs::copy(entry.path(), target).unwrap();
+            std::fs::copy(entry.path(), &target).unwrap();
+            let copied = std::fs::File::options().write(true).open(&target).unwrap();
+            copied.set_modified(std::time::SystemTime::now()).unwrap();
         }
     }
+}
+
+/// A copy made again in place of one a case edited runs its own sources, not the edit's build.
+#[test]
+fn a_copy_made_again_runs_its_own_sources() {
+    let _held = afresh();
+    let dir = copied("made-again");
+    answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 0);
+    let lib = dir.join("bank/src/lib.rs");
+    let broken = std::fs::read_to_string(&lib)
+        .unwrap()
+        .replace("amount / 100", "amount + 1");
+    std::fs::write(&lib, broken).unwrap();
+    answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 1);
+    let dir = copied("made-again");
+    answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 0);
+    std::fs::remove_dir_all(dir).ok();
 }
 
 /// The id of the counterexample the run saved, as `example` lists it.
