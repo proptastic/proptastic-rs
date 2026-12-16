@@ -343,7 +343,10 @@ after `--` on cargo, so the other binaries chosen run whole that once too, or
 library's, as the library names them.
 
 A property in the manifest that the build ran no test for is said plainly as `didn't run`, with
-what to do if it's gone or renamed: a run never counts it as a pass.
+what to do if it's gone or renamed: a run never counts it as a pass. When `--only` or `--at` named
+it and the build passed without running it, the error says the test runner selected no test for
+it, with the command that ran: the manifest has it, so the filter proptastic made from its id is
+the first suspect, and deleting the manifest only if the test is gone or renamed.
 
 ## Choosing properties
 
