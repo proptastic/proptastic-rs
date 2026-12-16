@@ -269,15 +269,12 @@ fn searched_one(
         running.kill();
     }
     let (ran, killed) = running.finish(slot.timing.ending);
-    let crash = Crash {
-        job,
-        target,
-        began,
-        killed,
-        last,
-    };
-    let found =
-        heard == (Heard::Ended { started: true }) && found_crash(&crash, slot, covered, variables);
+    let crash = Crash { job, killed, last };
+    let found = heard.ended_mid_search()
+        && found_crash(&crash, slot.index, covered, || {
+            let unarmed = crashed::unarmed(variables);
+            crashed::replayed(target, &target.invocation, &unarmed, began)
+        });
     guided::set_now(&covered.shared, slot.index, Now::default());
     if found {
         return false;
@@ -306,37 +303,33 @@ fn last_now(shared: &Shared, slot: usize) -> Now {
         .unwrap_or_default()
 }
 
-/// A binary that ended in the middle of `job`'s search, which began at `began`: how it was killed,
-/// and the search's last progress.
+/// A binary that ended in the middle of `job`'s search: how it was killed, and the search's last
+/// progress.
 struct Crash<'a> {
     job: &'a Job,
-    target: &'a Target<'a>,
-    began: SystemTime,
     killed: Killed,
     last: Now,
 }
 
 /// Whether `crash` was a try that crashed the binary, replayed and reported by the library as the
 /// search's find (S18): its counterexample found, the tries up to it counted, and what killed the
-/// binary said. The binary runs once more for the property alone, its search's `variables`
-/// unarmed, while the live line says so.
+/// binary said. `replay` runs the binary once more for the property alone, unarmed, while
+/// `slot`'s live line says so; not once the search is stopping, as when another find ended it.
 fn found_crash(
     crash: &Crash<'_>,
-    slot: &Slot<'_>,
+    slot: usize,
     covered: &Covered,
-    variables: Vec<Variable>,
+    replay: impl FnOnce() -> Option<crashed::Replayed>,
 ) -> bool {
-    if tastic_terminal::stopping() {
+    if guided::stopping(&covered.shared) {
         return false;
     }
     let replaying = Now {
         searching: format!("replaying a crash of {}", crash.job.name),
         ..crash.last.clone()
     };
-    guided::set_now(&covered.shared, slot.index, replaying);
-    let unarmed = crashed::unarmed(variables);
-    let invocation = &crash.target.invocation;
-    let Some(replayed) = crashed::replayed(crash.target, invocation, &unarmed, crash.began) else {
+    guided::set_now(&covered.shared, slot, replaying);
+    let Some(replayed) = replay() else {
         return false;
     };
     let mut searched = covered
@@ -373,6 +366,13 @@ enum Heard {
     Overran,
     /// It ended without saying how its search ended; whether it had started one.
     Ended { started: bool },
+}
+
+impl Heard {
+    /// Whether the binary ended in the middle of its search, as a try that crashes it ends it.
+    fn ended_mid_search(&self) -> bool {
+        *self == Heard::Ended { started: true }
+    }
 }
 
 /// What `running` says of `job`'s search, read until it's over: `STOP` sent when every search

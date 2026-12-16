@@ -40,13 +40,26 @@ pub(super) fn replayed(
     variables: &[Variable],
     began: SystemTime,
 ) -> Option<Replayed> {
+    replayed_by(target, began, || {
+        process::read(invocation, variables, Output::Kept)
+    })
+}
+
+/// The crash of `target`'s armed binary, which started its search at `began`, as `replay` replays
+/// it: what the library reported, or `None` when no try was marked as crashed since, the replay
+/// couldn't run, or it reported nothing since.
+pub(super) fn replayed_by<T, E>(
+    target: &Target<'_>,
+    began: SystemTime,
+    replay: impl FnOnce() -> Result<T, E>,
+) -> Option<Replayed> {
     let at = target.property.at.as_ref()?;
     let place = format!("{}:{}", at.path, at.line);
     if !swiftpm::crashed(&target.module.files, began).contains(&place) {
         return None;
     }
     let since = proptastic_files::time::Instant::from_system(began)?;
-    process::read(invocation, variables, Output::Kept).ok()?;
+    replay().ok()?;
     let event = events::read(&target.module.files, &target.property.id).ok()??;
     match event {
         Event::Failed(failed) if event_since(&failed.stamp, since) => Some(Replayed {
