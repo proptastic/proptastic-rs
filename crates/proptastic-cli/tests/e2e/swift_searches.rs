@@ -1,5 +1,6 @@
 //! The fuzzing page's Swift figures, from real searches of its header reader in Swift:
-//! `tests/fixtures/swift-codec`, a package whose `Codec` module is the reader, and whose
+//! `tests/fixtures/swift-codec`, a package whose `Codec` module is the reader, a copy of
+//! proptastic-swift's `docs/Sources/Header/Header.swift`, which the page shows, and whose
 //! properties write what they were given to a trace through `CodecTrace`, a module apart, so no
 //! search counts it. As `searches.rs` does for Rust: ten searches of random tries, a million each,
 //! and ten guided searches, from the seeds 0x1 to 0xa, of the reader that checks the magic in a
@@ -131,10 +132,13 @@ fn copied(from: &Path, to: &Path) {
 }
 
 /// The fixture copied into `name`, over what an earlier run built there, without the files of a
-/// run before.
+/// run before, or sources the fixture no longer has.
 fn project(name: &str) -> PathBuf {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/swift-codec");
     let to = target().join(name);
+    for sources in ["Sources", "Tests"] {
+        std::fs::remove_dir_all(to.join(sources)).ok();
+    }
     copied(&fixture, &to);
     std::fs::remove_dir_all(to.join(".build/proptastic")).ok();
     std::fs::remove_dir_all(to.join(".proptastic")).ok();
