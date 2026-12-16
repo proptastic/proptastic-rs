@@ -2,7 +2,7 @@
 //! 37 and 77): its failure, its pass, and an outcome that never came up. The model is a shell
 //! script, so these run where there's a `sh`.
 
-use proptastic::{Model, command, for_all};
+use proptastic::{Model, command, for_all, lean};
 
 /// A leap-year model: it names itself, its version and its outcomes, then reads each try's year,
 /// `[2024]`, and says which it is.
@@ -74,4 +74,12 @@ fn unreachable_came_up() {
 #[ignore = "a golden's case, run by its test in a child process"]
 fn never_came_up_seeded_by_the_setting() {
     for_all(1..=3_u32).follows(leap_year(), is_leap);
+}
+
+#[test]
+#[ignore = "a case run by its test in a child process"]
+fn unbuilt() {
+    for_all(1..=2400_u32)
+        .seed(0x5eed)
+        .follows(lean("TradingDesk"), is_leap);
 }

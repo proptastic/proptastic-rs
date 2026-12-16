@@ -37,6 +37,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         fuzz_keep: 1_000,
         models: PathBuf::from("models"),
         tlc: None,
+        model_unavailable_skip: true,
         statistics: false,
         certainty: 1e-9,
         incomplete_fails: false,
@@ -98,7 +99,7 @@ fn a_blank_setting_counts_as_not_set() {
 }
 
 /// Every setting set, and the width.
-const EVERY: [(&str, &str); 26] = [
+const EVERY: [(&str, &str); 27] = [
     ("PROPTASTIC_SEED", "0x5eed"),
     ("PROPTASTIC_TRIES", "7"),
     ("PROPTASTIC_SHRINK", "false"),
@@ -113,6 +114,7 @@ const EVERY: [(&str, &str); 26] = [
     ("PROPTASTIC_FUZZ_KEEP", "0"),
     ("PROPTASTIC_MODELS", "specs"),
     ("PROPTASTIC_TLC", "tla2tools.jar"),
+    ("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "off"),
     ("PROPTASTIC_STATISTICS", "on"),
     ("PROPTASTIC_CERTAINTY", "0.001"),
     ("PROPTASTIC_INCOMPLETE", "fail"),
@@ -153,6 +155,7 @@ fn every_setting_is_read_from_its_variable() {
         fuzz_keep: 0,
         models: "specs".into(),
         tlc: Some("tla2tools.jar".into()),
+        model_unavailable_skip: false,
         statistics: true,
         certainty: 0.001,
         incomplete_fails: true,
@@ -260,6 +263,27 @@ fn the_colour_is_one_of_three() {
         "proptastic: PROPTASTIC_COLOR is blue, and takes auto, always or never: whether what \
          proptastic prints is in colour"
     );
+}
+
+#[test]
+fn an_unstartable_lean_model_is_skipped_unless_ci_is_set_or_the_switch_says_off() {
+    let skips = |variables: &[(&str, &str)]| set(variables).model_unavailable_skip;
+    assert!(skips(&[]));
+    assert!(skips(&[("CI", " ")]));
+    assert!(!skips(&[("CI", "true")]));
+    assert!(!skips(&[("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "off")]));
+    assert!(skips(&[("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "on")]));
+    let said_on_in_ci = [("CI", "1"), ("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "on")];
+    assert!(skips(&said_on_in_ci));
+    for value in ["true", "false", "1", "0", "ON", "skip"] {
+        assert_eq!(
+            error(&[("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", value)]),
+            format!(
+                "proptastic: PROPTASTIC_MODEL_UNAVAILABLE_SKIP is {value}, and takes on or off: \
+                 whether a property whose Lean model can't start is skipped rather than failed"
+            ),
+        );
+    }
 }
 
 #[test]

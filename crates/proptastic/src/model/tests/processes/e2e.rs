@@ -37,7 +37,7 @@ fn a_model_that_won_t_stop_is_stopped_with_its_property() {
 fn a_started_model_whose_first_line_isn_t_one_stops_the_property() {
     let refused = command(["sh", "-c", "echo hello"]).start(Path::new("models"));
     assert_eq!(
-        refused.err().unwrap(),
+        refused.err().unwrap().said(),
         "proptastic: the model's first line, naming the model and its outcomes, isn't a \
              JSON object: hello"
     );

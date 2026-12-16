@@ -77,6 +77,9 @@ pub(crate) struct Settings {
     pub fuzz_keep: u32,
     pub models: PathBuf,
     pub tlc: Option<PathBuf>,
+    /// Whether a property whose Lean model can't start is skipped rather than failed:
+    /// `PROPTASTIC_MODEL_UNAVAILABLE_SKIP`, on unless `CI` is set (decision 179).
+    pub model_unavailable_skip: bool,
     pub statistics: bool,
     /// The most chance `require` may be wrong about a label: `PROPTASTIC_CERTAINTY`.
     pub certainty: f64,
@@ -158,6 +161,7 @@ impl Settings {
                 .path("PROPTASTIC_MODELS")
                 .unwrap_or_else(|| "models".into()),
             tlc: said.path("PROPTASTIC_TLC"),
+            model_unavailable_skip: said.model_unavailable_skip()?,
             statistics: said.on("PROPTASTIC_STATISTICS"),
             certainty: said.certainty()?,
             incomplete_fails: said
@@ -249,6 +253,18 @@ impl Said<'_> {
             let names: Vec<&str> = words.iter().map(|(word, _)| *word).collect();
             refused(name, &value, &listed(&names), concept)
         })
+    }
+
+    /// `on` or `off`; unless said, on, but off where `CI` is set, so a pipeline can't pass with a
+    /// model unchecked (decision 179).
+    fn model_unavailable_skip(&self) -> Result<bool, String> {
+        let words = [("on", true), ("off", false)];
+        let said = self.one_of(
+            "PROPTASTIC_MODEL_UNAVAILABLE_SKIP",
+            &words,
+            "whether a property whose Lean model can't start is skipped rather than failed",
+        )?;
+        Ok(said.unwrap_or_else(|| self.text("CI").is_none()))
     }
 
     fn profile(&self) -> Result<Profile, String> {

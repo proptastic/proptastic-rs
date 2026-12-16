@@ -11,6 +11,7 @@ fn code_that_follows_the_model_passes_saying_what_it_followed() {
         .seed(0x5eed)
         .tries(200)
         .followed(settings(&dir, &[]), &leap_year(), leap)
+        .map(Ending::claimed)
         .unwrap();
     // Then `why:`, if no pass in this process has pointed to the guide yet.
     let mut lines = claim.lines();
@@ -89,6 +90,7 @@ fn an_unreachable_outcome_is_left_out_of_the_floor() {
         .tries(10)
         .unreachable("leap", "no year here is divisible by 4")
         .followed(settings(&dir, &[]), &leap_year(), |_| false)
+        .map(Ending::claimed)
         .unwrap();
     assert!(
         claim.starts_with(
@@ -120,12 +122,14 @@ fn several_draws_are_sent_as_an_array_of_each() {
         .seed(1)
         .tries(20)
         .followed(settings(&dir, &[]), &echo(), |(number, bit)| (number, bit))
+        .map(Ending::claimed)
         .unwrap();
     assert!(claim.starts_with("followed model Echo on 20 tries (command) · outcomes same 20"));
     let one = for_all(integers::<u128>())
         .seed(1)
         .tries(20)
         .followed(settings(&dir, &[]), &echo(), |number| [number])
+        .map(Ending::claimed)
         .unwrap();
     assert!(one.starts_with("followed model Echo on 20 tries"), "{one}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -153,4 +157,20 @@ fn follows_panics_with_a_failure_and_prints_a_pass() {
             .follows(leap_year(), leap);
     });
     assert!(passed.is_ok() || std::env::var_os("PROPTASTIC_TRIES").is_some());
+}
+
+#[test]
+fn a_lean_model_that_starts_and_stops_fails_even_where_an_unbuilt_one_skips() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch();
+    let bin = dir.join("models").join("lean").join(".lake/build/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let program = bin.join("trading-desk");
+    std::fs::write(&program, "#!/bin/sh\nexit 3\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let refused = for_all(1..=9_u8)
+        .followed(settings(&dir, &[]), &lean("TradingDesk"), |_| true)
+        .unwrap_err();
+    assert_eq!(refused, "the model stopped without a word");
+    let _ = std::fs::remove_dir_all(&dir);
 }
