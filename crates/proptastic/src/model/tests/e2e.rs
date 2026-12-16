@@ -6,7 +6,10 @@ use super::*;
 #[test]
 fn a_model_that_can_t_start_says_how_to_build_it() {
     let models = scratch();
-    let refused = lean("TradingDesk").start(&models).err().unwrap();
+    let Some(Unstarted::Unavailable(unavailable)) = lean("TradingDesk").start(&models).err() else {
+        panic!("a Lean model that can't start is unavailable");
+    };
+    let refused = Unstarted::Unavailable(unavailable).said();
     let lean = models.join("lean");
     let program = lean.join(".lake/build/bin").join("trading-desk");
     let starts = format!(
@@ -17,7 +20,9 @@ fn a_model_that_can_t_start_says_how_to_build_it() {
     let ends = format!("): run `lake build` in {}", lean.display());
     assert!(refused.ends_with(&ends), "{refused}");
     let missing = command(["no-such-model-anywhere", "--flag"]).start(&models);
-    let said = missing.err().unwrap();
+    let Some(Unstarted::Failed(said)) = missing.err() else {
+        panic!("a command that can't start fails");
+    };
     assert!(
         said.starts_with("proptastic: couldn't start the model no-such-model-anywhere --flag ("),
         "{said}"

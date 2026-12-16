@@ -364,7 +364,10 @@ rev here.
   `property::follows` is `.follows(model, answer)`, which runs the property as `.check` does with
   a check that asks the model, and `.unreachable(…)`. `model` starts a `command(…)` or `lean(…)`
   model, a process once a property, Lake's program found in `models/lean` (`PROPTASTIC_MODELS`),
-  and speaks its JSON lines; `model::version` is a Lean model's version when it gives none, its
+  and speaks its JSON lines. A `lean(…)` program that can't start skips the property (decision
+  179, E35) unless `CI` or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off` says fail: libtest can't skip a
+  started test, so it passes with no tries and no event, its line written to the process's stderr
+  past libtest's capture; `model::version` is a Lean model's version when it gives none, its
   Lake package's or a hash of its sources. `json` is a model's JSON over serde's data model
   (E15), never `serde_json`'s: whole numbers as their digits, at any size, and a set marked by
   `json::set` or `Set` compared as one. `following` counts each outcome, and after the tries

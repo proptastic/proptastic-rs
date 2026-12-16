@@ -408,6 +408,10 @@ pub const HELD: &[(&str, &str)] = &[
         "E34",
         "src/domains/strings/tests.rs#the_case_pairs_are_the_contracts",
     ),
+    (
+        "E35",
+        "tests/report/e2e.rs#a_lean_model_that_can_t_start_passes_its_test_saying_why_past_the_capture",
+    ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (
         "E24",

@@ -110,14 +110,39 @@ fn a_lean_model_by_name_is_the_program_lake_names_for_it() {
     let program = Program::Lean {
         project: None,
         executable: "trading-desk".into(),
+        name: "TradingDesk".into(),
     };
     assert_eq!(lean("TradingDesk"), Model { program });
     assert_eq!(lean(String::from("Trading")), lean("Trading"));
     let at = Program::Lean {
         project: Some("lean".into()),
         executable: "banking".into(),
+        name: "banking".into(),
     };
     assert_eq!(lean(("lean", "banking")), Model { program: at });
+}
+
+#[test]
+fn an_unavailable_lean_model_s_skip_names_the_test_the_model_its_program_and_lake_build() {
+    let unavailable = Unavailable {
+        name: "TradingDesk".into(),
+        program: "models/lean/.lake/build/bin/trading-desk".into(),
+        how: "run `lake build` in models/lean".into(),
+        said: "proptastic: couldn't start the model models/lean/.lake/build/bin/trading-desk \
+               (No such file or directory (os error 2)): run `lake build` in models/lean"
+            .into(),
+    };
+    assert_eq!(
+        unavailable.line("reserves_hold"),
+        "proptastic: reserves_hold skipped: couldn't start the Lean model TradingDesk, \
+         models/lean/.lake/build/bin/trading-desk: run `lake build` in models/lean, or set \
+         PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off to fail instead"
+    );
+    assert_eq!(
+        Unstarted::Unavailable(unavailable.clone()).said(),
+        unavailable.said
+    );
+    assert_eq!(Unstarted::from("stopped".to_string()).said(), "stopped");
 }
 
 #[test]

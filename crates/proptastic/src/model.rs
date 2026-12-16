@@ -30,10 +30,12 @@ enum Program {
         program: String,
         arguments: Vec<String>,
     },
-    /// A Lake project's executable: the project, or where models go when it's `None`.
+    /// A Lake project's executable: the project, or where models go when it's `None`; and the
+    /// model's name, which a skip says when the program can't start (decision 179).
     Lean {
         project: Option<PathBuf>,
         executable: String,
+        name: String,
     },
 }
 
@@ -71,8 +73,10 @@ pub fn command<S: Into<String>>(command: impl IntoIterator<Item = S>) -> Model {
 /// `models/lean`, `lean("Trading")`, the program being the name in lower case with a hyphen where
 /// a lower-case letter or a digit meets a capital, as `lake new` names one (`TradingDesk` is
 /// `trading-desk`), and `PROPTASTIC_MODELS` moving the directory; or a Lake project's path and
-/// the executable in it, `lean(("models/lean", "banking"))`. A model that isn't built fails the
-/// property, naming how to build it.
+/// the executable in it, `lean(("models/lean", "banking"))`. A property following a model that
+/// isn't built, or whose Lean isn't installed, is skipped, saying so and how to build it; with
+/// `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails, naming how to build it
+/// (decision 179).
 ///
 /// ```
 /// use proptastic::lean;
@@ -98,6 +102,7 @@ impl LeanModel for &str {
             program: Program::Lean {
                 project: None,
                 executable: executable_for(self),
+                name: self.to_string(),
             },
         }
     }
@@ -111,10 +116,12 @@ impl LeanModel for String {
 
 impl<P: Into<PathBuf>, E: Into<String>> LeanModel for (P, E) {
     fn model(self) -> Model {
+        let executable: String = self.1.into();
         Model {
             program: Program::Lean {
                 project: Some(self.0.into()),
-                executable: self.1.into(),
+                name: executable.clone(),
+                executable,
             },
         }
     }
@@ -176,45 +183,104 @@ pub(crate) struct Running {
 impl Model {
     /// The model started, from the directory the tests run in, `models` being where a model named
     /// without a path is: its first line read. Or why it couldn't be, ending in how to build it.
-    pub(crate) fn start(&self, models: &Path) -> Result<Running, String> {
-        let (program, arguments, built) = match &self.program {
-            Program::Command { program, arguments } => (program.clone(), &arguments[..], None),
+    pub(crate) fn start(&self, models: &Path) -> Result<Running, Unstarted> {
+        match &self.program {
+            Program::Command { program, arguments } => {
+                let child = spawned(program, arguments).map_err(|error| {
+                    Unstarted::Failed(couldnt_start(program, arguments, &error, ""))
+                })?;
+                Ok(Running::over("command", child, None)?)
+            }
             Program::Lean {
                 project,
                 executable,
+                name,
             } => {
                 let project = project.clone().unwrap_or_else(|| models.join("lean"));
                 let program = project.join(".lake/build/bin").join(executable);
-                (program.display().to_string(), &[][..], Some(project))
+                let program = program.display().to_string();
+                let child = spawned(&program, &[]).map_err(|error| {
+                    let how = format!("run `lake build` in {}", project.display());
+                    let said = couldnt_start(&program, &[], &error, &format!(": {how}"));
+                    Unstarted::Unavailable(Unavailable {
+                        name: name.clone(),
+                        program: program.clone(),
+                        how,
+                        said,
+                    })
+                })?;
+                Ok(Running::over("Lean", child, Some(&project))?)
             }
-        };
-        let child = spawned(&program, arguments, built.as_deref())?;
-        let kind = if built.is_some() { "Lean" } else { "command" };
-        Running::over(kind, child, built.as_deref())
+        }
     }
 }
 
-/// `program` run with `arguments` and its input and output piped, or why it couldn't be, saying
-/// how to build the Lake project `built` when it's a Lean model's.
-fn spawned(program: &str, arguments: &[String], built: Option<&Path>) -> Result<Child, String> {
+/// Why a model didn't start: a Lean model whose program can't, which a property may skip
+/// (decision 179), or what went wrong, as the failure says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unstarted {
+    Unavailable(Unavailable),
+    Failed(String),
+}
+
+impl Unstarted {
+    /// What the property fails with when it isn't skipped.
+    pub(crate) fn said(self) -> String {
+        match self {
+            Self::Unavailable(unavailable) => unavailable.said,
+            Self::Failed(said) => said,
+        }
+    }
+}
+
+impl From<String> for Unstarted {
+    fn from(said: String) -> Self {
+        Self::Failed(said)
+    }
+}
+
+/// A Lean model whose program can't start, as Lean isn't installed or `lake build` hasn't run: its
+/// name, its program, how to build it, and what a failure says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unavailable {
+    name: String,
+    program: String,
+    how: String,
+    said: String,
+}
+
+impl Unavailable {
+    /// The line a property in `test` says as it's skipped, naming the model, its program and how
+    /// to build it (decision 179).
+    pub(crate) fn line(&self, test: &str) -> String {
+        format!(
+            "proptastic: {test} skipped: couldn't start the Lean model {}, {}: {}, or set \
+             PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off to fail instead",
+            self.name, self.program, self.how
+        )
+    }
+}
+
+/// `program` run with `arguments` and its input and output piped.
+fn spawned(program: &str, arguments: &[String]) -> std::io::Result<Child> {
     Command::new(program)
         .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|error| {
-            let how = built.map_or_else(String::new, |project| {
-                format!(": run `lake build` in {}", project.display())
-            });
-            let words: Vec<&str> = std::iter::once(program)
-                .chain(arguments.iter().map(String::as_str))
-                .collect();
-            format!(
-                "proptastic: couldn't start the model {} ({error}){how}",
-                words.join(" ")
-            )
-        })
+}
+
+/// What a failure says of `program`, run with `arguments`, that couldn't start with `error`, `how`
+/// saying how to build it.
+fn couldnt_start(program: &str, arguments: &[String], error: &std::io::Error, how: &str) -> String {
+    let words: Vec<&str> = std::iter::once(program)
+        .chain(arguments.iter().map(String::as_str))
+        .collect();
+    format!(
+        "proptastic: couldn't start the model {} ({error}){how}",
+        words.join(" ")
+    )
 }
 
 impl Running {

@@ -56,6 +56,16 @@ fn passed(dir: &Path) -> events::Passed {
     }
 }
 
+impl Ending {
+    /// What the pass claims: the property ran, and wasn't skipped.
+    fn claimed(self) -> String {
+        match self {
+            Self::Claimed(claim) => claim,
+            Self::Skipped(line) => panic!("a claim, not a skip: {line}"),
+        }
+    }
+}
+
 #[test]
 fn unreachable_keeps_each_outcome_and_why() {
     let property = for_all(1..=9_u8)

@@ -470,6 +470,60 @@ fn an_unreachable_outcome_that_came_up_fails_with_the_seed() {
     golden("follows::unreachable_came_up", &[]);
 }
 
+/// Decision 179, as E35's Rust binding has it: a Lean model that can't start passes its test, as
+/// libtest can't skip one that has started, and says why on stderr past libtest's capture, so
+/// `cargo test`, capturing as it does by default, shows the line beside `ok`. Under `CI` it fails,
+/// unless the switch says `on`.
+#[cfg(unix)]
+#[test]
+fn a_lean_model_that_can_t_start_passes_its_test_saying_why_past_the_capture() {
+    let dir = scratch("unbuilt");
+    let models = dir.join("models");
+    let models = models.to_str().unwrap();
+    let run = |ci: Option<&str>, variables: &[(&str, &str)]| {
+        let mut command = case_alone("follows::unbuilt", &dir, variables);
+        command.env_remove("CI").env("PROPTASTIC_MODELS", models);
+        if let Some(ci) = ci {
+            command.env("CI", ci);
+        }
+        command.output().unwrap()
+    };
+    let lean = Path::new(models).join("lean");
+    let line = format!(
+        "proptastic: unbuilt skipped: couldn't start the Lean model TradingDesk, {}: run `lake \
+         build` in {}, or set PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off to fail instead\n",
+        lean.join(".lake/build/bin/trading-desk").display(),
+        lean.display()
+    );
+    let said_on = [("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "on")];
+    for skipped in [run(None, &[]), run(Some("true"), &said_on)] {
+        let printed = String::from_utf8_lossy(&skipped.stdout);
+        assert!(skipped.status.success(), "{skipped:?}");
+        assert!(
+            printed.contains("test follows::unbuilt ... ok\n"),
+            "{printed}"
+        );
+        assert!(!printed.contains("skipped:"), "{printed}");
+        assert_eq!(String::from_utf8_lossy(&skipped.stderr), line);
+    }
+    let said_off = [("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "off")];
+    for failed in [run(Some("true"), &[]), run(None, &said_off)] {
+        let printed = String::from_utf8_lossy(&failed.stdout);
+        assert!(!failed.status.success(), "{failed:?}");
+        assert!(
+            printed.contains("test follows::unbuilt ... FAILED\n"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("proptastic: couldn't start the model "),
+            "{printed}"
+        );
+        assert!(!String::from_utf8_lossy(&failed.stderr).contains("skipped:"));
+    }
+    assert!(!dir.join("events").exists(), "no event");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_failure_ends_with_the_line_that_runs_its_test_again() {
     let dir = scratch("rerun");
