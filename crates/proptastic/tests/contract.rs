@@ -172,7 +172,7 @@ fn every_word_rust_has_is_a_public_name() {
     let words = listed(&contract, "words");
     let unbuilt: BTreeSet<String> = ledger::UNBUILT_WORDS
         .iter()
-        .map(|(word, _)| (*word).to_string())
+        .map(|(word, ..)| (*word).to_string())
         .collect();
     let missing: Vec<&String> = words
         .difference(&unbuilt)
@@ -191,6 +191,32 @@ fn every_word_rust_has_is_a_public_name() {
         stale.is_empty(),
         "ledger::UNBUILT_WORDS lists words that are built, or aren't the contract's: {stale:?}"
     );
+}
+
+/// Each word Rust hasn't built has a difference for Rust that says why: one the contract has, so
+/// Rust's adoption counts it, and that binds Rust; an absent one lists the word.
+#[test]
+fn every_unbuilt_word_is_a_registered_difference() {
+    let contract = contract();
+    for (word, id, _) in ledger::UNBUILT_WORDS {
+        let difference = array(&contract["differences"])
+            .iter()
+            .find(|difference| difference["id"] == *id);
+        let Some(difference) = difference else {
+            panic!("{word}'s {id} isn't one of the contract's differences: register it");
+        };
+        assert!(binds(difference, EDITION), "{word}'s {id} isn't Rust's");
+        if difference["kind"] == "absent" {
+            let items: Vec<String> = strings_of(&difference["items"])
+                .iter()
+                .map(|item| item_cased(item))
+                .collect();
+            assert!(
+                items.contains(&format!("word:{word}")),
+                "{word}'s {id} is absent, so it lists word:{word}: {items:?}"
+            );
+        }
+    }
 }
 
 /// The names the contract knows for Rust: its words and types, the items of Rust's differences,

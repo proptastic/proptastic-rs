@@ -2,23 +2,28 @@
 //! yet, its own public names, and the tests that hold each binding, difference and scenario it
 //! has. Each list is checked both ways, so an entry that goes stale fails as a missing one does.
 
-/// The contract's words Rust hasn't built yet, in snake case, each with what brings it. One that
-/// is built fails until it's taken off.
-pub const UNBUILT_WORDS: &[(&str, &str)] = &[
+/// The contract's words Rust hasn't built, in snake case, each with the Rust difference that
+/// registers why, by its id, and what it says. One that is built fails until it's taken off, and
+/// one whose difference isn't Rust's fails, so the contract counts every word Rust lacks (SW10).
+pub const UNBUILT_WORDS: &[(&str, &str, &str)] = &[
     (
         "ambient",
+        "R52",
         "Java only (decision 162): a default locale and time zone are the JVM's",
     ),
     (
         "check_equals",
-        "R54 (decision 172): Rust's is `check_eq`, for a type's `Eq` and `Hash`",
+        "R54",
+        "decision 172: Rust's is `check_eq`, for a type's `Eq` and `Hash`",
     ),
     (
         "check_ordering",
-        "R54 (decision 172): Rust's are `check_ord`, by `Ord`, and `check_ord_by(cmp)`, as std's `sort` and `sort_by`",
+        "R54",
+        "decision 172: Rust's are `check_ord`, by `Ord`, and `check_ord_by(cmp)`, as std's `sort` and `sort_by`",
     ),
     (
         "lone_surrogates",
+        "R53",
         "Java only (decision 163): Rust's `String` and `char` can't hold one",
     ),
 ];
