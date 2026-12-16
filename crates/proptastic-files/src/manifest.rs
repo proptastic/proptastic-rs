@@ -400,6 +400,9 @@ mod tests {
         assert_eq!(read_display_names(&dir).unwrap(), names);
         std::fs::write(dir.join(FILE), "[]").unwrap();
         assert_eq!(read_display_names(&dir).unwrap_err().file, dir.join(FILE));
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        std::fs::create_dir(dir.join(FILE)).unwrap();
+        assert_eq!(read_display_names(&dir).unwrap_err().file, dir.join(FILE));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

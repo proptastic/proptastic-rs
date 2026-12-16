@@ -390,14 +390,11 @@ pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, E
 }
 
 /// The name the test's framework shows for an event's property, from the event's line, which must
-/// be one [`parse`] reads: the `displayName` beside its `property`, where the code gives one. Read
+/// be a [`SCHEMA`] event: the `displayName` beside its `property`, where the code gives one. Read
 /// apart from [`Stamp`], which a user of this crate may build whole, so it keeps the fields it had
 /// at 1.1.0.
 pub fn display_name(line: &str) -> Result<Option<String>, String> {
-    parse(line)?;
-    let value: Value = serde_json::from_str(line.trim())
-        .map_err(|error| format!("isn't an event proptastic can read: {error}"))?;
-    match &value["displayName"] {
+    match &checked(line)?["displayName"] {
         Value::Null => Ok(None),
         Value::String(name) => Ok(Some(name.clone())),
         other => Err(format!(
@@ -423,6 +420,20 @@ pub fn read_all(dir: &Path) -> Result<Vec<Event>, Error> {
 
 /// One event's line.
 pub fn parse(line: &str) -> Result<Event, String> {
+    let value = checked(line)?;
+    match value["reason"].as_str() {
+        Some("property-passed") => typed(value).map(Event::Passed),
+        Some("property-failed") => typed(value).map(Event::Failed),
+        Some("run-failed") => typed(value).map(Event::RunFailed),
+        Some(reason) => Ok(Event::Other {
+            reason: reason.to_string(),
+        }),
+        None => Err("isn't an event proptastic can read: it has no reason".to_string()),
+    }
+}
+
+/// One event's line as JSON, which must be a [`SCHEMA`] event.
+fn checked(line: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(line.trim())
         .map_err(|error| format!("isn't an event proptastic can read: {error}"))?;
     let schema = value["schema"].as_str().unwrap_or_default();
@@ -433,15 +444,7 @@ pub fn parse(line: &str) -> Result<Event, String> {
             format!("is a {schema} event, and this proptastic reads {SCHEMA}")
         });
     }
-    match value["reason"].as_str() {
-        Some("property-passed") => typed(value).map(Event::Passed),
-        Some("property-failed") => typed(value).map(Event::Failed),
-        Some("run-failed") => typed(value).map(Event::RunFailed),
-        Some(reason) => Ok(Event::Other {
-            reason: reason.to_string(),
-        }),
-        None => Err("isn't an event proptastic can read: it has no reason".to_string()),
-    }
+    Ok(value)
 }
 
 fn typed<T: DeserializeOwned>(value: Value) -> Result<Box<T>, String> {
@@ -628,6 +631,7 @@ mod tests {
         assert_eq!(display_name(PASSED).unwrap(), None);
         assert!(display_name(&named.replace(r#""b holds""#, "7")).is_err());
         assert!(display_name(&named.replace("events/v1", "events/v2")).is_err());
+        assert!(display_name("{").is_err());
         let dir = std::env::temp_dir().join(format!("proptastic-named-{}", std::process::id()));
         assert_eq!(read_display_name(&dir, "a.B#c()").unwrap(), None);
         let file = file(&dir, "a.B#c()");
@@ -638,6 +642,9 @@ mod tests {
             Some("b holds")
         );
         std::fs::write(&file, "{").unwrap();
+        assert_eq!(read_display_name(&dir, "a.B#c()").unwrap_err().file, file);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
         assert_eq!(read_display_name(&dir, "a.B#c()").unwrap_err().file, file);
         std::fs::remove_dir_all(&dir).unwrap();
     }
