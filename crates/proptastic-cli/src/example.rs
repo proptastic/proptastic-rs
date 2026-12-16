@@ -453,7 +453,9 @@ fn inserted(
         Host::Gradle | Host::Maven => {
             proptastic_pin::insert(before, line, &pending.pin, &pending.id)
         }
-        Host::SwiftPM => proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id),
+        Host::SwiftPM | Host::Xcode => {
+            proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id)
+        }
     }
 }
 
@@ -463,7 +465,7 @@ fn call(project: &Project) -> &'static str {
     match project.host {
         Host::Cargo(_) => proptastic_pin::rust::CALL,
         Host::Gradle | Host::Maven => proptastic_pin::JAVA,
-        Host::SwiftPM => proptastic_pin::swift::CALL,
+        Host::SwiftPM | Host::Xcode => proptastic_pin::swift::CALL,
     }
 }
 
@@ -758,7 +760,9 @@ fn remove(
 fn removed(project: &Project, text: &str, id: &str) -> Option<(String, proptastic_pin::Found)> {
     match project.host {
         Host::Cargo(_) => proptastic_pin::rust::remove(text, id),
-        Host::Gradle | Host::Maven | Host::SwiftPM => proptastic_pin::remove(text, id),
+        Host::Gradle | Host::Maven | Host::SwiftPM | Host::Xcode => {
+            proptastic_pin::remove(text, id)
+        }
     }
 }
 

@@ -2,11 +2,12 @@
 //! outcome, a directory), the directory checked, and the edition that reads it, by its build files
 //! (decisions 48 and 121). Java's build is Gradle's or Maven's. Rust's is cargo's, whose workspace
 //! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. Swift's is
-//! SwiftPM's, a `Package.swift` that depends on proptastic's Swift library, refused, `no-library`,
-//! when it doesn't; an Xcode project alone is refused until the CLI runs one,
-//! `edition-not-released`.
+//! SwiftPM's, a `Package.swift` that depends on proptastic's Swift library, or Xcode's, an
+//! `.xcworkspace` or `.xcodeproj`, or a `Package.swift` that doesn't depend on it beside an Xcode
+//! project that does; refused, `no-library`, when neither does.
 //! `--host` chooses the host, and with it the edition, where the build files would choose
-//! another: Maven beside a Gradle build, or cargo where nextest is installed (decision 132).
+//! another: Maven beside a Gradle build, cargo where nextest is installed (decision 132), or Xcode
+//! for a Swift package, with or without an Xcode project beside it.
 
 use std::path::{Path, PathBuf};
 
@@ -17,7 +18,7 @@ use tastic_cli::routing::{self, Builds};
 use tastic_output::similar;
 
 use proptastic_hosts::cargo::{self, Unread, Workspace};
-use proptastic_hosts::swiftpm;
+use proptastic_hosts::{swiftpm, xcode};
 
 use crate::declared::Proptastic;
 use crate::failure::{self, Code, Failure};
@@ -79,7 +80,7 @@ static HOSTED: &[(&str, Builds)] = &[
         "xcode",
         Builds {
             edition: "swift",
-            files: &[],
+            files: SWIFTPM,
             dirs: XCODE,
         },
     ),
@@ -126,13 +127,14 @@ pub struct Words {
 }
 
 /// The build tool that runs a project's tests: Gradle or Maven for Java's, cargo for Rust's, on
-/// the workspace `cargo metadata` read, SwiftPM for Swift's.
+/// the workspace `cargo metadata` read, SwiftPM or Xcode for Swift's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
     Gradle,
     Maven,
     Cargo(Workspace),
     SwiftPM,
+    Xcode,
 }
 
 /// The project a command runs on: its directory, and the host that runs its tests.
@@ -150,7 +152,7 @@ impl Project {
         match self.host {
             Host::Gradle | Host::Maven => "java",
             Host::Cargo(_) => "rust",
-            Host::SwiftPM => "swift",
+            Host::SwiftPM | Host::Xcode => "swift",
         }
     }
 }
@@ -261,13 +263,8 @@ pub fn find(
             Host::Maven
         }
         "rust" => Host::Cargo(rust(&route.project, path)?),
-        // A directory with an Xcode project beside its Package.swift is run as SwiftPM's.
-        "swift" if swift_library(&route.project) => Host::SwiftPM,
-        "swift" if SWIFTPM.contains(&route.build) => {
-            let here = std::env::current_dir().unwrap_or_default();
-            return Err(no_swift_library(&route.project, &here));
-        }
-        _ => return Err(xcode_not_released(route.build, &route.project)),
+        "swift" => swift(&route.project, route.build, host)?,
+        _ => return Err(Code::Internal.with(format!("no host runs {}", route.build))),
     };
     Ok(Project {
         dir: route.project,
@@ -370,6 +367,30 @@ fn rust(package: &Path, path: Option<&str>) -> Result<Workspace, Failure> {
     Ok(workspace)
 }
 
+/// The host of the Swift project in `dir`, whose `build` routed: Xcode where `--host=xcode` says,
+/// or where it's an Xcode project; SwiftPM for a package that depends on proptastic's Swift
+/// library; Xcode for one that doesn't, beside an Xcode project that does. Refused, `no-library`,
+/// where nothing there depends on it.
+fn swift(dir: &Path, build: &str, host: Option<&str>) -> Result<Host, Failure> {
+    let package = SWIFTPM.contains(&build);
+    let here = std::env::current_dir().unwrap_or_default();
+    let xcode = host == Some("xcode") || !package;
+    if xcode && xcode::library(dir) {
+        return Ok(Host::Xcode);
+    }
+    if !package {
+        return Err(no_xcode_library(dir, build));
+    }
+    if swift_library(dir) {
+        return Ok(if xcode { Host::Xcode } else { Host::SwiftPM });
+    }
+    // The package doesn't depend on the library: an Xcode project or workspace beside it may.
+    if xcode::library(dir) {
+        return Ok(Host::Xcode);
+    }
+    Err(no_swift_library(dir, &here))
+}
+
 /// Whether the Swift package in `package` depends on proptastic's Swift library, by its
 /// `Package.swift`.
 fn swift_library(package: &Path) -> bool {
@@ -409,13 +430,16 @@ fn unread_by(unread: Unread, package: &Path) -> Failure {
     }
 }
 
-/// An Xcode project, which proptastic's CLI doesn't run yet: a Swift package's properties it
-/// runs with SwiftPM.
-fn xcode_not_released(build: &str, project: &Path) -> Failure {
-    Code::EditionNotReleased.with(format!(
-        "{} is an Xcode project, by its {build}, and proptastic doesn't run an Xcode project's \
-         properties yet. It runs a Swift package's, by its Package.swift, with SwiftPM.",
-        project.display()
+/// An Xcode project that doesn't depend on proptastic's Swift library, by its `build`, with how
+/// to add it: in Xcode, as a project's packages are added.
+fn no_xcode_library(project: &Path, build: &str) -> Failure {
+    Code::NoLibrary.with(format!(
+        "{} is an Xcode project, by its {build}, but nothing in it depends on proptastic, so it \
+         has no properties to run. To add it to the project's tests, in Xcode choose File > Add \
+         Package Dependencies, enter {}, and add its {} library to the test target.",
+        project.display(),
+        swiftpm::REPOSITORY,
+        swiftpm::LIBRARY
     ))
 }
 
@@ -482,7 +506,10 @@ fn no_hosted_project(dir: &str, host: &str, args: &[String]) -> Failure {
         ),
         "maven" => ("Maven build", "a pom.xml"),
         "swiftpm" => ("Swift package", "a Package.swift"),
-        "xcode" => ("Xcode project", "a .xcodeproj or .xcworkspace"),
+        "xcode" => (
+            "Xcode project",
+            "a .xcodeproj, .xcworkspace or Package.swift",
+        ),
         _ => ("Rust project", "a Cargo.toml"),
     };
     Code::NoProject.with(format!(
@@ -508,8 +535,8 @@ fn no_project(dir: &str, here: &Path, args: &[String]) -> Failure {
     let command = args.first().map_or("run", String::as_str);
     Code::NoProject.with(format!(
         "there's no project {} for proptastic to run.\nIt looked in {} and every directory \
-         above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, Cargo.toml or \
-         Package.swift.\nGo to \
+         above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, Cargo.toml, \
+         Package.swift, .xcodeproj or .xcworkspace.\nGo to \
          your project, or name its directory:\n  {} {command} <project directory>",
         place(dir),
         here.display(),
