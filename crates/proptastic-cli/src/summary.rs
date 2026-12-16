@@ -176,7 +176,7 @@ pub fn render(report: &Report, style: Style) -> String {
     }
     let gone = report.gone();
     if !gone.is_empty() {
-        out.push_str(&format!("\n{}\n", missing(&gone)));
+        out.push_str(&format!("\n ! {}\n", missing(&gone, report.named)));
     }
     if !report.added.is_empty() {
         out.push_str(&format!("\n{}\n", added(&report.added)));
@@ -291,20 +291,42 @@ fn facts(report: &Report, style: Style) -> String {
         .collect()
 }
 
-/// The properties chosen that wrote no event, though the build passed: gone, or renamed.
-fn missing(ids: &[String]) -> String {
+/// The properties chosen that wrote no event, though the build passed. When `--only` or `--at`
+/// named them, `named`, the test runner's filter selected no test for them though the manifest
+/// has them, so the filter is the first suspect; else they're gone, or renamed.
+pub fn missing(ids: &[String], named: bool) -> String {
+    let listed = crate::select::listed(ids.iter().map(String::as_str));
+    let one = ids.len() == 1;
+    let it = if one { "it" } else { "them" };
+    if named {
+        return format!(
+            "didn't run: {listed}. The test runner selected no test for {it}, though the manifest \
+             has {it}, {}",
+            unselected(one)
+        );
+    }
     format!(
-        " ! didn't run: {}. The manifest has {}, but the build ran no test by {}: if {} gone or \
-         renamed, delete the manifest, properties.json, and run again to register the properties \
-         afresh.",
-        crate::select::listed(ids.iter().map(String::as_str)),
-        if ids.len() == 1 { "it" } else { "them" },
-        if ids.len() == 1 {
-            "that name"
-        } else {
-            "those names"
-        },
-        if ids.len() == 1 { "it's" } else { "they're" },
+        "didn't run: {listed}. The manifest has {it}, but the build ran no test by {}: if {} gone \
+         or renamed, delete the manifest, properties.json, and run again to register the \
+         properties afresh.",
+        if one { "that name" } else { "those names" },
+        if one { "it's" } else { "they're" },
+    )
+}
+
+/// What's said of the properties `--only` or `--at` named, `one` or more, that the test runner
+/// selected no test for, though the manifest has them: the filter proptastic made from their
+/// ids is the first suspect, and deleting the manifest the advice only if they're gone or renamed.
+pub fn unselected(one: bool) -> String {
+    let (its, filter, ids, names, tests, gone) = if one {
+        ("its", "filter", "id", "names", "test", "it's")
+    } else {
+        ("their", "filters", "ids", "name", "tests", "they're")
+    };
+    format!(
+        "so the {filter} proptastic made from {its} {ids} {names} {its} {tests} otherwise than \
+         the runner does. If {gone} gone or renamed instead, delete the manifest, \
+         properties.json, and run again to register the properties afresh."
     )
 }
 
