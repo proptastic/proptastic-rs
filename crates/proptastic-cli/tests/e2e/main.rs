@@ -20,5 +20,6 @@ mod e2e {
     mod run;
     mod searches;
     mod swift;
+    mod swift_searches;
     mod xcode;
 }

@@ -6,11 +6,12 @@ task up to date, and runs nothing; and neither build runs only your properties, 
 `proptastic run` runs them through your build all the same, with the settings you ask for, and says
 what each property found.
 
-It runs Gradle and Maven builds for the Java edition, and cargo builds for the Rust edition,
-through nextest instead where `cargo nextest` is installed. The outputs below are the Java
-edition's: each was captured from a real run, on proptastic's quickstart (Gradle), whose `Sort`
-drops duplicates, or on its `sample-maven`, and `tests/e2e/run.rs` holds the command to it, replaying
-the files that run wrote.
+It runs Gradle and Maven builds for the Java edition, cargo builds for the Rust edition, through
+nextest instead where `cargo nextest` is installed, and SwiftPM packages for the Swift edition. The
+outputs below are the Java edition's, but for [a Swift package's](#on-a-swift-package): each was
+captured from a real run, on proptastic's quickstart (Gradle), whose `Sort` drops duplicates, or on
+its `sample-maven`, and `tests/e2e/run.rs` holds the command to it, replaying the files that run
+wrote.
 
 ## The first run
 
@@ -195,6 +196,39 @@ include that runs it:
  ! Surefire didn't run ListsProperties, though it calls forAll: it runs only classes named *Test,
    Test*, *Tests or *TestCase unless the pom includes others. To run it, add
    <include>**/*Properties.java</include> to Surefire's <includes> in pom.xml.
+```
+
+## On a Swift package
+
+In a Swift package, `run` runs `swift test`, and once it knows the properties, `swift test
+--filter` for each it runs. A failure's `rerun:` line, and so the `Next:` line, is the command's
+own, as on any build. Captured from a real run, on Linux, of `tests/fixtures/swift-concepts`, the
+seeds page's basket, whose prices add up to 1,000; `tests/e2e/swift.rs` holds the command to it
+with the real `swift`:
+
+```sh
+proptastic run --seed=0x5eed
+```
+
+<!-- output: swift-first -->
+```text
+ Failed ────────────────────────────────────────────────────────────────
+
+  ✗ aBasketCostsUnderAThousand()  counterexample c7936e9ef
+    Expectation failed: (basket.total → 1000) < (1_000 → 1000)
+
+    aBasketCostsUnderAThousand() failed after 1 try (seed 0x5eed)
+      shrunk counterexample: Basket [500, 500]
+                     pin it: .seed(0x5eed)  // no source form for this input
+                      rerun: proptastic run --only='ConceptsTests.ReadingTests/aBasketCostsUnderAThousand()' --seed=0x5eed
+
+ Next: proptastic run --only='ConceptsTests.ReadingTests/aBasketCostsUnderAThousand()' --seed=0x5eed
+
+ Properties  ✗ 1 failed (1)
+        Ran  swift test
+    Reports  .build/proptastic/report/report.json · .build/proptastic/report/index.html
+
+registered 1 property; later runs run only those
 ```
 
 ## When the build wins

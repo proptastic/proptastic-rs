@@ -1,0 +1,383 @@
+{
+  "steps": [
+    "no magic byte",
+    "CA",
+    "CA FE",
+    "CA FE BA",
+    "CA FE BA BE",
+    "0 blocks"
+  ],
+  "random": {
+    "tries": 1000000,
+    "searches": 10,
+    "each": [
+      {
+        "seed": 1,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          1127,
+          133868,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 2,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          36,
+          243812,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 3,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          592,
+          72253,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 4,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          136,
+          211525,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 5,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          638,
+          26432,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 6,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          464,
+          232268,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 7,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          15,
+          253139,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 8,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          447,
+          48633,
+          792499,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 9,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          206,
+          324521,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 10,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 1000000,
+        "first": [
+          1433,
+          162629,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "guided": {
+    "searches": 10,
+    "each": [
+      {
+        "seed": 1,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1206,
+        "first": [
+          509,
+          634,
+          805,
+          1109,
+          1206
+        ]
+      },
+      {
+        "seed": 2,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 6490,
+        "first": [
+          865,
+          1275,
+          2754,
+          6062,
+          6490
+        ]
+      },
+      {
+        "seed": 3,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 3093,
+        "first": [
+          307,
+          319,
+          1119,
+          2866,
+          3093
+        ]
+      },
+      {
+        "seed": 4,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 3822,
+        "first": [
+          38,
+          707,
+          2893,
+          3822,
+          3822
+        ]
+      },
+      {
+        "seed": 5,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1211,
+        "first": [
+          463,
+          550,
+          723,
+          994,
+          1211
+        ]
+      },
+      {
+        "seed": 6,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 8783,
+        "first": [
+          521,
+          2111,
+          3096,
+          8783,
+          8783
+        ]
+      },
+      {
+        "seed": 7,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1511,
+        "first": [
+          531,
+          619,
+          1288,
+          1498,
+          1511
+        ]
+      },
+      {
+        "seed": 8,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 4877,
+        "first": [
+          124,
+          1197,
+          1391,
+          4815,
+          4877
+        ]
+      },
+      {
+        "seed": 9,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 4644,
+        "first": [
+          67,
+          111,
+          2607,
+          4643,
+          4644
+        ]
+      },
+      {
+        "seed": 10,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 4973,
+        "first": [
+          753,
+          2551,
+          4000,
+          4821,
+          4973
+        ]
+      }
+    ]
+  },
+  "signed": {
+    "tries": 50000,
+    "searches": 5,
+    "each": [
+      {
+        "seed": 1,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1531
+      },
+      {
+        "seed": 2,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 708
+      },
+      {
+        "seed": 3,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1239
+      },
+      {
+        "seed": 4,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 563
+      },
+      {
+        "seed": 5,
+        "found": false,
+        "reached": true,
+        "ended": "trapped",
+        "tries": 1404
+      }
+    ]
+  },
+  "whole": {
+    "tries": 50000,
+    "searches": 5,
+    "each": [
+      {
+        "seed": 1,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 50000
+      },
+      {
+        "seed": 2,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 50000
+      },
+      {
+        "seed": 3,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 50000
+      },
+      {
+        "seed": 4,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 50000
+      },
+      {
+        "seed": 5,
+        "found": false,
+        "reached": false,
+        "ended": "searched",
+        "tries": 50000
+      }
+    ]
+  }
+}

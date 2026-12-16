@@ -876,6 +876,62 @@ fn swiftpm_builds_and_runs_a_pinned_line() {
     assert_eq!(std::fs::read_to_string(dir.join(BALANCES)).unwrap(), before);
 }
 
+/// A copy of `tests/fixtures/swift-concepts` of its own for the real `swift`, kept between runs
+/// so the library builds once: its directory, without the files of a run before.
+fn concepts() -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("swift-concepts");
+    copied(&fixtures().join("swift-concepts"), &dir);
+    std::fs::remove_dir_all(dir.join(".build/proptastic")).ok();
+    std::fs::remove_dir_all(dir.join(".proptastic")).ok();
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// The output `docs/run.md` shows under `<!-- output: name -->`; with `PROPTASTIC_DOCS_WRITE=1`,
+/// `now` is written there instead.
+fn documented(name: &str, now: &str) {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/run.md");
+    let text = std::fs::read_to_string(&page).unwrap();
+    let marker = format!("<!-- output: {name} -->\n```text\n");
+    let start = text.find(&marker).unwrap_or_else(|| panic!("no {marker}")) + marker.len();
+    let end = start + text[start..].find("```\n").unwrap();
+    if text[start..end] == *now {
+        return;
+    }
+    let writing = std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some_and(|value| value == "1");
+    assert!(
+        writing,
+        "docs/run.md's {name} isn't what proptastic run prints now (PROPTASTIC_DOCS_WRITE=1 just \
+         test-swift):\n{now}"
+    );
+    std::fs::write(&page, format!("{}{now}{}", &text[..start], &text[end..])).unwrap();
+}
+
+/// The seeds page's basket fails from the seed 0x5eed, and the rerun line its failure prints, and
+/// the `Next:` line, are the command's own: what `docs/run.md` shows of a Swift package.
+#[test]
+#[ignore = "the real swift, minutes a test: just test-swift, as CI runs"]
+fn swiftpm_prints_a_failures_rerun_line_in_the_commands_words() {
+    require_swift();
+    let _one = one_at_a_time();
+    let dir = concepts();
+    let first = proptastic(&dir, &["run", "--seed=0x5eed"])
+        .env("PROPTASTIC_PROGRESS", "none")
+        .output()
+        .unwrap();
+    let said = text(&first.stdout);
+    assert_eq!(
+        first.status.code(),
+        Some(1),
+        "{said}{}",
+        text(&first.stderr)
+    );
+    let rerun = "proptastic run --only='ConceptsTests.ReadingTests/aBasketCostsUnderAThousand()' \
+                 --seed=0x5eed";
+    assert!(said.contains(&format!("rerun: {rerun}\n")), "{said}");
+    assert!(said.contains(&format!(" Next: {rerun}\n")), "{said}");
+    documented("swift-first", &said);
+}
+
 /// How long a fuzz of the real `swift` may take, its build among it, before the test gives up on
 /// it, stops it and fails with what it said: a search that doesn't end fails, never hangs.
 const FUZZ_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
