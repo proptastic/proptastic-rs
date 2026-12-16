@@ -3,9 +3,10 @@
 # moved.
 #
 # The CLI on Linux: it drives Gradle, Maven, cargo, nextest and SwiftPM and reads their files, all of
-# which run there; the real swift runs in a job of its own. A macOS job for it comes with the code that needs one (fuzz's terminal and Ctrl-C). The
-# library is built by its users on every system, with their own toolchain, so its crates are also
-# tested on macOS and Windows, and built on their MSRV.
+# which run there; the real swift runs in a job of its own, and the real xcodebuild in xcode.yml,
+# on macOS, when the Xcode host changes. A macOS job for the rest comes with the code that needs
+# one (fuzz's terminal and Ctrl-C). The library is built by its users on every system, with their
+# own toolchain, so its crates are also tested on macOS and Windows, and built on their MSRV.
 name: CI
 
 on:

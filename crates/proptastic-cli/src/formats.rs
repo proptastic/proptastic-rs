@@ -99,7 +99,7 @@ pub fn agent(report: &Report, token: &str) -> String {
     ));
     for (n, (id, failed)) in report.failed.iter().enumerate() {
         out.push('\n');
-        out.push_str(&entry(n + 1, id, failed));
+        out.push_str(&entry(n + 1, id, failed, &report.only(id)));
     }
     out.push_str(&format!("<<end proptastic-data {token}>>\n"));
     out
@@ -130,8 +130,8 @@ fn notes(report: &Report) -> Vec<String> {
 }
 
 /// One failure, numbered: what failed, where, the input, the message, the pin line, and what to
-/// run.
-fn entry(n: usize, id: &str, failed: &proptastic_files::events::Failed) -> String {
+/// run, `only` the command that runs it alone.
+fn entry(n: usize, id: &str, failed: &proptastic_files::events::Failed, only: &str) -> String {
     let what = match (&failed.id, failed.example) {
         (_, Some(example)) => format!("its example {example}"),
         (Some(counterexample), None) => format!("counterexample {counterexample}"),
@@ -159,8 +159,7 @@ fn entry(n: usize, id: &str, failed: &proptastic_files::events::Failed) -> Strin
     if let Some(pin) = &failed.pin {
         out.push_str(&format!("   pin it: {pin}\n"));
     }
-    let only = format!("proptastic run --only={}", proptastic_hosts::quoted(id));
-    let reproduce = failed.rerun.clone().unwrap_or_else(|| only.clone());
+    let reproduce = failed.rerun.clone().unwrap_or_else(|| only.to_string());
     out.push_str(&format!("   reproduce: {reproduce}\n"));
     out.push_str(&format!("   done when: {only} passes\n"));
     if let (Some(counterexample), None) = (&failed.id, failed.example) {

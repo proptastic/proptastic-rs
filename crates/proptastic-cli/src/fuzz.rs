@@ -520,6 +520,7 @@ fn report(
         files: host.files(),
         warnings: searched.notes.clone(),
         fuzz: Some(fuzz_json(searched, plan, &asked.environment.cwd)),
+        typed_host: asked.line.value("host").map(str::to_string),
         ..Report::default()
     };
     let found = searched.found.as_ref().and_then(|(id, _)| {
@@ -535,6 +536,7 @@ fn report(
         report.lines.push(line);
         report.failed.push((id, failed));
     }
+    report.hosted();
     report
 }
 
@@ -584,7 +586,7 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
                 dir_word(asked.words),
                 dir_word(asked.words)
             ),
-            None => format!("proptastic run --only={}", proptastic_hosts::quoted(id)),
+            None => report.only(id),
         };
         out.push_str(&format!(
             "\n {} {next} · search again: {}\n\n",
@@ -609,10 +611,10 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
 }
 
 /// The search again, as it was asked: `proptastic fuzz --seed=0x5eed` and the options that shaped
-/// it, as given.
+/// it, as given, the host `--host` chose among them.
 fn again(plan: &Plan<'_>, asked: &Asked<'_>) -> String {
     let mut words = vec![format!("proptastic fuzz --seed={:#x}", plan.seed)];
-    for name in ["tries", "for", "workers", "only", "at", "cover"] {
+    for name in ["host", "tries", "for", "workers", "only", "at", "cover"] {
         words.extend(
             asked
                 .line

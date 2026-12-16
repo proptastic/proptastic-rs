@@ -99,7 +99,8 @@ pub fn read(
     Ok((ran, String::from_utf8_lossy(&said.stdout).into_owned()))
 }
 
-/// `invocation` as a command, with `variables` on top of this process's own and no input.
+/// `invocation` as a command, with `variables` on top of this process's own and no input: for
+/// xcodebuild, each `PROPTASTIC_*` written as it hands it to a test, `TEST_RUNNER_PROPTASTIC_*`.
 fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<Command> {
     let Some((program, rest)) = invocation.program.split_first() else {
         return Err(std::io::Error::other("no program to run"));
@@ -110,6 +111,16 @@ fn command(invocation: &Invocation, variables: &[Variable]) -> std::io::Result<C
         .args(&invocation.args)
         .current_dir(&invocation.dir)
         .stdin(Stdio::null());
+    let runner;
+    let variables = if invocation.elsewhere == crate::xcode::IN {
+        let inherited: Vec<(String, String)> = std::env::vars_os()
+            .filter_map(|(name, value)| name.into_string().ok().zip(value.into_string().ok()))
+            .collect();
+        runner = crate::xcode::for_runner(variables, &inherited);
+        &runner[..]
+    } else {
+        variables
+    };
     for variable in variables {
         match variable {
             Variable::Set(name, value) => command.env(name, value),
