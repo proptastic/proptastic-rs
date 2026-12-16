@@ -67,6 +67,8 @@ fn a_rust_property_is_named_by_its_path_within_its_binary() {
         (header(&own), innermost(&own)),
         ("totals".into(), "totals".into())
     );
+    let own_in_a_module = property("totals", "shop tests", "totals");
+    assert_eq!(header(&own_in_a_module), "tests::totals");
 }
 
 #[test]
