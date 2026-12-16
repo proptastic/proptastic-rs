@@ -492,7 +492,7 @@ fn a_lean_model_that_can_t_start_passes_its_test_saying_why_past_the_capture() {
     let line = format!(
         "proptastic: unbuilt skipped: couldn't start the Lean model TradingDesk, {}: run `lake \
          build` in {}, or set PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off to fail instead\n",
-        lean.join(".lake/build/bin/trading-desk").display(),
+        lean.join(".lake/build/bin").join("trading-desk").display(),
         lean.display()
     );
     let said_on = [("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "on")];
