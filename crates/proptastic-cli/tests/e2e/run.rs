@@ -433,6 +433,29 @@ fn the_sample_maven_runs_as_the_docs_show() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `--only` on a property the manifest has, whose test the host's filter then matched none of, as
+/// Surefire passes with `failIfNoSpecifiedTests=false`: the runner selected no test, which is
+/// said with the command that ran, not that the property is gone.
+#[test]
+fn a_property_named_whose_filter_selected_no_test_is_said_so() {
+    let dir = maven("none-selected", "<project/>\n");
+    let first = proptastic(&dir, &["run"], Some("sample-maven/only"), &[]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
+    std::fs::remove_dir_all(dir.join("target/proptastic/events")).unwrap();
+    let said = proptastic(&dir, &["run", "--only=reversesTwice"], None, &[]);
+    assert_eq!(said.status.code(), Some(2), "{}", text(&said.stderr));
+    assert_eq!(
+        text(&said.stderr).lines().last().unwrap(),
+        "proptastic: ./mvnw test -Dtest='com.example.ListsProperties#reversesTwice' \
+         -Dsurefire.failIfNoSpecifiedTests=false passed, and the test runner selected no test \
+         for com.example.ListsProperties#reversesTwice(): the host's filter matched no test, \
+         though the manifest has it, so the filter proptastic made from its id names its test \
+         otherwise than the runner does. If it's gone or renamed instead, delete the manifest, \
+         properties.json, and run again to register the properties afresh."
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A class that calls `forAll` and that Surefire doesn't include is named, with the include that
 /// runs it: beside the summary, and as the reason when no property ran.
 #[test]

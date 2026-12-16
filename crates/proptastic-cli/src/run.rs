@@ -263,6 +263,7 @@ fn hosted(
         edition: asked.project.edition(),
         host: host.name().to_lowercase(),
         chosen: chosen.iter().map(|(_, p)| p.id.clone()).collect(),
+        named: !planned.bare,
         duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
         started: start.written(),
         asked_reports,
@@ -747,11 +748,37 @@ fn nothing_ran(report: &Report) -> Failure {
             report.ran
         ));
     }
+    if report.named {
+        return none_selected(report);
+    }
     Code::Other.with(format!(
         "{} passed, and none of the properties chosen ran: {}. If they're gone or renamed, \
          delete the manifest, properties.json, and run again to register the properties afresh.",
         report.ran,
         report.missing.join(", ")
+    ))
+}
+
+/// The build passed, and no property `--only` or `--at` named wrote an event: the test runner's
+/// filter, made from the manifest's ids, selected no test, so the mapping from a property's id to
+/// the host's filter is the first suspect, not the manifest.
+fn none_selected(report: &Report) -> Failure {
+    let one = report.missing.len() == 1;
+    let (it, its, filter, names, test) = if one {
+        ("it", "its", "filter", "names", "test")
+    } else {
+        ("them", "their", "filters", "name", "tests")
+    };
+    let gone = if one { "it's" } else { "they're" };
+    Code::Other.with(format!(
+        "{} passed, and the test runner selected no test for {}: the host's filter matched no \
+         test, though the manifest has {it}, so the {filter} proptastic made from {its} \
+         {} {names} {its} {test} otherwise than the runner does. If {gone} gone or renamed \
+         instead, delete the manifest, properties.json, and run again to register the \
+         properties afresh.",
+        report.ran,
+        crate::select::listed(report.missing.iter().map(String::as_str)),
+        if one { "id" } else { "ids" },
     ))
 }
 
@@ -952,6 +979,45 @@ mod tests {
         assert_eq!(
             unchosen_said(&dir, &dir, &Unchosen::NoXcodebuild).code,
             Code::Other
+        );
+    }
+
+    #[test]
+    fn a_property_named_that_the_runner_selected_no_test_for_blames_the_filter() {
+        let report = |missing: &[&str], named: bool| Report {
+            ran: "swift test --filter 'SorterTests.Outer.Inner/testKeepsSize$'".to_string(),
+            missing: missing.iter().map(|id| (*id).to_string()).collect(),
+            named,
+            ..Report::default()
+        };
+        let one = nothing_ran(&report(&["SorterTests.Outer.Inner/testKeepsSize"], true));
+        assert_eq!(one.code, Code::Other);
+        assert_eq!(
+            one.message,
+            "swift test --filter 'SorterTests.Outer.Inner/testKeepsSize$' passed, and the test \
+             runner selected no test for SorterTests.Outer.Inner/testKeepsSize: the host's \
+             filter matched no test, though the manifest has it, so the filter proptastic made \
+             from its id names its test otherwise than the runner does. If it's gone or renamed \
+             instead, delete the manifest, properties.json, and run again to register the \
+             properties afresh."
+        );
+        let two = nothing_ran(&report(&["A/a", "B/b"], true)).message;
+        assert!(
+            two.contains(
+                "selected no test for A/a and B/b: the host's filter matched no test, though the \
+                 manifest has them, so the filters proptastic made from their ids name their \
+                 tests otherwise than the runner does. If they're gone or renamed instead"
+            ),
+            "{two}"
+        );
+        let bare = nothing_ran(&report(&["A/a"], false)).message;
+        assert!(
+            bare.ends_with(
+                "passed, and none of the properties chosen ran: A/a. If they're gone or \
+                 renamed, delete the manifest, properties.json, and run again to register the \
+                 properties afresh."
+            ),
+            "{bare}"
         );
     }
 
