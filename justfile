@@ -158,6 +158,14 @@ docs-searches:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- --ignored e2e::searches::
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
+# Writes the fuzzing page's Swift figures again, from real searches of its reader in a Swift package
+# (crates/proptastic-cli/tests/e2e/swift_searches.rs), on Linux with swift 6.2 or later, where fuzz
+# searches a Swift package coverage-guided: minutes, then the export that carries them to the site
+[group('contract')]
+docs-searches-swift:
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- --ignored e2e::swift_searches::
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
+
 # Checks the CLI and the library against proptastic's contract at its pin, and says what the
 # contract has yet to mark implemented for Rust
 [group('contract')]

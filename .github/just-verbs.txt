@@ -10,6 +10,7 @@ coverage
 crates
 docs-output
 docs-searches
+docs-searches-swift
 fmt
 install
 justfile-check
