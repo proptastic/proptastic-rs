@@ -84,6 +84,45 @@ impl<T: Test> Shrinker<'_, T> {
         }
     }
 
+    /// Spike: each choice divided by `most` down to 3, the smallest first.
+    pub(super) async fn divide_each(&mut self, most: u64) -> bool {
+        let mut progress = false;
+        let mut at = 0;
+        while at < self.len() && !self.spent() {
+            let value = self.value(at);
+            let mut by = most;
+            while by >= 3 && !self.spent() {
+                let lower = value / by;
+                if lower > 0 && self.try_at(at, lower).await {
+                    progress = true;
+                    break;
+                }
+                by -= 1;
+            }
+            at += 1;
+        }
+        progress
+    }
+
+    /// Spike: each choice's values from 1 up, below `most`, the first that fails kept.
+    pub(super) async fn scan_each_up(&mut self, most: u64) -> bool {
+        let mut progress = false;
+        let mut at = 0;
+        while at < self.len() && !self.spent() {
+            let value = self.value(at);
+            let mut lower = 1;
+            while lower < value.min(most) && !self.spent() {
+                if self.try_at(at, lower).await {
+                    progress = true;
+                    break;
+                }
+                lower += 1;
+            }
+            at += 1;
+        }
+        progress
+    }
+
     /// Steps each choice down a few at a time.
     pub(super) async fn step_each_down(&mut self) -> bool {
         let mut progress = false;

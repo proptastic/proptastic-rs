@@ -452,3 +452,10 @@ pub use threads::{
     Part, SharedSteps, Tasks, Threaded, Threads, first, record, shared_steps, task, thread,
 };
 pub use tla::{Spec, SpecGraph, spec};
+
+/// Spike: the last shrink's runs.
+#[doc(hidden)]
+#[must_use]
+pub fn spike_last_runs() -> u32 {
+    shrink::LAST_RUNS.load(std::sync::atomic::Ordering::Relaxed)
+}

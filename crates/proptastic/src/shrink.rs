@@ -99,10 +99,19 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
         steps: 0,
     };
     shrinker.run().await;
+    LAST_RUNS.store(shrinker.runs, std::sync::atomic::Ordering::Relaxed);
     Shrunk {
         choices: shrinker.current,
         steps: shrinker.steps,
     }
+}
+
+/// Spike: the last shrink's runs.
+pub static LAST_RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Spike: an env var's number, 0 when unset.
+fn spike(name: &str) -> u64 {
+    std::env::var(name).ok().and_then(|said| said.parse().ok()).unwrap_or(0)
 }
 
 /// One shrink: the test, the budget, the best so far, and what it has cost.
@@ -140,7 +149,9 @@ impl<T: Test> Shrinker<'_, T> {
                 progress = self.lower_together().await;
             }
             if !progress {
-                progress = self.step_each_down().await;
+                progress = self.divide_each(spike("SPIKE_DIVIDE")).await;
+                progress |= self.scan_each_up(spike("SPIKE_SCAN")).await;
+                progress |= self.step_each_down().await;
                 progress |= self.lower_wide_each().await;
                 progress |= self.merge_elements().await;
                 progress |= self.lower_sizes().await;
