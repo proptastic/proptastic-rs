@@ -10,8 +10,8 @@
 use std::io::Write as _;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::select::Named;
 use proptastic_files::events::{self, Event};
-use proptastic_files::manifest::Property;
 use proptastic_files::time;
 use proptastic_hosts::process::{self, Output, Variable};
 use proptastic_hosts::{Host, Module};
@@ -20,7 +20,7 @@ use super::live::{Live, Now};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
-use crate::select;
+use crate::names;
 
 /// The tries a round asks for when `--tries` doesn't: past any round's reach.
 const UNLIMITED: &str = "1000000000";
@@ -101,7 +101,7 @@ fn one_round(
     let pairs: Vec<_> = plan
         .chosen
         .iter()
-        .map(|(module, property)| (module, property))
+        .map(|(module, property)| (module, &property.property))
         .collect();
     let invocation = host.only(&pairs, &[], &[]);
     searched.ran = invocation.shown(&asked.environment.cwd);
@@ -144,7 +144,7 @@ pub(super) enum Heard {
 /// found or failed on before the search there.
 pub(super) fn heard(
     module: &Module,
-    property: &Property,
+    property: &Named,
     start: time::Instant,
     searched: &mut Searched,
 ) -> Heard {
@@ -159,7 +159,7 @@ pub(super) fn heard(
         }
         Some(Event::Failed(failed)) if failed.example.is_some() || failed.tries == Some(0) => {
             let said = failed.assertion.clone().unwrap_or_default();
-            searched.before = Some((select::header(property), said));
+            searched.before = Some((names::shown(property), said));
             Heard::Over
         }
         Some(Event::Failed(failed)) => {
@@ -196,11 +196,11 @@ pub(super) fn variables(tries: Option<u64>, share: Option<Duration>, seed: u64) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptastic_files::manifest::{Profile, Seeded};
+    use proptastic_files::manifest::{Profile, Property, Seeded};
     use std::path::PathBuf;
 
-    fn property() -> Property {
-        Property {
+    fn property() -> Named {
+        Named::from(Property {
             id: "bank::transfers keeps".into(),
             class: "bank::transfers".into(),
             method: "keeps".into(),
@@ -214,7 +214,7 @@ mod tests {
             profile: Profile::Local,
             at: None,
             task: None,
-        }
+        })
     }
 
     /// A failure's event, started at `started`, with `fields` added.

@@ -84,18 +84,12 @@ impl Identity {
             .map_or_else(|| self.id.clone(), |own| format!("id.{own}"))
     }
 
-    /// The property as its events name it, after its module as Java's after its class: the last
-    /// part of its module's path and its name, `tests::total`, or its name alone at a crate's top.
+    /// The property as its events name it, from its outermost module as Java's is from its
+    /// outermost class (decision 180): the test's path within its binary, as its id has it after
+    /// the binary, `tests::inner::total`, or its name alone at a crate's top or by its own
+    /// `.id(…)`. Never the crate's name, which libtest's thread doesn't have.
     pub(crate) fn shown(&self) -> String {
-        match self
-            .module
-            .rsplit("::")
-            .next()
-            .filter(|module| !module.is_empty())
-        {
-            Some(module) => format!("{module}::{}", self.name),
-            None => self.name.clone(),
-        }
+        self.path.clone().unwrap_or_else(|| self.name.clone())
     }
 }
 
@@ -187,7 +181,7 @@ mod tests {
             }
         );
         assert_eq!(identity.key(), "shop cart::tests::total");
-        assert_eq!(identity.shown(), "tests::total");
+        assert_eq!(identity.shown(), "cart::tests::total");
     }
 
     #[test]
@@ -215,6 +209,22 @@ mod tests {
             let identity = Identity::of(Some(thread), None, Some(binary), here()).unwrap();
             assert_eq!((identity.id.as_str(), identity.class.as_str()), (id, class));
         }
+    }
+
+    #[test]
+    fn a_nested_test_is_shown_from_its_outermost_module_and_its_id_and_keys_stay() {
+        let identity = Identity::of(
+            Some("tests::inner::keeps_size_deep"),
+            None,
+            Some("bank"),
+            here(),
+        )
+        .unwrap();
+        assert_eq!(identity.shown(), "tests::inner::keeps_size_deep");
+        assert_eq!(identity.id, "bank tests::inner::keeps_size_deep");
+        assert_eq!(identity.class, "bank tests::inner");
+        assert_eq!(identity.name, "keeps_size_deep");
+        assert_eq!(identity.key(), "bank tests::inner::keeps_size_deep");
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod formats;
 pub mod fuzz;
 pub mod how_sure;
 pub mod line;
+pub mod names;
 pub mod overridden;
 pub mod project;
 pub mod reports;

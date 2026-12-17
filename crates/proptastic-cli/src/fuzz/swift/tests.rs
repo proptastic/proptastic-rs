@@ -38,7 +38,7 @@ fn known() -> Vec<Known> {
         "LedgerTests.LedgerCase/testTotalOfOne",
         "Plain.Suite/plain()",
     ]
-    .map(|id| (module.clone(), property(id)))
+    .map(|id| (module.clone(), property(id).into()))
     .to_vec()
 }
 

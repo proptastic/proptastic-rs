@@ -22,6 +22,7 @@ use tastic_output::{glyphs, paint};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
+use crate::names;
 use crate::project::{Project, Words};
 use crate::select::{self, Known};
 use crate::summary::thousands;
@@ -209,7 +210,10 @@ fn shown(held: &Held<'_>, known: &[Known], asked: &Asked<'_>) -> String {
             if stale > 0 {
                 said.push_str(&format!(" · {} stale", thousands(stale as u64)));
             }
-            (select::name_in(known, &property.1), said)
+            (
+                names::with_display(select::name_in(known, &property.1), &property.1),
+                said,
+            )
         })
         .collect();
     rows.sort();
@@ -552,7 +556,7 @@ fn rekeying(staled: &[&Known], asked: &Asked<'_>) -> Result<(), Failure> {
     let host = run::host(asked.project, asked.environment, true)?;
     let pairs: Vec<_> = staled
         .iter()
-        .map(|(module, property)| (module, property))
+        .map(|(module, property)| (module, &property.property))
         .collect();
     let invocation = if staled.iter().all(|(_, property)| host.alone(property)) {
         host.only(&pairs, &[], &[])

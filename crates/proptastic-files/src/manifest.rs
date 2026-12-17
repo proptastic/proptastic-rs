@@ -7,6 +7,7 @@
 //! order of `id`, each replacing the line its `id` had. Processes running at once, as nextest runs
 //! them, and libtest's threads, take turns under a lock on `properties.lock` beside it.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -37,7 +38,7 @@ pub struct Property {
     pub id: String,
     /// The test's class, module or file, as the host names it.
     pub class: String,
-    /// The test's name, as a failure's header prints it.
+    /// The test's name, as a failure's header prints it, before any display name ([`display_names`]).
     pub method: String,
     /// The name the random stream is keyed on.
     pub signature: String,
@@ -178,6 +179,48 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         ));
     }
     Ok(manifest)
+}
+
+/// The names the tests' frameworks show for a manifest's properties (decision 180), each by its
+/// property's exact id: JUnit's `@DisplayName`, a TestNG `@Test`'s `description`, Swift Testing's
+/// `@Test("…")`. A property whose code gives none isn't in it, nor is any in a manifest written
+/// before decision 180, and libtest gives none. Read apart from [`Property`], which a user of this
+/// crate may build whole, so it keeps the fields it had at 1.1.0.
+pub type DisplayNames = BTreeMap<String, String>;
+
+/// The [`DisplayNames`] of the manifest in proptastic's directory `dir`; none when there's no
+/// manifest yet.
+pub fn read_display_names(dir: &Path) -> Result<DisplayNames, Error> {
+    let file = dir.join(FILE);
+    let Some(text) = crate::read_if_there(&file)? else {
+        return Ok(DisplayNames::new());
+    };
+    display_names(&text).map_err(|problem| Error::new(&file, problem))
+}
+
+/// The [`DisplayNames`] of a manifest's text, which must be one [`parse`] reads.
+pub fn display_names(text: &str) -> Result<DisplayNames, String> {
+    /// A manifest's properties, only as far as their display names.
+    #[derive(Deserialize)]
+    struct Named {
+        properties: Vec<NamedProperty>,
+    }
+
+    #[derive(Deserialize)]
+    struct NamedProperty {
+        id: String,
+        #[serde(default, rename = "displayName")]
+        display_name: Option<String>,
+    }
+
+    parse(text)?;
+    let named: Named = serde_json::from_str(text)
+        .map_err(|error| format!("isn't a manifest proptastic can read: {error}"))?;
+    Ok(named
+        .properties
+        .into_iter()
+        .filter_map(|property| Some((property.id, property.display_name?)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -330,6 +373,36 @@ mod tests {
         std::fs::write(dir.join(FILE), "[]").unwrap();
         let error = read(&dir).unwrap_err();
         assert_eq!(error.file, dir.join(FILE));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn display_names_are_read_by_id_where_the_code_gives_one() {
+        let named = ONE.replace(
+            r#""later":true}"#,
+            r#""displayName":"sorting keeps \"size\""},
+{"id":"sort::plain","class":"sort","method":"plain","signature":"plain","key":"id.plain","domains":"","seed":"0x1","seeded":"random","tries":1,"budget":null,"profile":"local","at":null}"#,
+        );
+        let names = display_names(&named).unwrap();
+        assert_eq!(
+            names,
+            DisplayNames::from([("sort::keeps_size".into(), "sorting keeps \"size\"".into())])
+        );
+        assert_eq!(display_names(ONE).unwrap(), DisplayNames::new());
+        assert!(display_names(&ONE.replace("manifest/v1", "manifest/v2")).is_err());
+        assert!(
+            display_names(&named.replace(r#""displayName":"#, r#""displayName":1,"x":"#)).is_err()
+        );
+        let dir = scratch("display-names");
+        assert_eq!(read_display_names(&dir).unwrap(), DisplayNames::new());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), &named).unwrap();
+        assert_eq!(read_display_names(&dir).unwrap(), names);
+        std::fs::write(dir.join(FILE), "[]").unwrap();
+        assert_eq!(read_display_names(&dir).unwrap_err().file, dir.join(FILE));
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        std::fs::create_dir(dir.join(FILE)).unwrap();
+        assert_eq!(read_display_names(&dir).unwrap_err().file, dir.join(FILE));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -4,6 +4,7 @@ use proptastic_files::manifest::{Profile, Property, Seeded};
 use proptastic_hosts::Module;
 
 use super::*;
+use crate::select::Named;
 use crashed::Replayed;
 
 mod fakes;
@@ -15,8 +16,8 @@ const QUICK: Timing = Timing {
     overrun: Duration::from_millis(50),
 };
 
-fn property(id: &str) -> Property {
-    Property {
+fn property(id: &str) -> Named {
+    Named::from(Property {
         id: id.into(),
         class: "bank::transfers".into(),
         method: "keeps".into(),
@@ -30,7 +31,7 @@ fn property(id: &str) -> Property {
         profile: Profile::Local,
         at: None,
         task: None,
-    }
+    })
 }
 
 fn module() -> Module {
@@ -41,7 +42,7 @@ fn module() -> Module {
     }
 }
 
-fn target<'a>(module: &'a Module, property: &'a Property) -> Target<'a> {
+fn target<'a>(module: &'a Module, property: &'a Named) -> Target<'a> {
     Target {
         module,
         property,
@@ -97,7 +98,7 @@ fn an_armed_binary_runs_its_property_alone_with_a_fresh_seed_and_its_share() {
 #[test]
 fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
     let module = module();
-    let properties: Vec<Property> = ["a", "b", "c"]
+    let properties: Vec<Named> = ["a", "b", "c"]
         .iter()
         .map(|path| property(&format!("bank::transfers {path}")))
         .collect();
@@ -220,7 +221,7 @@ fn failed_event(started: &str, tries: u64, assertion: &str) -> String {
 
 /// `keeps()` at `BankTests/Keeps.swift:7`, its files in `dir`'s `files`: its running file marked
 /// `crashed`, and its event `event`, where there is one.
-fn crashed_in(dir: &std::path::Path, event: Option<&str>) -> (Module, Property) {
+fn crashed_in(dir: &std::path::Path, event: Option<&str>) -> (Module, Named) {
     let module = Module {
         dir: dir.to_path_buf(),
         files: dir.join("files"),

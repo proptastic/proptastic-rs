@@ -39,6 +39,7 @@ use tastic_output::{glyphs, paint};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
+use crate::names;
 use crate::project::{Host, Project, Words};
 use crate::select::{self, Known};
 use crate::{Answer, Environment, explain, run};
@@ -205,7 +206,7 @@ fn listed(waiting: &Waiting<'_>, asked: &Asked<'_>) -> String {
             out.push_str(&format!(
                 "  {}  {}  {}\n",
                 paint::paint(color, paint::CYAN, &saved.id),
-                paint::paint(color, paint::BOLD, &select::header(&saved.known.1)),
+                paint::paint(color, paint::BOLD, &names::shown(&saved.known.1)),
                 one_line(input)
             ));
             if !pin.is_empty() {
@@ -411,7 +412,7 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
          --remove{dir}\n",
         paint::paint(asked.color, paint::CYAN, &pending.id),
         paint::paint(asked.color, paint::CYAN, &place),
-        select::header(property),
+        names::shown(property),
         indented(&pinned.inserted),
         pending.id
     )))
@@ -486,7 +487,7 @@ fn refused(pending: &Pending<'_>, why: &str) -> Failure {
         "{} wasn't pinned, as {why}: proptastic changed nothing. Paste this line into the chain \
          of {} yourself:\n  {}",
         pending.id,
-        select::header(&pending.known.1),
+        names::shown(&pending.known.1),
         pending.line_to_paste()
     ))
 }
@@ -694,7 +695,7 @@ fn propose(
         "proposed {id} for {}, in {}:\n  {}\nfor a person to accept, once the pull request is \
          reviewed:\n  proptastic example {id} --accept{dir}\nTo take it back:\n  proptastic \
          example {id} --remove{dir}\n",
-        select::header(property),
+        names::shown(property),
         proposals::FILE,
         pending.line_to_paste()
     )))

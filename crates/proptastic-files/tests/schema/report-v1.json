@@ -109,7 +109,8 @@
       "required": ["id", "name", "module", "task", "at", "verdict", "event", "counterexample", "corpus"],
       "properties": {
         "id": { "type": "string", "description": "The property's exact id, the manifest's." },
-        "name": { "type": "string", "description": "As a failure's header names it: `SortTest#sortKeepsSize`." },
+        "name": { "type": "string", "description": "Named after its test's class from the outermost, as its events' `property` is: `SortTest#sortKeepsSize`, `NestedTest$Inner#keepsSize` (decision 180)." },
+        "displayName": { "type": "string", "description": "The name the test's framework shows for it, the manifest's `displayName`; absent where there's none (decision 180)." },
         "module": { "type": "string", "description": "The module's directory from the project, `.` for the project's own." },
         "task": { "type": ["string", "null"], "description": "The host's task that ran it, the manifest's `task` (decision 75)." },
         "at": {

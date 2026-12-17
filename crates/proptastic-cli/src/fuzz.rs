@@ -35,6 +35,7 @@ use tastic_output::{glyphs, paint};
 
 use crate::failure::{Code, Failure};
 use crate::line::Line;
+use crate::names;
 use crate::project::{self, Project, Words};
 use crate::select::{self, Known};
 use crate::summary::{Report, thousands};
@@ -388,7 +389,7 @@ fn fixed_seed(plan: &Plan<'_>, asked: &Asked<'_>) -> Result<(), Failure> {
     Err(Code::FixedSeed.with(format!(
         "{} fixes its seed in its chain, .seed(0x{}…){place}, so fuzz would search one stream \
          round after round. {then}",
-        select::header(fixed),
+        names::shown(fixed),
         fixed
             .seed
             .trim_start_matches("0x")

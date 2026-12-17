@@ -25,7 +25,7 @@
           "description": "The property's exact id in its host's form, as the edition's `identity` binding (E2) gives it: Java `com.example.SortTest#sortKeepsSize()`."
         },
         "class": { "type": "string", "description": "The test's class, module or file, as the host names it." },
-        "method": { "type": "string", "description": "The test's name, as a failure's header prints it." },
+        "method": { "type": "string", "description": "The test's name, as a failure's header prints it, before any display name." },
         "signature": { "type": "string", "description": "The name the random stream is keyed on." },
         "key": {
           "type": "string",
@@ -70,6 +70,10 @@
         "task": {
           "type": ["string", "null"],
           "description": "The host's task that ran the property, as the CLI runs it again (decision 75): a Gradle test task's name, `test` or `docsTest`; Maven's `test` under Surefire, `verify` under Failsafe; `null` where the edition can't tell. Not required: a manifest written before decision 75 has none, and is still v1; a reader takes none as the host's default task."
+        },
+        "displayName": {
+          "type": ["string", "null"],
+          "description": "The name the test's framework shows for it, as the code gives it (decision 180): JUnit's `@DisplayName`, a TestNG `@Test`'s `description`, Swift Testing's `@Test(\"…\")`; `null` where the code gives none. `--only` and `explain` take it. Not required: a manifest an older proptastic wrote has none, and is still v1."
         }
       }
     }

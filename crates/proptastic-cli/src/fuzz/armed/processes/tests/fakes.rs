@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::*;
 
 /// A target whose binary is `script`, run by `sh` in this directory.
-fn scripted<'a>(module: &'a Module, property: &'a Property, script: &str) -> Target<'a> {
+fn scripted<'a>(module: &'a Module, property: &'a Named, script: &str) -> Target<'a> {
     Target {
         module,
         property,

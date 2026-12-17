@@ -1,9 +1,9 @@
 use super::*;
-use proptastic_files::manifest::{At, Profile, Seeded};
+use proptastic_files::manifest::{At, Profile, Property, Seeded};
 use std::path::{Path, PathBuf};
 
-fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
-    Property {
+fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Named {
+    Named::from(Property {
         id: format!("{class}#{method}()"),
         class: class.into(),
         method: method.into(),
@@ -20,7 +20,7 @@ fn property(class: &str, method: &str, at: Option<(&str, u32)>) -> Property {
             line,
         }),
         task: None,
-    }
+    })
 }
 
 fn module(path: &str) -> Module {
@@ -281,10 +281,10 @@ fn a_command_names_a_property_by_its_header_when_that_is_its_alone() {
     assert_eq!(name_in(&rust, &rust[0].1), "bank tests::keeps");
     assert_eq!(name_in(&rust, &rust[1].1), "teller tests::keeps");
     assert_eq!(name_in(&rust, &rust[2].1), "sums");
-    let mut header_is_anothers = rust[3].clone();
-    header_is_anothers.1.method = "sums".into();
-    let shadowed = vec![rust[2].clone(), header_is_anothers];
-    assert_eq!(name_in(&shadowed, &shadowed[1].1), "teller::sums sums_up");
+    let nested = self::rust("teller::sums", "tests::sums");
+    let shadowed = vec![rust[2].clone(), nested];
+    assert_eq!(name_in(&shadowed, &shadowed[0].1), "bank::transfers sums");
+    assert_eq!(name_in(&shadowed, &shadowed[1].1), "tests::sums");
     let mut by_id = rust[2].clone();
     by_id.1.id = "sums".into();
     let mut called_sums = rust[3].clone();
@@ -368,4 +368,44 @@ fn a_rust_line_is_read_from_where_it_was_typed() {
     let error = chosen_in(&known, &[], &["teller/src/lib.rs:3"], &[], Some(outside));
     assert!(error.is_ok());
     std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn a_nested_or_named_property_is_named_from_its_outermost_class_its_innermost_or_its_display_name()
+{
+    let mut named = property("com.example.SortTest$WhenSorting", "keepsSizeNamed", None);
+    named.display_name = Some("sorting keeps every element".into());
+    let mut twin = property("com.example.CartTest$WhenSorting", "keepsSizeNamed", None);
+    twin.display_name = Some("carts keep every line".into());
+    let known = vec![
+        (module(":"), named),
+        (module(":"), twin),
+        rust("bank", "tests::inner::keeps_size_deep"),
+    ];
+    let by = |name: &str| ids(&chosen(&known, &[name], &[], &args("run")).unwrap());
+    let sorting = ["com.example.SortTest$WhenSorting#keepsSizeNamed()"];
+    assert_eq!(by("SortTest$WhenSorting#keepsSizeNamed"), sorting);
+    assert_eq!(by("sorting keeps every element"), sorting);
+    assert_eq!(
+        by("carts keep every line"),
+        ["com.example.CartTest$WhenSorting#keepsSizeNamed()"]
+    );
+    let deep = ["bank tests::inner::keeps_size_deep"];
+    assert_eq!(by("tests::inner::keeps_size_deep"), deep);
+    assert_eq!(by("inner::keeps_size_deep"), deep);
+    assert_eq!(by("keeps_size_deep"), deep);
+    for shared in ["WhenSorting#keepsSizeNamed", "keepsSizeNamed"] {
+        let several = chosen(&known, &[shared], &[], &args("run")).unwrap_err();
+        assert!(
+            several
+                .message
+                .starts_with(&format!("{shared} is the name of 2 properties")),
+            "{}",
+            several.message
+        );
+    }
+    assert_eq!(
+        name_in(&known, &known[0].1),
+        "SortTest$WhenSorting#keepsSizeNamed"
+    );
 }

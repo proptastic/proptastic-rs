@@ -179,8 +179,12 @@ fn every_event_fixture_is_the_closed_schemas_and_read_whole() {
         assert!(wrong.is_empty(), "{fixture:?}: {wrong:#?}");
         let text = std::fs::read_to_string(&fixture).unwrap();
         let event = events::parse(&text).unwrap();
+        let mut back = written_back(&event);
+        if let Some(name) = events::display_name(&text).unwrap() {
+            back["displayName"] = name.into();
+        }
         assert_eq!(
-            without_nulls(&written_back(&event)),
+            without_nulls(&back),
             without_nulls(&value),
             "{fixture:?}: the reader doesn't keep every field"
         );
@@ -251,11 +255,24 @@ fn the_java_manifest_is_the_closed_schemas_and_read_whole() {
     extra["properties"][0]["later"] = Value::Bool(true);
     assert!(!errors(&validator, &extra).is_empty());
     let read = manifest::read(&java()).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(&read).unwrap(), value);
+    assert_eq!(written_back_with(&read, &java()), value);
+}
+
+/// The manifest as the readers keep it, `read` and the display names in `dir`'s, written back.
+fn written_back_with(read: &manifest::Manifest, dir: &Path) -> Value {
+    let names = manifest::read_display_names(dir).unwrap();
+    let mut value = serde_json::to_value(read).unwrap();
+    for property in value["properties"].as_array_mut().unwrap() {
+        if let Some(name) = names.get(property["id"].as_str().unwrap()) {
+            property["displayName"] = name.clone().into();
+        }
+    }
+    value
 }
 
 /// A manifest a later library wrote, under Gradle's `test` and `docsTest`, which has every field
-/// the schema names, `task` among them (decision 75): read whole, and written back the same.
+/// the schema names, `task` (decision 75) and `displayName` (decision 180) among them: read whole,
+/// and written back the same.
 #[test]
 fn a_manifest_with_the_task_is_the_closed_schemas_and_read_whole() {
     let validator = validator("manifest");
@@ -264,8 +281,14 @@ fn a_manifest_with_the_task_is_the_closed_schemas_and_read_whole() {
     let wrong = errors(&validator, &value);
     assert!(wrong.is_empty(), "{wrong:#?}");
     let read = manifest::read(&dir).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(&read).unwrap(), value);
+    assert_eq!(written_back_with(&read, &dir), value);
     assert_eq!(read.properties[0].task.as_deref(), Some("docsTest"));
+    let names = manifest::read_display_names(&dir).unwrap();
+    assert_eq!(
+        names.get(&read.properties[0].id).map(String::as_str),
+        Some("the docs hold")
+    );
+    assert_eq!(names.get(&read.properties[1].id), None);
     let schema = schema("manifest");
     let fields = schema["$defs"]["property"]["properties"]
         .as_object()

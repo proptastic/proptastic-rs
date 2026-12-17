@@ -92,7 +92,7 @@ proptastic corpus --merge=ci-corpus
 
 ### `--only`
 
-`--only=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Only this property, by its id as the manifest has it, or by its name alone when exactly one property has that name.
+`--only=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Only this property, by its id as the manifest has it, or by a name when exactly one property has it: from its outermost class or module, its innermost one's, its method's alone, or the name its test framework shows.
 
 ```sh
 proptastic corpus --only=SortTest#sortKeepsSize
