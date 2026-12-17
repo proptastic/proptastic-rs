@@ -208,6 +208,62 @@ fn halving_again_finds_a_failure_a_binary_search_passed_by() {
 }
 
 #[test]
+fn a_multiple_of_a_sparse_failure_s_step_divides_down_to_the_least() {
+    // Fails on every 400th: a binary search from 2800 stops there, and halving reaches 1400 and
+    // 700, never 400.
+    let fails = |values: &[u64]| values.len() == 1 && values[0] > 0 && values[0] % 400 == 0;
+    let shrunk = shrunk_bare(Typed::bare(under(3000, &[2800])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [400]);
+}
+
+#[test]
+fn a_sparse_failure_among_the_lowest_values_is_found_by_trying_each() {
+    // Fails at 55 and 2622 alone: no binary search, halving, step down or division from 2622
+    // lands on 55.
+    let fails = |values: &[u64]| values.len() == 1 && matches!(values[0], 55 | 2622);
+    let shrunk = shrunk_bare(Typed::bare(under(3000, &[2622])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [55]);
+}
+
+#[test]
+fn a_choice_divides_by_as_little_as_3() {
+    // Fails on every 300th: 900 by 8 to 4 is 112, 128, 150, 180 and 225, and by 3 is 300.
+    let fails = |values: &[u64]| values.len() == 1 && values[0] > 0 && values[0] % 300 == 0;
+    let shrunk = shrunk_bare(Typed::bare(under(1000, &[900])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [300]);
+}
+
+#[test]
+fn a_sparse_failure_at_63_is_found_by_trying_each() {
+    let fails = |values: &[u64]| values.len() == 1 && matches!(values[0], 63 | 2622);
+    let shrunk = shrunk_bare(Typed::bare(under(3000, &[2622])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [63]);
+}
+
+#[test]
+fn a_round_after_dividing_only_an_earlier_choice_goes_on() {
+    // At 2800 the second choice must be 20 or more; at 400, 0 will do, as 20 does, and nothing
+    // between. Dividing the first is the round's only progress, and the next round's lowers the
+    // second.
+    let fails = |values: &[u64]| match values {
+        [2800, second] => *second >= 20,
+        [400, second] => *second == 0 || *second >= 20,
+        _ => false,
+    };
+    let shrunk = shrunk_bare(Typed::bare(under(3000, &[2800, 25])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [400, 0]);
+}
+
+#[test]
+fn a_sparse_failure_past_the_lowest_values_and_no_division_away_stays() {
+    // What the probes can't promise: 64 is past the values tried from 1, and 2622 isn't 64 times
+    // 3 to 8.
+    let fails = |values: &[u64]| values.len() == 1 && matches!(values[0], 64 | 2622);
+    let shrunk = shrunk_bare(Typed::bare(under(3000, &[2622])), BUDGET, fails);
+    assert_eq!(values(&shrunk.choices.choices), [2622]);
+}
+
+#[test]
 fn choices_of_different_bounds_aren_t_swapped_or_lowered_together() {
     let start = Typed::bare(vec![
         Choice { value: 1, bound: 9 },
@@ -501,12 +557,12 @@ fn shrinks_follow_their_traces() {
     assert_eq!(
         summaries,
         [
-            (206, 3, sums.into(), 2270879276775280738),
-            (79, 8, "7/1000 7/1000 0/1000".into(), 7315239300737242376),
+            (389, 3, sums.into(), 11039900268957389092),
+            (79, 8, "7/1000 7/1000 0/1000".into(), 16461161944674827540),
             (8, 1, "0/1000 0/1000 1/1000".into(), 8891674779299946148),
-            (49, 4, "0/7 1950/3000".into(), 12518054840990023744),
-            (78, 2, "0/7 1900/3000".into(), 11953027800702446992),
-            (23, 5, "100/1000".into(), 16785185190461605966),
+            (110, 4, "0/7 1950/3000".into(), 5595030708849227373),
+            (200, 2, "0/7 1900/3000".into(), 11552249947328190652),
+            (80, 5, "100/1000".into(), 1922657146877614602),
             (207, 63, wide, 10770727959144176226),
             (223, 4, rows, 17617937892202021800),
             (14, 3, "0/9 4/9".into(), 5342160483644643332),
@@ -845,10 +901,10 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         7327547483185521101,
     ),
     (
-        169,
+        284,
         9,
         "1/1 98/255 0/255 1/1 203/255 0/255 0/1",
-        4297076900775486975,
+        13010409390364499529,
     ),
     (
         1060,
@@ -868,18 +924,18 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         "1/1 4/1000 1/1 0/1000 1/1 4/1000 0/1",
         8981090111820778851,
     ),
-    (68, 9, "1/1 101/1000 1/1 0/1000 0/1", 12194575472788788193),
+    (124, 9, "1/1 101/1000 1/1 0/1000 0/1", 413918713413606487),
     (
-        250,
+        433,
         10,
         "1/1 500/1000 1/1 1000/1000 1/1 1000/1000 0/1",
-        14834652619834660427,
+        12518538661098254843,
     ),
     (
-        302,
+        424,
         21,
         "1/1 0/255 500/1000 1/1 1/255 1000/1000 0/1",
-        10691951707208401164,
+        17030624947094742222,
     ),
     (
         118,
@@ -894,10 +950,10 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         16084930611548453082,
     ),
     (
-        259,
+        434,
         15,
         "1/1 174/1000 1/1 828/1000 0/1",
-        4898643501212826402,
+        2022361612139117524,
     ),
     (
         375,
@@ -906,10 +962,10 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         17333409692087025917,
     ),
     (
-        877,
+        934,
         379,
         "1/1 0/18446744073709551615 1/1 2002/18446744073709551615 0/1",
-        15285219601073475726,
+        9256558757660767898,
     ),
     (
         95,
@@ -918,16 +974,16 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         6926194078965343923,
     ),
     (
-        256,
+        352,
         95,
         "1/1 64/18446744073709551615 1/18446744073709551615 0/1",
-        5685180809536289111,
+        2738894090567507669,
     ),
     (
         206,
         16,
         "1/1 0/255 0/255 0/255 0/255 0/255 0/255 0/255 1/1 10/255 0/255 0/255 0/255 0/255 0/255 0/255 0/1",
-        817601337358753784,
+        15451240222939181000,
     ),
 ];
 /// What the shrinks of choices written by hand come to.
@@ -946,18 +1002,18 @@ const HAND_WRITTEN: &[(usize, u32, &str, u64)] = &[
         3127203698678251269,
     ),
     (
-        300,
+        483,
         9,
         "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000",
-        18155773515929974738,
+        17534913620855577790,
     ),
-    (93, 9, "292/1000", 14766797505459143252),
-    (29, 1, "62/1000", 8683123156890795588),
+    (208, 9, "292/1000", 1641737162420931688),
+    (76, 1, "62/1000", 5845430148933395383),
     (
-        198,
+        259,
         1,
         "0/18446744073709551615 18446744073709551613/18446744073709551615",
-        9422868015709583362,
+        6408645641478477225,
     ),
     (
         12,
@@ -968,10 +1024,10 @@ const HAND_WRITTEN: &[(usize, u32, &str, u64)] = &[
     (23, 1, "5/9", 12251362258152580070),
     (4, 1, "0/9 0/9", 5717854223069443145),
     (
-        180,
+        363,
         3,
         "1/1 1000/1000 1/1 1000/1000 1/1 1000/1000",
-        15640471878089266101,
+        13596745722760830601,
     ),
     (
         89,
@@ -985,9 +1041,9 @@ const HAND_WRITTEN: &[(usize, u32, &str, u64)] = &[
         "0/18446744073709551615 0/18446744073709551615",
         6943236618172956460,
     ),
-    (28, 1, "800/1000", 3377114996683663198),
-    (28, 1, "800/9223372036854775807", 3377114996683663198),
-    (66, 1, "0/0 0/1000 800/1000", 15799680963087846758),
+    (89, 1, "800/1000", 12005145224794000798),
+    (89, 1, "800/9223372036854775807", 12005145224794000798),
+    (127, 1, "0/0 0/1000 800/1000", 8245317782650214878),
     (18, 2, "1/9 1/9", 79136906129337263),
     (67, 3, "2/9 0/9 2/9 1/9", 15449778469655096978),
 ];
@@ -1232,3 +1288,4 @@ fn an_element_ending_inside_another_isn_t_merged() {
 }
 
 mod shared;
+mod sparse;

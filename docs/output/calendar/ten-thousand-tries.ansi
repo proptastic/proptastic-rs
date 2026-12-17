@@ -2,7 +2,7 @@ does not follow model Calendar.is_leap 1.0.0 (command)
 model Calendar.is_leap said true, code said false (outcome leap)
 
 [1mcalendar_follows_the_model[0m [1;31mfailed[0m after 1,705 tries (seed [36m0x2[0m)
-  [2mshrunk counterexample:[0m [1myear = 1200[0m
-                 [2mpin it:[0m [36m.example(1200_u32)[0m
+  [2mshrunk counterexample:[0m [1myear = 400[0m
+                 [2mpin it:[0m [36m.example(400_u32)[0m
                   [2mrerun:[0m [36mPROPTASTIC_SEED=0x2 PROPTASTIC_TRIES=10000 cargo test -p docs --test calendar -- --exact calendar_follows_the_model[0m
                   [2msaved:[0m [36mtarget/proptastic/events/docs__calendar_calendar_follows_the_model-3b840494.json[0m

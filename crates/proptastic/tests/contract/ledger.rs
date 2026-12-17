@@ -417,6 +417,10 @@ pub const HELD: &[(&str, &str)] = &[
         "E35",
         "tests/report/e2e.rs#a_lean_model_that_can_t_start_passes_its_test_saying_why_past_the_capture",
     ),
+    (
+        "E36",
+        "src/identity.rs#a_nested_test_is_shown_from_its_outermost_module_and_its_id_and_keys_stay",
+    ),
     ("R1", "src/domain/tests.rs#a_tuple_draws_each_part_in_order"),
     (
         "E24",
@@ -605,5 +609,18 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R41",
         "src/tokio/tests.rs#a_race_between_two_spawned_tasks_is_found_in_columns_of_their_own",
+    ),
+    // Decision 182's probes: the traces candidate by candidate, and the sparse failures they reach.
+    (
+        "R55",
+        "src/shrink/tests/shared.rs#each_shrink_follows_the_contract_s_trace",
+    ),
+    (
+        "R55",
+        "src/shrink/tests/sparse.rs#a_year_failing_every_400th_shrinks_to_400_from_every_seed",
+    ),
+    (
+        "R55",
+        "src/shrink/tests/sparse.rs#a_date_failing_where_a_month_on_clamps_shrinks_to_2001_01_29_from_every_seed",
     ),
 ];

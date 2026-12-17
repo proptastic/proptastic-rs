@@ -26,11 +26,12 @@
 //! 9. once those are stuck, lower two equal choices of one bound together, as `[x, x]` needs both
 //!    to stay equal: a list of full items has a pair for every two of them, so this waits until
 //!    there are fewest;
-//! 10. once that is stuck too, step each choice down a few at a time, past values a filter rejects;
-//!     lower a wide value as one number, where lowering one choice can't borrow from the one
-//!     before; delete an element's value together with the flag that starts the next element, which
-//!     moves up into its place; and lower a list's size, picked just before it, with one of its
-//!     items deleted;
+//! 10. once that is stuck too, try each choice divided by 8 down to 3, the lowest first, then at 1
+//!     up to 63, keeping the first that fails, as a binary search stops short where only a few
+//!     values fail; step each choice down a few at a time, past values a filter rejects; lower a
+//!     wide value as one number, where lowering one choice can't borrow from the one before; delete
+//!     an element's value together with the flag that starts the next element, which moves up into
+//!     its place; and lower a list's size, picked just before it, with one of its items deleted;
 //! 11. once even those are stuck, draw each edge by its domain's plain path, the same values;
 //! 12. and last, draw each plain value that is an edge as that edge, and shrink again from there,
 //!     keeping what that finds if it's simpler.
@@ -42,6 +43,7 @@ mod gather;
 mod lower;
 mod merge;
 mod sort;
+mod sparse;
 mod wide;
 
 use std::collections::HashSet;
@@ -140,7 +142,9 @@ impl<T: Test> Shrinker<'_, T> {
                 progress = self.lower_together().await;
             }
             if !progress {
-                progress = self.step_each_down().await;
+                progress = self.divide_each().await;
+                progress |= self.scan_each_up().await;
+                progress |= self.step_each_down().await;
                 progress |= self.lower_wide_each().await;
                 progress |= self.merge_elements().await;
                 progress |= self.lower_sizes().await;
