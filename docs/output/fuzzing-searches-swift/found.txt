@@ -1,0 +1,14 @@
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTests/anyBytesReadAsAHeaderOrNone()  counterexample c2472e35c
+    anyBytesReadAsAHeaderOrNone() crashed on try 3,854 of a search (seed 0x1282c5cd2debcee8), shrunk in 149 child processes
+      shrunk counterexample: [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00] as [UInt8]
+                     pin it: .example([0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00] as [UInt8])
+                      rerun: proptastic run --only='CodecTests.HeaderTests/anyBytesReadAsAHeaderOrNone()' --seed=0x1282c5cd2debcee8
+
+ Next: proptastic example c2472e35c · or propose: proptastic example c2472e35c --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --tries=100000 --workers=1 --only='anyBytesReadAsAHeaderOrNone()'
+
+ ! anyBytesReadAsAHeaderOrNone() crashed its test binary with SIGILL on try 3,854 of its search: Swift/IntegerTypes.swift:413: Fatal error: Division by zero. proptastic ran it once more, and the library replayed the crash in child processes.
+ Reports  .build/proptastic/report/report.json · .build/proptastic/report/index.html
+
+searched 3.4s · 3,854 tries · seed 0x5eed · found c2472e35c

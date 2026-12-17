@@ -4,10 +4,11 @@
 //! properties write what they were given to a trace through `CodecTrace`, a module apart, so no
 //! search counts it. As `searches.rs` does for Rust: ten searches of random tries, a million each,
 //! and ten guided searches, from the seeds 0x1 to 0xa, of the reader that checks the magic in a
-//! loop, read from the traces: when each search first got a byte further into the header. Five
-//! guided searches each, of 50,000 tries, of the reader comparing signed bytes and of the one
-//! comparing one `UInt32`. And `proptastic fuzz` itself, finding nothing in the whole reader, from
-//! the seed 0x5eed, one worker and a count of tries.
+//! loop, read from the traces: when each search first got a byte further into the header, and
+//! which inputs the first guided search kept. Five guided searches each, of 50,000 tries, of the
+//! reader comparing signed bytes and of the one comparing one `UInt32`. And `proptastic fuzz`
+//! itself, finding the bug, and finding nothing in the whole reader, each from the seed 0x5eed,
+//! one worker and a count of tries.
 //!
 //! A guided search runs as `fuzz` runs it: the package's test binary built with coverage counters
 //! as `fuzz` builds it ([`swiftpm::COVERAGE_FLAGS`]), started for one test, with the property's
@@ -16,8 +17,10 @@
 //! Swift traps on a division by zero, which ends the test process: so a guided search of a reader
 //! that divides ends with the process trapped on the input that reached the bug, and says no
 //! `FOUND`. Each such search is held to the try it trapped at, the last its trace has, and to that
-//! input being the bug's. `proptastic fuzz` reports such a crash as its find (S18), replaying the
-//! try in child processes; there's no capture of that find here yet.
+//! input being the bug's. A trapped search writes nothing to the fuzz-only area, so what the first
+//! one kept is read from the same search run again, from the same seed, one try short of the trap,
+//! where it ends as a search does and writes what it kept. `proptastic fuzz` reports such a crash
+//! as its find (S18), replaying the try in child processes, and that find is a capture too.
 //!
 //! The figures are `docs/output/fuzzing-searches-swift/`, which the docs crate exports with its
 //! other captures. They need Linux, where a Swift package's test target builds to a program fuzz
@@ -205,6 +208,49 @@ fn firsts(trace: &[&str], tries: usize) -> Vec<usize> {
     first
 }
 
+/// The bytes the choices of `bytes().ofSize(6...12)` draw, as hex: six bytes, then a byte for
+/// each `1` before it, until a `0` or twelve; choices that run out are read as 0.
+fn drawn(choices: &str) -> String {
+    let values: Vec<u64> = choices
+        .split_whitespace()
+        .map(|choice| choice.split('/').next().unwrap().parse().unwrap())
+        .collect();
+    let at = |index: usize| values.get(index + 1).copied().unwrap_or(0);
+    let mut bytes: Vec<u64> = (0..6).map(at).collect();
+    let mut next = 6;
+    while bytes.len() < 12 && at(next) == 1 {
+        bytes.push(at(next + 1));
+        next += 2;
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `hex` as the page shows bytes: `CA FE BA BE 00 00`.
+fn spaced(hex: &str) -> String {
+    (0..hex.len() / 2)
+        .map(|at| hex[at * 2..at * 2 + 2].to_uppercase())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The inputs a guided search kept in `project`'s fuzz-only area, as hex, in the order it kept
+/// them: the try each was first tried at, in `trace`.
+fn kept(project: &Path, trace: &[&str]) -> Vec<String> {
+    let mut kept: Vec<(usize, String)> = Vec::new();
+    let root = project.join(".proptastic/fuzz");
+    for property in std::fs::read_dir(&root).into_iter().flatten() {
+        for file in std::fs::read_dir(property.unwrap().path()).unwrap() {
+            let file = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let choices = file.lines().find_map(|line| line.strip_prefix("choices="));
+            let hex = drawn(choices.unwrap());
+            let at = trace.iter().position(|input| *input == hex).unwrap() + 1;
+            kept.push((at, hex));
+        }
+    }
+    kept.sort();
+    kept.into_iter().map(|(_, hex)| hex).collect()
+}
+
 /// How a search ended: `searched` to its end, `found` with a counterexample, or `trapped`, its
 /// process ended by a signal, as a Swift trap ends it; and the tries it says it took, where it
 /// says.
@@ -302,9 +348,11 @@ impl Searching<'_> {
             "{} lines for {tries} tries",
             trace.len()
         );
+        let mut trapped = String::new();
         if end == "trapped" {
             let last = trace.last().unwrap();
             assert_eq!(depth(last), 5, "trapped on {last}, which isn't the bug's");
+            trapped = spaced(last);
         }
         let first = firsts(&trace, tries);
         json!({
@@ -314,7 +362,44 @@ impl Searching<'_> {
             "ended": end,
             "tries": tries,
             "first": first,
+            "hex": trapped,
         })
+    }
+
+    /// The inputs the guided search from `seed` kept before it trapped at try `trapped`, in the
+    /// order it kept them, as the page shows them: the same search run again, alone, one try
+    /// short, so it ends as a search does and writes what it kept to `project`'s fuzz-only area,
+    /// which is emptied before and after.
+    fn kept_before(self, project: &Path, seed: u64, trapped: usize) -> Vec<Value> {
+        let area = project.join(".proptastic/fuzz");
+        std::fs::remove_dir_all(&area).ok();
+        let short = Self {
+            most: u64::try_from(trapped - 1).unwrap(),
+            ..self
+        };
+        let dir = target().join(format!("runs/kept-{seed:x}"));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let output = short.command(seed, &dir).output().unwrap();
+        assert_eq!(ended(&output), ("searched", Some(trapped - 1)));
+        let again = std::fs::read_to_string(dir.join("trace.txt")).unwrap();
+        let first = std::fs::read_to_string(target().join(format!(
+            "runs/guided-{}-{seed:x}/trace.txt",
+            self.property.trim_end_matches("()")
+        )))
+        .unwrap();
+        let again: Vec<&str> = again.lines().collect();
+        let first: Vec<&str> = first.lines().collect();
+        assert_eq!(
+            again,
+            first[..trapped - 1],
+            "the search ran otherwise one try short"
+        );
+        let kept = kept(project, &again);
+        std::fs::remove_dir_all(&area).ok();
+        kept.iter()
+            .map(|hex| json!({ "hex": spaced(hex), "step": depth(hex) }))
+            .collect()
     }
 
     /// The searches from the seeds 0x1 to `seeds`, two at a time.
@@ -407,7 +492,11 @@ fn the_fuzzing_pages_swift_searches() {
         most: RANDOM_TRIES,
     };
     let random = searching(&plain, false).searches(10);
-    let climbed = searching(&guided, true).searches(10);
+    let mut climbed = searching(&guided, true).searches(10);
+    let trapped = usize::try_from(climbed[0]["tries"].as_u64().unwrap()).unwrap();
+    climbed[0]["kept"] = searching(&guided, true)
+        .kept_before(&project, 1, trapped)
+        .into();
     assert!(random.iter().all(|search| search["reached"] == false));
     assert!(
         climbed.iter().all(|search| search["reached"] == true),
@@ -436,6 +525,16 @@ fn the_fuzzing_pages_swift_searches() {
     );
 }
 
+/// What `proptastic` with `args` did in `project`, saying no progress.
+fn proptastic(project: &Path, args: &[&str]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command.args(args).current_dir(project);
+    clean(&mut command)
+        .env("PROPTASTIC_PROGRESS", "none")
+        .output()
+        .unwrap()
+}
+
 /// `proptastic fuzz` on the package, finding nothing in the whole reader, from the seed 0x5eed,
 /// with one worker and a count of tries, so it searches the same way each time on one toolchain.
 #[test]
@@ -443,14 +542,7 @@ fn the_fuzzing_pages_swift_searches() {
 fn the_command_line_on_a_swift_package() {
     require_swift();
     let project = project("codec-fuzz");
-    let proptastic = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
-        command.args(args).current_dir(&project);
-        clean(&mut command)
-            .env("PROPTASTIC_PROGRESS", "none")
-            .output()
-            .unwrap()
-    };
+    let proptastic = |args: &[&str]| proptastic(&project, args);
     // `fuzz` registers what a run has, then searches.
     let ran = proptastic(&["run"]);
     assert!(ran.status.success(), "{}", text(&ran.stdout));
@@ -479,4 +571,44 @@ fn the_command_line_on_a_swift_package() {
     let shape = regex::Regex::new(r"(?m)^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in CodecTests, Codec · seed 0x5eed · nothing found$").unwrap();
     assert!(shape.is_match(&said), "{said}");
     holds_untimed("nothing", &said);
+}
+
+/// `proptastic fuzz` on the package, finding the bug in the reader that checks the magic in a
+/// loop, from the seed 0x5eed, with one worker and a count of tries: the try traps, ending the
+/// test binary, and fuzz reports it as its find (S18), the library having replayed and shrunk it
+/// in child processes.
+#[test]
+#[ignore = "builds a Swift package twice, with counters and without, on Linux: just docs-searches-swift"]
+fn the_command_line_finds_a_swift_crash() {
+    require_swift();
+    let project = project("codec-find");
+    // `fuzz` registers what a run has, then searches.
+    let ran = proptastic(&project, &["run"]);
+    assert!(ran.status.success(), "{}", text(&ran.stdout));
+    let only = format!("--only={PROPERTY}");
+    let args = [
+        "fuzz",
+        "--seed=0x5eed",
+        "--workers=1",
+        "--tries=100000",
+        &only,
+    ];
+    let found = proptastic(&project, &args);
+    let said = text(&found.stdout).replace(&format!("{}/", project.display()), "");
+    assert_eq!(
+        found.status.code(),
+        Some(1),
+        "{said}{}",
+        text(&found.stderr)
+    );
+    let shape = regex::Regex::new(
+        r"(?m)^searched [0-9.]+s · [0-9,]+ tries · (.* · )?seed 0x5eed · found c[0-9a-f]{8}$",
+    )
+    .unwrap();
+    assert!(shape.is_match(&said), "{said}");
+    assert!(
+        said.contains("crashed its test binary with SIGILL on try "),
+        "{said}"
+    );
+    holds_untimed("found", &said);
 }
