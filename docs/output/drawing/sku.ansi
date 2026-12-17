@@ -2,9 +2,8 @@ assertion `left == right` failed
   left: Some("AAA-0")
  right: Some("AAA-0000")
 
-[1ma_sku_reads_back_as_written[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
+[1ma_sku_reads_back_as_written[0m [1;31mfailed[0m after 2 tries (seed [36m0x5eed[0m)
   [2mshrunk counterexample:[0m [1msku = "AAA-0000"[0m
-          [2mfails for any:[0m [1msku[0m
                  [2mpin it:[0m [36m.example("AAA-0000".to_string())[0m
               [2mfailed at:[0m [1mdocs/tests/drawing.rs:95:9[0m
                   [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test drawing -- --exact a_sku_reads_back_as_written[0m
