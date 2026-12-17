@@ -200,7 +200,7 @@ fn checked(option: &CliOption, line: &[String], at: usize, value: &str) -> Resul
     let wrong = match name {
         "seed" if !is_seed(value) => "0x and up to 16 hex digits, as a failure prints the seed",
         "tries" if value.parse::<u64>().is_err() => "a whole number",
-        "for" if !is_duration(value) => "a duration, such as 90s, 30m or 2h",
+        "for" if !is_duration(value) => "a duration, such as 90s, 30m, 2h or PT30M",
         "at" if !is_line(value) => "a file and a line, PATH:LINE, such as SortTest.java:31",
         _ => return Ok(()),
     };
@@ -224,11 +224,10 @@ fn is_seed(value: &str) -> bool {
     })
 }
 
-/// `500ms`, `90s`, `30m`, `2h`: a whole number above 0 and its unit.
+/// `500ms`, `90s`, `30m`, `2h`, or ISO-8601's `PT30M`, as every edition reads a duration, and
+/// longer than none.
 pub fn is_duration(value: &str) -> bool {
-    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
-    let (amount, unit) = value.split_at(digits);
-    amount.parse::<u64>().is_ok_and(|amount| amount > 0) && matches!(unit, "ms" | "s" | "m" | "h")
+    proptastic_files::duration::read(value).is_some_and(|duration| !duration.is_zero())
 }
 
 /// `src/test/java/shop/SortTest.java:31`: a path, a colon and a line from 1.
@@ -356,7 +355,7 @@ mod tests {
             ("run --tries=many", "--tries takes a whole number, not many"),
             (
                 "fuzz --for=soon",
-                "--for takes a duration, such as 90s, 30m or 2h, not soon",
+                "--for takes a duration, such as 90s, 30m, 2h or PT30M, not soon",
             ),
             (
                 "run --at=SortTest.java",
@@ -384,10 +383,14 @@ mod tests {
 
     #[test]
     fn durations_seeds_and_lines_take_their_forms() {
-        for good in ["500ms", "90s", "30m", "2h"] {
+        for good in [
+            "500ms", "90s", "30m", "2h", "PT30M", "pt2h", "P1DT2H", "PT0.5S",
+        ] {
             assert!(is_duration(good), "{good}");
         }
-        for bad in ["0m", "m", "30", "30d", "-1m"] {
+        for bad in [
+            "0m", "m", "30", "30d", "-1m", "PT0S", "P0D", "PT-2S", "-PT2S", "PT", "P1W",
+        ] {
             assert!(!is_duration(bad), "{bad}");
         }
         assert!(is_seed("0xDEADbeef12345678"));

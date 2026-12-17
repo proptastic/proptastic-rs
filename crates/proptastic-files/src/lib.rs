@@ -11,7 +11,8 @@
 //! - the inputs a coverage-guided search kept, `.proptastic/fuzz/<name>/` ([`fuzz`]).
 //!
 //! Beside them is the one rule both name a test binary by where cargo's names can't tell: which
-//! source files a crate's root reaches through its `mod` lines ([`modules`]).
+//! source files a crate's root reaches through its `mod` lines ([`modules`]), and the one way both
+//! read a length of time, `2s` or ISO-8601's `PT2S` ([`duration`]).
 //!
 //! `<name>` is the property's [`name`], made from its id, or its corpus key, by the one rule every
 //! edition keeps. The first three are in proptastic's directory in the build's output (`build/proptastic` under
@@ -39,6 +40,7 @@ use sha2::{Digest, Sha256};
 pub mod choices;
 pub mod corpus;
 pub mod counterexamples;
+pub mod duration;
 pub mod escaping;
 pub mod events;
 pub mod folder;

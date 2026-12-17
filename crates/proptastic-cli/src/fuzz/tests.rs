@@ -6,6 +6,9 @@ fn a_duration_is_read_in_its_unit() {
     assert_eq!(duration("90s"), Duration::from_secs(90));
     assert_eq!(duration("30m"), Duration::from_secs(1_800));
     assert_eq!(duration("2h"), Duration::from_secs(7_200));
+    assert_eq!(duration("PT30M"), Duration::from_secs(1_800));
+    assert_eq!(duration("pt1m30.5s"), Duration::from_millis(90_500));
+    assert_eq!(duration("soon"), Duration::ZERO);
 }
 
 #[test]

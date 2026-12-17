@@ -280,7 +280,7 @@ fn checked(line: &Line, environment: &Environment) -> Result<(), Failure> {
     if let Some(value) = heartbeat.filter(wrong) {
         return Err(Code::Environment.with(format!(
             "PROPTASTIC_HEARTBEAT is {value}, which proptastic doesn't take: it takes a duration, \
-             such as 30s, or 0 for none. To run without it:\n  unset PROPTASTIC_HEARTBEAT"
+             such as 30s or PT30S, or 0 for none. To run without it:\n  unset PROPTASTIC_HEARTBEAT"
         )));
     }
     Ok(())
