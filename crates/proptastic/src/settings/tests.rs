@@ -333,8 +333,8 @@ fn a_budget_is_a_duration_in_one_unit() {
         "-1s",
         "2 s",
         "1d",
-        "PT2S",
         "2S",
+        "2 seconds",
         "1hm",
         "99999999999999999999ms",
         "18446744073709551615h",
@@ -342,8 +342,88 @@ fn a_budget_is_a_duration_in_one_unit() {
         assert_eq!(
             error(&[("PROPTASTIC_BUDGET", value)]),
             format!(
-                "proptastic: PROPTASTIC_BUDGET is {value}, and takes a duration: 500ms, 2s, 1m \
-                 or 1h: the most time a property may spend trying"
+                "proptastic: PROPTASTIC_BUDGET is {value}, and takes a duration: 500ms, 2s, 1m, \
+                 1h or PT2S: the most time a property may spend trying"
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_budget_is_an_iso_8601_duration_as_java_reads_one() {
+    let budget = |value| set(&[("PROPTASTIC_BUDGET", value)]).budget.unwrap();
+    let seconds = Duration::from_secs;
+    assert_eq!(budget("PT2S"), seconds(2));
+    assert_eq!(budget("pt2s"), seconds(2));
+    assert_eq!(budget("Pt2S"), seconds(2));
+    assert_eq!(budget(" PT2S "), seconds(2));
+    assert_eq!(budget("PT1M30S"), seconds(90));
+    assert_eq!(budget("PT1H"), seconds(3_600));
+    assert_eq!(budget("PT1H2M3S"), seconds(3_723));
+    assert_eq!(budget("P1D"), seconds(86_400));
+    assert_eq!(budget("P1DT2H"), seconds(93_600));
+    assert_eq!(budget("PT0.5S"), Duration::from_millis(500));
+    assert_eq!(budget("PT1,5S"), Duration::from_millis(1_500));
+    assert_eq!(budget("PT1.S"), seconds(1));
+    assert_eq!(budget("PT0.123456789S"), Duration::from_nanos(123_456_789));
+    assert_eq!(budget("PT00002S"), seconds(2));
+    assert_eq!(budget("PT0S"), Duration::ZERO);
+    assert_eq!(budget("P0D"), Duration::ZERO);
+    assert_eq!(budget("+PT2S"), seconds(2));
+    assert_eq!(budget("PT+2S"), seconds(2));
+    assert_eq!(budget("-PT-2S"), seconds(2));
+    assert_eq!(budget("PT2M-30S"), seconds(90));
+    assert_eq!(budget("P-1DT25H"), seconds(3_600));
+    assert_eq!(budget("PT1M-0.5S"), Duration::from_millis(59_500));
+    assert_eq!(budget("PT9223372036854775807S"), seconds(i64::MAX as u64));
+}
+
+#[test]
+fn a_budget_refuses_what_isnt_iso_8601_or_is_below_zero() {
+    for value in [
+        "P",
+        "PT",
+        "P1DT",
+        "P1Dt",
+        "T2S",
+        "2SPT",
+        "PT.5S",
+        "PTS",
+        "PT0.1234567891S",
+        "PT1.5M",
+        "PT1H1H",
+        "PT1M1H",
+        "PT2S1M",
+        "P1W",
+        "P1Y",
+        "P1M",
+        "PT2H3D",
+        "PT 2S",
+        "PT2S2",
+        "PT\u{ff11}S",
+        "PT\u{0661}S",
+        "PT+S",
+        "PT-S",
+        "PT+-2S",
+        "PT1_0S",
+        "PT2.\u{0665}S",
+        "PT2.+5S",
+        "PT9223372036854775808S",
+        "PT2562047788015216H",
+        "P106751991167301D",
+        "PT9223372036854775807S1",
+        "P1DT9223372036854775807S",
+        "PT-1H1M9223372036854775807S",
+        "PT-2S",
+        "-PT2S",
+        "PT-0.5S",
+        "P-1D",
+    ] {
+        assert_eq!(
+            error(&[("PROPTASTIC_BUDGET", value)]),
+            format!(
+                "proptastic: PROPTASTIC_BUDGET is {value}, and takes a duration: 500ms, 2s, 1m, \
+                 1h or PT2S: the most time a property may spend trying"
             ),
         );
     }
