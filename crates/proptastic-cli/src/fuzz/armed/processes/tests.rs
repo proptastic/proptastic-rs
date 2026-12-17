@@ -4,8 +4,8 @@ use proptastic_files::manifest::{Profile, Property, Seeded};
 use proptastic_hosts::Module;
 
 use super::*;
-use crashed::Replayed;
 use crate::select::Named;
+use crashed::Replayed;
 
 mod fakes;
 
