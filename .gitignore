@@ -8,3 +8,4 @@ target/
 /docs/quickstart/.proptastic/
 # What Lake builds from the docs' Lean models.
 /docs/models/lean/.lake/
+*.profraw
