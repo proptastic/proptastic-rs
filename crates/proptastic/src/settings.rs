@@ -301,8 +301,8 @@ impl Said<'_> {
     fn budget(&self) -> Result<Option<Duration>, String> {
         self.text("PROPTASTIC_BUDGET")
             .map(|value| {
-                duration(&value).ok_or_else(|| {
-                    let takes = "a duration: 500ms, 2s, 1m or 1h";
+                duration(value.trim()).ok_or_else(|| {
+                    let takes = "a duration: 500ms, 2s, 1m, 1h or PT2S";
                     refused(
                         "PROPTASTIC_BUDGET",
                         &value,
@@ -401,8 +401,13 @@ fn plain_number(value: &str) -> Option<u32> {
     digits(value).and_then(|number| u32::try_from(number).ok())
 }
 
-/// `500ms`, `2s`, `1m` or `1h`.
+/// `500ms`, `2s`, `1m` or `1h`, or ISO-8601's `PT2S`, as Java takes a budget.
 fn duration(value: &str) -> Option<Duration> {
+    short_duration(value).or_else(|| iso::iso_duration(value))
+}
+
+/// `500ms`, `2s`, `1m` or `1h`.
+fn short_duration(value: &str) -> Option<Duration> {
     let (amount, seconds_each) = if let Some(amount) = value.strip_suffix("ms") {
         return digits(amount).map(Duration::from_millis);
     } else if let Some(amount) = value.strip_suffix('s') {
@@ -457,6 +462,8 @@ fn bad_seed(said: &str, command: Option<&str>, shaping: &Shaping) -> String {
     }
     out
 }
+
+mod iso;
 
 #[cfg(test)]
 mod tests;
