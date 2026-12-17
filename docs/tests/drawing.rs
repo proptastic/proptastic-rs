@@ -82,7 +82,7 @@ impl Sku {
 
 // snippet: skus
 fn skus() -> impl Domain<String> {
-    strings().matching(r"[A-Z]{3}-\d{4}")
+    strings().matching("[A-Z]{3}-[0-9]{4}")
 }
 // end snippet
 
