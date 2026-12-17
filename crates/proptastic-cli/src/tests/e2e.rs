@@ -77,9 +77,20 @@ fn a_variable_proptastic_cant_use_is_said() {
         answer(&words("fuzz"), &Environment::with(&[(name, value)])).stderr
     };
     assert!(said("PROPTASTIC_PROGRESS", "dots").contains("PROPTASTIC_PROGRESS is dots"));
-    assert!(said("PROPTASTIC_HEARTBEAT", "often").contains("PROPTASTIC_HEARTBEAT is often"));
-    assert!(!said("PROPTASTIC_HEARTBEAT", "0").contains("PROPTASTIC_HEARTBEAT"));
-    assert!(!said("PROPTASTIC_HEARTBEAT", "10s").contains("PROPTASTIC_HEARTBEAT"));
+    for value in ["often", "0s", "PT0S", "-PT10S"] {
+        assert_eq!(
+            said("PROPTASTIC_HEARTBEAT", value),
+            format!(
+                "proptastic: PROPTASTIC_HEARTBEAT is {value}, which proptastic doesn't take: it \
+                 takes a duration, such as 30s or PT30S, or 0 for none. To run without it:\n  \
+                 unset PROPTASTIC_HEARTBEAT\n"
+            )
+        );
+    }
+    for value in ["0", "10s", "PT10S", "pt1m"] {
+        let heard = said("PROPTASTIC_HEARTBEAT", value);
+        assert!(!heard.contains("PROPTASTIC_HEARTBEAT"), "{value}: {heard}");
+    }
     let given = answer(&words("run --format=concise"), &wrong);
     assert!(
         !given.stderr.contains("PROPTASTIC_FORMAT"),

@@ -311,6 +311,11 @@ mod tests {
             Style::asked(None, &often),
             Style::Heartbeat(Duration::from_secs(5))
         );
+        let iso = Environment::with(&[("PROPTASTIC_HEARTBEAT", "PT1M30S")]);
+        assert_eq!(
+            Style::asked(None, &iso),
+            Style::Heartbeat(Duration::from_secs(90))
+        );
     }
 
     #[test]

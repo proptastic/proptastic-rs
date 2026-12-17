@@ -233,7 +233,7 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Value,
         group: "Settings",
         choices: &[],
-        help: "How long fuzz searches, such as 30m or 2h, split into each property's \
+        help: "How long fuzz searches, such as 30m, 2h or PT30M, split into each property's \
                PROPTASTIC_BUDGET round by round; until Ctrl-C when not given",
         commands: &["fuzz"],
         environment: "",
@@ -431,7 +431,7 @@ const ENVIRONMENT: &[Entry] = &[
     Entry {
         name: "PROPTASTIC_HEARTBEAT",
         meaning: "How often fuzz says it's still searching where there's no terminal: a \
-                  duration, or 0 for none; 30s when not set",
+                  duration, such as 30s or PT30S, or 0 for none; 30s when not set",
         detail: "",
     },
     Entry {

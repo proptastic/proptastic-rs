@@ -1,5 +1,5 @@
 //! ISO-8601's duration, `PT2S` or `PT1M30S`, as Java's `java.time.Duration.parse` reads it, so a
-//! budget written for one edition is a budget in the other.
+//! duration written for one edition is a duration in the other.
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 /// hours, minutes and seconds, each at most once and in that order, in any case. An amount may
 /// have a sign of its own, and seconds up to 9 decimal places after `.` or `,`. None if it isn't
 /// one, if a part or the sum passes 64 bits of seconds, as Java's does, or if it's below zero,
-/// which no budget can be.
+/// which no length of time can be.
 pub(super) fn iso_duration(value: &str) -> Option<Duration> {
     let upper = value.to_ascii_uppercase();
     let (negated, unsigned) = match upper.strip_prefix('-') {

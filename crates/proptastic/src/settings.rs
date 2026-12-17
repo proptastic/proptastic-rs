@@ -403,23 +403,7 @@ fn plain_number(value: &str) -> Option<u32> {
 
 /// `500ms`, `2s`, `1m` or `1h`, or ISO-8601's `PT2S`, as Java takes a budget.
 fn duration(value: &str) -> Option<Duration> {
-    short_duration(value).or_else(|| iso::iso_duration(value))
-}
-
-/// `500ms`, `2s`, `1m` or `1h`.
-fn short_duration(value: &str) -> Option<Duration> {
-    let (amount, seconds_each) = if let Some(amount) = value.strip_suffix("ms") {
-        return digits(amount).map(Duration::from_millis);
-    } else if let Some(amount) = value.strip_suffix('s') {
-        (amount, 1)
-    } else if let Some(amount) = value.strip_suffix('m') {
-        (amount, 60)
-    } else {
-        (value.strip_suffix('h')?, 3_600)
-    };
-    digits(amount)?
-        .checked_mul(seconds_each)
-        .map(Duration::from_secs)
+    proptastic_files::duration::read(value)
 }
 
 /// ASCII digits, no sign, that fit in 64 bits.
@@ -462,8 +446,6 @@ fn bad_seed(said: &str, command: Option<&str>, shaping: &Shaping) -> String {
     }
     out
 }
-
-mod iso;
 
 #[cfg(test)]
 mod tests;

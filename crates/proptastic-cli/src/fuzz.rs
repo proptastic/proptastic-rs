@@ -321,17 +321,9 @@ pub fn counted_in(cover: &str, whole_binaries: bool) -> String {
     }
 }
 
-/// `500ms`, `90s`, `30m`, `2h`, as the line has already checked it.
+/// `500ms`, `90s`, `30m`, `2h` or `PT30M`, as the line has already checked it; none if it isn't one.
 pub fn duration(value: &str) -> Duration {
-    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
-    let (amount, unit) = value.split_at(digits);
-    let amount: u64 = amount.parse().unwrap_or(0);
-    match unit {
-        "ms" => Duration::from_millis(amount),
-        "m" => Duration::from_secs(amount * 60),
-        "h" => Duration::from_secs(amount * 3600),
-        _ => Duration::from_secs(amount),
-    }
+    proptastic_files::duration::read(value).unwrap_or_default()
 }
 
 /// `--cover`'s packages as the agent takes them: `com.example,org/x` is `com/example/,org/x/`.

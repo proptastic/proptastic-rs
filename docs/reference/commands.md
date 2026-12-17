@@ -162,7 +162,7 @@ proptastic run --tries=10000
 
 ### `--for`
 
-`--for=DURATION`, for [`fuzz`](#fuzz). How long fuzz searches, such as 30m or 2h, split into each property's PROPTASTIC_BUDGET round by round; until Ctrl-C when not given.
+`--for=DURATION`, for [`fuzz`](#fuzz). How long fuzz searches, such as 30m, 2h or PT30M, split into each property's PROPTASTIC_BUDGET round by round; until Ctrl-C when not given.
 
 ```sh
 proptastic fuzz --for=30m
@@ -302,7 +302,7 @@ proptastic fuzz --for=30m --progress=counter
 
 - `PROPTASTIC_FORMAT`: Stands in for --format when it isn't given: full, concise, agent or jsonl.
 - `PROPTASTIC_PROGRESS`: Stands in for --progress when it isn't given: auto, bar, counter or none.
-- `PROPTASTIC_HEARTBEAT`: How often fuzz says it's still searching where there's no terminal: a duration, or 0 for none; 30s when not set.
+- `PROPTASTIC_HEARTBEAT`: How often fuzz says it's still searching where there's no terminal: a duration, such as 30s or PT30S, or 0 for none; 30s when not set.
 - `NO_COLOR`: No colour, unless --color says otherwise.
 - `FORCE_COLOR`: Colour where auto wouldn't.
 - `TERM`: dumb means no colour and no live block.
