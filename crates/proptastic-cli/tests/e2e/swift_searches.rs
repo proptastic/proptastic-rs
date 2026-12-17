@@ -14,10 +14,10 @@
 //! id in `PROPTASTIC_FUZZ` and the modules `fuzz` covers by default, `CodecTests,Codec`.
 //!
 //! Swift traps on a division by zero, which ends the test process: so a guided search of a reader
-//! that divides ends, today, with the process trapped on the input that reached the bug, and says
-//! no `FOUND`, and keeps nothing. Each such search is held to the try it trapped at, the last its
-//! trace has, and to that input being the bug's; `proptastic fuzz` doesn't yet say such a search
-//! found it, so there's no capture of a find here.
+//! that divides ends with the process trapped on the input that reached the bug, and says no
+//! `FOUND`. Each such search is held to the try it trapped at, the last its trace has, and to that
+//! input being the bug's. `proptastic fuzz` reports such a crash as its find (S18), replaying the
+//! try in child processes; there's no capture of that find here yet.
 //!
 //! The figures are `docs/output/fuzzing-searches-swift/`, which the docs crate exports with its
 //! other captures. They need Linux, where a Swift package's test target builds to a program fuzz

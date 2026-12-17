@@ -4,6 +4,7 @@ use proptastic_files::manifest::{Profile, Property, Seeded};
 use proptastic_hosts::Module;
 
 use super::*;
+use crashed::Replayed;
 use crate::select::Named;
 
 mod fakes;
@@ -192,4 +193,200 @@ fn ending_unanswered_is_a_note_when_it_passed_unstarted_else_the_binarys_failure
     assert_eq!(searched.host_failed, Some(failed));
     assert_eq!(searched.ran, "shown");
     assert!(started.shared.stop.load(Ordering::Relaxed));
+}
+
+/// A directory of the test's own, empty, under the system's temporary directory.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "proptastic-processes-{}-{name}",
+        std::process::id()
+    ));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// When the searches of the crash tests began: `2001-09-09T01:46:40.000Z`, to the millisecond.
+fn began() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_millis(1_000_000_000_000)
+}
+
+/// The library's event of `keeps()` failing, started at `started`, after `tries`, its runtime
+/// having said `assertion`.
+fn failed_event(started: &str, tries: u64, assertion: &str) -> String {
+    format!(
+        r#"{{"schema":"proptastic.events/v1","edition":"swift","reason":"property-failed","property":"keeps()","run":"6bc3ab779dec2ae6","started":"{started}","id":"c0123abcd","tries":{tries},"shrunk":true,"flaky":false,"counterexample":{{"text":"","values":[]}},"assertion":"{assertion}","rendered":"keeps() crashed"}}"#
+    )
+}
+
+/// `keeps()` at `BankTests/Keeps.swift:7`, its files in `dir`'s `files`: its running file marked
+/// `crashed`, and its event `event`, where there is one.
+fn crashed_in(dir: &std::path::Path, event: Option<&str>) -> (Module, Named) {
+    let module = Module {
+        dir: dir.to_path_buf(),
+        files: dir.join("files"),
+        path: String::new(),
+    };
+    let running = module.files.join(proptastic_hosts::swiftpm::RUNNING);
+    std::fs::create_dir_all(&running).unwrap();
+    let marked = "at=BankTests/Keeps.swift:7\nsearch=0x1\ntry=9\ncrashed\n";
+    std::fs::write(running.join("keeps.txt"), marked).unwrap();
+    let mut property = property("BankTests.Keeps/keeps()");
+    property.at = Some(proptastic_files::manifest::At {
+        path: "BankTests/Keeps.swift".into(),
+        line: 7,
+    });
+    if let Some(event) = event {
+        let file = proptastic_files::events::file(&module.files, &property.id);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, event).unwrap();
+    }
+    (module, property)
+}
+
+/// What the library reported of `keeps()`'s crash, its event `event`, its search begun at `began`,
+/// when the replay `ran`.
+fn reported(name: &str, event: Option<&str>, began: SystemTime, ran: bool) -> Option<Replayed> {
+    let dir = scratch(name);
+    let (module, property) = crashed_in(&dir, event);
+    let target = target(&module, &property);
+    let replay = || if ran { Ok(()) } else { Err("couldn't run") };
+    let reported = crashed::replayed_by(&target, began, replay);
+    std::fs::remove_dir_all(dir).ok();
+    reported
+}
+
+#[test]
+fn a_crash_is_what_the_replay_reported_since_the_search_began() {
+    let at_once = failed_event(
+        "2001-09-09T01:46:40.000Z",
+        9,
+        "Fatal error: Division by zero",
+    );
+    assert_eq!(
+        reported("at-once", Some(&at_once), began(), true),
+        Some(Replayed {
+            id: Some("c0123abcd".into()),
+            tries: Some(9),
+            assertion: Some("Fatal error: Division by zero".into()),
+        })
+    );
+    let later = failed_event("2001-09-09T01:46:40.001Z", 9, "said");
+    assert!(reported("later", Some(&later), began(), true).is_some());
+    let before = failed_event("2001-09-09T01:46:39.999Z", 9, "said");
+    assert_eq!(reported("before", Some(&before), began(), true), None);
+}
+
+#[test]
+fn a_crash_names_no_try_when_its_event_counted_none_and_says_nothing_it_didnt() {
+    let silent = failed_event("2001-09-09T01:46:40.000Z", 0, "");
+    let reported = reported("silent", Some(&silent), began(), true).unwrap();
+    assert_eq!((reported.tries, reported.assertion), (None, None));
+}
+
+#[test]
+fn no_crash_is_reported_when_the_replay_couldnt_run_or_reported_nothing() {
+    let event = failed_event("2999-01-01T00:00:00.000Z", 9, "said");
+    assert_eq!(reported("unrun", Some(&event), began(), false), None);
+    assert_eq!(reported("unreported", None, began(), true), None);
+    assert_eq!(
+        reported("unreadable", Some("{not an event"), began(), true),
+        None
+    );
+    let before_time = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+    assert_eq!(reported("timeless", Some(&event), before_time, true), None);
+}
+
+#[test]
+fn only_a_binary_that_ended_in_the_middle_of_its_search_is_replayed() {
+    assert!(Heard::Ended { started: true }.ended_mid_search());
+    assert!(!Heard::Ended { started: false }.ended_mid_search());
+    assert!(!Heard::Answered.ended_mid_search());
+    assert!(!Heard::Overran.ended_mid_search());
+}
+
+/// `keeps`'s crash, killed by `SIGILL` with `last` its search's last progress, given to
+/// [`found_crash`] with what `replay` reported: whether it was found, and the search so far.
+fn found_with(
+    covered: &Covered,
+    last: Now,
+    replay: impl FnOnce() -> Option<Replayed>,
+) -> (bool, Searched) {
+    let (module, property) = (module(), property("BankTests.Keeps/keeps()"));
+    let job = job(&target(&module, &property), 0);
+    let crash = Crash {
+        job: &job,
+        killed: Killed::Signal(4),
+        last,
+    };
+    let found = found_crash(&crash, 0, covered, replay);
+    (found, take(&covered.shared.searched))
+}
+
+fn replayed(tries: Option<u64>) -> Replayed {
+    Replayed {
+        id: Some("c0123abcd".into()),
+        tries,
+        assertion: None,
+    }
+}
+
+#[test]
+fn a_crash_is_not_replayed_once_the_search_is_stopping() {
+    let covered = covered(1);
+    covered.shared.stop.store(true, Ordering::Relaxed);
+    let replayed = std::cell::Cell::new(false);
+    let (found, searched) = found_with(&covered, Now::default(), || {
+        replayed.set(true);
+        None
+    });
+    assert!(!found);
+    assert!(!replayed.get());
+    assert!(searched.notes.is_empty());
+}
+
+#[test]
+fn the_live_line_says_a_crash_is_being_replayed_from_where_the_search_got() {
+    let covered = covered(1);
+    let last = Now {
+        tries: 5,
+        ..Now::default()
+    };
+    let (found, searched) = found_with(&covered, last, || {
+        let now = last_now(&covered.shared, 0);
+        assert_eq!(now.searching, "replaying a crash of keeps");
+        assert_eq!(now.tries, 5);
+        None
+    });
+    assert!(!found);
+    assert_eq!(searched.found, None);
+    assert!(!covered.shared.stop.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_replayed_crash_is_found_on_the_try_it_says_else_the_last_progress() {
+    let progressed = |tries| Now {
+        tries,
+        branches: Some((2, 40)),
+        ..Now::default()
+    };
+    let found_on = |last: Now, said: Option<u64>| {
+        let covered = covered(1);
+        let (found, searched) = found_with(&covered, last, || Some(replayed(said)));
+        assert!(found);
+        assert!(covered.shared.stop.load(Ordering::Relaxed));
+        searched
+    };
+    let said = found_on(progressed(5), Some(9));
+    assert_eq!(said.tries, 9);
+    assert_eq!((said.reached, said.loaded), (Some(2), Some(40)));
+    let found = Some(("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into())));
+    assert_eq!(said.found, found);
+    assert!(said.notes[0].starts_with("keeps crashed its test binary with SIGILL on try 9 "));
+    let progress = found_on(progressed(5), None);
+    assert_eq!(progress.tries, 5);
+    assert!(progress.notes[0].contains(" on try 5 of its search."));
+    let unprogressed = found_on(Now::default(), None);
+    assert_eq!(unprogressed.tries, 0);
+    assert!(unprogressed.notes[0].contains("SIGILL during its search."));
 }

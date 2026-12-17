@@ -94,16 +94,6 @@ fn second_finds(count: &Path) -> String {
     )
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "proptastic-processes-{}-{name}",
-        std::process::id()
-    ));
-    std::fs::remove_dir_all(&dir).ok();
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn plan(workers: usize, budget: Option<Duration>) -> Plan<'static> {
     Plan {
         chosen: Vec::new(),

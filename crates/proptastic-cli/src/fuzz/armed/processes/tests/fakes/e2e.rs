@@ -29,7 +29,7 @@ fn what_a_binary_says_after_its_answer_is_read_to_its_end() {
         Heard::Answered
     );
     assert_eq!(
-        running.finish(QUICK.ending).tail,
+        running.finish(QUICK.ending).0.tail,
         ["running 1 test", "late"]
     );
 }
@@ -119,7 +119,7 @@ fn a_search_that_should_stop_is_told_once_and_given_time_to_end() {
         Heard::Answered
     );
     // Only the one STOP was sent, and its stdin closed once it answered.
-    assert_eq!(running.finish(QUICK.ending).tail, ["done"]);
+    assert_eq!(running.finish(QUICK.ending).0.tail, ["done"]);
     assert_eq!(take(&covered.shared.searched).tries, 3);
 }
 
@@ -153,14 +153,14 @@ fn a_binary_past_its_share_and_more_is_given_up_on() {
     assert_eq!(heard, Heard::Overran);
     assert!((180..1_500).contains(&took.as_millis()), "{took:?}");
     running.kill();
-    assert_eq!(running.finish(QUICK.ending).exit, None);
+    assert_eq!(running.finish(QUICK.ending).0.exit, None);
 }
 
 #[test]
 fn a_binary_that_holds_on_past_its_output_is_stopped() {
     let running = started("exec >&-; exec sleep 30");
     let began = Instant::now();
-    let ran = running.finish(Duration::from_millis(200));
+    let (ran, _) = running.finish(Duration::from_millis(200));
     assert!(
         began.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -497,4 +497,89 @@ fn a_seeded_search_finds_the_same_input_again() {
     plan.seed = 1;
     assert_ne!(found(&plan), first);
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// A binary whose search crashes on its ninth try, as a Swift binary's trap does: it says how far
+/// it got, writes its running file marked `crashed` when `marks`, and is killed by `SIGILL`. Run
+/// again unarmed, it reports the crash as the library does when `reports`, writing `event`.
+fn crashing(event: &Path, marks: bool, reports: bool) -> String {
+    let mark = if marks { "\\ncrashed" } else { "" };
+    let failed = r#"{"schema":"proptastic.events/v1","edition":"swift","reason":"property-failed","property":"keeps()","run":"6bc3ab779dec2ae6","started":"2999-01-01T00:00:00.000Z","id":"c0123abcd","tries":9,"shrunk":true,"flaky":false,"counterexample":{"text":"","values":[]},"assertion":"Swift/x.swift:9: Fatal error: Division by zero","rendered":"keeps() crashed"}"#;
+    let report = if reports {
+        format!(
+            "mkdir -p '{dir}'; printf '%s' '{failed}' > '{file}'; ",
+            dir = event.parent().unwrap().display(),
+            file = event.display()
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "if [ -n \"$PROPTASTIC_FUZZ\" ]; then \
+           printf 'STARTED\\tx\\t40\\nPROGRESS\\t5\\t5\\t1\\t3\\t2\\t40\\n'; \
+           mkdir -p \"$PROPTASTIC_DIR/running\"; \
+           printf 'at=BankTests/Keeps.swift:7\\nsearch=0x1\\ntry=9\\nchoices=1/9{mark}\\n' \
+             > \"$PROPTASTIC_DIR/running/keeps.txt\"; \
+           kill -ILL $$; \
+         fi; \
+         {report}exit 1"
+    )
+}
+
+/// `script` searched once as the property `keeps()` at `BankTests/Keeps.swift:7`, its files in
+/// `dir`: what the search came to.
+fn searched_in(dir: &Path, script: &str) -> Searched {
+    let module = Module {
+        dir: dir.to_path_buf(),
+        files: dir.join("files"),
+        path: String::new(),
+    };
+    let mut property = property("BankTests.Keeps/keeps()");
+    property.at = Some(proptastic_files::manifest::At {
+        path: "BankTests/Keeps.swift".into(),
+        line: 7,
+    });
+    let target = scripted(&module, &property, script);
+    let covered = covered(1);
+    let slot = slot(Some(Duration::from_secs(5)), QUICK);
+    let again = searched_one(&job(&target, 0), &target, &slot, &covered, &talk());
+    assert!(!again);
+    assert!(covered.shared.stop.load(Ordering::Relaxed));
+    take(&covered.shared.searched)
+}
+
+#[test]
+fn a_try_that_crashes_the_binary_is_replayed_unarmed_and_found() {
+    let dir = scratch("crashed");
+    let event = proptastic_files::events::file(&dir.join("files"), "BankTests.Keeps/keeps()");
+    let searched = searched_in(&dir, &crashing(&event, true, true));
+    assert_eq!(
+        searched.found,
+        Some(("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into())))
+    );
+    assert_eq!(searched.tries, 9);
+    assert_eq!((searched.reached, searched.loaded), (Some(2), Some(40)));
+    assert_eq!(
+        searched.notes,
+        [
+            "keeps crashed its test binary with SIGILL on try 9 of its search: Swift/x.swift:9: Fatal \
+          error: Division by zero. proptastic ran it once more, and the library replayed the crash \
+          in child processes."
+        ]
+    );
+    assert!(searched.host_failed.is_none());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_crash_no_running_file_marks_or_the_replay_doesnt_report_is_the_binarys_failure() {
+    for (marks, reports) in [(false, true), (true, false)] {
+        let dir = scratch(&format!("unreplayed-{marks}-{reports}"));
+        let event = proptastic_files::events::file(&dir.join("files"), "BankTests.Keeps/keeps()");
+        let searched = searched_in(&dir, &crashing(&event, marks, reports));
+        assert_eq!(searched.found, None);
+        let (what, _) = searched.host_failed.unwrap();
+        assert_eq!(what, "the test binary of keeps failed");
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
