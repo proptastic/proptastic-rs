@@ -29,7 +29,8 @@ pub(super) fn iso_duration(value: &str) -> Option<Duration> {
     let total = sum(&parts)?;
     let signed = if negated { -total } else { total };
     let seconds = u64::try_from(signed.div_euclid(NANOS_PER_SECOND)).ok()?;
-    let nanos = u32::try_from(signed.rem_euclid(NANOS_PER_SECOND)).ok()?;
+    // A remainder of a second's nanoseconds is below 1,000,000,000, which a u32 holds.
+    let nanos = signed.rem_euclid(NANOS_PER_SECOND) as u32;
     Some(Duration::new(seconds, nanos))
 }
 
@@ -39,8 +40,9 @@ fn amounts<'a>(mut section: &'a str, units: &[char]) -> Option<Vec<(char, &'a st
     let mut left = units;
     let mut found = Vec::new();
     while !section.is_empty() {
-        let end = section.find(|said: char| said.is_ascii_alphabetic())?;
-        let unit = section[end..].chars().next()?;
+        let (end, unit) = section
+            .char_indices()
+            .find(|(_, said)| said.is_ascii_alphabetic())?;
         let at = left.iter().position(|&each| each == unit)?;
         found.push((unit, &section[..end]));
         left = &left[at + 1..];
@@ -82,15 +84,16 @@ fn seconds_of(amount: &str) -> Option<(i64, i128)> {
     if !decimals {
         return None;
     }
-    let padded = format!("{fraction:0<9}");
-    let nanos = padded.parse::<i128>().ok()?;
+    let nanos = (fraction.bytes().map(|digit| i128::from(digit - b'0')))
+        .chain(std::iter::repeat(0))
+        .take(9)
+        .fold(0, |nanos, digit| nanos * 10 + digit);
     let sign = if whole.starts_with('-') { -1 } else { 1 };
     Some((signed(whole)?, sign * nanos))
 }
 
-/// ASCII digits after an optional `+` or `-`, that fit in 64 bits.
+/// ASCII digits after an optional `+` or `-`, that fit in 64 bits: what `i64` reads, and nothing
+/// else.
 fn signed(amount: &str) -> Option<i64> {
-    let digits = amount.strip_prefix(['+', '-']).unwrap_or(amount);
-    let plain = !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit());
-    plain.then(|| amount.parse().ok()).flatten()
+    amount.parse().ok()
 }
