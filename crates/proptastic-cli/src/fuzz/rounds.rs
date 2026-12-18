@@ -105,15 +105,13 @@ fn one_round(
         .collect();
     let invocation = host.only(&pairs, &[], &[]);
     searched.ran = invocation.shown(&asked.environment.cwd);
-    let start = time::Instant::from_system(SystemTime::now())
+    let began = SystemTime::now();
+    let start = time::Instant::from_system(began)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     let share = round.map(|round| round / u32::try_from(plan.chosen.len().max(1)).unwrap_or(1));
-    let ran = process::run(
-        &invocation,
-        &variables(plan.tries, share, seed),
-        Output::Kept,
-    )
-    .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
+    let round_variables = variables(plan.tries, share, seed);
+    let ran = process::run(&invocation, &round_variables, Output::Kept)
+        .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
     let mut any = false;
     for (module, property) in &plan.chosen {
         match heard(module, property, start, searched) {
@@ -123,10 +121,93 @@ fn one_round(
         }
     }
     if !any && !ran.passed() && !tastic_terminal::stopping() {
+        let replay = Replay {
+            began,
+            start,
+            variables: unarmed(round_variables),
+        };
+        if crash_found(plan, host, asked, &replay, searched) {
+            return Ok(true);
+        }
         searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
         return Ok(true);
     }
     Ok(false)
+}
+
+/// When a round's process ended with no property heard: when it began, by the clock and as the
+/// events stamp it, and the variables a crash's replay runs with.
+struct Replay {
+    began: SystemTime,
+    start: time::Instant,
+    variables: Vec<Variable>,
+}
+
+/// Whether a try of a chosen property crashed the round's process (S10, S18), as a trap ends a
+/// Swift test's, and the library reported it as the search's find once the tests it crashed were
+/// run again with `replay`'s variables: it sees the crash its running file marked, replays the try
+/// in child processes, shrinks it there and saves it. Says so in `searched`'s notes.
+fn crash_found(
+    plan: &Plan<'_>,
+    host: &dyn Host,
+    asked: &Asked<'_>,
+    replay: &Replay,
+    searched: &mut Searched,
+) -> bool {
+    let places = host.crashed(replay.began);
+    let crashed: Vec<_> = plan
+        .chosen
+        .iter()
+        .filter(|(_, property)| place(property).is_some_and(|at| places.contains(&at)))
+        .map(|(module, property)| (module, &property.property))
+        .collect();
+    if crashed.is_empty() {
+        return false;
+    }
+    let invocation = host.only(&crashed, &[], &[]);
+    let shown = invocation.shown(&asked.environment.cwd);
+    if process::run(&invocation, &replay.variables, Output::Kept).is_err() {
+        return false;
+    }
+    for (module, property) in &plan.chosen {
+        if heard(module, property, replay.start, searched) == Heard::Over {
+            searched
+                .notes
+                .push(crash_said(&names::shown(property), &shown));
+            return true;
+        }
+    }
+    false
+}
+
+/// Where `property` is, as a running file names it: `path:line`.
+fn place(property: &Named) -> Option<String> {
+    let at = property.property.at.as_ref()?;
+    Some(format!("{}:{}", at.path, at.line))
+}
+
+/// What fuzz says of a try of `name` that crashed a round's process, replayed by `shown`.
+fn crash_said(name: &str, shown: &str) -> String {
+    format!(
+        "{name} crashed its test's process in a round of the search, so proptastic ran {shown} \
+         once more, and the library replayed the crash in child processes."
+    )
+}
+
+/// A round's `variables` for a crash's replay: the tries and budget the library's own, so the
+/// test runs its property's tries, the crash first, as `run` would, and ends.
+fn unarmed(variables: Vec<Variable>) -> Vec<Variable> {
+    variables
+        .into_iter()
+        .map(|variable| match variable {
+            Variable::Set(name, _)
+                if matches!(name.as_str(), "PROPTASTIC_TRIES" | "PROPTASTIC_BUDGET") =>
+            {
+                Variable::Removed(name)
+            }
+            kept => kept,
+        })
+        .collect()
 }
 
 /// What a round left of one property.
@@ -276,6 +357,21 @@ mod tests {
         let counted = variables(Some(50), None, 1);
         assert_eq!(set(&counted, "PROPTASTIC_TRIES").as_deref(), Some("50"));
         assert!(counted.contains(&Variable::Removed("PROPTASTIC_BUDGET".to_string())));
+    }
+
+    #[test]
+    fn a_crash_replay_runs_the_librarys_tries_and_says_what_it_ran() {
+        let replayed = unarmed(variables(Some(50), Some(Duration::from_secs(2)), 0x5eed));
+        let removed = |name: &str| Variable::Removed(name.to_string());
+        assert!(replayed.contains(&removed("PROPTASTIC_TRIES")));
+        assert!(replayed.contains(&removed("PROPTASTIC_BUDGET")));
+        let seed = Variable::Set("PROPTASTIC_SEED".to_string(), "0x5eed".to_string());
+        assert!(replayed.contains(&seed));
+        assert_eq!(
+            crash_said("namesEveryDay()", "swift test"),
+            "namesEveryDay() crashed its test's process in a round of the search, so proptastic \
+             ran swift test once more, and the library replayed the crash in child processes."
+        );
     }
 
     #[test]
