@@ -108,6 +108,11 @@ impl Spans {
         self.to(span) - self.from(span)
     }
 
+    /// The span `span` was drawn straight inside, none if it's outside any.
+    pub(crate) fn parent(&self, span: usize) -> Option<usize> {
+        self.spans[span].parent
+    }
+
     /// What kind of draw the span is.
     pub(crate) fn label(&self, span: usize) -> Label {
         self.spans[span].label

@@ -610,17 +610,17 @@ pub const HELD: &[(&str, &str)] = &[
         "R41",
         "src/tokio/tests.rs#a_race_between_two_spawned_tasks_is_found_in_columns_of_their_own",
     ),
-    // Decision 182's probes: the traces candidate by candidate, and the sparse failures they reach.
+    // Decision 183's pass: the traces candidate by candidate, and the strict filters it reaches past.
     (
-        "R55",
+        "R56",
         "src/shrink/tests/shared.rs#each_shrink_follows_the_contract_s_trace",
     ),
     (
-        "R55",
-        "src/shrink/tests/sparse.rs#a_year_failing_every_400th_shrinks_to_400_from_every_seed",
+        "R56",
+        "src/shrink/tests/filtered.rs#a_strictly_filtered_number_shrinks_to_the_least_it_keeps",
     ),
     (
-        "R55",
-        "src/shrink/tests/sparse.rs#a_date_failing_where_a_month_on_clamps_shrinks_to_2001_01_29_from_every_seed",
+        "R56",
+        "src/shrink/tests/filtered.rs#a_strict_filter_s_shrink_runs_these_candidates",
     ),
 ];

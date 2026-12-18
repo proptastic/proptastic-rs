@@ -28,7 +28,7 @@ impl<T: Test> Shrinker<'_, T> {
 
     /// Between 0, which passes, and `value`, which fails: halves the gap until it finds the least
     /// value `fails` says still fails, each one it tries counted as a run.
-    async fn halve(
+    pub(super) async fn halve(
         &mut self,
         value: u64,
         mut fails: impl AsyncFnMut(&mut Self, u64) -> bool,

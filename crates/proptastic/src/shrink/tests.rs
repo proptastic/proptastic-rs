@@ -16,6 +16,12 @@ fn shrink(start: Typed, test: &mut impl FnMut(&[Choice]) -> Option<Typed>, budge
     crate::checker::now(super::shrink(start, &mut test, budget))
 }
 
+/// The same, for a test that says what each candidate drew, passing or failing, as the run's does.
+fn shrink_seeing(start: Typed, test: &mut impl FnMut(&[Choice]) -> Ran, budget: u32) -> Shrunk {
+    let mut test = Seeing(async |candidate: &[Choice]| test(candidate));
+    crate::checker::now(super::shrink(start, &mut test, budget))
+}
+
 /// Choices from `values`, each under `bound`.
 fn under(bound: u64, values: &[u64]) -> Vec<Choice> {
     values
@@ -461,21 +467,41 @@ fn traced_by<T>(
     fails: &dyn Fn(&T) -> bool,
     budget: u32,
 ) -> Trace {
+    let mut source = Source::spanned(Choices::parse(start).unwrap().choices());
+    draws(&mut source);
+    followed(draws, source.drawn(), fails, (budget, true))
+}
+
+/// The shrink of `start`, all `draws` draws, failing where `fails` says, within a budget: by a
+/// test that says what a passing candidate drew, as the run's does, where `seeing`, else by one
+/// that says only which failed. A draw a filter rejected passes, having drawn what it did.
+fn followed<T>(
+    draws: &dyn Fn(&mut Source) -> T,
+    start: Typed,
+    fails: &dyn Fn(&T) -> bool,
+    (budget, seeing): (u32, bool),
+) -> Trace {
     let mut candidates = Vec::new();
     let mut typed = Vec::new();
-    let drawn = |choices: &[Choice]| {
-        let mut source = Source::spanned(choices);
-        let value = draws(&mut source);
-        (value, source.drawn())
-    };
-    let (_, start) = drawn(Choices::parse(start).unwrap().choices());
     let mut test = |candidate: &[Choice]| {
         candidates.push(values(candidate));
         typed.push(Choices::from(candidate.to_vec()).text().to_string());
-        let (value, drawn) = drawn(candidate);
-        fails(&value).then_some(drawn)
+        let mut source = Source::spanned(candidate);
+        let failed = crate::attempt::caught(|| draws(&mut source)).is_ok_and(|value| fails(&value));
+        Ran {
+            drawn: Some(source.drawn()),
+            failed,
+        }
     };
-    let shrunk = shrink(start, &mut test, budget);
+    let shrunk = if seeing {
+        shrink_seeing(start, &mut test, budget)
+    } else {
+        let mut failing = |candidate: &[Choice]| {
+            let ran = test(candidate);
+            ran.drawn.filter(|_| ran.failed)
+        };
+        shrink(start, &mut failing, budget)
+    };
     Trace {
         candidates,
         typed,
@@ -562,7 +588,7 @@ fn shrinks_follow_their_traces() {
             (8, 1, "0/1000 0/1000 1/1000".into(), 8891674779299946148),
             (110, 4, "0/7 1950/3000".into(), 5595030708849227373),
             (200, 2, "0/7 1900/3000".into(), 11552249947328190652),
-            (80, 5, "100/1000".into(), 1922657146877614602),
+            (86, 5, "100/1000".into(), 10569148858687899658),
             (207, 63, wide, 10770727959144176226),
             (223, 4, rows, 17617937892202021800),
             (14, 3, "0/9 4/9".into(), 5342160483644643332),
@@ -950,10 +976,10 @@ const FOUND: &[(usize, u32, &str, u64)] = &[
         16084930611548453082,
     ),
     (
-        434,
-        15,
+        394,
+        14,
         "1/1 174/1000 1/1 828/1000 0/1",
-        2022361612139117524,
+        10415088883534079523,
     ),
     (
         375,
@@ -1287,5 +1313,6 @@ fn an_element_ending_inside_another_isn_t_merged() {
     assert_eq!(trace.candidates.len(), 297);
 }
 
+mod filtered;
 mod shared;
 mod sparse;

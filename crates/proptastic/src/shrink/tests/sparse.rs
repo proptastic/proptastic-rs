@@ -12,19 +12,19 @@ const SEEDS: u64 = 300;
 
 /// Where a test's properties may write, with no corpus and no failure replayed: each seed's
 /// shrink starts from what that seed found, never from what one before it saved.
-struct Scratch {
+pub(super) struct Scratch {
     dir: PathBuf,
 }
 
 impl Scratch {
-    fn new(id: &str) -> Self {
+    pub(super) fn new(id: &str) -> Self {
         let name = format!("proptastic-sparse-{}-{id}", std::process::id());
         Self {
             dir: std::env::temp_dir().join(name),
         }
     }
 
-    fn settings(&self) -> Result<Settings, String> {
+    pub(super) fn settings(&self) -> Result<Settings, String> {
         let variables = HashMap::from([
             ("PROPTASTIC_DIR", self.dir.display().to_string()),
             ("PROPTASTIC_CORPUS", "off".to_string()),
@@ -52,7 +52,7 @@ fn counterexample(message: &str) -> String {
 
 /// How many seeds from 1 shrank to each counterexample, of a property `run` runs from a seed:
 /// its failure's message, none if it passed.
-fn reached(mut run: impl FnMut(u64) -> Option<String>) -> BTreeMap<String, u32> {
+pub(super) fn reached(mut run: impl FnMut(u64) -> Option<String>) -> BTreeMap<String, u32> {
     let mut counts = BTreeMap::new();
     for seed in 1..=SEEDS {
         if let Some(message) = run(seed) {
