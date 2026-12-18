@@ -43,7 +43,7 @@ async fn totals_add_up() {
     let app = start().await;
     for_all(lists(integers::<u32>().at_most(99)))
         .check_async(async |prices| {
-            assert_eq!(app.total(&prices).await, prices.iter().sum());
+            assert_eq!(app.total(&prices).await, prices.iter().sum::<u32>());
         })
         .await;
 }
