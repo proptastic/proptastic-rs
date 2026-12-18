@@ -126,10 +126,9 @@ fn one_round(
             start,
             variables: unarmed(round_variables),
         };
-        if crash_found(plan, host, asked, &replay, searched) {
-            return Ok(true);
+        if !crash_found(plan, host, asked, &replay, searched) {
+            searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
         }
-        searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
         return Ok(true);
     }
     Ok(false)
@@ -357,6 +356,17 @@ mod tests {
         let counted = variables(Some(50), None, 1);
         assert_eq!(set(&counted, "PROPTASTIC_TRIES").as_deref(), Some("50"));
         assert!(counted.contains(&Variable::Removed("PROPTASTIC_BUDGET".to_string())));
+    }
+
+    #[test]
+    fn a_property_is_placed_by_its_path_and_line_when_the_manifest_has_them() {
+        let mut placed = property();
+        assert_eq!(place(&placed), None);
+        placed.property.at = Some(proptastic_files::manifest::At {
+            path: "LedgerTests/Days.swift".into(),
+            line: 11,
+        });
+        assert_eq!(place(&placed).as_deref(), Some("LedgerTests/Days.swift:11"));
     }
 
     #[test]
