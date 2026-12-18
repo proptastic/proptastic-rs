@@ -53,6 +53,17 @@ fn the_copy_is_the_contract_the_pin_names() {
         "contract/v1.json isn't the file contract/pin.json pins: move both with just pin-contract, \
          never edit the copy"
     );
+    for script in ["contract.mjs", "docs-check.mjs"] {
+        let sum = format!(
+            "{:x}",
+            sha2::Sha256::digest(read(&format!("contract/{script}")))
+        );
+        assert_eq!(
+            pin["scripts"][script], sum,
+            "contract/{script} isn't the script contract/pin.json pins: move it with just \
+             pin-contract, never edit the copy"
+        );
+    }
     assert_eq!(contract()["schema"], "proptastic.contract/v1");
 }
 

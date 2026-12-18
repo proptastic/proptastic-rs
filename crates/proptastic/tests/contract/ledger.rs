@@ -623,4 +623,36 @@ pub const HELD: &[(&str, &str)] = &[
         "R56",
         "src/shrink/tests/filtered.rs#a_strict_filter_s_shrink_runs_these_candidates",
     ),
+    // The docs the contract asks of every edition (decision 184): docs-check, pinned beside the
+    // contract, run on the repository, holds the files, the READMEs' and CONTRIBUTING's headings
+    // and links, the changelog, and where the doc-comment lint and the reference build are; the
+    // docs crate's tests run the README's code.
+    (
+        "D1",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
+    (
+        "D2",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
+    (
+        "D3",
+        "../../docs/tests/readme.rs#each_snippet_block_is_its_snippets",
+    ),
+    (
+        "D3",
+        "../../docs/tests/readme.rs#each_capture_block_is_its_capture",
+    ),
+    (
+        "D4",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
+    (
+        "D5",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
+    (
+        "D6",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
 ];

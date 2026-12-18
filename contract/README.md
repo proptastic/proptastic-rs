@@ -9,7 +9,10 @@ proptastic/proptastic is private, and a workflow's token reads only its own repo
 contract is kept here as a copy:
 
 - [`v1.json`](v1.json): the file, exactly as it is at the pinned commit. Never edit it.
-- [`pin.json`](pin.json): the commit, its date, and the copy's SHA-256, which the test checks.
+- [`contract.mjs`](contract.mjs) and [`docs-check.mjs`](docs-check.mjs): the two scripts every
+  edition runs against the contract, its adoption and release rule and the docs it asks of every
+  edition, exactly as they are at the pinned commit. Never edit them either.
+- [`pin.json`](pin.json): the commit, its date, and each copy's SHA-256, which the test checks.
 
 ```sh
 just pin-contract            # proptastic main, as it is now

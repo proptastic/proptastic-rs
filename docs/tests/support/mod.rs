@@ -11,7 +11,7 @@
 #![cfg(test)]
 #![allow(dead_code, reason = "each page's file uses what it needs of it")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -757,4 +757,81 @@ pub fn lean_models(name: &str) -> Option<&'static str> {
     Some(Box::leak(
         models.to_string_lossy().into_owned().into_boxed_str(),
     ))
+}
+
+/// The files snippets may be in: this crate's, and each sample project's beside it.
+pub fn sources() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(&docs(), &mut found);
+    found.retain(|file| {
+        let name = file.to_string_lossy();
+        (name.ends_with(".rs") || name.ends_with(".toml")) && !name.contains("/support/")
+    });
+    found.sort();
+    found
+}
+
+pub fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name != "target") {
+                walk(&path, found);
+            }
+        } else {
+            found.push(path);
+        }
+    }
+}
+
+/// Each snippet in `text` by name, its lines moved left as far as they all go.
+pub fn regions(text: &str, file: &Path, snippets: &mut BTreeMap<String, String>) {
+    let mut open: Option<(String, String, Vec<&str>)> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, name, lines)) = &mut open {
+            if trimmed == format!("{marker} end snippet") {
+                let body = dedent(lines);
+                let previous = snippets.insert(name.clone(), body);
+                assert!(previous.is_none(), "two snippets named {name}");
+                open = None;
+            } else {
+                lines.push(line);
+            }
+            continue;
+        }
+        for marker in ["//", "#"] {
+            if let Some(name) = trimmed.strip_prefix(&format!("{marker} snippet: ")) {
+                open = Some((marker.to_string(), name.trim().to_string(), Vec::new()));
+            }
+        }
+    }
+    assert!(
+        open.is_none(),
+        "{} has a snippet with no end",
+        file.display()
+    );
+}
+
+fn dedent(lines: &[&str]) -> String {
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let body: Vec<&str> = lines
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or("").trim_end())
+        .collect();
+    format!("{}\n", body.join("\n").trim_end())
+}
+
+/// Each snippet in `files` by name: the regions of [`regions`], none named twice.
+pub fn snippets(files: &[PathBuf]) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    for file in files {
+        regions(&std::fs::read_to_string(file).unwrap(), file, &mut found);
+    }
+    found
 }

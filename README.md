@@ -40,6 +40,7 @@ cargo add --dev proptastic
 It builds on Rust 1.85 and later. A property is a chain inside a plain `#[test]`, so `cargo test`
 and nextest run it as they run any other test:
 
+<!-- snippet: readme-use readme-sorting -->
 ```rust
 use proptastic::{for_all, integers, lists};
 
@@ -53,11 +54,10 @@ fn sorting_keeps_every_element() {
 }
 ```
 
-Here is one that doesn't hold:
+Here is one that doesn't hold, under the same `use`:
 
+<!-- snippet: readme-failing -->
 ```rust
-use proptastic::{for_all, integers};
-
 #[test]
 fn failing() {
     for_all(integers::<i32>()).check(|n| assert!(n.unsigned_abs() < 1_000, "{n} is too big"));
@@ -70,10 +70,11 @@ its seed, and the file the run saved. This is the library's own test of it,
 `crates/proptastic/tests/report/rerun.rs`, as its golden,
 [rerun.txt](crates/proptastic/tests/goldens/rerun.txt), holds it:
 
+<!-- capture: crates/proptastic/tests/goldens/rerun.txt -->
 ```text
 1000 is too big
 
-failing failed after 4 tries (seed 0x5eed)
+failing failed after 1 try (seed 0x5eed)
   shrunk counterexample: 1000
                  pin it: .example(1000_i32)
               failed at: crates/proptastic/tests/report/rerun.rs:15:42
@@ -81,8 +82,8 @@ failing failed after 4 tries (seed 0x5eed)
                   saved: target/proptastic/events/proptastic__report_rerun__failing-33772523.json
 ```
 
-The next run tries that input first. The [crate's README](crates/proptastic/README.md) and its API
-docs have the rest.
+The next run tries that input first. The [crate's README](crates/proptastic/README.md) and its
+[API reference on docs.rs](https://docs.rs/proptastic/latest/proptastic/) have the rest.
 
 ## Running it with the command
 

@@ -8,12 +8,13 @@ use proptastic::{assume, booleans, for_all, integers, require};
 
 /// This file, as the failures name it.
 pub const FILE: &str = file!();
-
+#[ignore = "a golden's case, run by its test in a child process; the README shows it"]
+// snippet: readme-failing
 #[test]
-#[ignore = "a golden's case, run by its test in a child process"]
 fn failing() {
     for_all(integers::<i32>()).check(|n| assert!(n.unsigned_abs() < 1_000, "{n} is too big"));
 }
+// end snippet
 
 #[test]
 #[ignore = "a golden's case, run by its test in a child process"]

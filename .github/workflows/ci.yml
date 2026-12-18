@@ -211,6 +211,23 @@ jobs:
         env:
           PROPTASTIC_NIGHTLY: ${{ env.DOCS_NIGHTLY }}
 
+  # The docs proptastic's contract asks of every edition (decision 184): the repository's files,
+  # the README's and CONTRIBUTING's headings and links, a changelog section for the latest release
+  # on main, and where the doc-comment lint and the reference build are. contract/docs-check.mjs,
+  # pinned beside the contract, fails on one Rust's adoption says is implemented and that doesn't
+  # hold, and lists the pending ones. Node alone, with the tags, which say the latest release.
+  docs-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node contract/docs-check.mjs rust
+
   # The library's crates on the oldest toolchain they claim (D1), so a newer feature can't slip in.
   msrv:
     name: Library's MSRV
