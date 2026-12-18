@@ -1,3 +1,4 @@
+//! The quickstart's tests: an example, the failing property, its pin, and the fixed sort.
 // snippet: quickstart-test
 use proptastic::{for_all, integers, lists};
 use sort::sort;
@@ -7,7 +8,6 @@ fn sorts_three_numbers() {
     assert_eq!(sort(&[3, 1, 2]), [1, 2, 3]);
 }
 // end snippet
-
 #[ignore = "fails on purpose: the quickstart shows its failure"]
 // snippet: quickstart-property
 #[test]
