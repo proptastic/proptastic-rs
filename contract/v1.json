@@ -262,13 +262,13 @@
         "C6": { "state": "implemented", "prs": ["proptastic/proptastic-rs#63"] },
         "C7": { "state": "implemented", "prs": ["proptastic/proptastic-rs#45"] },
         "D1": { "state": "implemented", "since": "1.2.0" },
-        "D2": { "state": "pending", "cards": ["DP3"], "target": "1.3.0", "left": "A link to the API reference on docs.rs; the rest holds." },
-        "D3": { "state": "pending", "cards": ["DP3"], "target": "1.3.0", "left": "README.md's blocks and crates/proptastic/README.md, the crates.io page, are run by nothing." },
+        "D2": { "state": "implemented", "prs": ["proptastic/proptastic-rs#258"] },
+        "D3": { "state": "implemented", "prs": ["proptastic/proptastic-rs#258"] },
         "D4": { "state": "implemented", "since": "1.2.0" },
         "D5": { "state": "implemented", "since": "1.1.0" },
-        "D6": { "state": "pending", "cards": ["DP3"], "target": "1.3.0", "left": "`missing_docs` for the library crates, and about 80 public items without a doc comment; crates-docs.sh already builds the reference as docs.rs does, warnings as errors." },
+        "D6": { "state": "implemented", "prs": ["proptastic/proptastic-rs#258"] },
         "D7": { "state": "pending", "cards": ["DP5"], "target": "1.3.0", "left": "docs.rs builds each release; /reference/api/ doesn't link it." },
-        "D8": { "state": "pending", "cards": ["DP5"], "target": "1.3.0" }
+        "D8": { "state": "pending", "cards": ["DP5", "RL17b", "RL18b"], "target": "1.3.0", "left": "Five Rust sides of the site are still `<Coming>`: following a Lean model stops short of the smallest failure (RL17b, counter-in-lean), and a spec too big for a graph isn't followed by TLC traces yet (RL18b, counter-in-tla and failure-output)." }
       }
     },
     "swift": {
@@ -385,8 +385,8 @@
         "C6": { "state": "implemented", "prs": ["proptastic/proptastic-swift#31"] },
         "C7": { "state": "implemented", "prs": ["proptastic/proptastic-swift#31"] },
         "D1": { "state": "implemented", "prs": ["proptastic/proptastic-swift#136"] },
-        "D2": { "state": "pending", "cards": ["DP2"], "target": "1.3.0", "left": "README.md, which proptastic/proptastic-swift#135 reshapes like Rust's." },
-        "D3": { "state": "pending", "cards": ["DP2"], "target": "1.3.0", "left": "README.md's blocks, marked and run by the docs package's tests." },
+        "D2": { "state": "pending", "cards": ["DP6"], "target": "1.3.0", "left": "A link to the API reference on the Swift Package Index, which serves nothing until the package is listed there; the headings and the other links hold." },
+        "D3": { "state": "implemented", "prs": ["proptastic/proptastic-swift#135"] },
         "D4": { "state": "implemented", "prs": ["proptastic/proptastic-swift#136"] },
         "D5": { "state": "implemented", "prs": ["proptastic/proptastic-swift#136"] },
         "D6": { "state": "pending", "cards": ["DP6"], "target": "1.3.0", "left": "The reference, built by DocC with warnings as errors in CI; swift-format's `AllPublicDeclarationsHaveDocumentation` already fails a public declaration without a doc comment." },
@@ -1352,7 +1352,7 @@
     "requirements": [
       { "id": "D1", "title": "the repository's files", "summary": "The repository has each of `files`, the same for every edition, so a reader or an agent finds the same thing in the same place.", "files": ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "AGENTS.md", "RELEASING.md", "LICENSE", "changes/README.md", ".github/PULL_REQUEST_TEMPLATE.md", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/ISSUE_TEMPLATE/feature_request.yml", ".github/ISSUE_TEMPLATE/config.yml"] },
       { "id": "D2", "title": "the README's headings and links", "summary": "README.md has each of `headings` and links each of `links`, so a reader finds how to install, how far the edition is, the docs, the changes, the security policy and the API reference from the page the repository opens on.", "headings": ["A property in {label}", "Install", "Status", "Contributing", "Licence"], "links": ["https://docs.proptastic.io/", "https://docs.proptastic.io/editions/", "CHANGELOG.md", "SECURITY.md", "{reference}"] },
-      { "id": "D3", "title": "the README's code, run by a test", "summary": "Each fenced block in `{language}` in README.md follows a `<!-- snippet: … -->`, `output`, `capture`, `passes` or `throws` marker, and the edition's docs harness (`heldBy`) runs what it names, so the README shows only code that builds and output it prints. docs-check reads the markers; the harness holds the code." },
+      { "id": "D3", "title": "the README's code, run by a test", "summary": "Each fenced block in `{language}` in README.md follows a `<!-- snippet: … -->`, `lines of snippet`, `output`, `capture`, `passes` or `throws` marker, and the edition's docs harness (`heldBy`) runs what it names, so the README shows only code that builds and output it prints. docs-check reads the markers; the harness holds the code." },
       { "id": "D4", "title": "CONTRIBUTING's headings", "summary": "CONTRIBUTING.md has each of `headings`, in that order; an edition may add its own between them.", "headings": ["Reporting a bug or asking for something", "Setting up", "Making a change", "Pull requests", "Commit messages", "Licence"] },
       { "id": "D5", "title": "the latest release in main's changelog", "summary": "CHANGELOG.md has an `## Unreleased` section and an `## X.Y.Z (<date>)` section for the edition's latest release tag, so a release cut from a release branch is merged back." },
       { "id": "D6", "title": "a doc comment on every public declaration, and the API reference built", "summary": "Every public declaration has a doc comment, one missing failed by the edition's own lint, and the API reference builds with warnings as errors in CI. docs-check finds the lint's setting (`docs.lint`) and the reference build (`docs.referenceBuild`) where the edition's block names them; the lint and the build do the rest." },

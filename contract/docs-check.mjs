@@ -24,7 +24,7 @@ const BESIDE = fileURLToPath(new URL('./v1.json', import.meta.url));
 const HOME = fileURLToPath(new URL('../contract/v1.json', import.meta.url));
 const TAG = /^v?(?<version>\d+\.\d+\.\d+)$/;
 const FENCE = /^(?<fence>`{3,}|~{3,})(?<info>.*)$/;
-const MARKER = /^<!-- (?:snippet|output|capture|passes|throws): .+ -->$/;
+const MARKER = /^<!-- (?:snippet|lines of snippet|output|capture|passes|throws): .+ -->$/;
 /** The requirements this script checks; the rest are checked where the contract says. */
 export const CHECKED = ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'];
 
