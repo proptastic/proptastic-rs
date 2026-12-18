@@ -26,9 +26,12 @@
 //! 9. once those are stuck, lower two equal choices of one bound together, as `[x, x]` needs both
 //!    to stay equal: a list of full items has a pair for every two of them, so this waits until
 //!    there are fewest;
-//! 10. once that is stuck too, try each choice divided by 8 down to 3, the lowest first, then at 1
-//!     up to 63, keeping the first that fails, as a binary search stops short where only a few
-//!     values fail; step each choice down a few at a time, past values a filter rejects; lower a
+//! 10. once that is stuck too, lower each choice a filter drew by a binary search whose every
+//!     candidate draws the filter's attempt again after it, the choice one higher each time, up to
+//!     99 times, as a value the filter rejects reads as a pass; try each choice divided by 8 down
+//!     to 3, the lowest first, then at 1 up to 63, keeping the first that fails, as a binary
+//!     search stops short where only a few values fail; step each choice down a few at a time,
+//!     past values a filter rejects; lower a
 //!     wide value as one number, where lowering one choice can't borrow from the one before; delete
 //!     an element's value together with the flag that starts the next element, which moves up into
 //!     its place; and lower a list's size, picked just before it, with one of its items deleted;
@@ -39,6 +42,7 @@
 mod delete;
 mod everyday;
 mod fill;
+mod filtered;
 mod gather;
 mod lower;
 mod merge;
@@ -67,17 +71,57 @@ const STEPS: u64 = 8;
 /// What an item is, to gather or to sort: an element, an entry or a step, as the spans say.
 const ITEMS: [Label; 3] = [Label::Element, Label::Entry, Label::Step];
 
-/// Runs the property on a candidate's choices: what it drew if it failed the same way, none if it
-/// passed or failed otherwise. Its run is a future, as the property's check may wait.
+/// Runs the property on a candidate's choices. Its run is a future, as the property's check may
+/// wait.
 pub(crate) trait Test {
-    /// The run on `candidate`.
-    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>>;
+    /// What `candidate` drew if it failed the same way, none if it passed or failed otherwise.
+    fn failing(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>>;
+
+    /// What `candidate` drew, and whether it failed the same way: a test that says only
+    /// [`failing`](Self::failing) drew nothing the shrinker can see when it passed.
+    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Ran> {
+        async move {
+            let drawn = self.failing(candidate).await;
+            Ran {
+                failed: drawn.is_some(),
+                drawn,
+            }
+        }
+    }
 }
 
 impl<F: AsyncFnMut(&[Choice]) -> Option<Typed>> Test for F {
-    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>> {
+    fn failing(&mut self, candidate: &[Choice]) -> impl Future<Output = Option<Typed>> {
         self(candidate)
     }
+}
+
+/// What a candidate drew, if the test can say, and whether it failed the same way: one that
+/// failed otherwise passed, as far as the shrinker is concerned.
+#[derive(Debug)]
+pub(crate) struct Ran {
+    pub drawn: Option<Typed>,
+    pub failed: bool,
+}
+
+/// A test that says what each candidate drew, passing or failing, as its run does.
+pub(crate) struct Seeing<F>(pub F);
+
+impl<F: AsyncFnMut(&[Choice]) -> Ran> Test for Seeing<F> {
+    async fn failing(&mut self, candidate: &[Choice]) -> Option<Typed> {
+        let ran = (self.0)(candidate).await;
+        ran.drawn.filter(|_| ran.failed)
+    }
+
+    fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Ran> {
+        (self.0)(candidate)
+    }
+}
+
+/// A candidate run: the best from now, or what it drew, if known, and whether it failed.
+enum Outcome {
+    Taken,
+    Ran(Ran),
 }
 
 /// What shrinking found, and how many steps it took.
@@ -142,7 +186,8 @@ impl<T: Test> Shrinker<'_, T> {
                 progress = self.lower_together().await;
             }
             if !progress {
-                progress = self.divide_each().await;
+                progress = self.lower_filtered_each().await;
+                progress |= self.divide_each().await;
                 progress |= self.scan_each_up().await;
                 progress |= self.step_each_down().await;
                 progress |= self.lower_wide_each().await;
@@ -179,18 +224,27 @@ impl<T: Test> Shrinker<'_, T> {
     /// run once the budget is spent, so a pass that tries more than once a step, as the everyday
     /// pass tries a character two ways, never runs past it, and not run if it was tried before.
     async fn try_it(&mut self, candidate: Vec<Choice>) -> bool {
+        matches!(self.run_it(candidate).await, Some(Outcome::Taken))
+    }
+
+    /// Runs `candidate`, the best from now if it fails and is simpler; none where it ran before or
+    /// the budget is spent.
+    async fn run_it(&mut self, candidate: Vec<Choice>) -> Option<Outcome> {
         if self.spent() || self.tried.contains(&candidate) {
-            return false;
+            return None;
         }
         self.tried.insert(candidate.clone());
         self.runs += 1;
         match self.test.run(&candidate).await {
-            Some(drawn) if simpler(&drawn, &self.current) => {
+            Ran {
+                drawn: Some(drawn),
+                failed: true,
+            } if simpler(&drawn, &self.current) => {
                 self.current = drawn;
                 self.steps += 1;
-                true
+                Some(Outcome::Taken)
             }
-            _ => false,
+            ran => Some(Outcome::Ran(ran)),
         }
     }
 
@@ -232,7 +286,7 @@ impl<T: Test> Shrinker<'_, T> {
             return false;
         }
         self.runs += 1;
-        let Some(start) = self.test.run(&as_edges).await else {
+        let Some(start) = self.test.failing(&as_edges).await else {
             return false;
         };
         let mut inner = Shrinker {

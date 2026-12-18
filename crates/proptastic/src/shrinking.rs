@@ -9,7 +9,7 @@ use crate::checker::{Checker, within};
 use crate::found::Found;
 use crate::health::{self, AGAIN};
 use crate::run::tried;
-use crate::shrink::{BUDGET, shrink};
+use crate::shrink::{BUDGET, Ran, Seeing, shrink};
 use crate::source_form::written::Writing;
 use crate::typed::Typed;
 use crate::{Domain, Source};
@@ -45,13 +45,15 @@ pub(crate) async fn shrunk<T>(
     }
     let mut ran = 0;
     let mut warn = again;
-    let mut test = async |candidate: &[Choice]| {
-        let tried = trial(domain, check, candidate).await;
+    // What each candidate drew, passing or failing, as the shrinker lowers a filter's choice by
+    // what a pass drew too (decision 183).
+    let mut test = Seeing(async |candidate: &[Choice]| {
+        let (tried, drawn) = candidate_run(domain, check, candidate).await;
         ran += 1;
         // `nondeterministic`: every 10th candidate, up to 10, run again (decision 160).
         if let Some(warned) = warn.filter(|_| ran % AGAIN == 0 && ran <= AGAIN * AGAIN) {
             let again = trial(domain, check, candidate).await;
-            let first = tried.as_ref().map(|(failed, _)| failed);
+            let first = tried.as_ref();
             let then = again.as_ref().map(|(failed, _)| failed);
             let same = |one: &Failure, other: &Failure| Bug::of(one).same(&Bug::of(other));
             if let Some(what) = health::differs(first, then, same) {
@@ -61,9 +63,12 @@ pub(crate) async fn shrunk<T>(
                 ));
             }
         }
-        let (failed, drawn) = tried?;
-        Bug::of(&failed).same(&bug).then_some(drawn)
-    };
+        let failed = tried.is_some_and(|failure| Bug::of(&failure).same(&bug));
+        Ran {
+            drawn: Some(drawn),
+            failed,
+        }
+    });
     let result = shrink(start, &mut test, BUDGET).await;
     let smallest = result.choices.kept();
     // Writing, as this is the run a stateful test's failure shows its steps from.
@@ -87,10 +92,22 @@ async fn trial<T>(
     check: &mut impl Checker<T>,
     candidate: &[Choice],
 ) -> Option<(Failure, Typed)> {
+    let (failure, drawn) = candidate_run(domain, check, candidate).await;
+    Some((failure?, drawn))
+}
+
+/// One try of `check` on what `candidate` draws, keeping each draw's span: how it failed, if it
+/// did, and what it drew, passing, failing or rejected, a filter that gave up with its span open
+/// to the end.
+async fn candidate_run<T>(
+    domain: &impl Domain<T>,
+    check: &mut impl Checker<T>,
+    candidate: &[Choice],
+) -> (Option<Failure>, Typed) {
     let mut source = Source::spanned(candidate);
     match tried(&mut source, domain, check).await {
-        Outcome::Failed(failure) => Some((failure, source.drawn())),
-        _ => None,
+        Outcome::Failed(failure) => (Some(failure), source.drawn()),
+        _ => (None, source.drawn()),
     }
 }
 
