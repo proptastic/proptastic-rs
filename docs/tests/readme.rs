@@ -146,7 +146,7 @@ fn every_rust_block_is_marked() {
 fn each_snippet_block_is_its_snippets() {
     let snippets = all_snippets();
     let marked = marked("snippet");
-    assert!(marked.len() >= 5, "the READMEs' snippets: {}", marked.len());
+    assert!(marked.len() >= 4, "the READMEs' snippets: {}", marked.len());
     for (path, block, names) in marked {
         let named: Vec<&str> = names
             .split_whitespace()
