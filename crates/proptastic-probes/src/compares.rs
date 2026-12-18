@@ -18,9 +18,13 @@ const CONSTANT: u8 = 0x80;
 /// constant, which the compiler puts first, and both sides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Compare {
+    /// The width of the values compared, in bytes: 1, 2, 4 or 8.
     pub width: u8,
+    /// Whether one side was a constant, which the compiler puts on the left.
     pub constant: bool,
+    /// The left side's value, the constant when there is one, widened to 64 bits.
     pub left: u64,
+    /// The right side's value, widened to 64 bits.
     pub right: u64,
 }
 

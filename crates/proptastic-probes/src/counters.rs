@@ -163,7 +163,9 @@ pub fn init_calls() -> usize {
 /// is a function's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pc {
+    /// The address of the block the counter counts.
     pub address: usize,
+    /// Whether the block is a function's entry.
     pub function_entry: bool,
 }
 

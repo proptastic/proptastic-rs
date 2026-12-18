@@ -26,8 +26,11 @@ pub const SCHEMA: &str = "proptastic.manifest/v1";
 /// The manifest: which edition wrote it, and its properties in order of `id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
+    /// The format and its major version, [`SCHEMA`].
     pub schema: String,
+    /// The edition whose library wrote the manifest.
     pub edition: Edition,
+    /// Every property a run has started, the newest run of each, in order of `id`.
     pub properties: Vec<Property>,
 }
 
@@ -48,11 +51,13 @@ pub struct Property {
     pub domains: String,
     /// This run's seed, `0x` and hex digits.
     pub seed: String,
+    /// Where this run's seed came from.
     pub seeded: Seeded,
     /// The tries the run allows.
     pub tries: u64,
     /// The time budget, as said (`2s`).
     pub budget: Option<String>,
+    /// The profile the run spent its tries under, as `PROPTASTIC_PROFILE` set it.
     pub profile: Profile,
     /// Where its `forAll` is called; `None` where the edition can't tell.
     pub at: Option<At>,
@@ -67,8 +72,11 @@ pub struct Property {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Edition {
+    /// The Java edition, `io.proptastic:proptastic`.
     Java,
+    /// The Rust edition, the `proptastic` crate.
     Rust,
+    /// The Swift edition, the `proptastic-swift` package.
     Swift,
 }
 
@@ -88,8 +96,11 @@ pub enum Seeded {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Profile {
+    /// A run on a person's machine, the default: quick enough to run with every change.
     Local,
+    /// A run for a pull request, which spends more tries.
     Pr,
+    /// A nightly run, which spends the most.
     Nightly,
 }
 
@@ -97,7 +108,9 @@ pub enum Profile {
 /// `com/example/SortTest.java` under its source root, and the line.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct At {
+    /// The file, as the edition's `identity` binding gives it.
     pub path: String,
+    /// The line, counted from 1.
     pub line: u32,
 }
 

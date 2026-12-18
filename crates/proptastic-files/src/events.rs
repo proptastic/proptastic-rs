@@ -39,12 +39,16 @@ pub enum Event {
     /// `run-failed`, the CLI's.
     RunFailed(Box<RunFailed>),
     /// An event with a reason this proptastic doesn't know, which a later v1 may add.
-    Other { reason: String },
+    Other {
+        /// The event's reason, as the file said it.
+        reason: String,
+    },
 }
 
 /// What every one of the library's events carries: the property, the run, and when it started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
+    /// The edition whose library wrote the event.
     pub edition: Edition,
     /// The property named after its test's class, suite or module from the outermost (decision
     /// 180): `SortTest#sortKeepsSize`, `NestedTest$Inner#keepsSize`, `tests::inner::keeps_size`.
@@ -67,15 +71,18 @@ impl Stamp {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Passed {
+    /// The property, the run, and when it started.
     #[serde(flatten)]
     pub stamp: Stamp,
     /// The tries it passed, corpus entries among them, examples not.
     pub tries: u64,
     /// Tries a filter or `assume` threw away.
     pub discarded: u64,
+    /// The run's seed, `0x` and hex digits, which replays the same tries.
     pub seed: String,
     /// Corpus entries it ran.
     pub corpus: u64,
+    /// The profile the run spent its tries under.
     pub profile: Profile,
     /// The time budget, as said (`2s`), when it ran out before the tries did.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,6 +95,7 @@ pub struct Passed {
     /// Each `target` label's best score, `""` for a score with no label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub targets: Option<BTreeMap<String, f64>>,
+    /// How long the property ran, in milliseconds.
     pub duration_ms: u64,
     /// What the `how sure:` line is worked from; absent when no try was drawn at random.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,6 +115,7 @@ pub struct Passed {
 /// A `require` label the tries couldn't tell either way (decision 107).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Incomplete {
+    /// The label, as `require` was given it.
     pub label: String,
     /// The tries the label held on.
     pub held: u64,
@@ -114,6 +123,7 @@ pub struct Incomplete {
     pub tries: u64,
     /// The percent `require` asked for.
     pub needs: f64,
+    /// Which way the label's share leans, as far as the tries could tell.
     pub leans: Leans,
     /// The most chance the lean is wrong, at most 1.
     pub chance: f64,
@@ -125,16 +135,23 @@ pub struct Incomplete {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Leans {
+    /// The share is below nine tenths of what was asked: the label is likely too rare.
     TooRare,
+    /// The share is at or above nine tenths of what was asked: the label likely holds often
+    /// enough.
     Enough,
+    /// Neither side is likelier than even odds.
     Neither,
 }
 
 /// The 50th, 90th and 99th percentiles, by nearest rank, of a sized draw's sizes (decision 100).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sizes {
+    /// The median size: half the sizes drawn were at most this.
     pub p50: u64,
+    /// Nine in ten of the sizes drawn were at most this.
     pub p90: u64,
+    /// 99 in 100 of the sizes drawn were at most this.
     pub p99: u64,
 }
 
@@ -152,6 +169,7 @@ pub struct HowSure {
 /// The model or spec a property followed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Model {
+    /// The model's name, or the spec's module.
     pub name: String,
     /// Its version, `None` when it has none.
     pub version: Option<String>,
@@ -164,6 +182,7 @@ pub struct Model {
 /// One of a model's outcomes, or a spec's actions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
+    /// The outcome's name, or the action's, as the model or spec names it.
     pub name: String,
     /// What it means, as the model says, `None` where it doesn't.
     pub about: Option<String>,
@@ -183,6 +202,7 @@ pub struct Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Failed {
+    /// The property, the run, and when it started.
     #[serde(flatten)]
     pub stamp: Stamp,
     /// The counterexample's id, `c` and 8 hex digits, when it found one (decision 52).
@@ -194,6 +214,7 @@ pub struct Failed {
     /// The tries up to the failing one, that one included; 0 for a saved counterexample.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tries: Option<u64>,
+    /// Tries a filter or `assume` threw away before the failing one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discarded: Option<u64>,
     /// The smaller inputs shrinking found on its way.
@@ -202,12 +223,14 @@ pub struct Failed {
     /// Whether the failing input was a corpus entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_corpus: Option<bool>,
+    /// The run's seed, `0x` and hex digits, when it found the input at random.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seed: Option<String>,
     /// Whether shrinking made the input smaller.
     pub shrunk: bool,
     /// Whether the input passed when it ran again.
     pub flaky: bool,
+    /// The input that failed.
     pub counterexample: Counterexample,
     /// The `pin it:` line, as source.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -223,10 +246,13 @@ pub struct Failed {
     /// Where the check failed, in the test's own source.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<At>,
+    /// What `classify` counted up to the failure: each label, and the tries it held on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub statistics: Option<BTreeMap<String, u64>>,
+    /// The sizes the tries up to the failure drew, by each sized draw's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sizes: Option<BTreeMap<String, Sizes>>,
+    /// How long the property ran before it failed, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
     /// proptastic's report, as the failure prints it after the check's message.
@@ -247,6 +273,7 @@ pub struct Counterexample {
 pub struct Drawn {
     /// The draw's name, where the edition knows it.
     pub name: Option<String>,
+    /// The value, as the failure prints it.
     pub text: String,
 }
 
@@ -255,6 +282,7 @@ pub struct Drawn {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunFailed {
+    /// The edition of the project the command ran on, when it had found one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edition: Option<Edition>,
     /// One of the contract's `errors`, such as `unknown-option`.
@@ -263,6 +291,7 @@ pub struct RunFailed {
     pub message: String,
     /// The commands the error ends in, in its order.
     pub help: Vec<Help>,
+    /// The status the command exited with.
     pub exit_code: u8,
     /// The error as stderr has it, every line.
     pub rendered: String,
@@ -271,6 +300,7 @@ pub struct RunFailed {
 /// A command an error ends in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Help {
+    /// The command, as the error prints it.
     pub command: String,
     /// `exact`, `placeholders` or `maybe`.
     pub applicability: String,

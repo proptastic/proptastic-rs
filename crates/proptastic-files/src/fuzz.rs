@@ -29,8 +29,12 @@ const CHOICES: &str = "choices=";
 /// reach, and whether it found a counterexample.
 #[derive(Debug, Clone, Copy)]
 pub struct Searched<'a> {
+    /// The inputs the search kept, as their choices, in the order it kept them.
     pub kept: &'a [Choices],
+    /// How many features each kept input was the first to reach, by its place in
+    /// [`kept`](Searched::kept).
     pub reached: &'a [usize],
+    /// Whether the search found a counterexample.
     pub found: bool,
 }
 

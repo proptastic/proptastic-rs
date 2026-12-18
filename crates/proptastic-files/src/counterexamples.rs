@@ -148,7 +148,10 @@ pub fn delete(dir: &Path, property: &str) -> Result<(), Error> {
 /// none saved, its problem said for a warning that names it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
+    /// The counterexamples read, in order of their files' names.
     pub counterexamples: Vec<Counterexample>,
+    /// Each file that couldn't be read or was refused, with its problem, for a warning that names
+    /// it.
     pub refused: Vec<Error>,
 }
 

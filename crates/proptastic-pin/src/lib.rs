@@ -36,8 +36,11 @@ pub fn pinned(pin: &str, id: &str) -> String {
 /// A pin inserted: the source with it, the line it starts on (from 1) and its lines as inserted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pinned {
+    /// The source, the pin inserted.
     pub text: String,
+    /// The line the pin starts on, counted from 1.
     pub line: usize,
+    /// The pin's lines, as inserted, with their indent.
     pub inserted: String,
 }
 
@@ -62,7 +65,9 @@ pub enum Refused {
     /// The chain is built outside the test function, the function named: in the function it's
     /// in, or in none.
     Elsewhere {
+        /// The test function the pin was asked for.
         function: String,
+        /// The function the chain is in, or `None` when it's in none.
         found: Option<String>,
     },
 }
@@ -236,7 +241,9 @@ fn indent_of(line: &str) -> &str {
 /// A pinned line found: where it is (from 1) and its text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
+    /// The line it's on, counted from 1.
     pub line: usize,
+    /// The line's text.
     pub text: String,
 }
 

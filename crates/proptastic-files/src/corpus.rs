@@ -39,6 +39,7 @@ pub const DESCRIPTION: &str = "property.txt";
 /// One property's directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
+    /// The property's directory, under the corpus directory.
     pub dir: PathBuf,
     /// What `property.txt` says, `None` when there's none.
     pub property: Option<Description>,
@@ -49,8 +50,12 @@ pub struct Kept {
 /// `property.txt`: the property's key, its domains' fingerprint and their shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Description {
+    /// The property's key, which names its directory: its own `.id`, `id.` first, or its class and
+    /// signature.
     pub key: String,
+    /// The fingerprint of the property's domains, as [`fingerprint`] works it out from `shape`.
     pub domain: String,
+    /// The domains' shape, as the manifest's `domains` gives it.
     pub shape: String,
 }
 
@@ -59,6 +64,7 @@ pub struct Description {
 pub struct Entry {
     /// Its file's name without `.txt`: 16 hex digits of the hash of its `choices=` line.
     pub hash: String,
+    /// The choices that replay the input.
     pub choices: Choices,
     /// The fingerprint of the domains it was found under; empty in an entry from before them.
     pub domain: String,
@@ -224,6 +230,7 @@ pub fn rekey(dir: &Path, entry: &Entry, fingerprint: &str) -> Result<(), Error> 
 pub enum Against {
     /// The entry failed the property: it caught the mutant.
     Caught,
+    /// The entry passed the property: the mutant survived it.
     Passed,
     /// An assumption threw the entry away.
     Discarded,

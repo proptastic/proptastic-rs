@@ -19,7 +19,9 @@ use std::fmt;
 /// One choice: its value, and the largest value it could take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Choice {
+    /// The value drawn, from 0 up to [`bound`](Choice::bound).
     pub value: u64,
+    /// The largest value the choice could take: `u64::MAX` when any value could be drawn.
     pub bound: u64,
 }
 
@@ -54,14 +56,17 @@ impl Choices {
         &self.text
     }
 
+    /// Each choice in order, as replaying them draws them.
     pub fn choices(&self) -> &[Choice] {
         &self.choices
     }
 
+    /// How many choices there are.
     pub fn len(&self) -> usize {
         self.choices.len()
     }
 
+    /// Whether there are no choices: a property that drew nothing.
     pub fn is_empty(&self) -> bool {
         self.choices.is_empty()
     }
