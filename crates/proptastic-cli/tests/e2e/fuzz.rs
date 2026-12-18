@@ -816,6 +816,41 @@ fn a_find_says_how_to_search_the_same_way_again() {
 }
 
 #[test]
+fn a_host_typed_is_searched_on_and_run_on_again() {
+    let dir = project("again-hosted", "25");
+    let found = proptastic(
+        &dir,
+        &[
+            "fuzz",
+            "--host=gradle",
+            "--seed=0x5eed",
+            "--tries=100000",
+            "--workers=1",
+            "--only=anyBytesReadAsAHeaderOrNone",
+            "--report=none",
+        ],
+        &[("FAKE_WORKER", "found")],
+    );
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    assert!(
+        stdout(&found).contains(
+            " · search again: proptastic fuzz --seed=0x5eed --host=gradle --tries=100000 \
+             --workers=1 --only=anyBytesReadAsAHeaderOrNone\n"
+        ),
+        "{}",
+        stdout(&found)
+    );
+    assert!(
+        stdout(&found).contains(
+            "rerun: proptastic run --host=gradle \
+             --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4\n"
+        ),
+        "{}",
+        stdout(&found)
+    );
+}
+
+#[test]
 fn under_for_host_rounds_go_on_each_from_the_next_seed_and_share_the_round() {
     let dir = project("rounds-on", "17");
     let events = dir.join("passed");

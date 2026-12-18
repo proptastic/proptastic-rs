@@ -19,4 +19,6 @@ mod e2e {
     mod layers;
     mod run;
     mod searches;
+    mod swift;
+    mod xcode;
 }

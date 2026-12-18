@@ -101,18 +101,138 @@ fn a_rust_build_cargo_cant_read_is_said() {
 }
 
 #[test]
-fn a_swift_build_waits_for_its_edition() {
+fn an_xcode_project_on_the_library_is_run_by_xcode() {
+    let on_library = "XCRemoteSwiftPackageReference \"proptastic-swift\" */ = {";
     let swift = tree(&["Shop.xcodeproj/"]);
-    let error = found(&swift).unwrap_err();
-    assert_eq!(error.code, Code::EditionNotReleased);
+    std::fs::write(swift.join("Shop.xcodeproj/project.pbxproj"), on_library).unwrap();
+    let xcode = |dir: &PathBuf| Project {
+        dir: dir.clone(),
+        host: Host::Xcode,
+        nextest: false,
+    };
+    assert_eq!(found(&swift).unwrap(), xcode(&swift));
+    assert_eq!(found(&swift).unwrap().edition(), "swift");
+    let workspace = tree(&["Shop.xcworkspace/", "Sources/"]);
+    assert_eq!(
+        found(&workspace.join("Sources")).unwrap(),
+        xcode(&workspace)
+    );
+    let without = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(without.join("Shop.xcodeproj/project.pbxproj"), "{}").unwrap();
+    let error = found(&without).unwrap_err();
+    assert_eq!(error.code, Code::NoLibrary);
     assert_eq!(
         error.message,
         format!(
-            "{} is a Swift project, by its .xcodeproj, and proptastic's Swift edition isn't \
-                 released yet. For now proptastic runs the Java edition's properties, with Gradle \
-                 or Maven, and the Rust edition's, with cargo.",
-            swift.display()
+            "{} is an Xcode project, by its .xcodeproj, but nothing in it depends on proptastic, \
+             so it has no properties to run. To add it to the project's tests, in Xcode choose \
+             File > Add Package Dependencies, enter \
+             https://github.com/proptastic/proptastic-swift.git, and add its Proptastic library \
+             to the test target.",
+            without.display()
         )
+    );
+    for dir in [swift, workspace, without] {
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn a_package_beside_an_xcode_project_is_swiftpms_unless_the_host_says() {
+    let on_library = ".product(name: \"Proptastic\", package: \"proptastic-swift\")";
+    let both = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(both.join("Package.swift"), on_library).unwrap();
+    std::fs::write(both.join("Shop.xcodeproj/project.pbxproj"), "{}").unwrap();
+    let dir = both.display().to_string();
+    assert_eq!(found(&both).unwrap().host, Host::SwiftPM);
+    let hosted = find(&dir, None, Some("xcode"), &[], None).unwrap();
+    assert_eq!(hosted.host, Host::Xcode);
+    let package = tree(&[]);
+    std::fs::write(package.join("Package.swift"), on_library).unwrap();
+    let alone = find(
+        &package.display().to_string(),
+        None,
+        Some("xcode"),
+        &[],
+        None,
+    );
+    assert_eq!(alone.unwrap().host, Host::Xcode);
+    // A package that doesn't depend on the library, beside a project that does, is the project's.
+    let app = tree(&["Shop.xcodeproj/"]);
+    std::fs::write(
+        app.join("Package.swift"),
+        "let package = Package(name: \"tools\")",
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("Shop.xcodeproj/project.pbxproj"),
+        "productName = Proptastic;",
+    )
+    .unwrap();
+    assert_eq!(found(&app).unwrap().host, Host::Xcode);
+    for dir in [both, package, app] {
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn a_host_with_no_build_of_its_own_says_what_it_looks_for() {
+    let empty = tree(&[]);
+    let nowhere = find(&empty.display().to_string(), None, Some("xcode"), &[], None);
+    assert!(nowhere.unwrap_err().message.contains(
+        "--host=xcode looks for a .xcodeproj, .xcworkspace or Package.swift there or above it"
+    ));
+    let nowhere = find(
+        &empty.display().to_string(),
+        None,
+        Some("swiftpm"),
+        &[],
+        None,
+    );
+    assert!(
+        nowhere
+            .unwrap_err()
+            .message
+            .starts_with("there's no Swift package in ")
+    );
+    std::fs::remove_dir_all(empty).ok();
+}
+
+#[test]
+fn a_swift_package_on_the_library_is_run_by_swiftpm_and_any_other_waits() {
+    let swift = tree(&["Tests/LedgerTests/"]);
+    let manifest = ".product(name: \"Proptastic\", package: \"proptastic-swift\")";
+    std::fs::write(swift.join("Package.swift"), manifest).unwrap();
+    assert_eq!(
+        found(&swift.join("Tests/LedgerTests")).unwrap(),
+        Project {
+            dir: swift.clone(),
+            host: Host::SwiftPM,
+            nextest: false
+        }
+    );
+    assert_eq!(found(&swift).unwrap().edition(), "swift");
+    std::fs::write(
+        swift.join("Package.swift"),
+        "let package = Package(name: \"shop\")",
+    )
+    .unwrap();
+    let error = found(&swift).unwrap_err();
+    assert_eq!(error.code, Code::NoLibrary);
+    let elsewhere = format!(" --package-path {}", swift.display());
+    assert_eq!(
+        error.message,
+        format!(
+            "{} is a Swift project, by its Package.swift, but nothing in it depends on \
+             proptastic, so it has no properties to run. To add it to the package's tests:\n  \
+             swift package{elsewhere} add-dependency \
+             https://github.com/proptastic/proptastic-swift.git --from 1.2.0\n  swift \
+             package{elsewhere} add-target-dependency Proptastic <test target> --package \
+             proptastic-swift",
+            swift.display()
+        ),
+        "{}",
+        error.message
     );
     std::fs::remove_dir_all(swift).ok();
 }
@@ -157,9 +277,9 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         error.message,
         format!(
             "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
-                 directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml or \
-                 Cargo.toml.\nGo to your project, or name its directory:\n  proptastic run \
-                 <project directory>"
+                 directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, \
+                 Cargo.toml, Package.swift, .xcodeproj or .xcworkspace.\nGo to your project, or \
+                 name its directory:\n  proptastic run <project directory>"
         )
     );
     assert_eq!(
@@ -216,16 +336,18 @@ fn an_edition_named_reads_its_own_builds_alone() {
         Code::NoProject
     );
     std::fs::remove_dir_all(swift_only).ok();
-    let here = no_rust_project(".", &[]);
+    let here = no_edition_project(".", "rust", &[]);
     assert!(here.message.starts_with("there's no Rust project here "));
     assert!(here.message.contains("\n  proptastic run <project"));
     let swift = find(&dir, Some("swift"), None, &[], None).unwrap_err();
-    assert_eq!(swift.code, Code::EditionNotReleased);
+    assert_eq!(swift.code, Code::NoProject);
     assert_eq!(
         swift.message,
-        "--edition=swift names proptastic's Swift edition, which isn't released yet. For now \
-             proptastic runs the Java edition's properties, with Gradle or Maven, and the Rust \
-             edition's, with cargo."
+        format!(
+            "there's no Swift project in {dir} for proptastic to run: --edition=swift looks for \
+             a Package.swift there or above it.\nGo to your project, or name its directory:\n  \
+             proptastic run <project directory> --edition=swift"
+        )
     );
     assert_eq!(title(""), "");
     std::fs::remove_dir_all(gradle).ok();

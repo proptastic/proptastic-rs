@@ -339,6 +339,43 @@ fn a_property_that_didnt_run_is_said_beside_those_that_did() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `--only` naming two properties the manifest has, of which the runner selected a test for one:
+/// the one that didn't run blames the filter made from its id, in the summary and to an agent,
+/// with deleting the manifest left for a test that's gone or renamed.
+#[test]
+fn a_property_named_that_didnt_run_beside_one_that_did_blames_the_filter() {
+    let dir = project("partly-named");
+    let manifest =
+        std::fs::read_to_string(fixtures().join("quickstart/passes/properties.json")).unwrap();
+    let line = manifest.lines().nth(1).unwrap();
+    let other = line.replace("sortKeepsSize", "sortIsOrdered");
+    let two = manifest.replace(line, &format!("{line},\n{other}"));
+    let files = dir.join("build/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("properties.json"), &two).unwrap();
+    let both = ["run", "--only=sortKeepsSize", "--only=sortIsOrdered"];
+    let blamed = "didn't run: SortTest#sortIsOrdered(). The test runner selected no test for it, \
+                  though the manifest has it, so the filter proptastic made from its id names \
+                  its test otherwise than the runner does. If it's gone or renamed instead, \
+                  delete the manifest, properties.json, and run again to register the \
+                  properties afresh.";
+    let said = proptastic(&dir, &both, Some("quickstart/passes"), &[]);
+    assert_eq!(said.status.code(), Some(0), "{}", text(&said.stderr));
+    let summary = text(&said.stdout);
+    assert!(summary.contains(&format!("\n ! {blamed}\n")), "{summary}");
+    std::fs::write(files.join("properties.json"), &two).unwrap();
+    let agent = proptastic(
+        &dir,
+        &[both.as_slice(), &["--format=agent"]].concat(),
+        Some("quickstart/passes"),
+        &[],
+    );
+    assert_eq!(agent.status.code(), Some(0), "{}", text(&agent.stderr));
+    let notes = text(&agent.stdout);
+    assert!(notes.contains(&format!("\nnote: {blamed}\n")), "{notes}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn settings_reach_the_build_as_variables() {
     let dir = project("settings");
@@ -433,6 +470,29 @@ fn the_sample_maven_runs_as_the_docs_show() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `--only` on a property the manifest has, whose test the host's filter then matched none of, as
+/// Surefire passes with `failIfNoSpecifiedTests=false`: the runner selected no test, which is
+/// said with the command that ran, not that the property is gone.
+#[test]
+fn a_property_named_whose_filter_selected_no_test_is_said_so() {
+    let dir = maven("none-selected", "<project/>\n");
+    let first = proptastic(&dir, &["run"], Some("sample-maven/only"), &[]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
+    std::fs::remove_dir_all(dir.join("target/proptastic/events")).unwrap();
+    let said = proptastic(&dir, &["run", "--only=reversesTwice"], None, &[]);
+    assert_eq!(said.status.code(), Some(2), "{}", text(&said.stderr));
+    assert_eq!(
+        text(&said.stderr).lines().last().unwrap(),
+        "proptastic: ./mvnw test -Dtest='com.example.ListsProperties#reversesTwice' \
+         -Dsurefire.failIfNoSpecifiedTests=false passed, and the test runner selected no test \
+         for com.example.ListsProperties#reversesTwice(): the host's filter matched no test, \
+         though the manifest has it, so the filter proptastic made from its id names its test \
+         otherwise than the runner does. If it's gone or renamed instead, delete the manifest, \
+         properties.json, and run again to register the properties afresh."
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// A class that calls `forAll` and that Surefire doesn't include is named, with the include that
 /// runs it: beside the summary, and as the reason when no property ran.
 #[test]
@@ -492,6 +552,64 @@ fn a_class_surefire_doesnt_include_is_named_with_its_include() {
         "{}",
         text(&agent.stdout)
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A Maven build beside a Gradle one, run on Maven by `--host=maven`: each failure's rerun line
+/// names the host, so it runs on Maven as printed and not on the Gradle the files would choose.
+#[test]
+fn a_maven_build_beside_gradle_is_run_again_on_maven() {
+    let dir = maven("beside-gradle", "<project/>\n");
+    std::fs::write(
+        dir.join("settings.gradle.kts"),
+        "rootProject.name = \"x\"\n",
+    )
+    .unwrap();
+    let failing = [("FAKE_EXIT", "1"), ("FAKE_SAYS", "FAILURE")];
+    let id = "com.example.SurefireProperties#aFailurePrintsMavensRerunLine()";
+    let rerun = format!("proptastic run --host=maven --only='{id}' --seed=0xaaa2364ca95a90c");
+    let full = proptastic(
+        &dir,
+        &["run", "--host=maven", "--format=full"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    assert_eq!(full.status.code(), Some(1), "{}", text(&full.stderr));
+    let said = text(&full.stdout);
+    assert!(said.contains(&format!("rerun: {rerun}\n")), "{said}");
+    assert!(said.contains(&format!(" Next: {rerun}\n")), "{said}");
+    assert!(!said.contains("proptastic run --only"), "{said}");
+    let jsonl = proptastic(
+        &dir,
+        &["run", "--host=maven", "--format=jsonl"],
+        Some("sample-maven/first"),
+        &failing,
+    );
+    let failed = json_lines(&jsonl.stdout)
+        .into_iter()
+        .find(|event| event["reason"] == "property-failed")
+        .unwrap();
+    assert_eq!(failed["rerun"], rerun.as_str());
+    assert!(failed["rendered"].as_str().unwrap().contains(&rerun));
+    // The event the library wrote is as it wrote it: only what the CLI prints names the host.
+    let written = std::fs::read_dir(dir.join("target/proptastic/events"))
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .find(|line| line.contains("aFailurePrintsMavensRerunLine"))
+        .unwrap();
+    assert!(!written.contains("--host"), "{written}");
+
+    // The line as a shell reads it: its words, the id's quotes taken away.
+    let unquoted = rerun.replace('\'', "");
+    let again: Vec<&str> = unquoted.split(' ').skip(1).collect();
+    let rerun_ran = proptastic(&dir, &again, Some("sample-maven/rerun"), &failing);
+    assert_eq!(
+        rerun_ran.status.code(),
+        Some(1),
+        "{}",
+        text(&rerun_ran.stderr)
+    );
+    assert!(text(&rerun_ran.stderr).starts_with("proptastic: running ./mvnw test -Dtest="));
     std::fs::remove_dir_all(dir).ok();
 }
 

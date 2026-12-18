@@ -12,6 +12,10 @@
 //!   test(=keeps_the_total)'` where nextest is installed; and how the CLI routes a Rust project:
 //!   the workspace's root, its target directory, its members, and whether the library is in its
 //!   dependency graph, from `cargo metadata`.
+//! - [`swiftpm`]: SwiftPM, `swift test --filter 'Ledger.Balances/sharesAreFair\('`, a property by
+//!   its id as an anchored regex, as the Swift edition's rerun line writes it.
+//! - [`xcode`]: Xcode, `xcodebuild test -only-testing:'LedgerTests/Balances/sharesAreFair()'`, a
+//!   property by the name xcodebuild gives its test, each setting as `TEST_RUNNER_PROPTASTIC_*`.
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
@@ -28,6 +32,8 @@ pub mod runtime;
 #[cfg(test)]
 #[cfg(unix)]
 mod script;
+pub mod swiftpm;
+pub mod xcode;
 
 /// A build tool that runs a project's tests: where proptastic's files are in each module, and the
 /// commands that run every test or only the properties chosen, forced to run where the build would
@@ -95,6 +101,13 @@ pub trait Host {
     /// name for.
     fn alone(&self, _property: &Property) -> bool {
         true
+    }
+    /// The places, `LedgerTests/Days.swift:11` as the manifest's `at` writes them, of the
+    /// properties whose try ended its test's process since `since`, which only a run of that test
+    /// can report: a trap ends a Swift test's process (S10). None on a host whose tests can't end
+    /// so.
+    fn crashed(&self, _since: std::time::SystemTime) -> Vec<String> {
+        Vec::new()
     }
     /// The directory `property`'s test runs in, where a path it's given that isn't whole is
     /// read from, as its corpus's is: its module's.
@@ -219,17 +232,26 @@ pub struct Invocation {
     /// Where it runs.
     pub dir: PathBuf,
     /// The option that runs it in `dir` from elsewhere: Gradle's `-p`, Maven's `-f`, cargo's
-    /// `--manifest-path`, which names the `Cargo.toml` in `dir`.
+    /// `--manifest-path`, which names the `Cargo.toml` in `dir`, swift's `--package-path`; or
+    /// [`xcode::IN`], a shell's `cd` before it, as xcodebuild has no such option.
     pub elsewhere: &'static str,
 }
 
 impl Invocation {
     /// The command as a person types it from `here`: the wrapper as `./gradlew` from its own
     /// directory, else by its path from `here`; `-p` (or the host's own option) and the directory
-    /// it runs in when that isn't `here`; each word quoted for a shell where it needs it, an
-    /// option's value after its `=`, as `-Dtest='SortTest#sortKeepsSize'`.
+    /// it runs in when that isn't `here`, or `cd` to it first for xcodebuild; each word quoted for
+    /// a shell where it needs it, an option's value after its `=`, as
+    /// `-Dtest='SortTest#sortKeepsSize'`.
     pub fn shown(&self, here: &Path) -> String {
         let mut words: Vec<String> = Vec::new();
+        if self.elsewhere == xcode::IN && self.dir != here {
+            words.extend([
+                xcode::IN.to_string(),
+                quoted(&from(here, &self.dir, false)),
+                "&&".to_string(),
+            ]);
+        }
         let (last, before) = match self.program.split_last() {
             Some((last, before)) => (last.as_str(), before),
             None => ("", &[][..]),
@@ -242,12 +264,14 @@ impl Invocation {
             words.push(quoted(last));
         }
         let mut args: Vec<String> = self.args.iter().map(|word| option_quoted(word)).collect();
-        if self.dir != here {
-            // cargo takes its manifest's path after its subcommand; the others, their directory
-            // before their tasks.
+        if self.dir != here && self.elsewhere != xcode::IN {
+            // cargo takes its manifest's path after its subcommand, and swift its package's; the
+            // others, their directory before their tasks.
             let (at, place) = if self.elsewhere == cargo::MANIFEST_PATH {
                 let manifest = from(here, &self.dir.join("Cargo.toml"), false);
                 (args.len().min(1), manifest)
+            } else if self.elsewhere == swiftpm::PACKAGE_PATH {
+                (args.len().min(1), from(here, &self.dir, false))
             } else {
                 (0, from(here, &self.dir, false))
             };

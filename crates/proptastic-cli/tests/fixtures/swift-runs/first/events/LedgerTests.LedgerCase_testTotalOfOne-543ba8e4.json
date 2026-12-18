@@ -1,0 +1,1 @@
+{"schema":"proptastic.events/v1","reason":"property-passed","edition":"swift","property":"testTotalOfOne","run":"d4d711e91114bc42","started":"2026-12-14T13:23:07.696Z","tries":100,"discarded":0,"seed":"0x8b4e3e1e2f64f46f","corpus":0,"profile":"local","statistics":{},"durationMs":4,"howSure":{"passed":100,"unit":"tries","bound":0.029513049607039932}}

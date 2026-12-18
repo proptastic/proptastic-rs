@@ -10,9 +10,9 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven and cargo | Now: Gradle, Maven, cargo and nextest |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven, cargo, SwiftPM and Xcode | Now: Gradle, Maven, cargo, nextest, SwiftPM and Xcode |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
-| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains and Rust's |
+| `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains, Rust's and Swift's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
 | `proptastic` | The library users add to their tests, the Rust edition of proptastic: properties, domains, shrinking, steps, files written through `proptastic-files`. MSRV 1.85 | Now: the run's core, domains, strings and `matching`, byte strings, identifiers with a check, the `internet` module, the `paths` module, the files, the failure report, `classify`, `require`, the health checks, shrinking, `.exhaustively()`, `target`, the explain phase, stateful steps with handles and arguments from the state, async steps, steps on threads and `proptastic::sync`, following a model or a TLA+ spec, building the models, `any::<T>()`, rerun lines, colour, the agent format, `PROPTASTIC_LOG`, how sure a pass is and the coverage-guided search inside `check`; the rest as their slices land |
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` with its `#[handle("…")]`, and `#[property]`, the draws' names |
@@ -57,13 +57,16 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
 - `project.rs` puts the words a command takes in their places, checks the directory, and routes
   it to its edition: Java's builds run on Gradle or Maven; a Rust build is read as its Cargo
   workspace, refused (`no-library`) when proptastic isn't in its graph, and run on cargo when it
-  is, by every command; Swift's waits for its edition (`edition-not-released`). `--host` routes
-  every command by its own host's build files alone, Maven's beside Gradle's, and says whether
-  nextest runs a Rust project's tests: where it's installed, unless `--host=cargo` says otherwise
-  (decision 132);
+  is, by every command; a Swift package that depends on proptastic's Swift library is run on
+  SwiftPM; an `.xcworkspace` or an `.xcodeproj` is run on Xcode, as is a package that doesn't
+  depend on it beside an Xcode project that does; and a Swift build where nothing depends on it
+  is refused (`no-library`). `--host` routes every command by its own host's build files alone,
+  Maven's beside Gradle's, Xcode's for a package with or without an Xcode project beside it, and
+  says whether nextest runs a Rust project's tests: where it's installed, unless `--host=cargo`
+  says otherwise (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle, Maven or cargo build's properties, the same way on each: the first run
+- `run.rs` runs a Gradle, Maven, cargo, SwiftPM or Xcode build's properties, the same way on each: the first run
   runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
   by `--only` and `--at`, and on a host that builds its tests apart, as cargo does, the build comes
   first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
@@ -73,6 +76,10 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   its test's path, the name its failure prints or its function's; `--at` reads a Rust path from
   where it's typed, as the manifest's are from the workspace's root, and a command the CLI offers
   names a property by its id when its header is another's too (`select::name_in`).
+  A Swift property whose try trapped ends its test's process (S10): its running file, marked
+  `crashed`, names its place, and `run` runs that test once more with the same variables, so the
+  library replays the crash in child processes and reports it; every test, when the manifest
+  doesn't have the property yet.
 - `explain.rs` says what a property's last run left, a card in mutastic's shape: the manifest, its
   event, a saved counterexample, its proposals and its corpus, with `how_sure.rs`'s long form of
   decision 41 worked from the event's numbers, word for word the library's; an outcome of a
@@ -90,6 +97,12 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   lays it, a one-line chain broken to take it, and found again by its tokens; and the property's
   own test binary is compiled first, `cargo test --no-run`, so a line that doesn't compile is told
   from a property that fails.
+  On SwiftPM, the chain is `forAll(…)`'s, in the file the manifest's `#fileID` names under the
+  module's `Tests` or `Sources`; one `swift format` kept on one line is broken, the rest two
+  spaces in from the statement, to take the pin (`proptastic_pin::swift`); and `swift build
+  --build-tests` builds the tests first, so a line that doesn't compile is taken out. On Xcode
+  the file is found anywhere in the project, in a folder named for the module first, and
+  `xcodebuild build-for-testing` builds the tests first.
 - `corpus.rs` shows each property's inputs kept, the stale ones and the orphans with their likely
   cause; `--merge` copies another corpus's entries in by name; `--prune` drops the orphans, runs
   the properties with stale entries under `PROPTASTIC_CORPUS_REKEY=true` so the library re-keys
@@ -118,7 +131,14 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   tests failed to link, and arms each property in a process of its own, `--workers` at once, a
   scoped thread each, reading protocol 1's answers through `guided.rs`'s. Where the build fails, a
   `RUSTC_WORKSPACE_WRAPPER` of the person's own is set, or the first binary says `NOT-READY`, it
-  says why, and the rounds run. `fuzz/live.rs` draws the live line or the heartbeat.
+  says why, and the rounds run. On a Swift package, `fuzz/swift.rs` has SwiftPM build the tests
+  with sanitizer coverage in `.build/proptastic-coverage` (`swift build --build-tests` with the
+  flags proptastic-swift's `just probes` uses, `PROPTASTIC_INSTRUMENTED=1` leaving the library's
+  macros out) and arms each property in the package's test binary, started as `swift test`
+  starts it on Linux for that test alone, through the same processes as Rust's armed binaries,
+  `PROPTASTIC_FUZZ_COVER` naming the modules; where the build fails, it makes no binary, the
+  binary says `NOT-READY`, or the system isn't Linux, it says why and runs host rounds of `swift
+  test`. `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 
@@ -151,7 +171,26 @@ binary id's package. Where `cargo nextest` runs (`cargo-nextest` in cargo's home
 PATH, `cargo/nextest.rs`), nextest runs the tests instead, after the same build: `cargo nextest run
 --no-fail-fast --no-tests=warn` with the same packages and targets, and the properties chosen by a
 filterset, `-E 'binary_id(<id>) & test(=<path>)'` for each, joined by `|`; `--host=cargo` keeps
-cargo where nextest is installed, so doctests run. `process` runs the command with the variables, its output on stderr as it
+cargo where nextest is installed, so doctests run. `swiftpm` runs a Swift package's tests in its root: `swift test` on a first run, and for chosen
+properties a `--filter` for each, its id as the anchored regex the library's rerun line writes,
+`'LedgerTests.Balances/sharesAreFair\('` for Swift Testing's, `'LedgerTests.LedgerCase/testTotal$'`
+for an XCTest method; a test target with a property written since the manifest runs whole,
+`--filter '^LedgerTests\.'`. The files are the package's `.build/proptastic`, and a manifest's `at`
+is a `#fileID`, `LedgerTests/Balances.swift`, which `swiftpm::source` finds under the module's
+`Tests` or `Sources` directory. `xcode` runs an Xcode project's tests in its directory with
+`xcodebuild test`: what it builds is the workspace, else the project, else the `Package.swift`;
+the scheme is the one `-scheme` after `--` names, which it keeps in `.build/proptastic-xcode/scheme`
+for the commands that take no build words, else the only one `xcodebuild -list -json` lists, else
+the one named as the workspace or project; the destination is `platform=macOS`; and it builds in
+`.build/proptastic-xcode`, never the person's DerivedData, each unless the words after `--` say.
+Chosen properties are each an `-only-testing:LedgerTests/Balances/sharesAreFair()`, the id's
+module then its suites, and a source that calls `forAll(` changed since the manifest runs every
+test, as only the project file says which target a file is in. Settings reach a test under
+xcodebuild only as `TEST_RUNNER_PROPTASTIC_*` (S12), so `process` sets each `PROPTASTIC_*` again
+so, the run's and this process's own; and as a project with no `Package.swift` would leave the
+library's files in the temporary folder (E4), the command is `env
+TEST_RUNNER_PROPTASTIC_DIR=<project>/.build/proptastic xcodebuild …`, whole, which the CLI reads.
+`process` runs the command with the variables, its output on stderr as it
 comes, or kept back with its last lines held for an error to quote, its stdout read whole when it's
 for proptastic, as cargo's JSON is, and says how it exited; or starts it for a caller that watches
 it as it runs and may stop it, as `fuzz` does a test binary.

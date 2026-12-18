@@ -12,7 +12,9 @@
 //!
 //! It exits 0 when every property chosen passed, 1 when one failed, and 3, `host-failed`, when the
 //! build failed and no property did: the build itself, or a test that isn't a property. Gradle,
-//! Maven and cargo run the same way; only the commands differ, which `proptastic-hosts` writes.
+//! Maven, cargo, SwiftPM and Xcode run the same way; only the commands differ, which
+//! `proptastic-hosts` writes. Under Xcode each variable is set again as `TEST_RUNNER_PROPTASTIC_*`,
+//! as only those reach a test there (S12).
 //! cargo builds the test binaries first, on a run of the properties chosen, so only those whose
 //! binary it built run, by their exact paths: by `cargo test`, or by `cargo nextest run` where
 //! nextest is installed, unless `--host=cargo` says otherwise (decision 132).
@@ -27,6 +29,8 @@ use proptastic_hosts::cargo::Cargo;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
+use proptastic_hosts::swiftpm::SwiftPM;
+use proptastic_hosts::xcode::{Unchosen, Xcode};
 use proptastic_hosts::{Host, Module, Whole};
 
 use crate::failure::{Code, Failure};
@@ -51,7 +55,8 @@ impl Said<'_> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle, Maven or cargo build, typed as `args`.
+/// Runs `line`'s properties in `project`, a Gradle, Maven, cargo, SwiftPM or Xcode build, typed as
+/// `args`.
 pub fn run(
     line: &Line,
     project: &Project,
@@ -99,7 +104,102 @@ pub fn run(
             let cargo = cargo(workspace, project, environment);
             hosted(&cargo, &asked, &|_| Vec::new())
         }
+        project::Host::SwiftPM => {
+            let swift = swiftpm(project, environment)?;
+            hosted(&swift, &asked, &|_| Vec::new())
+        }
+        project::Host::Xcode => {
+            let xcode = xcode_of(project, environment, &line.build)?;
+            hosted(&xcode, &asked, &|_| Vec::new())
+        }
     }
+}
+
+/// The Xcode project `project` is, run by the `xcodebuild` on the PATH, `build` the words given for
+/// it after `--`: what it builds and its scheme chosen, or why not, with the words that choose.
+pub(crate) fn xcode_of(
+    project: &Project,
+    environment: &Environment,
+    build: &[String],
+) -> Result<Xcode, Failure> {
+    let files = environment.get("PROPTASTIC_DIR");
+    Xcode::at(&project.dir, environment.get("PATH"), files, build)
+        .map_err(|unchosen| unchosen_said(&project.dir, &environment.cwd, &unchosen))
+}
+
+/// Why no Xcode run could be chosen in `dir`, with the words that choose one, typed in `cwd`.
+fn unchosen_said(dir: &Path, cwd: &Path, unchosen: &Unchosen) -> Failure {
+    let shown = dir.display();
+    let place = if std::fs::canonicalize(cwd).is_ok_and(|cwd| cwd == dir) {
+        String::new()
+    } else {
+        format!(" {}", proptastic_hosts::quoted(&shown.to_string()))
+    };
+    let tool = <crate::declared::Proptastic as tastic_cli::commands::Declaring>::TOOL;
+    let choose = |option: &str, names: &[String]| -> String {
+        names
+            .iter()
+            .map(|name| {
+                let word = proptastic_hosts::quoted(name);
+                format!("\n  {tool} run{place} -- {option} {word}")
+            })
+            .collect()
+    };
+    Code::Other.with(match unchosen {
+        Unchosen::NoXcodebuild => format!(
+            "{shown} is an Xcode project, and there's no xcodebuild on the PATH to run its tests \
+             with: it comes with Xcode, on macOS. Install Xcode, and choose it with:\n  sudo \
+             xcode-select --switch /Applications/Xcode.app"
+        ),
+        Unchosen::Containers(names) => format!(
+            "{shown} has {}, so proptastic can't tell which to build: name one after --, and \
+             later commands use the scheme it ran:{}",
+            crate::select::listed(names.iter().map(String::as_str)),
+            choose(
+                if names[0].ends_with(".xcworkspace") {
+                    "-workspace"
+                } else {
+                    "-project"
+                },
+                names
+            )
+        ),
+        Unchosen::NoContainer => format!(
+            "{shown} has no .xcworkspace, .xcodeproj or Package.swift for xcodebuild to build."
+        ),
+        Unchosen::Unlisted(tail) => format!(
+            "xcodebuild couldn't list the schemes of {shown}. Its last lines:\n{}\nTo see why:\n  \
+             cd {} && xcodebuild -list",
+            tail.iter()
+                .map(|line| format!("  {line}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            proptastic_hosts::quoted(&shown.to_string())
+        ),
+        Unchosen::NoSchemes => format!(
+            "{shown} has no scheme for xcodebuild to test: share one in Xcode's Manage Schemes, \
+             or name one after --:\n  {tool} run{place} -- -scheme <scheme>"
+        ),
+        Unchosen::Schemes(names) => format!(
+            "{shown} has the schemes {}, and none is named as the project, so proptastic can't \
+             tell which to test: name one after --, and later commands use the scheme it ran:{}",
+            crate::select::listed(names.iter().map(String::as_str)),
+            choose("-scheme", names)
+        ),
+    })
+}
+
+/// The Swift package `project` is, run by the `swift` on the PATH: none there is said.
+pub(crate) fn swiftpm(project: &Project, environment: &Environment) -> Result<SwiftPM, Failure> {
+    let files = environment.get("PROPTASTIC_DIR");
+    SwiftPM::at(&project.dir, environment.get("PATH"), files).ok_or_else(|| {
+        Code::Other.with(format!(
+            "{} is a Swift package, by its Package.swift, and there's no swift on the PATH to run \
+             its tests with. Put Swift's toolchain on the PATH, as swift.org's installer or Xcode \
+             does, and run again.",
+            project.dir.display()
+        ))
+    })
 }
 
 /// `workspace`'s tests, run from `project`'s directory, by nextest where the project says.
@@ -138,7 +238,8 @@ fn hosted(
     let chosen = select::chosen(&known, &only, &at, args)?;
     let first = known.is_empty();
     let began = std::time::Instant::now();
-    let start = Instant::from_system(SystemTime::now())
+    let began_at = SystemTime::now();
+    let start = Instant::from_system(began_at)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970, so proptastic can't tell this run's events from older ones."))?;
     let planned = Planned {
         known: &known,
@@ -149,20 +250,25 @@ fn hosted(
     let Some((shown, ran, unmade)) = ran(host, &planned, asked)? else {
         return Ok(stopped(args));
     };
+    let Some(replayed) = crash_replayed(host, &planned, asked, (began_at, start))? else {
+        return Ok(stopped(args));
+    };
     let after = owned(host, self::known(&host.registered())?);
     let report = Report {
         registered: first.then_some(after.len()),
         ran: shown,
-        warnings: [warned(&after), unmade.said()].concat(),
+        warnings: [warned(&after), unmade.said(), replayed].concat(),
         unmade: unmade.properties.into_iter().map(|(id, _)| id).collect(),
         project: asked.project.dir.display().to_string(),
         edition: asked.project.edition(),
         host: host.name().to_lowercase(),
         chosen: chosen.iter().map(|(_, p)| p.id.clone()).collect(),
+        named: !planned.bare,
         duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
         started: start.written(),
         asked_reports,
         files: host.files(),
+        typed_host: line.value("host").map(str::to_string),
         ..Report::default()
     };
     let new: Vec<&Known> = after
@@ -266,6 +372,71 @@ fn ran(
             .map(|ran| Some((shown.clone(), ran, unmade)))
             .map_err(|error| couldnt_run(&shown, &error)),
     }
+}
+
+/// The tests whose property's try ended their process since the run began (S10), as `began` says it
+/// twice, by the clock and as the events stamp it, run once more with the same variables: the
+/// library sees the crash its running file marked, replays the try in child processes, shrinks it
+/// there and reports it as any failure. What the run says of it, nothing when no try crashed, or
+/// the crashes were reported; `None` when Ctrl-C stopped it. A crash of a property the manifest
+/// doesn't have yet, as one on a pinned example is, runs every test once more.
+fn crash_replayed(
+    host: &dyn Host,
+    planned: &Planned<'_>,
+    asked: &Asked<'_>,
+    began: (SystemTime, Instant),
+) -> Result<Option<Vec<String>>, Failure> {
+    let places = host.crashed(began.0);
+    let known = owned(host, known(&host.registered())?);
+    let at = |property: &Property| {
+        let at = property.at.as_ref()?;
+        Some(format!("{}:{}", at.path, at.line))
+    };
+    let crashed: Vec<(&Module, &Property)> = known
+        .iter()
+        .filter(|(_, property)| at(property).is_some_and(|place| places.contains(&place)))
+        .filter(|(module, property)| !reported_since(module, property, began.1))
+        .map(|(module, property)| (module, property))
+        .collect();
+    let unknown = places
+        .iter()
+        .any(|place| !known.iter().any(|(_, p)| at(p).as_ref() == Some(place)));
+    if crashed.is_empty() && !unknown {
+        return Ok(Some(Vec::new()));
+    }
+    let build = &asked.line.build;
+    let invocation = if unknown {
+        host.everything(build)
+    } else {
+        host.only(&crashed, &[], build)
+    };
+    let shown = invocation.shown(&asked.environment.cwd);
+    let output = said(asked.said, "replaying a crash, running", &shown);
+    match caught(|| process::run(&invocation, planned.variables, output)) {
+        Ok(_) if tastic_terminal::stopping() => Ok(None),
+        Ok(_) => Ok(Some(vec![crashes_said(&places, &shown)])),
+        Err(error) => Err(couldnt_run(&shown, &error)),
+    }
+}
+
+/// Whether `property` in `module` wrote an event since `start`.
+fn reported_since(module: &Module, property: &Property, start: Instant) -> bool {
+    let event = events::read(&module.files, &property.id).ok().flatten();
+    event.is_some_and(|event| event.started_since(start))
+}
+
+/// What a run says of the tries at `places` that crashed their test's process, replayed by `shown`.
+fn crashes_said(places: &[String], shown: &str) -> String {
+    let (tries, processes) = if places.len() == 1 {
+        ("A try of the property", "its test's process")
+    } else {
+        ("Tries of the properties", "their tests' processes")
+    };
+    format!(
+        "{tries} at {} crashed {processes}, so proptastic ran {shown} once more, and the library \
+         replayed the crash in child processes.",
+        select::listed(places.iter().map(String::as_str))
+    )
 }
 
 /// Where the build's output goes as `said` asks: kept back for a tool or an agent; else shown,
@@ -445,6 +616,7 @@ fn answered(
 ) -> Result<Answer, Failure> {
     let said = asked.said;
     sorted(found, &mut report);
+    report.hosted();
     report.overridden = overridden::overridden(asked.line, &ran_with(after, &report));
     // Rust's settings are its environment's alone (E1): only a chain's own `.seed(…)` beats an
     // option, and a property whose saved counterexample failed again kept its last line.
@@ -576,11 +748,29 @@ fn nothing_ran(report: &Report) -> Failure {
             report.ran
         ));
     }
+    if report.named {
+        return none_selected(report);
+    }
     Code::Other.with(format!(
         "{} passed, and none of the properties chosen ran: {}. If they're gone or renamed, \
          delete the manifest, properties.json, and run again to register the properties afresh.",
         report.ran,
         report.missing.join(", ")
+    ))
+}
+
+/// The build passed, and no property `--only` or `--at` named wrote an event: the test runner's
+/// filter, made from the manifest's ids, selected no test, so the mapping from a property's id to
+/// the host's filter is the first suspect, not the manifest.
+fn none_selected(report: &Report) -> Failure {
+    let one = report.missing.len() == 1;
+    Code::Other.with(format!(
+        "{} passed, and the test runner selected no test for {}: the host's filter matched no \
+         test, though the manifest has {}, {}",
+        report.ran,
+        crate::select::listed(report.missing.iter().map(String::as_str)),
+        if one { "it" } else { "them" },
+        crate::summary::unselected(one),
     ))
 }
 
@@ -644,6 +834,8 @@ pub(crate) fn host(
                 .ok_or_else(|| no_host(&project.dir, "Maven", "mvnw", "mvn"))?,
         )),
         project::Host::Cargo(workspace) => Ok(Box::new(cargo(workspace, project, environment))),
+        project::Host::SwiftPM => Ok(Box::new(swiftpm(project, environment)?)),
+        project::Host::Xcode => Ok(Box::new(xcode_of(project, environment, &[])?)),
     }
 }
 
@@ -745,6 +937,96 @@ mod tests {
         );
         assert_eq!(unmade.built, ["time::tests"]);
         assert_eq!(Unmade::default().said(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_xcode_run_not_chosen_is_said_with_the_words_that_choose_it() {
+        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let said = |unchosen: Unchosen| unchosen_said(&dir, Path::new("/"), &unchosen).message;
+        let place = format!(" {}", proptastic_hosts::quoted(&dir.display().to_string()));
+        let two = vec!["A.xcworkspace".to_string(), "B.xcworkspace".to_string()];
+        assert!(said(Unchosen::Containers(two)).ends_with(&format!(
+            "use the scheme it ran:\n  proptastic run{place} -- -workspace A.xcworkspace\n  \
+                 proptastic run{place} -- -workspace B.xcworkspace"
+        )));
+        let projects = vec!["A.xcodeproj".to_string(), "B.xcodeproj".to_string()];
+        assert!(said(Unchosen::Containers(projects)).contains(" -- -project A.xcodeproj\n"));
+        assert_eq!(
+            said(Unchosen::NoContainer),
+            format!(
+                "{} has no .xcworkspace, .xcodeproj or Package.swift for xcodebuild to build.",
+                dir.display()
+            )
+        );
+        assert!(said(Unchosen::NoSchemes).ends_with(&format!(
+            "name one after --:\n  proptastic run{place} -- -scheme <scheme>"
+        )));
+        let unlisted = said(Unchosen::Unlisted(vec!["a".to_string(), "b".to_string()]));
+        assert!(unlisted.contains(". Its last lines:\n  a\n  b\nTo see why:\n  cd "));
+        let here = unchosen_said(&dir, &dir, &Unchosen::NoSchemes).message;
+        assert!(
+            here.ends_with(":\n  proptastic run -- -scheme <scheme>"),
+            "{here}"
+        );
+        assert_eq!(
+            unchosen_said(&dir, &dir, &Unchosen::NoXcodebuild).code,
+            Code::Other
+        );
+    }
+
+    #[test]
+    fn a_property_named_that_the_runner_selected_no_test_for_blames_the_filter() {
+        let report = |missing: &[&str], named: bool| Report {
+            ran: "swift test --filter 'SorterTests.Outer.Inner/testKeepsSize$'".to_string(),
+            missing: missing.iter().map(|id| (*id).to_string()).collect(),
+            named,
+            ..Report::default()
+        };
+        let one = nothing_ran(&report(&["SorterTests.Outer.Inner/testKeepsSize"], true));
+        assert_eq!(one.code, Code::Other);
+        assert_eq!(
+            one.message,
+            "swift test --filter 'SorterTests.Outer.Inner/testKeepsSize$' passed, and the test \
+             runner selected no test for SorterTests.Outer.Inner/testKeepsSize: the host's \
+             filter matched no test, though the manifest has it, so the filter proptastic made \
+             from its id names its test otherwise than the runner does. If it's gone or renamed \
+             instead, delete the manifest, properties.json, and run again to register the \
+             properties afresh."
+        );
+        let two = nothing_ran(&report(&["A/a", "B/b"], true)).message;
+        assert!(
+            two.contains(
+                "selected no test for A/a and B/b: the host's filter matched no test, though the \
+                 manifest has them, so the filters proptastic made from their ids name their \
+                 tests otherwise than the runner does. If they're gone or renamed instead"
+            ),
+            "{two}"
+        );
+        let bare = nothing_ran(&report(&["A/a"], false)).message;
+        assert!(
+            bare.ends_with(
+                "passed, and none of the properties chosen ran: A/a. If they're gone or \
+                 renamed, delete the manifest, properties.json, and run again to register the \
+                 properties afresh."
+            ),
+            "{bare}"
+        );
+    }
+
+    #[test]
+    fn a_crash_replayed_is_said_with_its_place_and_the_command() {
+        let one = crashes_said(&["Days.swift:11".to_string()], "swift test");
+        assert!(one.starts_with("A try of the property at Days.swift:11 crashed its test's"));
+        let two = crashes_said(
+            &["A.swift:1".to_string(), "B.swift:2".to_string()],
+            "swift test",
+        );
+        assert_eq!(
+            two,
+            "Tries of the properties at A.swift:1 and B.swift:2 crashed their tests' processes, \
+             so proptastic ran swift test once more, and the library replayed the crash in child \
+             processes."
+        );
     }
 
     /// The tests that start a process or wait on the clock: the end-to-end tier.

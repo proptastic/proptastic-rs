@@ -28,6 +28,8 @@ use std::time::Duration;
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::Seeded;
 use proptastic_hosts::Host;
+use proptastic_hosts::cargo::Cargo;
+use proptastic_hosts::swiftpm::SwiftPM;
 use serde_json::{Value, json};
 use tastic_output::{glyphs, paint};
 
@@ -45,6 +47,7 @@ pub mod jars;
 pub mod live;
 pub mod rounds;
 pub mod seeds;
+pub mod swift;
 
 /// What the first line says of a search in rounds, before why: `host rounds, not
 /// coverage-guided: the test JDK is 17, and the agent needs 24`.
@@ -154,9 +157,15 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         }
         _ => None,
     };
-    let host: Box<dyn Host> = match &cargo {
-        Some(cargo) => Box::new(cargo.clone()),
-        None => run::host(asked.project, asked.environment, true)?,
+    // A Swift package's test binary is built by SwiftPM, and run by fuzz itself.
+    let swift = match &asked.project.host {
+        project::Host::SwiftPM => Some(run::swiftpm(asked.project, asked.environment)?),
+        _ => None,
+    };
+    let host: Box<dyn Host> = match (&cargo, &swift) {
+        (Some(cargo), _) => Box::new(cargo.clone()),
+        (None, Some(swift)) => Box::new(swift.clone()),
+        (None, None) => run::host(asked.project, asked.environment, true)?,
     };
     let known = run::owned(host.as_ref(), run::known(&host.registered())?);
     if known.is_empty() {
@@ -172,24 +181,23 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         // On Rust, the wrapper adds coverage to the workspace's own crates, whatever `--cover` says.
         plan.cover = crate_names(cargo);
     }
+    if swift.is_some() {
+        // On Swift, the library counts the modules it's told, by name.
+        plan.cover = asked
+            .line
+            .value("cover")
+            .map_or_else(|| swift::modules(&plan.chosen), str::to_string);
+    }
     let started = proptastic_files::time::Instant::from_system(std::time::SystemTime::now())
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     // The first Ctrl-C stops the search, which says what it searched; a second ends it at once.
     tastic_terminal::catch_interrupts(true);
-    let searched = match &cargo {
-        Some(cargo) => match armed::search(&plan, cargo, asked) {
-            Ok(armed::Guided::Searched(searched)) => Ok(*searched),
-            Ok(armed::Guided::Rounds(why)) => {
-                fixed_seed(&plan, asked).and_then(|()| binaries::search(&plan, cargo, asked, &why))
-            }
-            Err(failure) => Err(failure),
-        },
-        None => match guided::ready(&plan, host.as_ref(), asked) {
-            Ok(workers) => guided::search(&plan, workers, asked),
-            Err(why) => fixed_seed(&plan, asked)
-                .and_then(|()| rounds::search(&plan, host.as_ref(), asked, &why)),
-        },
-    };
+    let searched = searched_on(
+        &plan,
+        (cargo.as_ref(), swift.as_ref()),
+        host.as_ref(),
+        asked,
+    );
     tastic_terminal::catch_interrupts(false);
     let mut searched = searched?;
     searched.stopped = tastic_terminal::stopping();
@@ -200,6 +208,38 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         asked,
         (started, asked_reports),
     )
+}
+
+/// Searches `plan`'s properties on `host`: coverage-guided in the test binaries cargo or SwiftPM
+/// build, where `built` has the one, else by a worker; and where that can't be, in rounds.
+fn searched_on(
+    plan: &Plan<'_>,
+    built: (Option<&Cargo>, Option<&SwiftPM>),
+    host: &dyn Host,
+    asked: &Asked<'_>,
+) -> Result<Searched, Failure> {
+    match built {
+        (Some(cargo), _) => match armed::search(plan, cargo, asked) {
+            Ok(armed::Guided::Searched(searched)) => Ok(*searched),
+            Ok(armed::Guided::Rounds(why)) => {
+                fixed_seed(plan, asked).and_then(|()| binaries::search(plan, cargo, asked, &why))
+            }
+            Err(failure) => Err(failure),
+        },
+        (None, Some(swift)) => match swift::search(plan, swift, asked) {
+            Ok(armed::Guided::Searched(searched)) => Ok(*searched),
+            Ok(armed::Guided::Rounds(why)) => {
+                fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
+            }
+            Err(failure) => Err(failure),
+        },
+        (None, None) => match guided::ready(plan, host, asked) {
+            Ok(workers) => guided::search(plan, workers, asked),
+            Err(why) => {
+                fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
+            }
+        },
+    }
 }
 
 /// The plan `asked`'s line makes of `known`.
@@ -480,6 +520,7 @@ fn report(
         files: host.files(),
         warnings: searched.notes.clone(),
         fuzz: Some(fuzz_json(searched, plan, &asked.environment.cwd)),
+        typed_host: asked.line.value("host").map(str::to_string),
         ..Report::default()
     };
     let found = searched.found.as_ref().and_then(|(id, _)| {
@@ -495,6 +536,7 @@ fn report(
         report.lines.push(line);
         report.failed.push((id, failed));
     }
+    report.hosted();
     report
 }
 
@@ -544,7 +586,7 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
                 dir_word(asked.words),
                 dir_word(asked.words)
             ),
-            None => format!("proptastic run --only={}", proptastic_hosts::quoted(id)),
+            None => report.only(id),
         };
         out.push_str(&format!(
             "\n {} {next} · search again: {}\n\n",
@@ -569,10 +611,10 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
 }
 
 /// The search again, as it was asked: `proptastic fuzz --seed=0x5eed` and the options that shaped
-/// it, as given.
+/// it, as given, the host `--host` chose among them.
 fn again(plan: &Plan<'_>, asked: &Asked<'_>) -> String {
     let mut words = vec![format!("proptastic fuzz --seed={:#x}", plan.seed)];
-    for name in ["tries", "for", "workers", "only", "at", "cover"] {
+    for name in ["host", "tries", "for", "workers", "only", "at", "cover"] {
         words.extend(
             asked
                 .line

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use proptastic_hosts::Invocation;
 use proptastic_hosts::process::{self, Ran, Variable};
@@ -23,28 +23,29 @@ use crate::fuzz::live::{Live, Now};
 use crate::fuzz::seeds::Stream;
 use crate::fuzz::{Plan, Searched};
 use crate::select;
+use crashed::Killed;
 
 /// How the search speaks: whether its answer streams, with nothing else on stderr; where it was
 /// typed, from which a command is shown; and the directory as typed, after a command it offers.
-pub(super) struct Talk {
-    pub(super) streams: bool,
-    pub(super) cwd: PathBuf,
-    pub(super) dir: String,
+pub(in crate::fuzz) struct Talk {
+    pub(in crate::fuzz) streams: bool,
+    pub(in crate::fuzz) cwd: PathBuf,
+    pub(in crate::fuzz) dir: String,
 }
 
 /// How long the search waits on a test binary.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Timing {
+pub(in crate::fuzz) struct Timing {
     /// How often it looks at the binaries, and draws the line.
-    pub(super) poll: Duration,
+    pub(in crate::fuzz) poll: Duration,
     /// How long a binary may take to end once it's answered, or been told to stop.
-    pub(super) ending: Duration,
+    pub(in crate::fuzz) ending: Duration,
     /// How long a binary may run past its share, at least, before it's stopped.
-    pub(super) overrun: Duration,
+    pub(in crate::fuzz) overrun: Duration,
 }
 
 impl Timing {
-    pub(super) const ACTUAL: Timing = Timing {
+    pub(in crate::fuzz) const ACTUAL: Timing = Timing {
         poll: Duration::from_millis(200),
         ending: Duration::from_secs(10),
         overrun: binaries::OVERRUN,
@@ -90,7 +91,7 @@ struct Slot<'a> {
 /// Searches each of `targets` in a process of its own, `--workers` at once, showing how it goes on
 /// the live line given with the timing:
 /// what it searched, or why it couldn't, when the first binary said `NOT-READY`.
-pub(super) fn searching(
+pub(in crate::fuzz) fn searching(
     plan: &Plan<'_>,
     targets: &[Target<'_>],
     searched: Searched,
@@ -245,6 +246,7 @@ fn searched_one(
         .unwrap_or_else(PoisonError::into_inner)
         .next_seed();
     let variables = variables(target, share, slot.tries, seed);
+    let began = SystemTime::now();
     let mut running = match Running::start(&invocation, &variables) {
         Ok(running) => running,
         Err(error) => {
@@ -262,11 +264,21 @@ fn searched_one(
     };
     guided::set_now(&covered.shared, slot.index, searching);
     let heard = heard(&mut running, job, slot, covered, share);
-    guided::set_now(&covered.shared, slot.index, Now::default());
+    let last = last_now(&covered.shared, slot.index);
     if matches!(heard, Heard::NotReady(_) | Heard::Overran) {
         running.kill();
     }
-    let ran = running.finish(slot.timing.ending);
+    let (ran, killed) = running.finish(slot.timing.ending);
+    let crash = Crash { job, killed, last };
+    let found = heard.ended_mid_search()
+        && found_crash(&crash, slot.index, covered, || {
+            let unarmed = crashed::unarmed(variables);
+            crashed::replayed(target, &target.invocation, &unarmed, began)
+        });
+    guided::set_now(&covered.shared, slot.index, Now::default());
+    if found {
+        return false;
+    }
     match heard {
         Heard::Answered => true,
         Heard::NotReady(why) => not_ready(covered, job, why),
@@ -282,6 +294,67 @@ fn searched_one(
     }
 }
 
+/// What `slot`'s binary last said of its search: its last progress.
+fn last_now(shared: &Shared, slot: usize) -> Now {
+    shared
+        .now
+        .lock()
+        .map(|now| now[slot].clone())
+        .unwrap_or_default()
+}
+
+/// A binary that ended in the middle of `job`'s search: how it was killed, and the search's last
+/// progress.
+struct Crash<'a> {
+    job: &'a Job,
+    killed: Killed,
+    last: Now,
+}
+
+/// Whether `crash` was a try that crashed the binary, replayed and reported by the library as the
+/// search's find (S18): its counterexample found, the tries up to it counted, and what killed the
+/// binary said. `replay` runs the binary once more for the property alone, unarmed, while
+/// `slot`'s live line says so; not once the search is stopping, as when another find ended it.
+fn found_crash(
+    crash: &Crash<'_>,
+    slot: usize,
+    covered: &Covered,
+    replay: impl FnOnce() -> Option<crashed::Replayed>,
+) -> bool {
+    if guided::stopping(&covered.shared) {
+        return false;
+    }
+    let replaying = Now {
+        searching: format!("replaying a crash of {}", crash.job.name),
+        ..crash.last.clone()
+    };
+    guided::set_now(&covered.shared, slot, replaying);
+    let Some(replayed) = replay() else {
+        return false;
+    };
+    let mut searched = covered
+        .shared
+        .searched
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    // An older library's running file doesn't say the try's number: the last progress is the
+    // nearest there is, and a crash before any progress names no try.
+    let progressed = Some(crash.last.tries).filter(|tries| *tries > 0);
+    let tries = replayed.tries.or(progressed);
+    searched.tries += tries.unwrap_or_default();
+    if let Some((reached, loaded)) = crash.last.branches {
+        searched.reached = searched.reached.max(Some(reached));
+        searched.loaded = searched.loaded.max(Some(loaded));
+    }
+    let said = crashed::said(&crash.job.name, crash.killed, tries, &replayed);
+    searched.notes.push(said);
+    searched
+        .found
+        .get_or_insert((crash.job.id.clone(), replayed.id));
+    covered.shared.stop.store(true, Ordering::Relaxed);
+    true
+}
+
 /// How a test binary's search went.
 #[derive(Debug, PartialEq, Eq)]
 enum Heard {
@@ -293,6 +366,13 @@ enum Heard {
     Overran,
     /// It ended without saying how its search ended; whether it had started one.
     Ended { started: bool },
+}
+
+impl Heard {
+    /// Whether the binary ended in the middle of its search, as a try that crashes it ends it.
+    fn ended_mid_search(&self) -> bool {
+        *self == Heard::Ended { started: true }
+    }
 }
 
 /// What `running` says of `job`'s search, read until it's over: `STOP` sent when every search
@@ -391,7 +471,7 @@ fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown:
 /// How `target`'s test binary runs its property armed: alone and exact, its output not captured.
 fn armed(target: &Target<'_>) -> Invocation {
     let mut invocation = target.invocation.clone();
-    invocation.args.push("--nocapture".to_string());
+    invocation.args.extend(target.armed.iter().cloned());
     invocation
 }
 
@@ -428,7 +508,7 @@ fn variables(
         Variable::Removed("PROPTASTIC_EVENTS".to_string()),
         set("PROPTASTIC_DIR", target.module.files.display().to_string()),
     ];
-    variables.extend(binaries::as_cargo_runs(target));
+    variables.extend(target.runner.iter().cloned());
     variables
 }
 
@@ -501,8 +581,8 @@ impl Running {
     }
 
     /// How it ended, once its output ends, stopped if that takes longer than `ending`; with its
-    /// last lines, all of them when it ended of itself.
-    fn finish(mut self, ending: Duration) -> Ran {
+    /// last lines, all of them when it ended of itself; and what ended it.
+    fn finish(mut self, ending: Duration) -> (Ran, Killed) {
         drop(self.stdin.take());
         let until = Instant::now() + ending;
         let ended = loop {
@@ -519,11 +599,26 @@ impl Running {
             let _ = errors.join();
         }
         let tail = self.tail.lock().unwrap_or_else(PoisonError::into_inner);
-        Ran {
+        let ran = Ran {
             exit: status.and_then(|status| status.code()),
             tail: tail.iter().cloned().collect(),
-        }
+        };
+        (ran, killed(status))
     }
+}
+
+/// What ended a process that ended with `status`: a signal, where the system says one did, else
+/// its exit status.
+fn killed(status: Option<std::process::ExitStatus>) -> Killed {
+    #[cfg(unix)]
+    if let Some(signal) =
+        status.and_then(|status| std::os::unix::process::ExitStatusExt::signal(&status))
+    {
+        return Killed::Signal(signal);
+    }
+    status
+        .and_then(|status| status.code())
+        .map_or(Killed::Unknown, Killed::Exit)
 }
 
 /// Sends each line of `stream` as it comes, until it ends or no one takes them.
@@ -549,6 +644,8 @@ fn keep(tail: &Mutex<VecDeque<String>>, line: String) {
     }
     held.push_back(line);
 }
+
+mod crashed;
 
 #[cfg(test)]
 mod tests;

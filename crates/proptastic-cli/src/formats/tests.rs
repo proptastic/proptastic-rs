@@ -127,3 +127,50 @@ fn an_agent_is_told_once_of_a_property_whose_binary_wasnt_made() {
         ]
     );
 }
+
+#[test]
+fn an_agent_is_told_the_runner_selected_no_test_for_a_property_named() {
+    let report = |named: bool| Report {
+        ran: "cargo test".into(),
+        missing: vec!["bank gone".into()],
+        named,
+        ..Report::default()
+    };
+    assert_eq!(
+        notes(&report(true)),
+        [
+            "didn't run: bank gone. The test runner selected no test for it, though the manifest \
+          has it, so the filter proptastic made from its id names its test otherwise than the \
+          runner does. If it's gone or renamed instead, delete the manifest, properties.json, \
+          and run again to register the properties afresh."
+        ]
+    );
+    assert_eq!(
+        notes(&report(false)),
+        ["didn't run, though the manifest has them: bank gone"]
+    );
+}
+
+#[test]
+fn an_agent_is_told_to_run_each_failure_again_on_the_host_typed() {
+    let id = "com.example.SurefireProperties#aFailurePrintsMavensRerunLine()";
+    let mut report = Report {
+        failed: vec![
+            (id.into(), failed(FAILED)),
+            ("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE)),
+        ],
+        typed_host: Some("maven".into()),
+        ..Report::default()
+    };
+    report.hosted();
+    let text = agent(&report, "0badc0de");
+    for said in [
+        format!("reproduce: proptastic run --host=maven --only='{id}' --seed=0xaaa2364ca95a90c\n"),
+        format!("done when: proptastic run --host=maven --only='{id}' passes\n"),
+        "reproduce: proptastic run --host=maven --only='shop.CartTest#totals()'\n".to_string(),
+        "done when: proptastic run --host=maven --only='shop.CartTest#totals()' passes\n"
+            .to_string(),
+    ] {
+        assert!(text.contains(&said), "{said}\n{text}");
+    }
+}

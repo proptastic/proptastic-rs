@@ -54,3 +54,30 @@ fn a_source_is_found_under_a_source_set_test_sets_first() {
     assert_eq!(source(&dir, "Top.java"), Some(dir.join("Top.java")));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_pass_whose_event_doesnt_say_how_sure_drew_nothing_in_every_edition() {
+    let event = |edition: &str, tries: u64| -> Passed {
+        serde_json::from_value(serde_json::json!({
+            "edition": edition, "property": "keepsTheTotal()", "run": "0", "started": "",
+            "tries": tries, "discarded": 0, "seed": "0x1", "corpus": 0, "profile": "local",
+            "statistics": {}, "durationMs": 1,
+        }))
+        .unwrap()
+    };
+    let nothing = ["nothing was drawn at random, so a pass claims no share of inputs"];
+    assert_eq!(how_sure(&event("swift", 100)), nothing);
+    assert_eq!(how_sure(&event("swift", 0)), nothing);
+    assert_eq!(how_sure(&event("java", 100)), nothing);
+}
+
+#[test]
+fn a_swift_source_is_found_by_its_file_id() {
+    let dir = std::env::temp_dir().join(format!("proptastic-swift-source-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let file = dir.join("Tests/LedgerTests/Balances.swift");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "").unwrap();
+    assert_eq!(source(&dir, "LedgerTests/Balances.swift"), Some(file));
+    std::fs::remove_dir_all(&dir).ok();
+}

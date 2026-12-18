@@ -1,10 +1,13 @@
 //! Where a command runs: the words it takes put in their places (an id, a property and its
 //! outcome, a directory), the directory checked, and the edition that reads it, by its build files
 //! (decisions 48 and 121). Java's build is Gradle's or Maven's. Rust's is cargo's, whose workspace
-//! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. A Swift
-//! build is refused until its edition's CLI support is released, `edition-not-released`.
+//! `cargo metadata` reads, and refused, `no-library`, when proptastic isn't in its graph. Swift's is
+//! SwiftPM's, a `Package.swift` that depends on proptastic's Swift library, or Xcode's, an
+//! `.xcworkspace` or `.xcodeproj`, or a `Package.swift` that doesn't depend on it beside an Xcode
+//! project that does; refused, `no-library`, when neither does.
 //! `--host` chooses the host, and with it the edition, where the build files would choose
-//! another: Maven beside a Gradle build, or cargo where nextest is installed (decision 132).
+//! another: Maven beside a Gradle build, cargo where nextest is installed (decision 132), or Xcode
+//! for a Swift package, with or without an Xcode project beside it.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +18,7 @@ use tastic_cli::routing::{self, Builds};
 use tastic_output::similar;
 
 use proptastic_hosts::cargo::{self, Unread, Workspace};
+use proptastic_hosts::{swiftpm, xcode};
 
 use crate::declared::Proptastic;
 use crate::failure::{self, Code, Failure};
@@ -64,8 +68,26 @@ static HOSTED: &[(&str, Builds)] = &[
             dirs: &[],
         },
     ),
+    (
+        "swiftpm",
+        Builds {
+            edition: "swift",
+            files: SWIFTPM,
+            dirs: &[],
+        },
+    ),
+    (
+        "xcode",
+        Builds {
+            edition: "swift",
+            files: SWIFTPM,
+            dirs: XCODE,
+        },
+    ),
 ];
 const CARGO: &[&str] = &["Cargo.toml"];
+const SWIFTPM: &[&str] = &["Package.swift"];
+const XCODE: &[&str] = &[".xcworkspace", ".xcodeproj"];
 
 /// Each edition's builds, as the family's routing reads them.
 const EDITIONS: &[Builds] = &[
@@ -87,8 +109,8 @@ const EDITIONS: &[Builds] = &[
     },
     Builds {
         edition: "swift",
-        files: &["Package.swift"],
-        dirs: &[".xcworkspace", ".xcodeproj"],
+        files: SWIFTPM,
+        dirs: XCODE,
     },
 ];
 
@@ -105,12 +127,14 @@ pub struct Words {
 }
 
 /// The build tool that runs a project's tests: Gradle or Maven for Java's, cargo for Rust's, on
-/// the workspace `cargo metadata` read.
+/// the workspace `cargo metadata` read, SwiftPM or Xcode for Swift's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
     Gradle,
     Maven,
     Cargo(Workspace),
+    SwiftPM,
+    Xcode,
 }
 
 /// The project a command runs on: its directory, and the host that runs its tests.
@@ -128,6 +152,7 @@ impl Project {
         match self.host {
             Host::Gradle | Host::Maven => "java",
             Host::Cargo(_) => "rust",
+            Host::SwiftPM | Host::Xcode => "swift",
         }
     }
 }
@@ -227,7 +252,7 @@ pub fn find(
     let Some(route) = route else {
         return Err(match (host, edition) {
             (Some(host), _) => no_hosted_project(dir, host, args),
-            (None, Some("rust")) => no_rust_project(dir, args),
+            (None, Some(edition)) => no_edition_project(dir, edition, args),
             _ => no_project(dir, &here, args),
         });
     };
@@ -238,7 +263,8 @@ pub fn find(
             Host::Maven
         }
         "rust" => Host::Cargo(rust(&route.project, path)?),
-        other => return Err(not_released(other, route.build, &route.project)),
+        "swift" => swift(&route.project, route.build, host)?,
+        _ => return Err(Code::Internal.with(format!("no host runs {}", route.build))),
     };
     Ok(Project {
         dir: route.project,
@@ -319,14 +345,15 @@ pub fn on_nextest(
 }
 
 /// The editions whose builds `--edition` lets route the directory: the one it names, or every
-/// one without it. Naming one whose CLI support isn't released is refused.
+/// one without it.
 fn among(edition: Option<&str>) -> Result<&'static [Builds], Failure> {
-    match edition {
-        None => Ok(EDITIONS),
-        Some("java") => Ok(&EDITIONS[..1]),
-        Some("rust") => Ok(&EDITIONS[1..2]),
-        Some(unreleased) => Err(chosen_not_released(unreleased)),
-    }
+    // `--edition`'s choices are read before this, so it names one of the three.
+    Ok(match edition {
+        None => EDITIONS,
+        Some("java") => &EDITIONS[..1],
+        Some("rust") => &EDITIONS[1..2],
+        Some(_) => &EDITIONS[2..],
+    })
 }
 
 /// The Cargo workspace `package`, the directory whose `Cargo.toml` routed, is in, read by the
@@ -338,6 +365,37 @@ fn rust(package: &Path, path: Option<&str>) -> Result<Workspace, Failure> {
         return Err(no_library(package, &here));
     }
     Ok(workspace)
+}
+
+/// The host of the Swift project in `dir`, whose `build` routed: Xcode where `--host=xcode` says,
+/// or where it's an Xcode project; SwiftPM for a package that depends on proptastic's Swift
+/// library; Xcode for one that doesn't, beside an Xcode project that does. Refused, `no-library`,
+/// where nothing there depends on it.
+fn swift(dir: &Path, build: &str, host: Option<&str>) -> Result<Host, Failure> {
+    let package = SWIFTPM.contains(&build);
+    let here = std::env::current_dir().unwrap_or_default();
+    let xcode = host == Some("xcode") || !package;
+    if xcode && xcode::library(dir) {
+        return Ok(Host::Xcode);
+    }
+    if !package {
+        return Err(no_xcode_library(dir, build));
+    }
+    if swift_library(dir) {
+        return Ok(if xcode { Host::Xcode } else { Host::SwiftPM });
+    }
+    // The package doesn't depend on the library: an Xcode project or workspace beside it may.
+    if xcode::library(dir) {
+        return Ok(Host::Xcode);
+    }
+    Err(no_swift_library(dir, &here))
+}
+
+/// Whether the Swift package in `package` depends on proptastic's Swift library, by its
+/// `Package.swift`.
+fn swift_library(package: &Path) -> bool {
+    std::fs::read_to_string(package.join(swiftpm::MANIFEST))
+        .is_ok_and(|manifest| swiftpm::depends(&manifest))
 }
 
 /// A Cargo package that doesn't depend on proptastic, with how to add it, run from `here`.
@@ -372,27 +430,44 @@ fn unread_by(unread: Unread, package: &Path) -> Failure {
     }
 }
 
-/// A build of an edition whose CLI support isn't released yet.
-fn not_released(edition: &str, build: &str, project: &Path) -> Failure {
-    let name = title(edition);
-    Code::EditionNotReleased.with(format!(
-        "{} is a {name} project, by its {build}, and proptastic's {name} edition isn't released \
-         yet. {RELEASED}",
-        project.display()
+/// An Xcode project that doesn't depend on proptastic's Swift library, by its `build`, with how
+/// to add it: in Xcode, as a project's packages are added.
+fn no_xcode_library(project: &Path, build: &str) -> Failure {
+    Code::NoLibrary.with(format!(
+        "{} is an Xcode project, by its {build}, but nothing in it depends on proptastic, so it \
+         has no properties to run. To add it to the project's tests, in Xcode choose File > Add \
+         Package Dependencies, enter {}, and add its {} library to the test target.",
+        project.display(),
+        swiftpm::REPOSITORY,
+        swiftpm::LIBRARY
     ))
 }
 
-/// `--edition` named an edition whose CLI support isn't released yet.
-fn chosen_not_released(edition: &str) -> Failure {
-    Code::EditionNotReleased.with(format!(
-        "--edition={edition} names proptastic's {} edition, which isn't released yet. {RELEASED}",
-        title(edition)
+/// A Swift package that doesn't depend on proptastic's Swift library, with how to add it, run
+/// from `here`.
+fn no_swift_library(package: &Path, here: &Path) -> Failure {
+    let path = if std::fs::canonicalize(here).is_ok_and(|here| here == package) {
+        String::new()
+    } else {
+        format!(
+            " --package-path {}",
+            proptastic_hosts::quoted(&package.display().to_string())
+        )
+    };
+    Code::NoLibrary.with(format!(
+        "{} is a Swift project, by its Package.swift, but nothing in it depends on proptastic, so \
+         it has no properties to run. To add it to the package's tests:\n  swift package{path} \
+         add-dependency {} --from {SWIFT_VERSION}\n  swift package{path} add-target-dependency \
+         {} <test target> --package {}",
+        package.display(),
+        swiftpm::REPOSITORY,
+        swiftpm::LIBRARY,
+        swiftpm::PACKAGE
     ))
 }
 
-/// The editions proptastic runs.
-const RELEASED: &str = "For now proptastic runs the Java edition's properties, with Gradle or \
-                        Maven, and the Rust edition's, with cargo.";
+/// The release of proptastic's Swift library a package is told to add.
+const SWIFT_VERSION: &str = "1.2.0";
 
 /// `Swift`, as a sentence names the edition `swift`.
 fn title(edition: &str) -> String {
@@ -402,13 +477,20 @@ fn title(edition: &str) -> String {
     })
 }
 
-/// `--edition=rust`, and no Cargo.toml in `dir` or above it.
-fn no_rust_project(dir: &str, args: &[String]) -> Failure {
+/// `--edition=<edition>`, and none of its build files in `dir` or above it: a Cargo.toml for
+/// Rust, a Package.swift for Swift.
+fn no_edition_project(dir: &str, edition: &str, args: &[String]) -> Failure {
     let command = args.first().map_or("run", String::as_str);
+    let file = if edition == "swift" {
+        "a Package.swift"
+    } else {
+        "a Cargo.toml"
+    };
     Code::NoProject.with(format!(
-        "there's no Rust project {} for proptastic to run: --edition=rust looks for a Cargo.toml \
+        "there's no {} project {} for proptastic to run: --edition={edition} looks for {file} \
          there or above it.\nGo to your project, or name its directory:\n  {} {command} <project \
-         directory> --edition=rust",
+         directory> --edition={edition}",
+        title(edition),
         place(dir),
         Proptastic::TOOL
     ))
@@ -423,6 +505,11 @@ fn no_hosted_project(dir: &str, host: &str, args: &[String]) -> Failure {
             "build.gradle(.kts) or settings.gradle(.kts)",
         ),
         "maven" => ("Maven build", "a pom.xml"),
+        "swiftpm" => ("Swift package", "a Package.swift"),
+        "xcode" => (
+            "Xcode project",
+            "a .xcodeproj, .xcworkspace or Package.swift",
+        ),
         _ => ("Rust project", "a Cargo.toml"),
     };
     Code::NoProject.with(format!(
@@ -448,7 +535,8 @@ fn no_project(dir: &str, here: &Path, args: &[String]) -> Failure {
     let command = args.first().map_or("run", String::as_str);
     Code::NoProject.with(format!(
         "there's no project {} for proptastic to run.\nIt looked in {} and every directory \
-         above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml or Cargo.toml.\nGo to \
+         above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, Cargo.toml, \
+         Package.swift, .xcodeproj or .xcworkspace.\nGo to \
          your project, or name its directory:\n  {} {command} <project directory>",
         place(dir),
         here.display(),
@@ -679,6 +767,23 @@ mod tests {
         assert!(!is_counterexample_id("c4F1A2B9E"));
         assert!(!is_counterexample_id("m4f1a2b9e"));
         assert!(!is_counterexample_id("c4f1a2b9"));
+    }
+
+    #[test]
+    fn a_swift_package_without_the_library_is_told_how_to_add_it_from_where_it_is() {
+        let package = tree(&["Package.swift"]);
+        let here = no_swift_library(&package, &package);
+        assert!(
+            here.message
+                .contains("\n  swift package add-dependency https://github.com/proptastic/")
+        );
+        let elsewhere = no_swift_library(&package, Path::new("/"));
+        let path = format!(
+            "\n  swift package --package-path {} add-dependency",
+            package.display()
+        );
+        assert!(elsewhere.message.contains(&path), "{}", elsewhere.message);
+        std::fs::remove_dir_all(package).ok();
     }
 
     /// The tests that start a process or wait on the clock: the end-to-end tier.

@@ -1,0 +1,35 @@
+# The CLI's Xcode fixture, as xcodegen writes Ledger.xcodeproj from it: a macOS test bundle with
+# a property that passes and one that fails under Swift Testing, and one under XCTest, on
+# proptastic's Swift library pinned at one commit. There's no Package.swift, so the library would
+# put its files in the system's temporary folder, and the CLI tells it where with
+# TEST_RUNNER_PROPTASTIC_DIR. tests/e2e/xcode.rs runs it with the real xcodebuild. After a change
+# here: xcodegen generate, and keep the .xcodeproj it writes.
+name: Ledger
+options:
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  proptastic-swift:
+    url: https://github.com/proptastic/proptastic-swift.git
+    revision: affa57a1cc5a12c02519d98460d7564ef3b89e96
+targets:
+  LedgerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [LedgerTests]
+    dependencies:
+      - package: proptastic-swift
+        product: Proptastic
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  Ledger:
+    build:
+      targets:
+        LedgerTests: [test]
+    test:
+      targets: [LedgerTests]

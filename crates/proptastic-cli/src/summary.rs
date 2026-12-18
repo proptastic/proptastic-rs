@@ -32,6 +32,9 @@ pub struct Report {
     pub edition: &'static str,
     pub host: String,
     pub chosen: Vec<String>,
+    /// Whether `--only` or `--at` named the properties chosen, so the build's filter selected
+    /// each by its id, where a bare run runs every one the manifests have.
+    pub named: bool,
     /// How long the run took.
     pub duration_ms: u64,
     /// The run's events, each line as the library wrote it.
@@ -50,6 +53,9 @@ pub struct Report {
     pub reports: Vec<String>,
     /// What `fuzz` searched, for the report's `fuzz`; `None` on `run`.
     pub fuzz: Option<serde_json::Value>,
+    /// The host `--host` chose, which each command that runs a property again names, so it runs
+    /// on that host and not the one the build files would choose.
+    pub typed_host: Option<String>,
 }
 
 impl Report {
@@ -62,7 +68,68 @@ impl Report {
             .cloned()
             .collect()
     }
+
+    /// The command that runs the one property `id`: `proptastic run --only='<id>'`, with the
+    /// host `--host` chose.
+    pub fn only(&self, id: &str) -> String {
+        format!(
+            "{CLI_RUN}{} --only={}",
+            self.host_option(),
+            proptastic_hosts::quoted(id)
+        )
+    }
+
+    /// ` --host=<host>`, where `--host` chose it; else nothing.
+    fn host_option(&self) -> String {
+        self.typed_host
+            .as_deref()
+            .map(|host| format!(" --host={host}"))
+            .unwrap_or_default()
+    }
+
+    /// Each failure's rerun line, where `--host` chose the host, given it, so the line runs as
+    /// printed: the library writes the CLI's line without it, as it can't tell which host ran
+    /// it. It's given in the failure, in its rendered report and in its event's line as the
+    /// library wrote it, which the agent and jsonl formats and the reports print. Another
+    /// command's line, a plugin's or cargo's, is left as it is.
+    pub fn hosted(&mut self) {
+        let option = self.host_option();
+        if option.is_empty() {
+            return;
+        }
+        for (id, failed) in &mut self.failed {
+            let Some(was) = failed.rerun.clone() else {
+                continue;
+            };
+            let Some(rest) = was
+                .strip_prefix(CLI_RUN)
+                .filter(|rest| rest.starts_with(' '))
+            else {
+                continue;
+            };
+            let now = format!("{CLI_RUN}{option}{rest}");
+            failed.rendered = failed.rendered.replace(&was, &now);
+            failed.rerun = Some(now.clone());
+            let Some(line) = self.events.get_mut(id) else {
+                continue;
+            };
+            let edited = line.replace(&in_json(&was), &in_json(&now));
+            for kept in self.lines.iter_mut().filter(|kept| **kept == *line) {
+                kept.clone_from(&edited);
+            }
+            *line = edited;
+        }
+    }
 }
+
+/// `text` as a JSON string has it, escaped, without its quotes.
+fn in_json(text: &str) -> String {
+    let quoted = serde_json::Value::from(text).to_string();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
+/// How the CLI's rerun line begins, as the library writes it under `PROPTASTIC_COMMANDS`.
+const CLI_RUN: &str = "proptastic run";
 
 /// How the summary is written: in colour or not, and concise, without a line for each pass.
 #[derive(Debug, Clone, Copy, Default)]
@@ -86,10 +153,13 @@ pub fn render(report: &Report, style: Style) -> String {
         let rule = glyphs::RULE.repeat(RULE - name.chars().count());
         out.push_str(&format!("{name}{rule}\n\n"));
         for (id, failed) in &report.failed {
-            out.push_str(&card(id, failed, style));
+            out.push_str(&card(report, id, failed, style));
             out.push('\n');
         }
-        let next = report.failed.first().map(|(id, failed)| rerun(id, failed));
+        let next = report
+            .failed
+            .first()
+            .map(|(id, failed)| rerun(report, id, failed));
         if let Some(next) = next {
             out.push_str(&format!(
                 " {} {next}\n\n",
@@ -106,7 +176,7 @@ pub fn render(report: &Report, style: Style) -> String {
     }
     let gone = report.gone();
     if !gone.is_empty() {
-        out.push_str(&format!("\n{}\n", missing(&gone)));
+        out.push_str(&format!("\n ! {}\n", missing(&gone, report.named)));
     }
     if !report.added.is_empty() {
         out.push_str(&format!("\n{}\n", added(&report.added)));
@@ -148,7 +218,7 @@ fn passes(report: &Report, style: Style) -> String {
 }
 
 /// A failure's card: what failed and how, the check's own message, then proptastic's report.
-fn card(id: &str, failed: &Failed, style: Style) -> String {
+fn card(report: &Report, id: &str, failed: &Failed, style: Style) -> String {
     let what = match (&failed.id, failed.example) {
         (_, Some(example)) => format!("example {example} failed"),
         (Some(counterexample), None) => {
@@ -176,18 +246,15 @@ fn card(id: &str, failed: &Failed, style: Style) -> String {
     if !failed.rendered.is_empty() {
         out.push_str(&indented(&failed.rendered));
     } else {
-        out.push_str(&format!("    rerun: {}\n", rerun(id, failed)));
+        out.push_str(&format!("    rerun: {}\n", rerun(report, id, failed)));
     }
     out
 }
 
 /// The command that runs `failed` again: its own `rerun:` line, which the library writes in the
 /// CLI's words; else by its id alone, as a chain that fixes its seed has none.
-fn rerun(id: &str, failed: &Failed) -> String {
-    failed
-        .rerun
-        .clone()
-        .unwrap_or_else(|| format!("proptastic run --only={}", proptastic_hosts::quoted(id)))
+fn rerun(report: &Report, id: &str, failed: &Failed) -> String {
+    failed.rerun.clone().unwrap_or_else(|| report.only(id))
 }
 
 /// The facts, their names aligned on the right: the properties counted, and the build's command.
@@ -224,20 +291,42 @@ fn facts(report: &Report, style: Style) -> String {
         .collect()
 }
 
-/// The properties chosen that wrote no event, though the build passed: gone, or renamed.
-fn missing(ids: &[String]) -> String {
+/// The properties chosen that wrote no event, though the build passed. When `--only` or `--at`
+/// named them, `named`, the test runner's filter selected no test for them though the manifest
+/// has them, so the filter is the first suspect; else they're gone, or renamed.
+pub fn missing(ids: &[String], named: bool) -> String {
+    let listed = crate::select::listed(ids.iter().map(String::as_str));
+    let one = ids.len() == 1;
+    let it = if one { "it" } else { "them" };
+    if named {
+        return format!(
+            "didn't run: {listed}. The test runner selected no test for {it}, though the manifest \
+             has {it}, {}",
+            unselected(one)
+        );
+    }
     format!(
-        " ! didn't run: {}. The manifest has {}, but the build ran no test by {}: if {} gone or \
-         renamed, delete the manifest, properties.json, and run again to register the properties \
-         afresh.",
-        crate::select::listed(ids.iter().map(String::as_str)),
-        if ids.len() == 1 { "it" } else { "them" },
-        if ids.len() == 1 {
-            "that name"
-        } else {
-            "those names"
-        },
-        if ids.len() == 1 { "it's" } else { "they're" },
+        "didn't run: {listed}. The manifest has {it}, but the build ran no test by {}: if {} gone \
+         or renamed, delete the manifest, properties.json, and run again to register the \
+         properties afresh.",
+        if one { "that name" } else { "those names" },
+        if one { "it's" } else { "they're" },
+    )
+}
+
+/// What's said of the properties `--only` or `--at` named, `one` or more, that the test runner
+/// selected no test for, though the manifest has them: the filter proptastic made from their
+/// ids is the first suspect, and deleting the manifest the advice only if they're gone or renamed.
+pub fn unselected(one: bool) -> String {
+    let (its, filter, ids, names, tests, gone) = if one {
+        ("its", "filter", "id", "names", "test", "it's")
+    } else {
+        ("their", "filters", "ids", "name", "tests", "they're")
+    };
+    format!(
+        "so the {filter} proptastic made from {its} {ids} {names} {its} {tests} otherwise than \
+         the runner does. If {gone} gone or renamed instead, delete the manifest, \
+         properties.json, and run again to register the properties afresh."
     )
 }
 

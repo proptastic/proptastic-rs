@@ -225,12 +225,23 @@ fn kept(root: &Path, property: &Property) -> Kept {
 }
 
 /// The source file `path`, as the manifest's `at` names it under a source root, in `module`: under
-/// `src/<set>/<language>/`, the test sets first.
+/// `src/<set>/<language>/`, the test sets first; or a Swift file's, its `#fileID`, in the module's
+/// directory under a package's `Tests` or `Sources`, else in an Xcode project's folders.
 pub fn source(module: &Path, path: &str) -> Option<PathBuf> {
     let direct = module.join(path);
     if direct.is_file() {
         return Some(direct);
     }
+    let swift = || {
+        path.ends_with(".swift")
+            .then(|| proptastic_hosts::xcode::source(module, path))
+            .flatten()
+    };
+    in_source_sets(module, path).or_else(swift)
+}
+
+/// The file `path` in one of `module`'s source sets, `src/<set>/<language>/`, the test sets first.
+fn in_source_sets(module: &Path, path: &str) -> Option<PathBuf> {
     let mut sets: Vec<PathBuf> = std::fs::read_dir(module.join("src"))
         .ok()?
         .filter_map(Result::ok)
@@ -548,7 +559,8 @@ fn profile(profile: &proptastic_files::manifest::Profile) -> String {
         .unwrap_or_default()
 }
 
-/// The `how sure` fact: the line, then decision 41's long form, from the event's numbers.
+/// The `how sure` fact: the line, then decision 41's long form, from the event's numbers. An event
+/// without them drew nothing at random, in every edition.
 fn how_sure(passed: &Passed) -> Vec<String> {
     let Some(sure) = &passed.how_sure else {
         return vec!["nothing was drawn at random, so a pass claims no share of inputs".into()];

@@ -64,6 +64,44 @@ fn nothing_found_says_none_ran_with_the_properties_missing_and_registers_nothing
 }
 
 #[test]
+fn a_property_named_that_didnt_run_blames_the_runners_filter_before_the_manifest() {
+    let named = |missing: &[&str], concise: bool| {
+        let report = Report {
+            missing: missing.iter().map(|id| (*id).to_string()).collect(),
+            ran: "./mvnw test -Dtest='A#a+b+c'".into(),
+            named: true,
+            ..Report::default()
+        };
+        render(
+            &report,
+            Style {
+                concise,
+                ..Style::default()
+            },
+        )
+    };
+    let one = " ! didn't run: A#b(). The test runner selected no test for it, though the \
+               manifest has it, so the filter proptastic made from its id names its test \
+               otherwise than the runner does. If it's gone or renamed instead, delete the \
+               manifest, properties.json, and run again to register the properties afresh.\n";
+    assert_eq!(
+        named(&["A#b()"], false),
+        format!(" Properties  none ran\n        Ran  ./mvnw test -Dtest='A#a+b+c'\n\n{one}")
+    );
+    assert!(named(&["A#b()"], true).ends_with(one));
+    let two = named(&["A#b()", "A#c()"], false);
+    assert!(
+        two.ends_with(
+            " ! didn't run: A#b() and A#c(). The test runner selected no test for them, though \
+             the manifest has them, so the filters proptastic made from their ids name their \
+             tests otherwise than the runner does. If they're gone or renamed instead, delete \
+             the manifest, properties.json, and run again to register the properties afresh.\n"
+        ),
+        "{two}"
+    );
+}
+
+#[test]
 fn a_property_whose_binary_the_build_didnt_make_is_said_so_and_not_gone() {
     let time = |path: &str| {
         (
@@ -130,4 +168,77 @@ fn a_count_has_its_thousands_separated() {
 fn a_count_of_one_is_singular() {
     assert_eq!(count(1, "try", "tries"), "1 try");
     assert_eq!(count(0, "try", "tries"), "0 tries");
+}
+
+const RERUN: &str = "proptastic run --only='shop.\\\"Cart\\\"Test#totals()' --seed=0x5eed";
+
+/// A failure whose rerun line is `rerun`, as an event's line writes it, in its rendered report.
+fn rerun_by(rerun: &str) -> String {
+    ON_AN_EXAMPLE.replace(
+        r#""rendered":"""#,
+        &format!(r#""rendered":"totals failed\n  rerun: {rerun}","rerun":"{rerun}""#),
+    )
+}
+
+fn hosted(typed_host: Option<&str>, line: &str) -> Report {
+    let mut report = Report {
+        failed: vec![("shop.CartTest#totals()".into(), failed(line))],
+        events: [("shop.CartTest#totals()".to_string(), line.to_string())].into(),
+        lines: vec!["another".into(), line.to_string()],
+        typed_host: typed_host.map(str::to_string),
+        ..Report::default()
+    };
+    report.hosted();
+    report
+}
+
+#[test]
+fn a_host_typed_is_given_in_each_rerun_line_so_it_runs_as_printed() {
+    let line = rerun_by(RERUN);
+    let report = hosted(Some("xcode"), &line);
+    let now = "proptastic run --host=xcode --only='shop.\"Cart\"Test#totals()' --seed=0x5eed";
+    let failed = &report.failed[0].1;
+    assert_eq!(failed.rerun.as_deref(), Some(now));
+    assert_eq!(failed.rendered, format!("totals failed\n  rerun: {now}"));
+    let edited = line.replace(
+        "proptastic run --only",
+        "proptastic run --host=xcode --only",
+    );
+    assert_ne!(edited, line);
+    assert_eq!(report.events["shop.CartTest#totals()"], edited);
+    assert_eq!(report.lines, ["another".to_string(), edited]);
+    let written = events::parse(&report.lines[1]).unwrap();
+    let Event::Failed(written) = written else {
+        panic!("{written:?}")
+    };
+    assert_eq!(written.rerun.as_deref(), Some(now));
+}
+
+#[test]
+fn with_no_host_typed_or_another_commands_line_the_rerun_is_left_as_written() {
+    let line = rerun_by(RERUN);
+    let report = hosted(None, &line);
+    assert_eq!(report.failed[0].1, failed(&line));
+    assert_eq!(report.events["shop.CartTest#totals()"], line);
+    for other in [
+        "./gradlew proptasticRun -Pproptastic.only='A#b()'",
+        "proptastic runs --only='A#b()'",
+    ] {
+        let line = rerun_by(other);
+        let report = hosted(Some("maven"), &line);
+        assert_eq!(report.failed[0].1, failed(&line), "{other}");
+        assert_eq!(report.lines[1], line, "{other}");
+    }
+}
+
+#[test]
+fn a_failure_with_no_rerun_line_is_run_again_on_the_host_typed() {
+    let report = hosted(Some("maven"), ON_AN_EXAMPLE);
+    assert_eq!(report.failed[0].1.rerun, None);
+    let text = render(&report, Style::default());
+    assert!(
+        text.contains("    rerun: proptastic run --host=maven --only='shop.CartTest#totals()'\n"),
+        "{text}"
+    );
+    assert!(text.contains(" Next: proptastic run --host=maven --only='shop.CartTest#totals()'\n"));
 }

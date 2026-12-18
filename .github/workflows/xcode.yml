@@ -1,0 +1,74 @@
+# The CLI on an Xcode project with the real `xcodebuild`, which only macOS has: tests/e2e/xcode.rs
+# runs tests/fixtures/xcode-ledger, a project with no Package.swift that depends on proptastic's
+# Swift library at one commit, where the other tests replay what its runs wrote through a stand-in
+# on any system. Those tests are ignored but by `just test-xcode`, as here, and fail without Xcode.
+#
+# A macOS runner is slow to get and the run takes minutes, so this runs only when what it checks
+# changes: the Xcode and SwiftPM hosts, how the CLI routes a project and runs it, and the fixture;
+# on main after such a change; and by hand. It isn't a required check, as a merge queue
+# entry has no paths to filter by. Xcode is 26.6 where the image has it, as the Mac the fixture was
+# made on; else the image's own, said in a notice. SwiftPM's clones of the library are cached by
+# the fixture's Package.resolved, so a run fetches it only when the pin moves. Actions are pinned
+# to a commit: a tag can be moved.
+name: Xcode
+
+on:
+  pull_request:
+    paths: &paths
+      - "crates/proptastic-hosts/src/lib.rs"
+      - "crates/proptastic-hosts/src/process.rs"
+      - "crates/proptastic-hosts/src/swiftpm.rs"
+      - "crates/proptastic-hosts/src/swiftpm/**"
+      - "crates/proptastic-hosts/src/xcode.rs"
+      - "crates/proptastic-hosts/src/xcode/**"
+      - "crates/proptastic-cli/src/project.rs"
+      - "crates/proptastic-cli/src/run.rs"
+      - "crates/proptastic-cli/tests/e2e/xcode.rs"
+      - "crates/proptastic-cli/tests/fixtures/xcode-*/**"
+      - "rust-toolchain.toml"
+      - "justfile"
+      - ".github/workflows/xcode.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  xcode:
+    name: CLI on Xcode projects
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Choose Xcode 26.6
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select --switch /Applications/Xcode_26.6.app
+          else
+            echo "::notice::No Xcode 26.6 on this image; running on its own: $(xcode-select -p)"
+          fi
+          xcodebuild -version
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('crates/proptastic-cli/tests/fixtures/xcode-ledger/**/Package.resolved') }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - run: just test-xcode

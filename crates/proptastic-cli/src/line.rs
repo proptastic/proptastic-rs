@@ -413,7 +413,7 @@ mod tests {
         let Ok(Asked::Help(top)) = read(&words("--help")) else {
             panic!("no help")
         };
-        assert!(top.starts_with("proptastic 1.2.0: finds the inputs your code gets wrong.\n"));
+        assert!(top.starts_with("proptastic 1.2.1: finds the inputs your code gets wrong.\n"));
         assert!(top.ends_with(
             "\nproptastic <command> --help says more about each.\nDocs: https://docs.proptastic.io/\n"
         ));
