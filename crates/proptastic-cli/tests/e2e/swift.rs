@@ -685,6 +685,34 @@ fn a_try_that_crashed_a_round_is_replayed_and_found() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A crash whose replay reports nothing, or can't run, leaves the round's failure as it was.
+#[test]
+fn a_crashed_round_whose_replay_reports_nothing_is_the_builds_failure() {
+    let crashed = fixtures().join("swift-runs/crashed");
+    let unreported = [("FAKE_AGAIN", crashed.to_str().unwrap())];
+    let unrun = [("FAKE_BREAK", "1")];
+    for (name, env) in [("round-unreported", &unreported), ("round-unrun", &unrun)] {
+        let dir = package(name);
+        let files = dir.join(".build/proptastic");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::copy(
+            crashed.join("properties.json"),
+            files.join("properties.json"),
+        )
+        .unwrap();
+        let env = [FAILING[0], FAILING[1], ("FAKE_BUILD_EXIT", "1"), env[0]];
+        let args = ["fuzz", "--only=namesEveryDay()", "--tries=10"];
+        let fuzzed = stand_in(&dir, &args, Some("crashed"), &env);
+        let stderr = text(&fuzzed.stderr);
+        assert_eq!(fuzzed.status.code(), Some(3), "{name}: {stderr}");
+        assert!(
+            stderr.contains("the build failed in a round, and no property did"),
+            "{name}: {stderr}"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
 #[test]
 fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
     let dir = package("explain");
