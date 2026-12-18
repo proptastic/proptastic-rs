@@ -36,6 +36,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 # callbacks are `#[unsafe(no_mangle)]` C functions, and the compiler hands them raw bounds. Denied,
 # not forbidden, so each place says beside it why with `#[expect(unsafe_code, reason = "…")]`.
 unsafe_code = "deny"
+# The workspace's, as `[lints] workspace = true` would give it: every public item documented.
+missing_docs = "deny"
 
 [lints.clippy]
 # The workspace's, as `[lints] workspace = true` would give them, which can't be combined with the

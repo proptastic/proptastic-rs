@@ -64,8 +64,11 @@ const NOT_SOURCES: &[&str] = &["build", "DerivedData", "Pods", "Carthage"];
 /// directory's Swift package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Container {
+    /// An `.xcworkspace`, by its name in the directory.
     Workspace(String),
+    /// An `.xcodeproj`, by its name in the directory.
     Project(String),
+    /// The directory's Swift package, its `Package.swift`.
     Package,
 }
 

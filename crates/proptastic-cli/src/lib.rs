@@ -10,6 +10,11 @@
 //! ([`select`]), and summarises them ([`summary`]); `explain` says what a run knows of each
 //! ([`explain`]); `corpus` keeps their inputs ([`corpus`]); `example` pins a counterexample
 //! ([`example`]); `fuzz` searches for longer ([`fuzz`]).
+#![expect(
+    missing_docs,
+    reason = "the command's own library, published nowhere: how its binary and its tests share \
+              code, not an API anyone builds on, so its items say what they are where it helps"
+)]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

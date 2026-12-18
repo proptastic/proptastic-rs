@@ -13,6 +13,7 @@ cargo add --dev proptastic
 A property is a chain inside a plain `#[test]`, so `cargo test` and nextest run it as they run
 any other test:
 
+<!-- snippet: readme-use readme-sorting -->
 ```rust
 use proptastic::{for_all, integers, lists};
 
@@ -33,6 +34,7 @@ A check that awaits is an async closure, given to `.check_async(…)` and awaite
 runtime. proptastic depends on none, so Tokio's timers, tasks and paused clock work in the check as
 they do in the test:
 
+<!-- snippet: readme-use readme-async -->
 ```rust
 use proptastic::{for_all, integers, lists};
 
@@ -41,7 +43,7 @@ async fn totals_add_up() {
     let app = start().await;
     for_all(lists(integers::<u32>().at_most(99)))
         .check_async(async |prices| {
-            assert_eq!(app.total(&prices).await, prices.iter().sum());
+            assert_eq!(app.total(&prices).await, prices.iter().sum::<u32>());
         })
         .await;
 }

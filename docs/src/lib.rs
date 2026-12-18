@@ -1,6 +1,11 @@
 //! The code proptastic's docs test, which their properties check: each page's properties are under
 //! `tests/`, and what they print under `output/` (`tests/export.rs` says how the site gets them).
 //! `bill`, `calendar` and `shared_account` are proptastic.io's examples, tested in `tests/` by their names.
+#![expect(
+    missing_docs,
+    reason = "the pages' own code, shown as a reader would write it, and published nowhere: a doc \
+              comment on each item would be on every page that shows it"
+)]
 
 pub mod bank;
 pub mod bill;

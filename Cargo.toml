@@ -47,6 +47,9 @@ tastic-terminal = { git = "https://github.com/mutastic/mutastic-rs", rev = "f0c3
 # with unsafe code are tastic-terminal, in mutastic-rs, audited there, and proptastic-probes (D13),
 # which sets its own lints to deny it, with each place's reason beside it.
 unsafe_code = "forbid"
+# Every public item says what it is, as docs.rs shows it (decision 184's D6): a missing doc comment
+# fails the build, not only CI's lint, so it's written with the item.
+missing_docs = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

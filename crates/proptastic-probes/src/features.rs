@@ -25,6 +25,7 @@ pub struct Features {
 }
 
 impl Features {
+    /// No features reached yet.
     pub fn new() -> Self {
         Self::default()
     }

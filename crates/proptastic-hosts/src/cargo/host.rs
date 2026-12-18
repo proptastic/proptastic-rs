@@ -45,6 +45,7 @@ pub const MANIFEST_PATH: &str = "--manifest-path";
 /// A Cargo workspace's tests, run from `scope`: the directory proptastic was pointed at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cargo {
+    /// The workspace the tests are in.
     pub workspace: Workspace,
     /// The directory the CLI runs in: the workspace's root, or a member's.
     pub scope: PathBuf,
