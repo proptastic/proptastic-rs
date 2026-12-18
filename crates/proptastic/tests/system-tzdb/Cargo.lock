@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "proptastic-files"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -181,11 +181,11 @@ dependencies = [
 
 [[package]]
 name = "proptastic-macros"
-version = "1.2.0"
+version = "1.2.1"
 
 [[package]]
 name = "proptastic-probes"
-version = "1.2.0"
+version = "1.2.1"
 
 [[package]]
 name = "quote"

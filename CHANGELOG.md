@@ -8,6 +8,72 @@ The newest come first. A release's notes on GitHub are its section here.
 What's merged since the last release waits in [`changes/`](changes/), one file for each entry,
 until the next release gathers it here.
 
+## 1.2.1 (2026-12-18)
+
+### Additions
+
+- **`run` replays a Swift property that crashed its test.** A trap, an index out of range or a
+  force unwrap of `nil`, ends a Swift test's process, so its property can't report the crash
+  there. When a property's running file says its try crashed, `run` runs that test once more,
+  with the same settings, and the library replays the crashing try in child processes, shrinks
+  it there and reports it as any failure.
+- **`example` pins a Swift counterexample in its chain.** The pin line goes after the chain's last
+  `.example(…)`, else after its `forAll(…)` line, as in Java's; a chain `swift format` kept on one
+  line is broken before its next call, the rest two spaces in. SwiftPM builds the tests first,
+  `swift build --build-tests`, so a line that doesn't compile is taken out again.
+- **`fuzz` searches a Swift package's properties, coverage-guided on Linux.** SwiftPM builds the
+  tests with sanitizer coverage in `.build/proptastic-coverage`, and each property is searched in
+  the package's test binary, inside `check`, as Rust's are; `--cover` names the modules whose
+  branches count. Where the build fails or the system isn't Linux, `fuzz` says why and runs
+  rounds of `swift test` instead.
+- **`run` runs a Swift package's properties on SwiftPM.** A package whose `Package.swift` depends on
+  proptastic's Swift library is run with `swift test`: every test on a first run, which registers
+  the properties, then each property chosen by `--filter` and its id as an anchored regex, as the
+  Swift edition's rerun line writes it.
+- **`run` runs an Xcode project's properties with `xcodebuild`.** A directory with an
+  `.xcworkspace` or `.xcodeproj` that depends on proptastic's Swift library, or a Swift package
+  with `--host=xcode`, is run with `xcodebuild test` on this Mac: every test on a first run, then
+  each property chosen by `-only-testing`. The settings reach the tests as
+  `TEST_RUNNER_PROPTASTIC_*`, as only those reach a test under xcodebuild, and the library's files
+  go to the project's `.build/proptastic`, where `explain`, `example`, `corpus` and `fuzz` read
+  them. It builds in `.build/proptastic-xcode`, not Xcode's own DerivedData. A project with one
+  scheme, or one named as the project, needs nothing more; otherwise name it once,
+  `proptastic run -- -scheme <scheme>`, and later commands use it. Words after `--` replace the
+  destination, the DerivedData folder, or what's built.
+
+### Fixes
+
+- **`run --only` on a property whose test the runner didn't select says so.** When the build passed
+  and the host's filter matched no test, as a nested test the runner names otherwise can, the
+  error advised deleting the manifest, though the property is there. It now says the test runner
+  selected no test for it, with the command that ran, so the filter made from its id is the one
+  to suspect; deleting the manifest stays the advice only if the test is gone or renamed.
+- **`run --only` on properties of which the runner selected only some says why the rest didn't
+  run.** The summary's `! didn't run` line, in the full and concise formats, and the agent's
+  `note:`, advised deleting the manifest for a property named that the host's filter selected no
+  test for, though the manifest has it. With `--only` or `--at` they now say the test runner
+  selected no test for it, as the error does when none ran, so the filter made from its id is the
+  one to suspect; deleting the manifest stays the advice only if the test is gone or renamed. A
+  bare run says what it did.
+- **A run's rerun lines name the host `--host` chose.** `proptastic run --host=maven` beside a
+  Gradle build printed `rerun: proptastic run --only=… --seed=…`, which ran on Gradle, as the
+  build files choose. Each line that runs a property again, in the summary, the agent and jsonl
+  formats and the reports, now carries the `--host` typed, as `fuzz`'s `search again` line does.
+- **`explain` says how sure a Swift pass is.** The Swift edition's events didn't say, and `explain`
+  read that as a run with no random tries. The Swift library now writes `howSure` on a pass, and
+  `explain` prints the same `how sure:` line and long form for it as for Java and Rust.
+- **A crash in a Swift search is a find.** A guided search of a Swift package whose try trapped,
+  as a division by zero does, ended its test binary with no answer, and `proptastic fuzz` said
+  only that the binary failed, with no counterexample and nothing kept. fuzz now runs the binary
+  once more for that test, unarmed, so the library replays the try its running file names in
+  child processes, shrinks it and saves it, and reports it as the search's find, exit 1, with a
+  line saying the signal that killed the binary, on which try, and what the runtime said.
+- **A crash in a round of a Swift search is a find.** Where `proptastic fuzz` searches a Swift
+  package by rounds of `swift test`, as on macOS, a try that trapped ended the round with no event,
+  and fuzz said the build failed in a round, and no property did. fuzz now runs the crashed test
+  once more, so the library replays the try in child processes, shrinks it and saves it, and
+  reports it as the search's find, exit 1, with a line saying it crashed in a round.
+
 ## 1.2.0 (2026-12-12)
 
 ### Additions
