@@ -83,7 +83,7 @@ fn best() -> Typed {
 
 /// The attempts ahead of the best's 500 lowered to `value`.
 fn ahead_of_best(value: u64) -> Ahead {
-    ahead(&best(), 2, value).unwrap()
+    ahead(&best(), 2, value)
 }
 
 /// What the attempts ahead draw, each attempt kept where `keep` says.
@@ -236,11 +236,51 @@ fn choices_with_no_spans_say_nothing_was_kept() {
     assert_eq!(ahead.kept(&Typed::bare(ahead.choices.clone())), None);
 }
 
-/// A choice no filter's attempt holds has no attempts ahead.
+/// An attempt shorter than the best's puts the next one before the attempts ahead, so a value
+/// the filter kept there isn't one of theirs.
 #[test]
-fn a_choice_no_attempt_holds_has_none_ahead() {
-    assert!(ahead(&best(), 0, 0).is_none());
-    assert!(ahead(&best(), 3, 5).is_none());
+fn a_value_kept_before_the_attempts_ahead_is_none_of_them() {
+    // 501 is odd, so its attempt draws one more: the attempt is 3 choices, the lowered 2.
+    let best = drawn(|number| number % 2 == 1, true, &[1, 1, 501, 0, 7]);
+    let ahead = ahead(&best, 2, 102);
+    assert_eq!((ahead.from, ahead.end), (1, 4));
+    let ran = drawn(|number| number == 1, true, &values(&ahead.choices));
+    assert_eq!(ran.spans.from(ran.spans.len() - 1), 3);
+    assert_eq!(ahead.kept(&ran), None);
+}
+
+/// The pass alone, once, on `start`, a filter that keeps every value failing where `fails` says
+/// of the attempt's number: whether it made progress, and the best it came to.
+fn lowered_once(start: Typed, fails: impl Fn(u64) -> bool) -> (bool, Typed) {
+    let mut test = Seeing(async |candidate: &[Choice]| {
+        let drawn = drawn(|_| true, false, &values(candidate));
+        let failed = fails(drawn.choices[2].value);
+        Ran {
+            drawn: Some(drawn),
+            failed,
+        }
+    });
+    let mut shrinker = super::super::Shrinker {
+        test: &mut test,
+        budget: BUDGET,
+        current: start,
+        tried: std::collections::HashSet::new(),
+        nested: false,
+        runs: 0,
+        steps: 0,
+    };
+    let progress = crate::checker::now(shrinker.lower_filtered_each());
+    (progress, shrinker.current)
+}
+
+/// A candidate whose lowered value the filter keeps, failing and simpler, is the best at once,
+/// and the search goes on below it: from 500, failing from 100, the pass alone reaches 100.
+#[test]
+fn a_lowered_value_the_filter_keeps_that_fails_is_taken_and_searched_below() {
+    let (progress, best) = lowered_once(drawn(|_| true, false, &[1, 1, 500, 7]), |n| n >= 100);
+    assert!(progress);
+    // The number after it read the first attempt ahead's flag.
+    assert_eq!(values(&best.choices), [1, 1, 100, 1]);
 }
 
 /// The first of 1,000 tries from `seed` that fails, replayed keeping each draw's span, as the run

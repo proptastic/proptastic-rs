@@ -54,11 +54,18 @@ impl Ahead {
 
 /// The best's choices with the one at `at`, which a filter's attempt holds, lowered to `value`,
 /// and that attempt drawn again after it, the choice one higher each time, up to 99 times and below
-/// the best's: none where no value fits between, which is the lowered choice alone. None where no
-/// attempt holds it.
-pub(super) fn ahead(best: &Typed, at: usize, value: u64) -> Option<Ahead> {
+/// the best's: none where no value fits between, which is the lowered choice alone.
+pub(super) fn ahead(best: &Typed, at: usize, value: u64) -> Ahead {
     let spans = &best.spans;
-    let attempt = spans.innermost(at, &ATTEMPTS)?;
+    // The pass lowers only a choice an attempt holds, and the choices up to it don't change while
+    // it halves, so the attempt that held it still does.
+    #[expect(
+        clippy::expect_used,
+        reason = "the pass lowers only a choice a filter's attempt holds"
+    )]
+    let attempt = spans
+        .innermost(at, &ATTEMPTS)
+        .expect("a filter's attempt holds the choice");
     let copies = copies(value, best.choices[at].value);
     let from = spans.from(attempt);
     let end = spans.to(attempt).min(best.choices.len());
@@ -69,14 +76,14 @@ pub(super) fn ahead(best: &Typed, at: usize, value: u64) -> Option<Ahead> {
         choices.extend_from_slice(&lowered);
     }
     choices.extend_from_slice(&best.choices[end..]);
-    Some(Ahead {
+    Ahead {
         choices,
         at,
         lowered: value,
         from,
         end,
         copies,
-    })
+    }
 }
 
 /// How many values above `value` and below `below` the attempts ahead try.
@@ -118,10 +125,7 @@ impl<T: Test> Shrinker<'_, T> {
     /// passed with nothing drawn past the attempt that kept it, which the value alone would draw
     /// the same.
     async fn try_ahead(&mut self, at: usize, value: u64) -> bool {
-        // The choices up to it are the same, so the attempt that held it still does.
-        let Some(mut ahead) = ahead(&self.current, at, value) else {
-            return false;
-        };
+        let mut ahead = ahead(&self.current, at, value);
         let choices = std::mem::take(&mut ahead.choices);
         let (drawn, failed) = match self.run_it(choices).await {
             Some(Outcome::Taken) => return true,
