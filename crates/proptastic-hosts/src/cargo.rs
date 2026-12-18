@@ -32,8 +32,11 @@ pub struct Workspace {
 /// A member of a workspace: its name, as `Cargo.toml` spells it, its directory, and its targets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
+    /// The package's name, as `Cargo.toml` spells it.
     pub name: String,
+    /// The package's directory, where its `Cargo.toml` is.
     pub dir: PathBuf,
+    /// Its targets, as `cargo metadata` lists them.
     pub targets: Vec<Target>,
 }
 

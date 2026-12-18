@@ -29,7 +29,9 @@ pub enum Output {
 /// A variable a host run sets, or takes away.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Variable {
+    /// The variable, by its name, set to the value.
     Set(String, String),
+    /// The variable, by its name, taken out of the run's environment.
     Removed(String),
 }
 

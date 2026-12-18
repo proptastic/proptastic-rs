@@ -13,9 +13,12 @@ enum Side {
     Sell,
 }
 
+/// A trade, public with fields of each visibility, as a user's own type is: each field's token
+/// has its field's visibility.
 #[derive(Debug, Arbitrary, SourceForm)]
 pub struct Trade {
     side: Side,
+    /// How many are traded.
     pub quantity: u32,
     pub(crate) r#type: Option<u8>,
     next: Option<Box<Self>>,
