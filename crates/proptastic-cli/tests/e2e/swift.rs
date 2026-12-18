@@ -645,6 +645,74 @@ fn fuzz_runs_rounds_where_the_build_with_counters_fails() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A trap ends a round's `swift test` with no event (S10): fuzz runs the crashed test once more,
+/// and the library's replay of the try is the search's find, not a build that failed.
+#[test]
+fn a_try_that_crashed_a_round_is_replayed_and_found() {
+    let dir = package("round-crashed");
+    let files = dir.join(".build/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    let manifest = fixtures().join("swift-runs/crashed/properties.json");
+    std::fs::copy(manifest, files.join("properties.json")).unwrap();
+    let again = fixtures().join("swift-runs/replayed");
+    let env = [
+        FAILING[0],
+        FAILING[1],
+        ("FAKE_AGAIN", again.to_str().unwrap()),
+        ("FAKE_BUILD_EXIT", "1"),
+    ];
+    let args = ["fuzz", "--only=namesEveryDay()", "--tries=10"];
+    let fuzzed = stand_in(&dir, &args, Some("crashed"), &env);
+    let (stdout, stderr) = (text(&fuzzed.stdout), text(&fuzzed.stderr));
+    assert_eq!(fuzzed.status.code(), Some(1), "{stderr}{stdout}");
+    assert!(stdout.contains("counterexample c4e0a538c"), "{stdout}");
+    assert!(
+        stdout.contains(
+            "namesEveryDay() crashed its test's process in a round of the search, so proptastic \
+             ran swift test --filter 'LedgerTests.Days/namesEveryDay\\(' once more"
+        ),
+        "{stdout}"
+    );
+    assert!(!stderr.contains("the build failed in a round"), "{stderr}");
+    let calls = lines(dir.join("swift-calls.txt"));
+    let filter = r"test --filter LedgerTests.Days/namesEveryDay\(";
+    assert_eq!(calls[calls.len() - 2..], [filter, filter], "{calls:?}");
+    assert_eq!(
+        lines(dir.join("swift-env.txt"))[2],
+        "",
+        "the replay runs the library's own tries"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A crash whose replay reports nothing, or can't run, leaves the round's failure as it was.
+#[test]
+fn a_crashed_round_whose_replay_reports_nothing_is_the_builds_failure() {
+    let crashed = fixtures().join("swift-runs/crashed");
+    let unreported = [("FAKE_AGAIN", crashed.to_str().unwrap())];
+    let unrun = [("FAKE_BREAK", "1")];
+    for (name, env) in [("round-unreported", &unreported), ("round-unrun", &unrun)] {
+        let dir = package(name);
+        let files = dir.join(".build/proptastic");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::copy(
+            crashed.join("properties.json"),
+            files.join("properties.json"),
+        )
+        .unwrap();
+        let env = [FAILING[0], FAILING[1], ("FAKE_BUILD_EXIT", "1"), env[0]];
+        let args = ["fuzz", "--only=namesEveryDay()", "--tries=10"];
+        let fuzzed = stand_in(&dir, &args, Some("crashed"), &env);
+        let stderr = text(&fuzzed.stderr);
+        assert_eq!(fuzzed.status.code(), Some(3), "{name}: {stderr}");
+        assert!(
+            stderr.contains("the build failed in a round, and no property did"),
+            "{name}: {stderr}"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
 #[test]
 fn explain_and_corpus_read_a_swift_propertys_last_run_by_its_id_name_or_line() {
     let dir = package("explain");
