@@ -165,14 +165,18 @@ fn crash_found(
     }
     let invocation = host.only(&crashed, &[], &[]);
     let shown = invocation.shown(&asked.environment.cwd);
-    if process::run(&invocation, &replay.variables, Output::Kept).is_err() {
-        return false;
-    }
+    let ran = process::run(&invocation, &replay.variables, Output::Kept);
+    ran.is_ok() && reported(plan, replay.start, &shown, searched)
+}
+
+/// Whether a chosen property of `plan` reported a failure since `start`, as the library does once
+/// it has replayed a crash, run by `shown`: noted in `searched`.
+fn reported(plan: &Plan<'_>, start: time::Instant, shown: &str, searched: &mut Searched) -> bool {
     for (module, property) in &plan.chosen {
-        if heard(module, property, replay.start, searched) == Heard::Over {
+        if heard(module, property, start, searched) == Heard::Over {
             searched
                 .notes
-                .push(crash_said(&names::shown(property), &shown));
+                .push(crash_said(&names::shown(property), shown));
             return true;
         }
     }
