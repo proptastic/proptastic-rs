@@ -31,9 +31,10 @@ install. Then, once its reviewer approves, it publishes the library's four crate
    ```sh
    git tag vX.Y.Z <release commit> && git push origin vX.Y.Z
    ```
-3. **The workflow** checks the tag is `Cargo.toml`'s version, that `CHANGELOG.md` has its
-   section and that `release-notes/X.Y.Z.md` keeps its rules, builds, sums and attests the archives, installs them on Linux, macOS and Windows, and
-   publishes the release as the latest. A failure before the release job publishes nothing.
+3. **The workflow** checks the tag is `Cargo.toml`'s version, that `CHANGELOG.md` has its section
+   and that `release-notes/X.Y.Z.md` keeps its rules, builds, sums and attests the archives,
+   installs them on Linux, macOS and Windows, and publishes the release as the latest. A failure
+   before the release job publishes nothing.
 4. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
    page (Review deployments), and it publishes the four crates to crates.io. The reference job
    then waits for docs.rs to build the API reference, asking for
