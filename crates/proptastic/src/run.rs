@@ -765,10 +765,7 @@ impl Run {
                 rerun: self.rerun_line(found.seed),
                 tzdb,
             },
-            warnings: report::warnings(&found)
-                .into_iter()
-                .chain(unnamed)
-                .collect(),
+            warnings: report::warnings(&found, unnamed),
             message: &lead,
             statistics: self.failure_statistics(found.tries),
         };
