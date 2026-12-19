@@ -273,7 +273,8 @@ pub struct Counterexample {
 pub struct Drawn {
     /// The draw's name, where the edition knows it.
     pub name: Option<String>,
-    /// The value, as the failure prints it.
+    /// The value, as the failure prints it but for whole numbers, each in decimal as it is,
+    /// `4294967295` where the failure says `u32::MAX` (decision 188).
     pub text: String,
 }
 

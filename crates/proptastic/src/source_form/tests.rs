@@ -20,11 +20,11 @@ fn a_whole_number_is_typed_in_source_and_plain_for_people() {
     assert_eq!(source(i32::MIN), "i32::MIN");
     assert_eq!(source(i128::MIN), "i128::MIN");
     assert_eq!(source(isize::MIN), "isize::MIN");
-    assert_eq!(source(i32::MAX), "2147483647_i32");
+    assert_eq!(source(i32::MAX), "i32::MAX");
     assert_eq!(source(255_u8), "255_u8");
     assert_eq!(source(0_usize), "0_usize");
-    assert_eq!(source(u128::MAX), format!("{}_u128", u128::MAX));
-    assert_eq!(shown(i32::MIN), "-2147483648");
+    assert_eq!(source(u128::MAX), "u128::MAX");
+    assert_eq!(shown(i32::MIN), "i32::MIN");
     assert_eq!(shown(50_u64), "50");
 }
 
@@ -129,7 +129,7 @@ fn what_a_reader_can_t_see_is_escaped() {
 #[test]
 fn a_collection_is_built_as_rust_builds_it() {
     assert_eq!(source(vec![0_i32, i32::MIN]), "vec![0_i32, i32::MIN]");
-    assert_eq!(shown(vec![0_i32, i32::MIN]), "[0, -2147483648]");
+    assert_eq!(shown(vec![0_i32, i32::MIN]), "[0, i32::MIN]");
     assert_eq!(source(Vec::<i64>::new()), "vec![]");
     assert_eq!(source(Some(3_u8)), "Some(3_u8)");
     assert_eq!(shown(Some(3_u8)), "Some(3)");

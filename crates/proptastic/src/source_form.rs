@@ -1,5 +1,5 @@
 //! [`SourceForm`], how a failure writes a value twice over (decision 30): for people on the
-//! counterexample line, `[0, -2147483648]`, and as the Rust source that builds it on the pin line,
+//! counterexample line, `[0, i32::MIN]`, and as the Rust source that builds it on the pin line,
 //! `vec![0_i32, i32::MIN]`, so the line compiles where it's pasted (the `literals` binding, E6).
 //! `Debug` isn't enough for either: a `Vec` debugs as `[0, 0]`, a `String` lacks its
 //! `.to_string()`, and a `HashMap` debugs in a different order each run.
@@ -15,6 +15,7 @@ use crate::form::Form;
 mod big_int;
 pub(crate) mod by_domain;
 mod standard;
+pub(crate) mod whole;
 pub(crate) mod written;
 
 /// A value a failure can write: for people, and as the Rust source that builds it. proptastic's
@@ -134,43 +135,53 @@ pub fn unnamed_shape(shapes: &mut Vec<String>, shape: &str) {
     }
 }
 
-macro_rules! signed {
-    ($($integer:ident),*) => {$(
+/// The [`whole::Width`] of each integer type, and its number as a [`whole::Whole`], for the
+/// forms decision 188 writes it in.
+macro_rules! whole {
+    ($integer:ident, $min:expr, $whole:expr) => {
         impl SourceForm for $integer {
             fn source_form(&self) -> Option<Form> {
-                Some(Form::text(if *self == $integer::MIN {
-                    concat!(stringify!($integer), "::MIN").to_string()
-                } else {
-                    format!(concat!("{}_", stringify!($integer)), self)
-                }))
+                Some(Form::text(whole::source(
+                    $whole(*self),
+                    width!($integer, $min),
+                )))
             }
 
             fn shown(&self) -> Form {
-                Form::text(self.to_string())
+                Form::text(whole::shown($whole(*self), width!($integer, $min)))
             }
 
             fn plain(&self) -> Option<Plain> {
                 Some(Plain::Whole(self.to_string()))
             }
         }
+    };
+}
+
+macro_rules! width {
+    ($integer:ident, $min:expr) => {
+        whole::Width {
+            name: stringify!($integer),
+            bits: $integer::BITS,
+            max: $integer::MAX as u128,
+            min: $min,
+        }
+    };
+}
+
+macro_rules! signed {
+    ($($integer:ident),*) => {$(
+        whole!($integer, Some($integer::MIN.unsigned_abs() as u128), |number: $integer| {
+            whole::Whole { negative: number < 0, magnitude: number.unsigned_abs() as u128 }
+        });
     )*};
 }
 
 macro_rules! unsigned {
     ($($integer:ident),*) => {$(
-        impl SourceForm for $integer {
-            fn source_form(&self) -> Option<Form> {
-                Some(Form::text(format!(concat!("{}_", stringify!($integer)), self)))
-            }
-
-            fn shown(&self) -> Form {
-                Form::text(self.to_string())
-            }
-
-            fn plain(&self) -> Option<Plain> {
-                Some(Plain::Whole(self.to_string()))
-            }
-        }
+        whole!($integer, None, |number: $integer| {
+            whole::Whole { negative: false, magnitude: number as u128 }
+        });
     )*};
 }
 

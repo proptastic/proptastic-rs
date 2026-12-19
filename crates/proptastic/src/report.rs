@@ -35,7 +35,7 @@ use crate::explain::Apart;
 use crate::form::Form;
 use crate::found::Found;
 use crate::run::counted;
-use crate::source_form::{SourceForm, written};
+use crate::source_form::{SourceForm, whole, written};
 use crate::steps::Trace;
 use crate::{Domain, Source, Writes};
 
@@ -192,6 +192,8 @@ impl<T, D: Domain<T>, H: How<T, D>> Showing<T> for Through<'_, D, H> {
 /// stateful test's steps, with what their pin notes.
 pub(crate) struct Shown {
     draws: Vec<Form>,
+    /// Each draw as an event lists it, every whole number in decimal, as it is (decision 188).
+    raw: Vec<String>,
     source: Option<Form>,
     unnamed: Vec<String>,
     fails_for_any: Vec<String>,
@@ -220,6 +222,7 @@ impl Shown {
         let mut unnamed = Vec::new();
         value.unnamed(&mut unnamed);
         Self {
+            raw: whole::raw(|| draws.iter().map(|draw| draw.shown().flat()).collect()),
             draws: draws.iter().map(|draw| draw.shown()).collect(),
             source: value.pinned(),
             unnamed,
@@ -235,15 +238,18 @@ impl Shown {
     /// `value` as `domain` writes it, its draws one after another when the domain is a tuple of
     /// them; its source is asked only while a pin line is written.
     pub(crate) fn written<T>(domain: &impl Writes<T>, value: &T) -> Self {
-        let draws = if domain.several() {
-            domain.each_shown(value)
-        } else {
-            vec![domain.shown(value)]
+        let each_shown = || {
+            if domain.several() {
+                domain.each_shown(value)
+            } else {
+                vec![domain.shown(value)]
+            }
         };
         let mut unnamed = Vec::new();
         domain.unnamed(value, &mut unnamed);
         Self {
-            draws,
+            raw: whole::raw(|| each_shown().iter().map(Form::flat).collect()),
+            draws: each_shown(),
             source: written::is_writing()
                 .then(|| domain.source(value))
                 .flatten(),
@@ -265,6 +271,7 @@ impl Shown {
     /// An input shown as `text` alone, with no source.
     pub(crate) fn described(text: String) -> Self {
         Self {
+            raw: vec![text.clone()],
             draws: vec![Form::text(text)],
             source: None,
             unnamed: Vec::new(),
@@ -368,13 +375,15 @@ impl Shown {
     }
 
     /// Each draw as the event lists it, with its name where it has one (E8).
+    /// Each number in decimal, as it is, `4294967295` where the counterexample says `u32::MAX`, for
+    /// a program to read (decision 188).
     pub(crate) fn values(&self) -> Vec<Drawn> {
-        self.draws
+        self.raw
             .iter()
             .enumerate()
-            .map(|(place, draw)| Drawn {
+            .map(|(place, text)| Drawn {
                 name: self.name(place).map(String::from),
-                text: draw.flat(),
+                text: text.clone(),
             })
             .collect()
     }

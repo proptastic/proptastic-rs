@@ -1,0 +1,7 @@
+2147483648 ms
+
+a_number_next_to_a_power_of_two_is_in_hex failed after 4 tries (seed 0x5eed)
+  shrunk counterexample: millis = 0x8000_0000
+                 pin it: .example(0x8000_0000_i64)
+              failed at: crates/proptastic/tests/report/named.rs:124:25
+                  saved: $DIR/events/proptastic__report_named__a_number_next_to_a_power_of_two_is_in_hex-d26b4f92.json

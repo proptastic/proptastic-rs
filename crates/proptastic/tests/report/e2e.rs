@@ -762,6 +762,44 @@ fn the_attribute_names_each_draw_where_a_failure_names_one() {
     assert_eq!(event["failsForAny"][0], "flags", "{event}");
 }
 
+/// A counterexample at a whole number's bound names it, and one within one of a power of two is
+/// in hex, on the counterexample line and the pin line alike, where the event keeps the number as
+/// it is (decision 188).
+#[test]
+fn a_number_at_its_bound_is_named_by_it_where_its_event_keeps_it() {
+    let (message, event) = named_case("named::a_number_at_its_bound_is_named_by_it");
+    assert!(
+        message.contains("counterexample: count = u32::MAX\n"),
+        "{message}"
+    );
+    assert!(
+        message.contains("pin it: .example(u32::MAX)\n"),
+        "{message}"
+    );
+    let counterexample = &event["counterexample"];
+    assert_eq!(counterexample["text"], "count = u32::MAX", "{event}");
+    assert_eq!(counterexample["values"][0]["name"], "count", "{event}");
+    assert_eq!(counterexample["values"][0]["text"], "4294967295", "{event}");
+    assert_eq!(event["pin"], ".example(u32::MAX)", "{event}");
+}
+
+#[test]
+fn a_number_next_to_a_power_of_two_is_in_hex() {
+    let (message, event) = named_case("named::a_number_next_to_a_power_of_two_is_in_hex");
+    assert!(
+        message.contains("counterexample: millis = 0x8000_0000\n"),
+        "{message}"
+    );
+    assert!(
+        message.contains("pin it: .example(0x8000_0000_i64)\n"),
+        "{message}"
+    );
+    assert_eq!(
+        event["counterexample"]["values"][0]["text"], "2147483648",
+        "{event}"
+    );
+}
+
 #[test]
 fn a_label_wins_over_the_attribute_and_the_last_label_said_wins() {
     let (message, event) = named_case("named::labelled_over_the_attribute");

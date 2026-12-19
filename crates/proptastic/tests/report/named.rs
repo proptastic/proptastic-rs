@@ -105,3 +105,21 @@ fn another_check_is_left_as_it_was() {
     let checked = |n: u8| n > 0;
     assert!(Checker(2).check(checked));
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+#[proptastic::property]
+fn a_number_at_its_bound_is_named_by_it() {
+    for_all(integers::<u32>())
+        .seed(0x5eed)
+        .check(|count| assert!(count.checked_add(1).is_some(), "overflow"));
+}
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+#[proptastic::property]
+fn a_number_next_to_a_power_of_two_is_in_hex() {
+    for_all(integers::<i64>())
+        .seed(0x5eed)
+        .check(|millis| assert!(i32::try_from(millis).is_ok(), "{millis} ms"));
+}

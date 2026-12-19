@@ -2,9 +2,9 @@ overflow
 
 narrow failed after 7 tries (seed 0x5eed)
   shrunk counterexample:
-    1, 4294967295
+    1, u32::MAX
   pin it:
-    .example((1_u32, 4294967295_u32))
+    .example((1_u32, u32::MAX))
   failed at:
     crates/proptastic/tests/report/cases.rs:83:25
   saved:

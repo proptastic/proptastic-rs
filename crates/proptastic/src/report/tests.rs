@@ -212,7 +212,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
     assert_eq!(
         said.facts(Some(saved), 100),
         [
-            fact("shrunk counterexample", "[0, -2147483648]"),
+            fact("shrunk counterexample", "[0, i32::MIN]"),
             fact("pin it", ".example(vec![0_i32, i32::MIN])"),
             fact("failed at", "tests/sort.rs:19:9"),
             fact(
@@ -231,8 +231,21 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
     };
     assert_eq!(
         example.facts(None, 100),
-        [fact("counterexample", "[0, -2147483648]")]
+        [fact("counterexample", "[0, i32::MIN]")]
     );
+}
+
+#[test]
+fn an_event_s_values_keep_each_number_as_it_is() {
+    let drawn = Shown::of(&(vec![0_i32, i32::MIN], 1_u64 << 32), true);
+    let texts: Vec<String> = drawn.values().into_iter().map(|value| value.text).collect();
+    assert_eq!(texts, ["[0, -2147483648]", "4294967296"]);
+    assert_eq!(drawn.text(100), "[0, i32::MIN], 0x1_0000_0000");
+    let written = Shown::written(&crate::integers::<u32>(), &u32::MAX);
+    assert_eq!(written.values()[0].text, "4294967295");
+    assert_eq!(written.text(100), "u32::MAX");
+    let undrawn = Shown::undrawn("3/9");
+    assert_eq!(undrawn.values()[0].text, "choices 3/9");
 }
 
 #[derive(Debug)]
