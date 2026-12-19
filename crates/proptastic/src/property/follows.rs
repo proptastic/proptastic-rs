@@ -64,6 +64,12 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// process's stderr, past libtest's capture, so `cargo test` shows the line beside the test's
     /// `ok` (decision 179). With `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails,
     /// naming how to build it, as any other model that can't start does.
+    ///
+    /// # Panics
+    ///
+    /// When a try's answer isn't the model's, with the shrunk input; when the outcomes the model
+    /// names don't come up as `.unreachable` says; and when the model can't start, but where a Lean
+    /// model skips, as above.
     #[track_caller]
     pub fn follows<A: Serialize>(self, model: Model, answer: impl FnMut(T) -> A) {
         self.one_value(".follows(…)");

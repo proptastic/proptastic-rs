@@ -67,3 +67,7 @@ allow_attributes_without_reason = "warn"
 set_contains_or_insert = "warn"
 # Pedantic, and off by default: clippy.toml sets where a function is too long to read at a glance.
 too_many_lines = "warn"
+# A public function says when it panics and what its `Err` means, under `# Panics` and `# Errors`,
+# as docs.rs readers look for them (D9). The crates never published allow them, saying why.
+missing_panics_doc = "warn"
+missing_errors_doc = "warn"

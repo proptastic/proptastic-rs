@@ -123,6 +123,10 @@ impl Manifest {
 
 /// The manifest in proptastic's directory `dir`, `None` when there's none yet: before the first
 /// run, or when the run wrote no events.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read(dir: &Path) -> Result<Option<Manifest>, Error> {
     let file = dir.join(FILE);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -136,6 +140,10 @@ pub fn read(dir: &Path) -> Result<Option<Manifest>, Error> {
 /// Records `property` in the manifest in proptastic's directory `dir`, written by `edition`: in its
 /// place in order of `id`, over the line its `id` had, the rest kept as they were. A manifest that
 /// can't be read as one is written afresh. Writers take turns under [`LOCK`].
+///
+/// # Errors
+///
+/// When the manifest or its lock can't be written, naming the file and what's wrong.
 pub fn record(dir: &Path, edition: Edition, property: &Property) -> Result<(), Error> {
     record_taking(dir, edition, property, crate::lock::Lock::take)
 }
@@ -182,6 +190,10 @@ fn json<T: Serialize>(value: &T) -> String {
 }
 
 /// A manifest's text.
+///
+/// # Errors
+///
+/// When `text` isn't a manifest this reads, saying why.
 pub fn parse(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest = serde_json::from_str(text)
         .map_err(|error| format!("isn't a manifest proptastic can read: {error}"))?;
@@ -203,6 +215,10 @@ pub type DisplayNames = BTreeMap<String, String>;
 
 /// The [`DisplayNames`] of the manifest in proptastic's directory `dir`; none when there's no
 /// manifest yet.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read_display_names(dir: &Path) -> Result<DisplayNames, Error> {
     let file = dir.join(FILE);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -212,6 +228,10 @@ pub fn read_display_names(dir: &Path) -> Result<DisplayNames, Error> {
 }
 
 /// The [`DisplayNames`] of a manifest's text, which must be one [`parse`] reads.
+///
+/// # Errors
+///
+/// When `text` isn't a manifest this reads, saying why.
 pub fn display_names(text: &str) -> Result<DisplayNames, String> {
     /// A manifest's properties, only as far as their display names.
     #[derive(Deserialize)]

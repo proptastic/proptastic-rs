@@ -574,6 +574,10 @@ impl<S: 'static, W> Steps<S, W> {
     /// they do when one draws handles or from the state, it's checked once the step is picked,
     /// and a step it skips draws no arguments, so an argument's domain can rely on it.
     ///
+    /// # Panics
+    ///
+    /// When no `.step(…)` comes before it.
+    ///
     /// # Examples
     ///
     /// ```

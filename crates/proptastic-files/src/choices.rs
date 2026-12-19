@@ -35,6 +35,10 @@ pub struct Choices {
 impl Choices {
     /// Reads `text`, exactly as a `choices=` line holds it after the `=`; what breaks the grammar
     /// is said.
+    ///
+    /// # Errors
+    ///
+    /// When `text` breaks the grammar, saying where and how.
     pub fn parse(text: &str) -> Result<Self, String> {
         let choices = if text.is_empty() {
             Vec::new()

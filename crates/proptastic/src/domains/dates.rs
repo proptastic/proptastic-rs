@@ -109,6 +109,10 @@ impl<T: Date> Dates<T> {
     }
 
     /// Later than `date`.
+    ///
+    /// # Panics
+    ///
+    /// When no date is later than `date`, or the bounds leave none to draw.
     #[track_caller]
     pub fn greater_than(self, date: T) -> Self {
         let said = self.word("greater_than", date);
@@ -119,6 +123,10 @@ impl<T: Date> Dates<T> {
     }
 
     /// Sooner than `date`.
+    ///
+    /// # Panics
+    ///
+    /// When no date is sooner than `date`, or the bounds leave none to draw.
     #[track_caller]
     pub fn less_than(self, date: T) -> Self {
         let said = self.word("less_than", date);

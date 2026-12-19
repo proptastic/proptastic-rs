@@ -188,6 +188,10 @@ impl Strings {
     /// shrinks to. An alphabet turns off the awkward characters `strings()` leans to, so keep
     /// `strings()` where untrusted text comes in.
     ///
+    /// # Panics
+    ///
+    /// When the alphabets hold no character.
+    ///
     /// # Examples
     ///
     /// ```
@@ -280,6 +284,11 @@ impl Strings {
     /// an anchor other than `^` at the start and `$` at the end, or a quantifier on a quantifier.
     /// The regex sets the length and the characters, so it takes no bounds or alphabet of its own
     /// (decision 42).
+    ///
+    /// # Panics
+    ///
+    /// When these strings already have a length or an alphabet, as the regex sets both, and when
+    /// `regex` isn't one the `regex` crate reads or holds a part refused above, naming it.
     ///
     /// # Examples
     ///

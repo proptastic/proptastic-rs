@@ -52,5 +52,7 @@ expect_used = "warn"
 allow_attributes_without_reason = "warn"
 set_contains_or_insert = "warn"
 too_many_lines = "warn"
+missing_panics_doc = "warn"
+missing_errors_doc = "warn"
 # Every unsafe block says why it's sound in a `// SAFETY:` comment.
 undocumented_unsafe_blocks = "warn"

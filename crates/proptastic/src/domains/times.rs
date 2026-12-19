@@ -128,6 +128,10 @@ impl<T: TimeOfDay> Times<T> {
     }
 
     /// Later than `time`.
+    ///
+    /// # Panics
+    ///
+    /// When no time of day is later than `time`, or the bounds leave none to draw.
     #[track_caller]
     pub fn greater_than(self, time: T) -> Self {
         let said = self.word("greater_than", time);
@@ -140,6 +144,10 @@ impl<T: TimeOfDay> Times<T> {
     }
 
     /// Sooner than `time`.
+    ///
+    /// # Panics
+    ///
+    /// When no time of day is sooner than `time`, or the bounds leave none to draw.
     #[track_caller]
     pub fn less_than(self, time: T) -> Self {
         let said = self.word("less_than", time);

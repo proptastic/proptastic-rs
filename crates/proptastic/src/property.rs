@@ -191,6 +191,11 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// under it and the line that pins it, `.example(…)` ([`SourceForm`], or the domain's
     /// [`Writes`](crate::Writes)).
     ///
+    /// # Panics
+    ///
+    /// When a try fails, with the report above, and when a setting in the environment can't be
+    /// read, naming it.
+    ///
     /// # Examples
     ///
     /// ```
@@ -309,6 +314,10 @@ impl<X> DrawNames for X {}
 impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
     ///
+    /// # Panics
+    ///
+    /// When no `.example(…)` comes before it.
+    ///
     /// # Examples
     ///
     /// ```
@@ -406,6 +415,10 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// A property needs one where no test's name can be seen, in a doctest, a `harness = false`
     /// test or a thread the test started; there its stream and files are keyed on it.
     ///
+    /// # Panics
+    ///
+    /// When `id` is empty or holds a character other than letters, digits, `.`, `_` and `-`.
+    ///
     /// # Examples
     ///
     /// ```
@@ -430,6 +443,10 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// first random tries discarded or of the values filters drew rejected; `large`, more than 1 in
     /// 4 draws taking over 10,000 choices; and `slow`, drawing them taking over a second, which
     /// only warns (decision 46).
+    ///
+    /// # Panics
+    ///
+    /// When `check` isn't `filter`, `large` or `slow`.
     ///
     /// # Examples
     ///

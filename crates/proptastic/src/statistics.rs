@@ -79,6 +79,10 @@ pub fn classify(condition: bool, label: &str) {
 ///
 /// `percent` is above 0 and at most 100, and one label asks for one share.
 ///
+/// # Panics
+///
+/// When `percent` isn't above 0 and at most 100.
+///
 /// # Examples
 ///
 /// ```
