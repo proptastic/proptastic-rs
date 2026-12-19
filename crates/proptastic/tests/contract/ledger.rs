@@ -678,6 +678,12 @@ pub const HELD: &[(&str, &str)] = &[
         "D6",
         "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
     ),
+    // The site's parts Rust lacks, each saying why: the site's build checks them
+    // (`check-editions.mjs`), and docs-check, run here, says D8 is checked there.
+    (
+        "D8",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
     // The reference docs.rs builds for each release crates.io takes, where the contract says.
     (
         "D7",
