@@ -172,6 +172,8 @@ fn a_desk_restarted_as_new_passes_the_limit() {
     let failure = panicked(|| {
         for_all(the_day(as_new)).seed(0x5eed).check();
     });
+    // Its colour taken out, where the run paints it.
+    let failure = support::stripped(&failure);
     assert!(
         failure.starts_with("invariant \"within the limit\" broke"),
         "{failure}"

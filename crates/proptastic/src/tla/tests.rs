@@ -248,6 +248,7 @@ fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
     let mut quiet = settings();
     quiet.tries = None;
     quiet.profile = crate::settings::Profile::Local;
+    quiet.colours = false;
     let by_default = crate::for_all(a_counter())
         .seed(0x5eed)
         .spec_followed(Ok(quiet.clone()), &counted());
