@@ -12,7 +12,8 @@ use crate::steps::Played;
 /// type and share a place or a shape. A stateful test's broken invariant is keyed on its name
 /// alone, so shrinking can't trade it for another; a step's own failure is that failure's bug
 /// (decision 32). On threads, what went wrong keys it: a deadlock, a stuck thread, the invariant's
-/// name (decision 39).
+/// name (decision 39). An answer a model doesn't give is keyed on the model, as Java's fails from
+/// one place whatever answers it prints, which a shorter input shortens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bug {
     place: Option<Place>,
@@ -23,7 +24,9 @@ pub(crate) struct Bug {
 impl Bug {
     /// The bug `failure` is.
     pub(crate) fn of(failure: &Failure) -> Self {
-        let key = failure.steps.as_deref().and_then(Played::key);
+        let key = (failure.steps.as_deref())
+            .and_then(Played::key)
+            .or_else(|| failure.key.clone());
         Self {
             place: failure.at.clone(),
             shape: shape(&failure.message),
@@ -159,6 +162,7 @@ mod tests {
                 column: 1,
             }),
             steps: None,
+            key: None,
         }
     }
 
@@ -247,6 +251,30 @@ mod tests {
         let failed = Bug::of(&threaded("deadlock: thread 1 holds \"a\"", None));
         assert!(!deadlock.same(&failed));
         assert!(failed.same(&Bug::of(&Failure::said("deadlock: thread 1 holds \"z\""))));
+    }
+
+    #[test]
+    fn a_keyed_failure_is_its_key_s_bug_whatever_its_shape() {
+        let keyed = |message: &str, key: &str| {
+            Bug::of(&Failure {
+                key: Some(key.into()),
+                ..Failure::said(message)
+            })
+        };
+        let short = keyed("said [1] (outcome a)", "follows model M");
+        assert!(short.same(&keyed("said [1, 2] (outcome b)", "follows model M")));
+        assert!(!short.same(&keyed("said [1] (outcome a)", "follows model N")));
+        assert!(!short.same(&Bug::of(&Failure::said("said [1] (outcome a)"))));
+        // A run's steps key it before the failure's own key.
+        let broke = Failure {
+            key: Some("follows model M".into()),
+            ..stepped("sums", "a.rs:1", Ending::Broke("sums".into()))
+        };
+        assert!(Bug::of(&broke).same(&Bug::of(&stepped(
+            "sums",
+            "b.rs:2",
+            Ending::Broke("sums".into())
+        ))));
     }
 
     #[test]

@@ -63,14 +63,18 @@ fn a_try_the_code_answers_as_the_model_does_follows_it() {
 #[test]
 fn a_try_the_code_answers_otherwise_does_not_follow_it() {
     let following = following(HELLO, &[COMMON], &[]);
-    let Unfollowed(said) = following.one_try(2024_u32, &mut leap).unwrap_err();
+    let unfollowed = following.one_try(2024_u32, &mut leap).unwrap_err();
     assert_eq!(
-        said,
+        unfollowed.message,
         "does not follow model LeapYear 1.2.0 (Lean)\nmodel LeapYear said false, code said true \
          (outcome common)"
     );
+    assert_eq!(
+        unfollowed.key.as_deref(),
+        Some("follows model LeapYear 1.2.0")
+    );
     assert_eq!(following.reached.borrow().counts.get("common"), Some(&1));
-    assert_eq!(format!("{:?}", Unfollowed("as it is".into())), "as it is");
+    assert_eq!(format!("{unfollowed:?}"), unfollowed.message);
 }
 
 /// An object of one member.
@@ -87,11 +91,11 @@ fn a_try_shows_each_side_s_answer_as_json() {
     let hello = r#"{"model":"Holders"}"#;
     let answers = [r#"{"outcome":"some","answer":{"a":[1,2]}}"#];
     let following = following(hello, &answers, &[]);
-    let Unfollowed(said) = following
+    let Unfollowed { message, .. } = following
         .one_try(0_u8, &mut |_| ObjectOf("a", vec![1, 3]))
         .unwrap_err();
     assert_eq!(
-        said,
+        message,
         "does not follow model Holders (Lean)\nmodel Holders said {\"a\": [1, 2]}, code said \
          {\"a\": [1, 3]} (outcome some)"
     );
@@ -100,8 +104,9 @@ fn a_try_shows_each_side_s_answer_as_json() {
 #[test]
 fn a_model_s_error_fails_the_try() {
     let following = following(HELLO, &[r#"{"error":"no"}"#], &[]);
-    let Unfollowed(said) = following.one_try(4_u32, &mut leap).unwrap_err();
-    assert_eq!(said, "the model LeapYear said: no");
+    let unfollowed = following.one_try(4_u32, &mut leap).unwrap_err();
+    assert_eq!(unfollowed.message, "the model LeapYear said: no");
+    assert_eq!(unfollowed.key, None);
     assert!(following.reached.borrow().counts.is_empty());
 }
 
@@ -120,16 +125,18 @@ impl SourceForm for Broken {}
 #[test]
 fn a_value_or_an_answer_json_can_t_write_fails_the_try() {
     let following = following(HELLO, &[LEAP], &[]);
-    let Unfollowed(said) = following.one_try(Broken, &mut |_| true).unwrap_err();
+    let unwritten = following.one_try(Broken, &mut |_| true).unwrap_err();
     assert_eq!(
-        said,
+        unwritten.message,
         "the try's values couldn't be written as JSON: no JSON"
     );
-    let Unfollowed(said) = following.one_try(4_u32, &mut |_| Broken).unwrap_err();
+    assert_eq!(unwritten.key, None);
+    let unanswered = following.one_try(4_u32, &mut |_| Broken).unwrap_err();
     assert_eq!(
-        said,
+        unanswered.message,
         "the code's answer couldn't be written as JSON: no JSON"
     );
+    assert_eq!(unanswered.key, None);
 }
 
 #[test]
@@ -274,4 +281,18 @@ fn a_model_s_floor_judges_its_runs_as_they_run_not_once_they_all_ran() {
     following.judging(true);
     assert!(!following.judges_later());
     assert_eq!(following.failed_later(), Ok(false));
+}
+
+#[test]
+fn an_unfollowed_try_unwinds_with_its_message_and_key() {
+    let unfollowed = || Unfollowed {
+        message: "model M said 1, code said 2 (outcome a)".into(),
+        key: Some("follows model M".into()),
+    };
+    let outcome = crate::attempt::attempt(|| -> () { unfollowed().unwind() });
+    let expected = Failure {
+        key: Some("follows model M".into()),
+        ..Failure::said("model M said 1, code said 2 (outcome a)")
+    };
+    assert_eq!(outcome, crate::attempt::Outcome::Failed(expected));
 }

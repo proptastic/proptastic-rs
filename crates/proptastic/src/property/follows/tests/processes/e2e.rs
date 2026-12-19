@@ -64,6 +64,34 @@ fn code_that_doesn_t_follow_the_model_fails_shrunk() {
 }
 
 #[test]
+fn a_failure_shrinks_past_what_its_answers_print_to_the_smallest() {
+    let dir = scratch();
+    // Each answer the code gets wrong prints both, so its message's shape changes with the list's
+    // length: the failure is keyed on the model, and shrinks to the shortest that fails.
+    let failed = for_all(crate::lists(integers::<u16>()))
+        .seed(0x5eed)
+        .followed(settings(&dir, &[]), &echo(), |mut numbers: Vec<u16>| {
+            if numbers.len() >= 3 {
+                numbers.push(0);
+            }
+            vec![numbers]
+        })
+        .unwrap_err();
+    assert!(
+        failed.starts_with(
+            "does not follow model Echo (command)\nmodel Echo said [[0, 0, 0]], code said \
+             [[0, 0, 0, 0]] (outcome same)\n\n"
+        ),
+        "{failed}"
+    );
+    assert!(
+        failed.contains("shrunk counterexample: [0, 0, 0]\n"),
+        "{failed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_outcome_that_never_came_up_fails_with_the_seed() {
     let dir = scratch();
     let failed = for_all(1..=3_u32)

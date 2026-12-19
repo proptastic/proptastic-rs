@@ -1,74 +1,8 @@
 does not follow model Counter 0.1.0 (Lean)
-model Counter said [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 0], code said [1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 0] (outcome cleared)
+model Counter said [1, 2, 3, 4], code said [1, 2, 3, 0] (outcome counting)
 
 [1mthe_counter_follows_its_lean_model[0m [1;31mfailed[0m after 3 tries (seed [36m0x5eed[0m)
-  [2mshrunk counterexample:[0m
-    [1m[[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Increment,[0m
-        [1mOp::Reset,[0m
-    [1m][0m
-  [2mpin it:[0m
-    [36m.example(vec![[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Increment,[0m
-        [36mOp::Reset,[0m
-    [36m])[0m
-  [2mrerun:[0m
-    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test counter_lean -- --exact the_counter_follows_its_lean_model[0m
-  [2msaved:[0m
-    [36mtarget/proptastic/events/docs__counter_lean_the_counter_follows_its_lean_model-59128d37.json[0m
+  [2mshrunk counterexample:[0m [1m[Op::Increment, Op::Increment, Op::Increment, Op::Increment][0m
+                 [2mpin it:[0m [36m.example(vec![Op::Increment, Op::Increment, Op::Increment, Op::Increment])[0m
+                  [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test counter_lean -- --exact the_counter_follows_its_lean_model[0m
+                  [2msaved:[0m [36mtarget/proptastic/events/docs__counter_lean_the_counter_follows_its_lean_model-59128d37.json[0m
