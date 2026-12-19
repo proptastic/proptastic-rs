@@ -41,6 +41,11 @@ fn unnamed(failure: &str, names: &[&str]) -> String {
 const NO_NAME: &str = " has no name: put #[proptastic::property] beside #[test] to name each by \
                        the check's parameters, or name its domain with .named(\"…\")";
 
+/// What follows it where the attribute read a part of the check's parameters for each draw, and
+/// this draw's isn't a name (decision 190).
+const NO_NAME_READ: &str =
+    " has no name: name it in the check's parameters, or name its domain with .named(\"…\")";
+
 #[test]
 fn the_attribute_s_names_and_labels_change_only_what_a_failure_says() {
     let plain = failed(plain());
@@ -83,8 +88,23 @@ fn a_label_wins_over_the_attribute_s_name_and_a_draw_with_neither_is_bare() {
         "{both}"
     );
     assert!(
-        both.ends_with(&format!("\n  ! value 2 of 2{NO_NAME}")),
+        both.ends_with(&format!("\n  ! value 2 of 2{NO_NAME_READ}")),
         "{both}"
+    );
+}
+
+#[test]
+fn a_draw_the_attribute_read_no_name_for_is_named_in_the_parameters() {
+    let read = failed(plain_named(&[Some("cents"), None]));
+    assert!(read.contains("fails for any: value 2 of 2\n"), "{read}");
+    assert!(
+        read.ends_with(&format!("\n  ! value 2 of 2{NO_NAME_READ}")),
+        "{read}"
+    );
+    let whole = failed(plain_named(&[Some("pair")]));
+    assert!(
+        whole.ends_with(&format!("\n  ! value 2 of 2{NO_NAME}")),
+        "{whole}"
     );
 }
 

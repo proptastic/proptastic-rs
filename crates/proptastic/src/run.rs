@@ -172,6 +172,9 @@ pub(crate) struct Run {
     threaded: bool,
     /// Each draw's name, none where it has none: its `.named(…)` label or the attribute's.
     names: Vec<Option<String>>,
+    /// Whether `#[proptastic::property]` read a part of the check's parameters for each draw, so
+    /// a draw it named none of is one whose part isn't a name (decision 190).
+    read_each: bool,
     /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
     pub(crate) following: Option<std::rc::Rc<dyn Floor>>,
     /// The command that runs its test alone, without the seed, for the rerun line; none where
@@ -221,6 +224,7 @@ impl Run {
             stateful: false,
             threaded: false,
             names: Vec::new(),
+            read_each: false,
             following: None,
             rerun: None,
             shaping: settings.shaping.clone(),
@@ -783,7 +787,7 @@ impl Run {
         found: &Found,
     ) -> (Vec<String>, Option<String>) {
         if !found.shrunk {
-            return explain::said(&[], &self.names, domain.draws());
+            return explain::said(&[], &self.names, domain.draws(), self.read_each);
         }
         let property = Checked {
             domain,
@@ -791,7 +795,7 @@ impl Run {
             bug: Bug::of(&found.failure),
         };
         let free = explain::free(property, &found.choices, found.seed, self.redraws).await;
-        explain::said(&free, &self.names, domain.draws())
+        explain::said(&free, &self.names, domain.draws(), self.read_each)
     }
 
     /// The error for a property whose assumptions or domains discarded nearly every try, naming

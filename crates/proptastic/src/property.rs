@@ -666,7 +666,14 @@ impl<T, D: Domain<T>> Chain<T, D> {
         .stateful(self.stateful)
         .threaded(self.threaded)
         .rerunning(rerun)
-        .named(self.named_draws()))
+        .named(self.named_draws())
+        .read_each(self.reads_each()))
+    }
+
+    /// Whether the attribute read a part of the check's parameters for each draw: then a draw
+    /// with no name is one whose part is `_` or isn't a name (decision 190).
+    fn reads_each(&self) -> bool {
+        self.names.len() == self.domain.draws()
     }
 
     /// Each draw's name: its `.named(…)` label, else the name the attribute read for it, else

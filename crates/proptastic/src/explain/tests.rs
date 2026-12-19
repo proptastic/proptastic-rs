@@ -211,13 +211,8 @@ fn draws_are_named_by_name_else_by_place_or_as_the_value() {
 }
 
 #[test]
-fn the_first_draw_with_no_name_is_said_how_to_name() {
-    let line = |place: &str| {
-        format!(
-            "{place} has no name: put #[proptastic::property] beside #[test] to name each by the \
-             check's parameters, or name its domain with .named(\"…\")"
-        )
-    };
+fn the_line_names_the_first_draw_with_no_name() {
+    let line = |place: &str| place.to_string();
     let cents = Some("cents".to_string());
     let flags = Some("flags".to_string());
     assert_eq!(unnamed(&[], &[], 2), Some(line("value 1 of 2")));
@@ -241,12 +236,7 @@ fn the_first_draw_with_no_name_is_said_how_to_name() {
 
 #[test]
 fn the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first() {
-    let line = |place: &str| {
-        format!(
-            "{place} has no name: put #[proptastic::property] beside #[test] to name each by the \
-             check's parameters, or name its domain with .named(\"…\")"
-        )
-    };
+    let line = |place: &str| place.to_string();
     let cents = Some("cents".to_string());
     let names = [cents.clone(), None, None];
     assert_eq!(unnamed(&[2], &names, 3), Some(line("value 3 of 3")));
@@ -257,7 +247,28 @@ fn the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first() {
     assert_eq!(unnamed(&[7], &[], 3), Some(line("value 1 of 3")));
     assert_eq!(unnamed(&[3], &[], 3), Some(line("value 1 of 3")));
     assert_eq!(unnamed(&[0], &[cents.clone(), cents], 2), None);
-    let said = said(&[1, 2], &names, 3);
-    assert_eq!(said.0, ["value 2 of 3", "value 3 of 3"]);
-    assert_eq!(said.1, Some(line("value 2 of 3")));
+}
+
+#[test]
+fn the_line_says_to_put_the_attribute_unless_it_read_each_draw() {
+    let cents = Some("cents".to_string());
+    let names = [cents, None, None];
+    let (fails_for_any, line) = said(&[1, 2], &names, 3, false);
+    assert_eq!(fails_for_any, ["value 2 of 3", "value 3 of 3"]);
+    assert_eq!(
+        line.as_deref(),
+        Some(
+            "value 2 of 3 has no name: put #[proptastic::property] beside #[test] to name each by \
+             the check's parameters, or name its domain with .named(\"…\")"
+        )
+    );
+    let (_, line) = said(&[2], &names, 3, true);
+    assert_eq!(
+        line.as_deref(),
+        Some(
+            "value 3 of 3 has no name: name it in the check's parameters, or name its domain with \
+             .named(\"…\")"
+        )
+    );
+    assert_eq!(said(&[], &names[..1], 1, true).1, None);
 }
