@@ -309,3 +309,59 @@ fn a_step_whose_argument_is_the_spec_s_own_kind_is_allowed() {
     let set = std::collections::BTreeSet::from([2_u8, 1]);
     assert_eq!(goes("<<\"Go\", {2, 1}>>", &set), Ok(()));
 }
+
+// spec_followed may follow a spec by TLC traces, so these reach TLC.
+#[test]
+fn a_spec_is_followed_by_named_steps_under_settings_that_hold() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |_| true,
+        )
+    };
+    let values = crate::steps_of(|| 0_u32, 0..=1_u8, |count, step| *count += u32::from(step));
+    let refused = crate::for_all(values).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        refused.unwrap_err(),
+        "proptastic: a spec's actions are steps by name: follow it with steps(…) and .step(…), \
+         not steps_of(…)"
+    );
+    let named = || crate::steps(|| 0_u32).step("increment", (), |count, ()| *count += 1);
+    let unsettled = crate::for_all(named()).spec_followed(Err("refused".into()), &counted());
+    assert_eq!(unsettled.unwrap_err(), "refused");
+    let missing = spec(
+        "Missing",
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let unread = crate::for_all(named()).spec_followed(Ok(settings()), &missing);
+    assert!(unread.unwrap_err().contains("Missing.dot"));
+    let none = crate::steps(|| 0_u32);
+    let empty = crate::for_all(none).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        empty.unwrap_err(),
+        "proptastic: steps(…) needs at least one .step(…) to take"
+    );
+}
+
+#[test]
+fn a_run_that_leaves_the_spec_fails_the_property() {
+    let counted = spec(
+        ("Counter", fixture("Counter.dot")),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let stuck = crate::steps(|| 0_u32)
+        .step("increment", (), |_, ()| {})
+        .step("reset", (), |count, ()| *count = 0);
+    let failed = crate::for_all(stuck)
+        .id("a_stuck_counter")
+        .seed(0x5eed)
+        .spec_followed(Ok(settings()), &counted);
+    let failure = failed.unwrap_err();
+    assert!(
+        failure.contains("does not follow spec Counter sha256:989bea44 (TLA+)"),
+        "{failure}"
+    );
+}

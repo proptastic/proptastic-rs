@@ -230,15 +230,30 @@ pub(crate) trait Watch<S> {
     /// Whether the last of `taken`, which reached `state`, is a step allowed, or what the run
     /// fails with.
     fn step(&self, state: &S, taken: &[Said]) -> Result<(), Left>;
+
+    /// The run ended, every step taken: what it fails with, if a step it took fails once it's
+    /// judged, as TLC judges a spec's steps where it has no graph (decision 110).
+    fn end(&self) -> Result<(), Left> {
+        Ok(())
+    }
 }
 
-/// What a run that left the spec it follows fails with: its message, what keys the bug, and what
-/// it says once it's shown.
+/// What a run that left the spec it follows fails with: its message, what keys the bug, what it
+/// says once it's shown, and the steps it failed at, when that was before the last.
 #[derive(Debug)]
 pub(crate) struct Left {
     pub message: String,
     pub key: String,
     pub more: Later,
+    pub through: Option<Through>,
+}
+
+/// A run up to a step it took before the last: the steps to it, and the state's text after it,
+/// when the steps have one.
+#[derive(Debug, Clone)]
+pub(crate) struct Through {
+    pub taken: Vec<Said>,
+    pub state: Option<String>,
 }
 
 /// How a step builder's steps pin (decision 105): as calls of the functions in `module`, which a
@@ -251,7 +266,7 @@ pub(crate) struct Pins {
 }
 
 /// The state's text.
-type Text<S> = Rc<dyn Fn(&S) -> String>;
+pub(crate) type Text<S> = Rc<dyn Fn(&S) -> String>;
 
 /// What a precondition or an invariant says of the state: whether it holds.
 type Holds<S> = Rc<dyn Fn(&S) -> bool>;
@@ -568,6 +583,11 @@ impl<S: 'static, W> Steps<S, W> {
                  with assume(…) in the function that takes it"
             );
         }
+    }
+
+    /// The state's text, when the steps have one (`.show()`).
+    pub(crate) fn text(&self) -> Option<Text<S>> {
+        self.state.clone()
     }
 
     /// These steps, each step taken checked by `watch`.

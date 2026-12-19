@@ -448,6 +448,9 @@ impl<T, D: Domain<T>> Chain<T, D> {
         let domain = Through::<D, H>::new(&self.domain);
         run.rekey(&domain);
         let examples = std::mem::take(&mut self.examples);
+        // The examples and the saved counterexample can't run again once the tries are judged, so
+        // what the run follows judges them as they run (decision 110).
+        run.judging(true);
         let before = match run.examples(examples, &domain, &mut check).await {
             // Once its examples pass, as one that fails on an example isn't recorded, but
             // before its saved counterexample, so one failing again still says this run's
@@ -458,6 +461,7 @@ impl<T, D: Domain<T>> Chain<T, D> {
             }
             failed => failed,
         };
+        run.judging(false);
         if let Err(failed) = before {
             if let Some(armed) = &armed {
                 armed.failed_before(&run.identity.name, &failed);

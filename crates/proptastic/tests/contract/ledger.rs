@@ -476,7 +476,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R9",
-        "src/tla/tests.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
+        "src/tla/tests/e2e.rs#a_spec_is_followed_by_named_steps_under_settings_that_hold",
     ),
     (
         "R2",

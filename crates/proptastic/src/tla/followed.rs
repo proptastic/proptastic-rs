@@ -193,7 +193,7 @@ fn refuse_clashes(tokens: &[Token]) -> Result<(), String> {
 
 /// The operator the config names after `keyword`: `INIT Init`; refused for a `SPECIFICATION`,
 /// which proptastic can't add a history variable to.
-fn configured(config: &str, keyword: &str) -> Result<String, String> {
+pub(crate) fn configured(config: &str, keyword: &str) -> Result<String, String> {
     let words = super::config::words(&tokens::uncommented(config));
     let mut named = None;
     for pair in words.windows(2) {

@@ -11,7 +11,7 @@ use crate::json::Json;
 use crate::source_form::Plain;
 
 /// A value as both sides compare it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Value {
     /// A whole number, its digits.
     Number(String),

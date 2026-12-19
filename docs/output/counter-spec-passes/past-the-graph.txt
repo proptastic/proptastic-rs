@@ -1,0 +1,3 @@
+followed spec BigCounter sha256:685ac333 on 100 runs (TLC traces: 754 steps, 16 distinct) · actions Increment 358 · Reset 396 · left the model 0%
+  how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95% confidence)
+       why: https://docs.proptastic.io/concepts/how-sure-is-a-pass/

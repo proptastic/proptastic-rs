@@ -7,11 +7,16 @@
 //! written without it. A state outside the constants the spec was checked with left the model:
 //! counted, and the rest of that run isn't checked.
 
+mod actions;
 mod config;
 pub(crate) mod followed;
 mod graph;
 mod invariants;
 pub(crate) mod tlc;
+mod traced;
+mod traced_spec;
+mod traced_step;
+mod traces;
 mod value;
 
 use std::cell::RefCell;
@@ -20,7 +25,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use proptastic_files::events;
 use serde::Serialize;
 
 use crate::following::{Again, Floor, Followed};
@@ -29,10 +33,13 @@ use crate::json;
 use crate::run::{counted, grouped};
 use crate::settings::Settings;
 use crate::source_form::Plain;
-use crate::steps::{Later, Left, Said, Watch};
+use crate::steps::{Later, Left, Said, Text, Watch};
+use actions::{Actions, share};
 use config::Config;
 use graph::Graph;
 use invariants::Invariants;
+use traced_spec::TracedSpec;
+use traces::Traces;
 use value::{State, Value};
 
 /// A TLA+ spec's state graph, which a stateful test's steps follow, made by [`spec`]: what the
@@ -141,7 +148,88 @@ fn state_of<V: Serialize>(value: &V) -> Result<State, String> {
     }
 }
 
+/// How one property's runs follow a spec: by its graph, or, where it has none, by TLC traces
+/// (decision 110).
+pub(crate) enum Route<S> {
+    Graph(Rc<Following<S>>),
+    Traces(Rc<Traces<S>>),
+}
+
+impl<S: 'static> Route<S> {
+    /// What checks each step the runs take.
+    pub(crate) fn watch(&self) -> Rc<dyn Watch<S>> {
+        match self {
+            Self::Graph(following) => Rc::clone(following) as Rc<dyn Watch<S>>,
+            Self::Traces(traces) => Rc::clone(traces) as Rc<dyn Watch<S>>,
+        }
+    }
+
+    /// What a pass is held to.
+    pub(crate) fn floor(&self) -> Rc<dyn Floor> {
+        match self {
+            Self::Graph(following) => Rc::clone(following) as Rc<dyn Floor>,
+            Self::Traces(traces) => Rc::clone(traces) as Rc<dyn Floor>,
+        }
+    }
+
+    /// What a pass says it followed, and how sure it is, from the `random` runs it passed.
+    pub(crate) fn claim(&self, random: u32, explain: bool, pointed: &Pointed) -> String {
+        match self {
+            Self::Graph(following) => following.claim(random, explain, pointed),
+            Self::Traces(traces) => traces.claim(random, explain, pointed),
+        }
+    }
+}
+
 impl<S: 'static> Spec<S> {
+    /// One property's runs following the spec, from where `settings` say models are: by its graph
+    /// when there's one, else by TLC traces when the spec and its config are where the graph goes,
+    /// a failure showing the state by `text`. The actions `unreachable` names are left out, each
+    /// with why. Or why it can't be followed.
+    pub(crate) fn route(
+        &self,
+        settings: &Settings,
+        unreachable: Vec<(String, String)>,
+        text: Option<Text<S>>,
+    ) -> Result<Route<S>, String> {
+        let path = self.graph_path(settings);
+        let directory = path.parent().unwrap_or(Path::new(""));
+        let traced = if path.is_file() {
+            None
+        } else {
+            TracedSpec::beside(&self.name, directory)?
+        };
+        let Some(traced) = traced else {
+            return Ok(Route::Graph(Rc::new(
+                self.following(settings, unreachable)?,
+            )));
+        };
+        let version = config::version(&self.name, directory, &path);
+        let invariants = Invariants::of(
+            traced.config.clone(),
+            settings.tlc.clone(),
+            settings.mutant.is_some(),
+        );
+        let traces = Traces::new(self, traced, version, invariants, unreachable)?;
+        let spec = traces.spec();
+        let judge =
+            Box::new(move |tlc: &Path, steps: &_, judged: &_| spec.verdicts_of(tlc, steps, judged));
+        Ok(Route::Traces(Rc::new(
+            traces.shown_by(text).judged_by(judge),
+        )))
+    }
+
+    /// Where the spec's graph goes: the path `spec(…)` gave, else `<name>.dot` in `tla` where
+    /// `settings` say models are.
+    fn graph_path(&self, settings: &Settings) -> PathBuf {
+        self.graph.clone().unwrap_or_else(|| {
+            settings
+                .models
+                .join("tla")
+                .join(format!("{}.dot", self.name))
+        })
+    }
+
     /// One property's runs following the spec, its graph read from where `settings` say models
     /// are, the actions `unreachable` names left out, each with why; or why it can't be followed.
     pub(crate) fn following(
@@ -150,25 +238,21 @@ impl<S: 'static> Spec<S> {
         unreachable: Vec<(String, String)>,
     ) -> Result<Following<S>, String> {
         let name = &self.name;
-        let path = self
-            .graph
-            .clone()
-            .unwrap_or_else(|| settings.models.join("tla").join(format!("{name}.dot")));
+        let path = self.graph_path(settings);
         let graph = Graph::read(name, &path)?;
         let directory = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        if let Some((action, _)) = unreachable
-            .iter()
-            .find(|(action, _)| !graph.actions.contains(action))
-        {
-            return Err(format!(
-                "proptastic: spec {name} has no action {action}: it has {}",
-                graph.actions.join(", ")
-            ));
+        let version = config::version(name, &directory, &path);
+        Actions {
+            name,
+            version: &version,
+            actions: &graph.actions,
+            unreachable: &unreachable,
         }
+        .known()?;
         let config = Config::beside(name, &directory);
         Ok(Following {
             name: name.clone(),
-            version: config::version(name, &directory, &path),
+            version,
             invariants: Arc::new(Invariants::of(
                 config,
                 settings.tlc.clone(),
@@ -225,6 +309,7 @@ impl<S> Following<S> {
             message,
             key: format!("spec {}", self.name),
             more: more.unwrap_or_else(|| Later(Arc::new(String::new))),
+            through: None,
         }
     }
 
@@ -314,49 +399,19 @@ impl<S> Following<S> {
             grouped(self.graph.states.len() as u64),
             grouped(progress.reached.len() as u64),
             grouped(self.graph.edges as u64),
-            self.counted(&progress.taken),
+            self.actions().counted(&progress.taken),
         );
-        let warned = if share > 50 {
-            "\n! most steps left the model: widen the constants TLC checked, or draw steps within \
-             them"
-        } else {
-            ""
-        };
-        claim + &how_sure::told(random, Unit::Runs, explain, pointed) + warned
+        claim + &how_sure::told(random, Unit::Runs, explain, pointed) + actions::warned(share)
     }
 
-    /// `Reserve 412 · Expire unreachable (no clock here)`: each action, as a pass says it.
-    fn counted(&self, taken: &HashMap<String, u64>) -> String {
-        let actions: Vec<String> = self
-            .graph
-            .actions
-            .iter()
-            .map(|action| match self.why(action) {
-                Some(why) => format!("{action} unreachable ({why})"),
-                None => format!(
-                    "{action} {}",
-                    grouped(taken.get(action).copied().unwrap_or(0))
-                ),
-            })
-            .collect();
-        actions.join(" · ")
-    }
-
-    /// Why `.unreachable` says `action` can't come up, if it does.
-    fn why(&self, action: &str) -> Option<&str> {
-        self.unreachable
-            .iter()
-            .find(|(name, _)| name == action)
-            .map(|(_, why)| why.as_str())
-    }
-}
-
-/// The share of `steps` that `left` is, in whole percent, rounded half up.
-fn share(left: u64, steps: u64) -> u64 {
-    if steps == 0 {
-        0
-    } else {
-        (200 * left + steps) / (2 * steps)
+    /// The spec's actions, as a pass holds them.
+    fn actions(&self) -> Actions<'_> {
+        Actions {
+            name: &self.name,
+            version: &self.version,
+            actions: &self.graph.actions,
+            unreachable: &self.unreachable,
+        }
     }
 }
 
@@ -528,51 +583,7 @@ impl<S> Floor for Following<S> {
     /// proves none, and each of its actions as an outcome, with the steps it took.
     fn floor(&self, again: &Again) -> Result<Followed, String> {
         let progress = self.progress.borrow();
-        let name = &self.name;
-        for action in &self.graph.actions {
-            let count = progress.taken.get(action).copied().unwrap_or(0);
-            match (self.why(action), count) {
-                (Some(said), 1..) => {
-                    return Err(format!(
-                        "spec {name}'s action {action} came up {}{}, but .unreachable said: \
-                         {said}{}",
-                        counted(count, "time", "times"),
-                        again.seed,
-                        again.rerun
-                    ));
-                }
-                (None, 0) => {
-                    return Err(format!(
-                        "spec {name}'s action {action} never came up in {}{}, so following it \
-                         said nothing of that step: widen the steps, or say why it can't with \
-                         .unreachable(\"{action}\", \"…\"){}",
-                        counted(progress.runs, "run", "runs"),
-                        again.seed,
-                        again.rerun
-                    ));
-                }
-                _ => {}
-            }
-        }
-        let outcomes = self
-            .graph
-            .actions
-            .iter()
-            .map(|action| events::Outcome {
-                name: action.clone(),
-                about: None,
-                count: progress.taken.get(action).copied().unwrap_or(0),
-                unreachable: self.why(action).map(str::to_string),
-                smallest: None,
-            })
-            .collect();
-        let model = events::Model {
-            name: name.clone(),
-            version: Some(self.version.clone()),
-            kind: "TLA+".to_string(),
-            proved: Vec::new(),
-        };
-        Ok(Followed { model, outcomes })
+        self.actions().floor(&progress.taken, progress.runs, again)
     }
 }
 
