@@ -233,6 +233,10 @@ impl JoinError {
     }
 
     /// The panic's payload, or this error back when the task didn't panic.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the task didn't panic, with the error back.
     pub fn try_into_panic(self) -> Result<Box<dyn Any + Send>, Self> {
         match self.repr {
             Repr::Tokio(error) => error.try_into_panic().map_err(|error| Self {

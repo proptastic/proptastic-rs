@@ -1,6 +1,7 @@
 //! A stateful test, `for_all(steps)`: `.tries`, `.seed`, `.id` and `.via` as on any property, its
 //! own `.example([…])` of steps, and `.check()`, whose check is the invariants and the steps' own
-//! assertions (decision 32).
+//! assertions (decision 32). Unless it says, it makes 500 tries for each step it can take, and at
+//! least 1,000 (decision 185).
 
 use std::any::Any;
 
@@ -10,7 +11,7 @@ use crate::how_sure;
 use crate::report::ByValue;
 use crate::run::Example;
 use crate::search::armed::Armed;
-use crate::settings::Settings;
+use crate::settings::{Settings, stateful_tries};
 use crate::steps::{EveryStepReturns, Run, Steps};
 use crate::tla::Spec;
 
@@ -23,6 +24,26 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// ("alice".to_string(), 1_i64))`, its arguments typed exactly as the step takes them, or for
     /// steps of an enum its values, as a failure's `pin it:` line gives them:
     /// `.example([step("open", ()), step("deposit", 5_i64)])`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, step, steps};
+    ///
+    /// let purse = steps(|| 0_i64)
+    ///     .step("pay", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, paid| {
+    ///         *cents += paid;
+    ///     })
+    ///     .step("spend", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, spent| {
+    ///         *cents -= spent;
+    ///     })
+    ///     .when(|cents| *cents >= 100)
+    ///     .invariant("never in debt", |cents| *cents >= 0);
+    /// for_all(purse)
+    ///     .id("a_purse_spends_only_what_it_holds")
+    ///     .example([step("pay", 100_i64), step("spend", 100_i64)])
+    ///     .check();
+    /// ```
     #[track_caller]
     pub fn example<P: Any>(&mut self, steps: impl IntoIterator<Item = P>) -> Self {
         let run = self.domain.pinned(steps);
@@ -42,6 +63,22 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     ///
     /// let waits = steps(|| 0_u8).step_async("wait", (), async |_: &mut u8, ()| ());
     /// for_all(waits).check();
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When an invariant breaks or a step fails, with the shrunk steps.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// let tally = steps(Vec::<u32>::new)
+    ///     .step("push", integers::<u32>().at_most(9), |tally: &mut Vec<u32>, n| tally.push(n))
+    ///     .step("clear", (), |tally: &mut Vec<u32>, ()| tally.clear())
+    ///     .invariant("never longer than the steps taken", |tally| tally.len() <= 1_000);
+    /// for_all(tally).id("a_tally_clears").check();
     /// ```
     #[track_caller]
     pub fn check(&mut self)
@@ -71,7 +108,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         settings: Result<Settings, String>,
     ) -> impl Future<Output = Result<u32, String>> {
         let mut chain = self.0;
-        chain.stateful = true;
+        chain.statefully();
         let steps = chain.domain.ready();
         let begun = chain.begun(settings);
         let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));
@@ -88,6 +125,34 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// what the code did, what differs, and which of the invariants the spec's config names the
     /// state keeps, as TLC says (`PROPTASTIC_TLC`). Then the floor: every action of the spec came
     /// up, or `.unreachable(action, reason)` says why it can't. A pass prints what it followed.
+    ///
+    /// # Panics
+    ///
+    /// When a step isn't one the spec allows, an invariant breaks or a step fails, with the shrunk
+    /// steps, and when an action of the spec never came up and `.unreachable` doesn't say why.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, spec, steps};
+    /// use serde::Serialize;
+    ///
+    /// #[derive(Serialize)]
+    /// struct Counted {
+    ///     i: u32,
+    /// }
+    ///
+    /// // Spec Counter counts to 8, so a count past it has left the model.
+    /// let counted = spec(
+    ///     ("Counter", "tests/models/tla/Counter.dot"),
+    ///     |count: &u32| Counted { i: *count },
+    ///     |count| *count <= 8,
+    /// );
+    /// let counter = steps(|| 0_u32)
+    ///     .step("increment", (), |count, ()| *count += 1)
+    ///     .step("reset", (), |count, ()| *count = 0);
+    /// for_all(counter).id("a_counter_follows_its_spec").follows(counted);
+    /// ```
     #[track_caller]
     pub fn follows(&mut self, spec: Spec<S>)
     where
@@ -120,7 +185,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let unreachable = std::mem::take(&mut self.unreachable);
         let route = spec.route(&settings, unreachable, steps.text())?;
         let steps = steps.watched_by(route.watch());
-        self.stateful = true;
+        self.statefully();
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun(Ok(settings));
         let random = now(self.running::<ByValue>(begun, Armed::taken, check, Some(route.floor())))?;
@@ -133,7 +198,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// The stateful test run under `settings`: what it failed with, if it did.
     pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
-        self.stateful = true;
+        self.statefully();
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun(settings);
         now(self.running::<ByValue>(begun, Armed::taken, check, None)).map(|_| ())
@@ -157,5 +222,16 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
             names: Vec::new(),
             at: self.at,
         })
+    }
+}
+
+impl<S: 'static, W> Chain<Run<S>, Steps<S, W>> {
+    /// Marks it a stateful test's, whose tries, unless it says, are 500 for each step it can take,
+    /// and at least 1,000 (decision 185): a bug needs its steps in an order, and the tries that
+    /// takes grow with the steps there are to pick from.
+    fn statefully(&mut self) {
+        self.stateful = true;
+        let by_default = stateful_tries(self.domain.to_pick_from());
+        self.tries.get_or_insert(by_default);
     }
 }

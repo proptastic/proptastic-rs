@@ -404,3 +404,29 @@ fn a_spec_with_a_config_and_no_graph_is_followed_by_tlc_traces_or_says_why_not()
         "{broken}"
     );
 }
+
+#[test]
+fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |count| *count < 9,
+        )
+    };
+    let mut quiet = settings();
+    quiet.tries = None;
+    quiet.profile = crate::settings::Profile::Local;
+    quiet.colours = false;
+    let by_default = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .spec_followed(Ok(quiet.clone()), &counted());
+    let claim = by_default.unwrap();
+    assert!(claim.contains(" on 1,000 runs "), "{claim}");
+    let said = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .tries(7)
+        .spec_followed(Ok(quiet), &counted());
+    let claim = said.unwrap();
+    assert!(claim.contains(" on 7 runs "), "{claim}");
+}

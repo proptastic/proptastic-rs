@@ -943,3 +943,22 @@ mod handles;
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+/// Steps on threads keep 100 tries unless they say, as each try runs many schedules: the stateful
+/// default, 500 for each step (decision 185), is for steps on one thread.
+#[test]
+fn steps_on_threads_keep_a_hundred_tries() {
+    let claim = played(held(), 2, |chain| chain).unwrap();
+    assert!(claim.contains("how sure: 0 of 100 runs failed"), "{claim}");
+}
+
+#[test]
+fn tries_said_before_the_threads_carry_over() {
+    let dir = scratch();
+    let property = for_all(held()).tries(7).threads(2).seed(0x5eed);
+    let claim = property
+        .played(settings(&dir, &[]), &Pointed::new())
+        .unwrap();
+    assert!(claim.contains("how sure: 0 of 7 runs failed"), "{claim}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

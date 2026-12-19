@@ -19,12 +19,14 @@ pub trait Instant: Stamped {}
 
 /// Instants of type `T`, in the dates' window, 1900 to 2100 in UTC, unless bounded with
 /// `.at_least`, `.at_most`, `.greater_than` and `.less_than`: a date and a time on it in UTC, as
-/// [`date_times`](crate::date_times) draws them, with the calendar's edges, so a counterexample
-/// shrinks toward `2001-01-01T00:00:00Z`, or the bound nearest it. `.every(step)` keeps them on a
-/// grid of whole steps from midnight UTC.
+/// `date_times()`, behind the `jiff` feature, draws them, with the calendar's edges, so a
+/// counterexample shrinks toward `2001-01-01T00:00:00Z`, or the bound nearest it. `.every(step)`
+/// keeps them on a grid of whole steps from midnight UTC.
+///
+/// # Examples
 ///
 /// ```
-/// use std::time::{Duration, SystemTime};
+/// use std::time::SystemTime;
 ///
 /// use proptastic::{for_all, instants};
 ///
@@ -78,6 +80,24 @@ impl<T: Instant> Instants<T> {
 
     /// Only instants a whole number of `step`s from midnight UTC:
     /// `.every(Duration::from_secs(60))`. The step must divide a day.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use proptastic::{for_all, instants};
+    ///
+    /// let minutes = instants::<SystemTime>()
+    ///     .at_least(SystemTime::UNIX_EPOCH)
+    ///     .every(Duration::from_secs(60));
+    /// for_all(minutes)
+    ///     .id("an_instant_on_the_minute_has_no_seconds")
+    ///     .check(|at| {
+    ///         let since = at.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    ///         assert_eq!((since.as_secs() % 60, since.subsec_nanos()), (0, 0));
+    ///     });
+    /// ```
     #[track_caller]
     pub fn every(self, step: impl Length) -> Self {
         Self::with(self.stamps.every(step))

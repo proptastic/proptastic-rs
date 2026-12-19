@@ -18,6 +18,16 @@ use crate::{Domain, IntoDomain, Source, Writes};
 /// `lists(1..=6).of_size(at_most(5))`. Each element past the least is a choice of 1 then the
 /// element's own, and the list ends with a 0: `[0, 0]` from `integers::<i32>()` is
 /// `1/1 0/4294967295 1/1 0/4294967295 0/1`. So a counterexample shrinks by dropping elements.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{at_most, for_all, lists};
+///
+/// for_all(lists(1..=6_u8).of_size(at_most(5)))
+///     .id("five_dice_show_thirty_at_most")
+///     .check(|dice| assert!(dice.iter().map(|die| u32::from(*die)).sum::<u32>() <= 30));
+/// ```
 pub fn lists<T, D: IntoDomain<T>>(elements: D) -> Lists<D::Domain> {
     Lists {
         elements: elements.into_domain(),
@@ -73,6 +83,20 @@ impl<T, D: Writes<T>> Writes<Vec<T>> for Lists<D> {
 
 /// Sets of distinct values drawn from `elements`, `HashSet`s, smallest first. A value drawn again
 /// is dropped; a set that can't reach its least size from the elements discards the try.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, sets};
+///
+/// for_all(sets(integers::<u8>()))
+///     .id("a_set_sorted_rises_strictly")
+///     .check(|set| {
+///         let mut sorted: Vec<u8> = set.into_iter().collect();
+///         sorted.sort();
+///         assert!(sorted.windows(2).all(|pair| pair[0] < pair[1]));
+///     });
+/// ```
 pub fn sets<T: Eq + Hash, D: IntoDomain<T>>(elements: D) -> Sets<D::Domain> {
     Sets {
         elements: elements.into_domain(),
@@ -131,6 +155,16 @@ impl<T: Eq + Hash, D: Writes<T>> Writes<HashSet<T>> for Sets<D> {
 
 /// Maps of distinct keys drawn from `keys`, each to a value from `values`, `HashMap`s, smallest
 /// first. Each entry draws its key, then its value; a key drawn again keeps its first value.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, maps, strings};
+///
+/// for_all(maps(strings(), integers::<u32>()))
+///     .id("a_price_list_has_a_price_for_each_name")
+///     .check(|prices| assert!(prices.keys().all(|name| prices.contains_key(name))));
+/// ```
 pub fn maps<K: Eq + Hash, V, DK: IntoDomain<K>, DV: IntoDomain<V>>(
     keys: DK,
     values: DV,
@@ -221,6 +255,16 @@ fn give_up_past(drawn: usize, least: usize, by: &'static str) {
 }
 
 /// `None` first, then `Some` of a value from `values`, three tries in four.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, optionals};
+///
+/// for_all(optionals(integers::<i32>()))
+///     .id("an_optional_keeps_its_value_through_map")
+///     .check(|maybe| assert_eq!(maybe.map(|n| n.wrapping_mul(2)).is_some(), maybe.is_some()));
+/// ```
 pub fn optionals<T, D: IntoDomain<T>>(values: D) -> Optionals<D::Domain> {
     Optionals(values.into_domain())
 }

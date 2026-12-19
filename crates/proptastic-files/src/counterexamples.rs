@@ -69,6 +69,10 @@ pub fn file(dir: &Path, property: &str) -> PathBuf {
 
 /// The counterexample saved for the property whose exact id is `property`, `None` when there's
 /// none.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read(dir: &Path, property: &str) -> Result<Option<Counterexample>, Error> {
     let file = file(dir, property);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -113,6 +117,10 @@ pub fn text(id: &str, seed: u64, choices: &Choices, tzdb: Option<&str>) -> Strin
 /// Saves a counterexample of the property whose exact id is `property` in proptastic's directory
 /// `dir`, over the one saved before: with that one's id when it holds the same choices, else a new
 /// one ([`id_for`]). `tzdb` is the tz database's version when it drew a value in a region zone.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn save(
     dir: &Path,
     property: &str,
@@ -134,6 +142,10 @@ pub fn save(
 
 /// Deletes the counterexample saved for the property whose exact id is `property`, once it passes:
 /// none there is no error.
+///
+/// # Errors
+///
+/// When the file is there and can't be removed.
 pub fn delete(dir: &Path, property: &str) -> Result<(), Error> {
     let file = file(dir, property);
     match std::fs::remove_file(&file) {
@@ -160,6 +172,10 @@ pub struct Saved {
 /// [`file()`]. A file it can't read, or refuses, is skipped and kept in [`Saved::refused`]: the
 /// contract treats a refused file as none saved, so one file never hides the rest. Only a
 /// directory it can't list is an error.
+///
+/// # Errors
+///
+/// When the directory can't be listed.
 pub fn read_all(dir: &Path) -> Result<Saved, Error> {
     let saved = dir.join(DIR);
     let files = crate::files_in(&saved, "txt")?;
@@ -180,6 +196,10 @@ pub fn read_all(dir: &Path) -> Result<Saved, Error> {
 /// and a carriage return before it is taken too. A line it doesn't know is skipped, but a file
 /// with a `format=` line is refused: a later form of the file adds one, and this reads only the
 /// first (decision 67).
+///
+/// # Errors
+///
+/// When the text isn't a counterexample this reads, or has a `format=` line, saying why.
 pub fn parse(text: &str, file: &Path) -> Result<Counterexample, String> {
     let mut id = None;
     let mut seed = None;

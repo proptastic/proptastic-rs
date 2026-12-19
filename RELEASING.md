@@ -33,7 +33,11 @@ install. Then, once its reviewer approves, it publishes the library's four crate
    section, builds, sums and attests the archives, installs them on Linux, macOS and Windows, and
    publishes the release as the latest. A failure before the release job publishes nothing.
 4. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
-   page (Review deployments), and it publishes the four crates to crates.io.
+   page (Review deployments), and it publishes the four crates to crates.io. The reference job
+   then waits for docs.rs to build the API reference, asking for
+   `https://docs.rs/proptastic/X.Y.Z/proptastic/` again, longer apart each time, and fails after
+   an hour without a 200 (`scripts/reference-serves.sh`, the contract's D7): docs.rs's build log
+   for the version says why.
 5. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
    `proptastic --version` says `proptastic X.Y.Z`; `cargo add proptastic@X.Y.Z --dev` adds the
    library, and docs.rs builds its docs.

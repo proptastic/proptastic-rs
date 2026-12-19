@@ -62,6 +62,8 @@ impl DateTimes<DateTime> {
     /// (decisions 83 and 91): how a skipped or repeated wall time is drawn may change in a minor
     /// release.
     ///
+    /// # Examples
+    ///
     /// ```
     /// # #[cfg(feature = "jiff")] {
     /// use jiff::civil::DateTime;

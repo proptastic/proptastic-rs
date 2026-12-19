@@ -21,6 +21,8 @@ const NEAR_END: f64 = 1.0 / 16.0;
 /// bounds are drawn often. A number takes one 64-bit choice for each 64 bits of the range, the
 /// most significant first, and no length choice.
 ///
+/// # Examples
+///
 /// ```
 /// use num_bigint::BigInt;
 /// use proptastic::{big_integers, for_all};

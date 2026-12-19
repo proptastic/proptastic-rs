@@ -26,6 +26,8 @@ pub(crate) mod sealed {
 /// edition holds; about one try in five an edge, UTC, +05:30, +05:45, -03:30, -09:30, +12:45,
 /// +14:00, -12:00, +18:00 or -18:00, nearest UTC first. A counterexample shrinks toward UTC.
 ///
+/// # Examples
+///
 /// ```
 /// # #[cfg(feature = "jiff")] {
 /// use jiff::tz::Offset;

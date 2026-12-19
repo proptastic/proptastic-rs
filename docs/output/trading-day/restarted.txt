@@ -1,0 +1,22 @@
+invariant "within the limit" broke after step 5: fill("B")
+
+a_desk_restarted_as_new_doesnt failed after 5 tries (seed 0x5eed)
+  shrunk steps:
+    1. reserve("A")
+    2. restart()
+    3. reserve("B")
+    4. fill("A")
+    5. fill("B")    ← filled 110, sent [], desk position 110, reserved 0, {"A": Done, "B": Done}
+  pin it:
+    .example([
+        proptastic::step("reserve", "A".to_string()),
+        proptastic::step("restart", ()),
+        proptastic::step("reserve", "B".to_string()),
+        proptastic::step("fill", "A".to_string()),
+        proptastic::step("fill", "B".to_string()),
+    ])
+    // typed pins come from #[step_builder]
+  failed at:
+    docs/tests/trading_day.rs:139:10
+  saved:
+    target/proptastic/events/docs__trading_day_a_desk_restarted_as_new_doesnt-85b1b114.json

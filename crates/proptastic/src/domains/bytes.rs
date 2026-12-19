@@ -41,6 +41,20 @@ const INVALID_UTF8: [&[u8]; 6] = [
 ///
 /// [`in_base64`](Bytes::in_base64) and [`in_hex`](Bytes::in_hex) draw the bytes as text, encoded
 /// from the bytes drawn, so a shrink stays canonical.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{bytes, for_all};
+///
+/// for_all(bytes())
+///     .id("valid_utf8_comes_back_from_its_text")
+///     .check(|raw| {
+///         if let Ok(text) = std::str::from_utf8(&raw) {
+///             assert_eq!(text.as_bytes(), raw.as_slice());
+///         }
+///     });
+/// ```
 pub fn bytes() -> Bytes {
     Bytes {
         sizing: Sizing::unbounded(),
@@ -84,11 +98,38 @@ impl Bytes {
     /// The bytes as base64 text, as RFC 4648 writes it: the standard alphabet, padded, unless
     /// [`url_safe`](InBase64::url_safe) or [`unpadded`](InBase64::unpadded) says. Each draw is the
     /// encoding of the bytes drawn, so shrinking shrinks the bytes and the text stays canonical.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{bytes, for_all};
+    ///
+    /// for_all(bytes().in_base64())
+    ///     .id("padded_base64_comes_in_fours")
+    ///     .check(|text| assert_eq!(text.len() % 4, 0));
+    /// ```
     pub fn in_base64(self) -> InBase64 {
         InBase64::new(self)
     }
 
     /// The bytes as hex text, two digits a byte, lower case or upper, lower the simplest.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{bytes, for_all};
+    ///
+    /// for_all(bytes().in_hex())
+    ///     .id("hex_reads_back_two_digits_a_byte")
+    ///     .check(|text| {
+    ///         let digits: Vec<char> = text.chars().collect();
+    ///         let read: Vec<u8> = digits
+    ///             .chunks(2)
+    ///             .map(|pair| u8::from_str_radix(&pair.iter().collect::<String>(), 16).unwrap())
+    ///             .collect();
+    ///         assert_eq!(read.len() * 2, text.len());
+    ///     });
+    /// ```
     pub fn in_hex(self) -> InHex {
         InHex::new(self)
     }

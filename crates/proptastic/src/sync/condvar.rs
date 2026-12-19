@@ -41,6 +41,11 @@ impl Condvar {
     }
 
     /// Lets `guard`'s lock go and waits for a notify, then takes the lock again.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// guard.
     pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>> {
         match self.scheduled(guard, None) {
             Scheduled::On(waited) => waited.map(|(guard, _)| guard).map_err(unpaired),
@@ -52,6 +57,11 @@ impl Condvar {
     }
 
     /// Waits for a notify while `condition` holds of what `guard` guards.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// guard.
     pub fn wait_while<'a, T, F>(
         &self,
         mut guard: MutexGuard<'a, T>,
@@ -68,6 +78,11 @@ impl Condvar {
 
     /// Lets `guard`'s lock go and waits for a notify, or until `timeout` runs out, then takes the
     /// lock again. On a schedule, the time runs out only when no thread could go on.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// guard.
     pub fn wait_timeout<'a, T>(
         &self,
         guard: MutexGuard<'a, T>,
@@ -91,6 +106,11 @@ impl Condvar {
 
     /// Waits for a notify while `condition` holds of what `guard` guards, or until `timeout` runs
     /// out: then the time ran out only if `condition` still holds.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// guard.
     pub fn wait_timeout_while<'a, T, F>(
         &self,
         mut guard: MutexGuard<'a, T>,

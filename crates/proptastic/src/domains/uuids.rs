@@ -28,6 +28,8 @@ const VARIANT: u64 = 1 << 63;
 /// `00000000-0000-4000-8000-000000000000`, still a version 4. Version 7's first 48 bits are a
 /// time in milliseconds; both versions draw them as bits.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, uuids};
 ///

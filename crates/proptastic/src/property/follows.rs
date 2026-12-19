@@ -19,6 +19,30 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// Says an outcome of the model the property follows can't come up for what's drawn, and
     /// why: `.unreachable("breach", "these orders are all far below the limit")`. The run doesn't
     /// ask for it, a pass prints the reason, and it fails if the outcome comes up after all.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, spec, steps};
+    /// use serde::Serialize;
+    ///
+    /// #[derive(Serialize)]
+    /// struct Counted {
+    ///     i: u32,
+    /// }
+    ///
+    /// // Spec Counter counts to 8, so a count past it has left the model.
+    /// let counted = spec(
+    ///     ("Counter", "tests/models/tla/Counter.dot"),
+    ///     |count: &u32| Counted { i: *count },
+    ///     |count| *count <= 8,
+    /// );
+    /// let counter = steps(|| 0_u32).step("increment", (), |count, ()| *count += 1);
+    /// for_all(counter)
+    ///     .id("a_counter_that_only_counts_up")
+    ///     .unreachable("Reset", "these steps never reset")
+    ///     .follows(counted);
+    /// ```
     pub fn unreachable(mut self, outcome: &str, reason: impl Into<String>) -> Self {
         self.unreachable.push((outcome.to_string(), reason.into()));
         self
@@ -40,6 +64,12 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// process's stderr, past libtest's capture, so `cargo test` shows the line beside the test's
     /// `ok` (decision 179). With `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails,
     /// naming how to build it, as any other model that can't start does.
+    ///
+    /// # Panics
+    ///
+    /// When a try's answer isn't the model's, with the shrunk input; when the outcomes the model
+    /// names don't come up as `.unreachable` says; and when the model can't start, but where a Lean
+    /// model skips, as above.
     #[track_caller]
     pub fn follows<A: Serialize>(self, model: Model, answer: impl FnMut(T) -> A) {
         self.one_value(".follows(…)");

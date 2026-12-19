@@ -109,6 +109,10 @@ fn hex16(text: &str) -> String {
 
 /// Every property's directory under the corpus `root`, in order of their names; none when there's
 /// no corpus.
+///
+/// # Errors
+///
+/// When a directory under `root` can't be listed, or a description there can't be read.
 pub fn read(root: &Path) -> Result<Vec<Kept>, Error> {
     crate::no_file_above(root)?;
     let entries = match std::fs::read_dir(root) {
@@ -127,6 +131,10 @@ pub fn read(root: &Path) -> Result<Vec<Kept>, Error> {
 
 /// The property's directory `dir`: its description and its entries. A file that isn't an entry,
 /// half-written or foreign, is left out, as the library leaves it out.
+///
+/// # Errors
+///
+/// When `dir` can't be listed, or its description can't be read.
 pub fn read_kept(dir: &Path) -> Result<Kept, Error> {
     let property = crate::read_if_there(&dir.join(DESCRIPTION))?.map(|text| describe_text(&text));
     let mut entries = Vec::new();
@@ -172,6 +180,10 @@ pub fn entry(hash: &str, text: &str) -> Option<Entry> {
 
 /// Writes `property.txt` in the property's directory `dir`, unless it already says this: the key,
 /// the domains' fingerprint and their shape.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn describe(dir: &Path, key: &str, fingerprint: &str, shape: &str) -> Result<(), Error> {
     let file = dir.join(DESCRIPTION);
     let said = format!("key={key}\ndomain={fingerprint}\nshape={shape}\n");
@@ -192,6 +204,10 @@ pub fn entry_text(choices: &Choices, input: &str, fingerprint: &str) -> String {
 /// it's there already under it. One there under another fingerprint, stale, is written again under
 /// this one: it has earned its place under the domains as they are. A file of its name that isn't
 /// an entry is left as it is. Whether it was new or re-stamped.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn add(dir: &Path, choices: &Choices, input: &str, fingerprint: &str) -> Result<bool, Error> {
     let hash = hash(choices);
     let file = dir.join(format!("{hash}.txt"));
@@ -208,6 +224,10 @@ pub fn add(dir: &Path, choices: &Choices, input: &str, fingerprint: &str) -> Res
 /// Writes `entry`, in the property's directory `dir`, again under `fingerprint`, the rest of it as
 /// it was: its choices still decode the same under domains that changed in some other way, so it's
 /// still the input it was.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn rekey(dir: &Path, entry: &Entry, fingerprint: &str) -> Result<(), Error> {
     let file = dir.join(format!("{}.txt", entry.hash));
     let text =
@@ -261,6 +281,10 @@ pub fn measured(
 
 /// Appends `lines` to mutastic's record `file`, in one write, so processes appending at once never
 /// interleave their lines.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn append(file: &Path, lines: &str) -> Result<(), Error> {
     use std::io::Write;
     std::fs::OpenOptions::new()

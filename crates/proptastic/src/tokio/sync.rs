@@ -204,6 +204,10 @@ impl Semaphore {
 
     /// Takes a permit, waiting while there's none, as tokio's does: a point first, `acquires a
     /// permit at pool.rs:14`.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the semaphore is closed.
     #[track_caller]
     pub fn acquire(&self) -> impl Future<Output = Result<SemaphorePermit<'_>, AcquireError>> {
         let point = Point::new("acquires a permit", Location::caller());
@@ -215,6 +219,10 @@ impl Semaphore {
 
     /// Takes `permits` permits, waiting while there aren't as many, as tokio's does: a point
     /// first, `acquires permits at pool.rs:14`.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the semaphore is closed.
     #[track_caller]
     pub fn acquire_many(
         &self,

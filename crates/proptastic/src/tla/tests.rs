@@ -178,3 +178,12 @@ fn goes<T: crate::SourceForm>(last: &str, argument: &T) -> Result<(), String> {
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+/// A stateful test following a spec makes the stateful default, 500 tries for each step and at
+/// least 1,000, unless it says (decision 185).
+/// A counter as spec Counter has it: it increments, and resets.
+fn a_counter() -> crate::Steps<u32> {
+    crate::steps(|| 0_u32)
+        .step("increment", (), |count, ()| *count += 1)
+        .step("reset", (), |count, ()| *count = 0)
+}

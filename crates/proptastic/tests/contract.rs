@@ -439,6 +439,42 @@ fn each_entry_rust_has_implemented_is_held() {
     }
 }
 
+/// D9: each word Rust has is shown at work in the doc comment of a public declaration that spells
+/// it, under `# Examples`, as docs.rs readers look for it, in a block rustdoc compiles and runs as
+/// a test, so the reference shows only code that runs.
+#[test]
+fn each_word_has_an_example_where_it_is_declared() {
+    let contract = contract();
+    let surface = surface();
+    let unbuilt: BTreeSet<&str> = ledger::UNBUILT_WORDS
+        .iter()
+        .map(|(word, ..)| *word)
+        .collect();
+    let missing: Vec<String> = listed(&contract, "words")
+        .into_iter()
+        .filter(|word| !unbuilt.contains(word.as_str()) && !surface.exemplified.contains(word))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "words with no example under `# Examples` in a doc comment of a public declaration \
+         that spells them: {missing:?}"
+    );
+}
+
+/// D7: the API reference is docs.rs's, which builds each release crates.io takes, at the address
+/// the contract names, `{version}` the release; the crate's README links it.
+#[test]
+fn the_api_reference_is_docs_rs_s_for_each_release() {
+    let contract = contract();
+    let reference = text(&contract["editions"][EDITION]["docs"]["reference"]);
+    assert_eq!(
+        reference,
+        "https://docs.rs/proptastic/{version}/proptastic/"
+    );
+    let readme = read(&crate_dir().join("README.md"));
+    assert!(readme.contains("(https://docs.rs/proptastic)"), "{readme}");
+}
+
 /// A pending entry nothing here holds has none of its items built, so a planned name isn't built
 /// before its entry says so.
 #[test]

@@ -434,6 +434,24 @@ impl Source {
 
     /// One value from `domain`, or from a range or a tuple of domains: what a domain made of
     /// others calls to draw each part, `source.draw(&names)` or `source.draw(1..=100)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Source, domain, for_all, integers, lists};
+    ///
+    /// let lines = domain(|source: &mut Source| {
+    ///     let quantity = source.draw(1..=9_u32);
+    ///     let price = source.draw(integers::<u32>().at_most(100));
+    ///     (quantity, price)
+    /// });
+    /// for_all(lists(lines))
+    ///     .id("a_basket_costs_no_less_than_any_of_its_lines")
+    ///     .check(|basket| {
+    ///         let total: u32 = basket.iter().map(|(quantity, price)| quantity * price).sum();
+    ///         assert!(basket.iter().all(|(quantity, price)| quantity * price <= total));
+    ///     });
+    /// ```
     pub fn draw<T>(&mut self, domain: impl IntoDomain<T>) -> T {
         domain.into_domain().draw(self)
     }

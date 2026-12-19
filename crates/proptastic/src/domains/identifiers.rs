@@ -11,6 +11,28 @@ use checks::{DIGITS, Identifier, LETTERS};
 
 /// Luhn numbers, as a payment card's: 12 to 19 digits, the last the Luhn check digit of the rest.
 /// A counterexample shrinks to `"000000000000"`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, luhn_numbers};
+///
+/// /// The Luhn check: from the right, every second digit doubled, the digits of each added, the
+/// /// whole a multiple of 10.
+/// fn luhn(digits: &str) -> bool {
+///     let mut sum = 0;
+///     for (at, each) in digits.chars().rev().enumerate() {
+///         let digit = each.to_digit(10).unwrap();
+///         let counted = if at % 2 == 1 { digit * 2 } else { digit };
+///         sum += counted / 10 + counted % 10;
+///     }
+///     sum % 10 == 0
+/// }
+///
+/// for_all(luhn_numbers())
+///     .id("a_card_number_passes_luhn")
+///     .check(|number| assert!(luhn(&number)));
+/// ```
 pub fn luhn_numbers() -> Identifiers {
     Identifiers::of(Identifier::Luhn)
 }
@@ -21,25 +43,88 @@ pub fn luhn_numbers() -> Identifiers {
 /// checks one has nothing to refuse: DE, GB, NL, AT, IE, CH, DK and LU. A counterexample shrinks
 /// to the country with the fewest characters to draw, `"NL54AAAA0000000000"`, unless it lowers to
 /// German first: shrinking never raises a choice, so that one stops at `"DE36000000000000000000"`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, ibans};
+///
+/// /// ISO 13616's check: the first four characters moved to the end, each letter as its number,
+/// /// A as 10, the whole mod 97 is 1.
+/// fn valid(iban: &str) -> bool {
+///     let moved = format!("{}{}", &iban[4..], &iban[..4]);
+///     let mut remainder = 0;
+///     for each in moved.chars() {
+///         let number = each.to_digit(36).unwrap();
+///         let shift = if number < 10 { 10 } else { 100 };
+///         remainder = (remainder * shift + number) % 97;
+///     }
+///     remainder == 1
+/// }
+///
+/// for_all(ibans()).id("an_iban_passes_its_check").check(|iban| assert!(valid(&iban)));
+/// ```
 pub fn ibans() -> Identifiers {
     Identifiers::of(Identifier::Iban)
 }
 
 /// ISINs: a country (US, GB, DE, FR, JP, CH, or XS, an international one), nine letters or
 /// digits, then the Luhn check digit of the whole with each letter as its number, A as 10.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, isins};
+///
+/// /// The Luhn check: from the right, every second digit doubled, the digits of each added, the
+/// /// whole a multiple of 10.
+/// fn luhn(digits: &str) -> bool {
+///     let mut sum = 0;
+///     for (at, each) in digits.chars().rev().enumerate() {
+///         let digit = each.to_digit(10).unwrap();
+///         let counted = if at % 2 == 1 { digit * 2 } else { digit };
+///         sum += counted / 10 + counted % 10;
+///     }
+///     sum % 10 == 0
+/// }
+///
+/// for_all(isins())
+///     .id("an_isin_passes_luhn_with_its_letters_as_numbers")
+///     .check(|isin| {
+///         let digits: String = isin.chars().map(|each| each.to_digit(36).unwrap().to_string()).collect();
+///         assert!(luhn(&digits));
+///     });
+/// ```
 pub fn isins() -> Identifiers {
     Identifiers::of(Identifier::Isin)
 }
 
 /// ISBN-13s, with no hyphens: 978 or 979, nine digits, then the check digit, the digits weighted
 /// 1 and 3. A counterexample shrinks to `"9780000000002"`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, isbns};
+///
+/// for_all(isbns())
+///     .id("an_isbn_s_weighted_digits_are_a_multiple_of_ten")
+///     .check(|isbn| {
+///         let digits = isbn.chars().filter_map(|each| each.to_digit(10));
+///         let weights = [1, 3].into_iter().cycle();
+///         let sum: u32 = digits.zip(weights).map(|(digit, weight)| digit * weight).sum();
+///         assert_eq!(sum % 10, 0);
+///     });
+/// ```
 pub fn isbns() -> Identifiers {
     Identifiers::of(Identifier::Isbn)
 }
 
 /// Identifiers with a check, as `String`s: made by [`luhn_numbers`], [`ibans`], [`isins`] and
 /// [`isbns`], each valid, or each a character off with [`mistyped`](Identifiers::mistyped), so
-/// both sides of a validator are drawn:
+/// both sides of a validator are drawn.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::{for_all, ibans};
@@ -78,6 +163,28 @@ impl Identifiers {
     /// another letter, which its check catches: what a validator must refuse. It's drawn valid,
     /// then a place and how far along its alphabet to change it, so it shrinks toward a change at
     /// the first character to the next one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, luhn_numbers};
+    ///
+    /// /// The Luhn check: from the right, every second digit doubled, the digits of each added, the
+    /// /// whole a multiple of 10.
+    /// fn luhn(digits: &str) -> bool {
+    ///     let mut sum = 0;
+    ///     for (at, each) in digits.chars().rev().enumerate() {
+    ///         let digit = each.to_digit(10).unwrap();
+    ///         let counted = if at % 2 == 1 { digit * 2 } else { digit };
+    ///         sum += counted / 10 + counted % 10;
+    ///     }
+    ///     sum % 10 == 0
+    /// }
+    ///
+    /// for_all(luhn_numbers().mistyped())
+    ///     .id("a_mistyped_card_number_fails_luhn")
+    ///     .check(|number| assert!(!luhn(&number)));
+    /// ```
     pub fn mistyped(self) -> Self {
         Self {
             mistyped: true,
