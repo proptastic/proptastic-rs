@@ -3,7 +3,8 @@
 A release is a version tag, `v<version>`, matching the version in `Cargo.toml`. The release
 workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds `proptastic` for
 each system from it, installs each archive with the installers as a person would, and publishes
-the GitHub release with the archives and `SHA256SUMS`. That release is what
+the GitHub release with the archives, `SHA256SUMS` and the notes written for it
+([Release notes](#release-notes)). That release is what
 `curl -fsSL https://proptastic.io/install.sh | sh` and `irm https://proptastic.io/install.ps1 | iex`
 install. Then, once its reviewer approves, it publishes the library's four crates to crates.io
 ([below](#cratesio)).
@@ -22,15 +23,16 @@ install. Then, once its reviewer approves, it publishes the library's four crate
 1. **The release commit,** `chore(release): version X.Y.Z`, in a pull request: the version in
    `Cargo.toml`, both the workspace's and the `=X.Y.Z` the library's crates pin each other at in
    `[workspace.dependencies]` (and `Cargo.lock`, `just lock`), and the changelog's section for it,
-   `scripts/changelog.sh release X.Y.Z` ([changes/README.md](changes/README.md)). The first
-   release creates `CHANGELOG.md`, with a `## Unreleased` section above its own.
+   `scripts/changelog.sh release X.Y.Z` ([changes/README.md](changes/README.md)); and the release
+   notes, `release-notes/X.Y.Z.md`, written from that section ([Release notes](#release-notes)).
+   The first release creates `CHANGELOG.md`, with a `## Unreleased` section above its own.
 2. **The tag,** once the pull request is merged and `main` is green. Tags are the owner's alone
    (the repository's "release tags" ruleset), so only Brian pushes one:
    ```sh
    git tag vX.Y.Z <release commit> && git push origin vX.Y.Z
    ```
-3. **The workflow** checks the tag is `Cargo.toml`'s version and that `CHANGELOG.md` has its
-   section, builds, sums and attests the archives, installs them on Linux, macOS and Windows, and
+3. **The workflow** checks the tag is `Cargo.toml`'s version, that `CHANGELOG.md` has its
+   section and that `release-notes/X.Y.Z.md` keeps its rules, builds, sums and attests the archives, installs them on Linux, macOS and Windows, and
    publishes the release as the latest. A failure before the release job publishes nothing.
 4. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
    page (Review deployments), and it publishes the four crates to crates.io. The reference job
@@ -41,6 +43,50 @@ install. Then, once its reviewer approves, it publishes the library's four crate
 5. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
    `proptastic --version` says `proptastic X.Y.Z`; `cargo add proptastic@X.Y.Z --dev` adds the
    library, and docs.rs builds its docs.
+
+## Release notes
+
+The changelog is the complete record: every change, said plainly and exactly. The release notes are
+what a developer reads on the release's page: the few changes they'll feel, said warmly. So they're
+written for each release, as `release-notes/X.Y.Z.md` in the release commit, and the release
+publishes that file, never the changelog's section. `scripts/changelog.sh notes X.Y.Z` prints them,
+with a link to the changelog's section after, and fails when the file is missing, has no item, or
+names a pull request, an issue or a decision by number; `scripts/changelog.sh check` holds every
+file in `release-notes/` to the same.
+
+Write them from the changelog's section (`scripts/changelog.sh preview X.Y.Z`), for someone who
+uses proptastic and has never seen this repository:
+
+- **Benefit first, for something new.** Say what the reader can now do, not how it works, and vary
+  the voice: "Now you can …", "Meet …", "Your failing test now …".
+- **Before and after, for a fix.** "Previously …; now …".
+- **Only shipped bugs.** A fix is in the notes only if its bug was in a release someone could
+  install. A bug made and fixed between two releases gets no line, so compare with the release
+  before this one, not with `main` last week.
+- **Curated, not complete.** The changes a reader will feel, the most felt first; the changelog has
+  the rest. Leave out what only someone working on proptastic sees.
+- **Plain words.** No file names, issue or pull request numbers, decision numbers, contract ids or
+  card names. Name a type, setting or command where the reader needs it to use the change.
+- **Warm and short.** Each item is a bold headline of a few words, then one or two sentences. An
+  optional sentence above the items can say what the release is about.
+
+The same change, in both registers:
+
+Changelog, `changes/fixes/rerun-lines-name-the-host.md`:
+
+```markdown
+- **A run's rerun lines name the host `--host` chose.** `proptastic run --host=maven` beside a
+  Gradle build printed `rerun: proptastic run --only=… --seed=…`, which ran on Gradle, as the
+  build files choose. Each line that runs a property again, in the summary, the agent and jsonl
+  formats and the reports, now carries the `--host` typed, as `fuzz`'s `search again` line does.
+```
+
+Release notes, `release-notes/X.Y.Z.md`:
+
+```markdown
+- **Rerun lines keep your `--host`.** Previously `proptastic run --host=maven` printed rerun lines
+  that ran the property again on Gradle; now every rerun line carries the `--host` you chose.
+```
 
 ## Before a tag
 
