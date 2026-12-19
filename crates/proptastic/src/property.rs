@@ -40,7 +40,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         examples: Vec::new(),
         abc_examples: Vec::new(),
         abc_last: false,
-        tries: TRIES_BY_DEFAULT,
+        tries: None,
         seed: None,
         id: None,
         allowed: Vec::new(),
@@ -70,7 +70,8 @@ pub struct Chain<T, D> {
     abc_examples: Vec<Example<(T, T, T)>>,
     /// Whether the last example pinned is one of three values, which `.via(…)` names.
     abc_last: bool,
-    tries: u32,
+    /// The tries its `.tries(…)` said, if it did: else 100, or a stateful test's default.
+    tries: Option<u32>,
     seed: Option<u64>,
     id: Option<String>,
     allowed: Vec<(&'static str, String)>,
@@ -254,10 +255,11 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
-    /// How many random tries to make after the examples: 100 unless said, and
-    /// `PROPTASTIC_TRIES` wins over it.
+    /// How many random tries to make after the examples, and `PROPTASTIC_TRIES` wins over it.
+    /// Unless said, 100; a stateful test, 500 for each step it can take, and at least 1,000, as a
+    /// bug needs its steps in an order; steps on threads or tasks, 100 (decision 185).
     pub fn tries(mut self, tries: u32) -> Self {
-        self.tries = tries;
+        self.tries = Some(tries);
         self
     }
 
@@ -488,7 +490,7 @@ impl<T, D: Domain<T>> Chain<T, D> {
         Ok(Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),
-            settings.tries(self.tries),
+            settings.tries(self.tries.unwrap_or(TRIES_BY_DEFAULT)),
             settings,
             shape::<D>(),
         )

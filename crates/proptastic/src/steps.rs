@@ -576,6 +576,12 @@ impl<S: 'static, W> Steps<S, W> {
         self
     }
 
+    /// How many steps a try picks each of its steps from: one for steps of an enum, whose values
+    /// are drawn inside it.
+    pub(crate) fn to_pick_from(&self) -> usize {
+        self.kinds.len()
+    }
+
     /// Whether the steps are an enum's values, which have no names of their own.
     pub(crate) fn of_values(&self) -> bool {
         self.records

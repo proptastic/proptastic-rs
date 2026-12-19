@@ -9,14 +9,14 @@ fn a_counter_follows_its_spec() {
     assert!(passed, "{printed}");
     assert!(
         printed.contains(
-            "followed spec Counter sha256:989bea44 on 100 runs (TLC: 10 states, 17 of 19 edges \
-             reached) · actions Increment 292 · Reset 324 · left the model 0%\n"
+            "followed spec Counter sha256:989bea44 on 1,000 runs (TLC: 10 states, 18 of 19 edges \
+             reached) · actions Increment 3,274 · Reset 3,546 · left the model 0%\n"
         ),
         "{printed}"
     );
     assert!(
         printed.contains(
-            "  how sure: 0 of 100 runs failed, so under 3% of runs drawn this way fail it (95% \
+            "  how sure: 0 of 1,000 runs failed, so under 0.3% of runs drawn this way fail it (95% \
              confidence)"
         ),
         "{printed}"
@@ -50,7 +50,7 @@ fn an_action_that_never_comes_up_fails_the_pass() {
     assert!(!passed, "{printed}");
     assert!(
         printed.contains(
-            "spec Counter's action Reset never came up in 100 runs (seed 0x5eed), so following \
+            "spec Counter's action Reset never came up in 1,000 runs (seed 0x5eed), so following \
              it said nothing of that step: widen the steps, or say why it can't with \
              .unreachable(\"Reset\", \"…\")"
         ),
@@ -73,7 +73,7 @@ fn a_desk_follows_its_spec() {
     let (passed, printed) = child("the_desk_follows_its_spec", &[]);
     assert!(passed, "{printed}");
     assert!(
-        printed.contains("followed spec Reserve 1 on 100 runs (TLC: 154 states, "),
+        printed.contains("followed spec Reserve 1 on 2,000 runs (TLC: 154 states, "),
         "{printed}"
     );
     assert!(

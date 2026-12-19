@@ -439,6 +439,20 @@ fn each_entry_rust_has_implemented_is_held() {
     }
 }
 
+/// D7: the API reference is docs.rs's, which builds each release crates.io takes, at the address
+/// the contract names, `{version}` the release; the crate's README links it.
+#[test]
+fn the_api_reference_is_docs_rs_s_for_each_release() {
+    let contract = contract();
+    let reference = text(&contract["editions"][EDITION]["docs"]["reference"]);
+    assert_eq!(
+        reference,
+        "https://docs.rs/proptastic/{version}/proptastic/"
+    );
+    let readme = read(&crate_dir().join("README.md"));
+    assert!(readme.contains("(https://docs.rs/proptastic)"), "{readme}");
+}
+
 /// A pending entry nothing here holds has none of its items built, so a planned name isn't built
 /// before its entry says so.
 #[test]

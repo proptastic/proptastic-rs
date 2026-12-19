@@ -78,9 +78,9 @@ impl Reserve for TradingFloor {
         self.placed.insert(order);
     }
 
-    /// The worker executes its order.
+    /// The worker executes the order it placed.
     fn execute(&mut self, order: String) {
-        if !self.abandoned.contains(&order) {
+        if self.placed.contains(&order) && !self.abandoned.contains(&order) {
             self.desk.execute(&order);
         }
     }
