@@ -1195,3 +1195,15 @@ async fn within_a_runtime_a_first_step_drawn_as_it_goes_may_await_its_timers() {
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+/// Steps on tasks keep 100 tries unless they say, as steps on threads do (decision 185).
+#[test]
+fn steps_on_tasks_keep_a_hundred_tries() {
+    let claim = played(adding(), 2, |chain| chain).unwrap();
+    assert!(claim.contains("how sure: 0 of 100 runs failed"), "{claim}");
+    let dir = scratch();
+    let property = for_all(adding()).tries(7).tasks(2).seed(0x5eed);
+    let claim = property.played(settings(&dir), &Pointed::new()).unwrap();
+    assert!(claim.contains("how sure: 0 of 7 runs failed"), "{claim}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

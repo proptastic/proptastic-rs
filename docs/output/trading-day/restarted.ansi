@@ -1,0 +1,22 @@
+invariant [1m"within the limit"[0m [1;31mbroke[0m after step 5: fill("B")
+
+[1ma_desk_restarted_as_new_doesnt[0m [1;31mfailed[0m after 5 tries (seed [36m0x5eed[0m)
+  [2mshrunk steps:[0m
+    [2m1.[0m [1mreserve("A")[0m
+    [2m2.[0m [1mrestart()[0m
+    [2m3.[0m [1mreserve("B")[0m
+    [2m4.[0m [1mfill("A")[0m
+    [2m5.[0m [1mfill("B")[0m[2m    ← filled 110, sent [], desk position 110, reserved 0, {"A": Done, "B": Done}[0m
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::step("reserve", "A".to_string()),[0m
+        [36mproptastic::step("restart", ()),[0m
+        [36mproptastic::step("reserve", "B".to_string()),[0m
+        [36mproptastic::step("fill", "A".to_string()),[0m
+        [36mproptastic::step("fill", "B".to_string()),[0m
+    [36m])[0m
+    [2m// typed pins come from #[step_builder][0m
+  [2mfailed at:[0m
+    [1mdocs/tests/trading_day.rs:139:10[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__trading_day_a_desk_restarted_as_new_doesnt-85b1b114.json[0m

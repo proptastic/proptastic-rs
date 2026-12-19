@@ -15,6 +15,7 @@ use crate::{Property, assume, for_all, integers, one_of};
 mod built;
 mod handles;
 mod once;
+mod tries;
 mod waiting;
 
 /// A purse: what's in it, and what was paid in.

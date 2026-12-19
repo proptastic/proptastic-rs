@@ -1,5 +1,7 @@
 //! "Follow a model" and the design guides: a trading desk that reserves capacity before it
-//! executes, spec Reserve's design, with leases timed by a clock the test moves on.
+//! executes, spec Reserve's design, with leases timed by a clock the test moves on. A lease outlasts
+//! the slowest fill, and a desk reopened after a release takes no order for its first lease, so
+//! neither a slow fill nor a restart gives away room an order still holds.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -7,8 +9,13 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long a reservation holds its capacity unless it's executed.
-pub const LEASE: Duration = Duration::from_secs(30);
+/// How long a reservation holds its capacity unless it's executed: past the slowest fill.
+pub const LEASE: Duration = Duration::from_secs(60);
+
+/// The longest the market has taken to fill an order once it's sent. A lease must outlast it: one
+/// that ran out first would free the room of an order still filling, and the desk would give it
+/// away again.
+pub const SLOWEST_FILL: Duration = Duration::from_secs(45);
 
 /// An order's state, as the spec names it: [`Status::label`] is the spec's string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +67,10 @@ pub struct ReservationDesk {
     position: i64,
     statuses: BTreeMap<String, Status>,
     leases: BTreeMap<String, Duration>,
+    /// When it takes its first order: a lease after it reopened.
+    opens: Duration,
+    /// How long a reservation holds, which a desk with a planted bug shortens.
+    lease: Duration,
     /// What an order is checked beside, which a desk with a planted bug changes.
     held: fn(&ReservationDesk) -> i64,
     /// Whether a total is within a limit, which a desk with a planted bug changes.
@@ -72,14 +83,27 @@ impl ReservationDesk {
         Self {
             quantity,
             limit,
-            clock,
             position: start,
             statuses: BTreeMap::new(),
             leases: BTreeMap::new(),
+            opens: clock.now(),
+            lease: LEASE,
             held: Self::held,
             within,
+            clock,
         }
     }
+
+    // snippet: desk-reopened
+    /// This desk, opened again after a release, from the position the
+    /// market has filled. What the desk before it reserved went with it,
+    /// and those orders may still fill, so it takes no order until a lease
+    /// has passed: by then each has filled, and been counted, or run out.
+    pub fn reopened(self) -> Self {
+        let opens = self.clock.now() + LEASE;
+        Self { opens, ..self }
+    }
+    // end snippet
 
     /// A desk on a clock of its own, for a test that never moves it.
     pub fn standing(start: i64, quantity: i64, limit: i64) -> Self {
@@ -98,13 +122,21 @@ impl ReservationDesk {
     }
 
     /// Decides a new order and, if it fits, reserves its quantity for one
-    /// lease: one step, so no order slips by.
+    /// lease: one step, so no order slips by. A desk just reopened takes
+    /// none, and a lease that doesn't outlast the slowest fill is refused.
     pub fn reserve(&mut self, order: &str) {
+        let lease = self.lease;
+        let slowest = SLOWEST_FILL;
+        assert!(
+            lease > slowest,
+            "a lease of {lease:?} doesn't outlast the slowest fill, {slowest:?}"
+        );
         if self.status(order) == Status::New {
-            let fits = self.can_execute((self.held)(self), self.quantity);
+            let now = self.clock.now();
+            let open = now >= self.opens;
+            let fits = open && self.can_execute((self.held)(self), self.quantity);
             if fits {
-                let ends = self.clock.now() + LEASE;
-                self.leases.insert(order.to_string(), ends);
+                self.leases.insert(order.to_string(), now + lease);
             }
             let status = if fits {
                 Status::Approved
@@ -115,9 +147,12 @@ impl ReservationDesk {
         }
     }
 
-    /// Executes an approved order: its reservation becomes position.
+    /// An order filled: its quantity becomes position, unless the desk
+    /// rejected it or has counted it. That's so whichever desk approved it,
+    /// this one or the one before a release, and however late the fill.
     pub fn execute(&mut self, order: &str) {
-        if self.status(order) == Status::Approved {
+        let status = self.status(order);
+        if status != Status::Rejected && status != Status::Done {
             self.position += self.quantity;
             self.leases.remove(order);
             self.statuses.insert(order.to_string(), Status::Done);
@@ -130,7 +165,7 @@ impl ReservationDesk {
         self.quantity * running.count() as i64
     }
 
-    /// An approved order whose lease ran out is expired: it can't execute.
+    /// An approved order whose lease ran out is expired: its room is free.
     pub fn status(&self, order: &str) -> Status {
         let status = self.statuses.get(order).copied().unwrap_or(Status::New);
         if status == Status::Approved && self.ran_out(order) {
@@ -168,6 +203,14 @@ pub fn off_by_one_desk(desk: ReservationDesk) -> ReservationDesk {
     }
 }
 // end snippet
+
+/// The desk's old lease, 30 seconds, which a fill of 45 outlasts.
+pub fn short_lease_desk(desk: ReservationDesk) -> ReservationDesk {
+    ReservationDesk {
+        lease: Duration::from_secs(30),
+        ..desk
+    }
+}
 
 // snippet: race-desk
 /// Check then execute: the check forgets what's reserved, so two orders

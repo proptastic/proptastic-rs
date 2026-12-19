@@ -1,6 +1,7 @@
 //! A stateful test, `for_all(steps)`: `.tries`, `.seed`, `.id` and `.via` as on any property, its
 //! own `.example([…])` of steps, and `.check()`, whose check is the invariants and the steps' own
-//! assertions (decision 32).
+//! assertions (decision 32). Unless it says, it makes 500 tries for each step it can take, and at
+//! least 1,000 (decision 185).
 
 use std::any::Any;
 use std::rc::Rc;
@@ -12,7 +13,7 @@ use crate::how_sure;
 use crate::report::ByValue;
 use crate::run::Example;
 use crate::search::armed::Armed;
-use crate::settings::Settings;
+use crate::settings::{Settings, stateful_tries};
 use crate::steps::{EveryStepReturns, Run, Steps, Watch};
 use crate::tla::Spec;
 
@@ -73,7 +74,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         settings: Result<Settings, String>,
     ) -> impl Future<Output = Result<u32, String>> {
         let mut chain = self.0;
-        chain.stateful = true;
+        chain.statefully();
         let steps = chain.domain.ready();
         let begun = chain.begun(settings);
         let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));
@@ -122,7 +123,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(spec.following(&settings, unreachable)?);
         let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
-        self.stateful = true;
+        self.statefully();
         let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun(Ok(settings));
@@ -136,7 +137,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// The stateful test run under `settings`: what it failed with, if it did.
     pub(crate) fn played(mut self, settings: Result<Settings, String>) -> Result<(), String> {
         let steps = self.domain.ready()?;
-        self.stateful = true;
+        self.statefully();
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun(settings);
         now(self.running::<ByValue>(begun, Armed::taken, check, None)).map(|_| ())
@@ -160,5 +161,16 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
             names: Vec::new(),
             at: self.at,
         })
+    }
+}
+
+impl<S: 'static, W> Chain<Run<S>, Steps<S, W>> {
+    /// Marks it a stateful test's, whose tries, unless it says, are 500 for each step it can take,
+    /// and at least 1,000 (decision 185): a bug needs its steps in an order, and the tries that
+    /// takes grow with the steps there are to pick from.
+    fn statefully(&mut self) {
+        self.stateful = true;
+        let by_default = stateful_tries(self.domain.to_pick_from());
+        self.tries.get_or_insert(by_default);
     }
 }

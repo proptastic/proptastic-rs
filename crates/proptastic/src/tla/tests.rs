@@ -233,3 +233,37 @@ fn goes<T: crate::SourceForm>(last: &str, argument: &T) -> Result<(), String> {
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+/// A stateful test following a spec makes the stateful default, 500 tries for each step and at
+/// least 1,000, unless it says (decision 185).
+#[test]
+fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |count| *count < 9,
+        )
+    };
+    let mut quiet = settings();
+    quiet.tries = None;
+    quiet.profile = crate::settings::Profile::Local;
+    let by_default = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .spec_followed(Ok(quiet.clone()), &counted());
+    let claim = by_default.unwrap();
+    assert!(claim.contains(" on 1,000 runs "), "{claim}");
+    let said = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .tries(7)
+        .spec_followed(Ok(quiet), &counted());
+    let claim = said.unwrap();
+    assert!(claim.contains(" on 7 runs "), "{claim}");
+}
+
+/// A counter as spec Counter has it: it increments, and resets.
+fn a_counter() -> crate::Steps<u32> {
+    crate::steps(|| 0_u32)
+        .step("increment", (), |count, ()| *count += 1)
+        .step("reset", (), |count, ()| *count = 0)
+}

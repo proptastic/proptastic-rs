@@ -294,6 +294,29 @@ pub const HELD: &[(&str, &str)] = &[
         "E2",
         "src/identity.rs#the_contract_s_ids_name_the_binary_then_the_path",
     ),
+    // The builds and test runners: cargo's libtest, nextest, and the command over either.
+    (
+        "E37",
+        "../proptastic-cli/tests/e2e/cargo.rs#a_first_run_registers_the_properties_and_later_runs_choose_them",
+    ),
+    (
+        "E37",
+        "../proptastic-cli/tests/e2e/cargo.rs#nextest_runs_the_properties_where_cargo_nextest_runs",
+    ),
+    // The generator: SplitMix64 from the seed, a bounded choice by Lemire's method.
+    (
+        "E38",
+        "src/source/tests.rs#splitmix_walks_from_its_seed_as_published",
+    ),
+    (
+        "E38",
+        "src/source/tests.rs#an_even_choice_is_redrawn_where_a_product_would_favour_some_values",
+    ),
+    // mutastic's settings reach a test process as the environment variables every setting is.
+    (
+        "E39",
+        "src/settings/tests.rs#the_settings_read_the_contracts_variables",
+    ),
     (
         "E3",
         "src/rerun/tests.rs#cargo_runs_the_one_test_in_its_own_test_binary",
@@ -654,5 +677,23 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "D6",
         "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
+    // The reference docs.rs builds for each release crates.io takes, where the contract says.
+    (
+        "D7",
+        "tests/contract.rs#the_api_reference_is_docs_rs_s_for_each_release",
+    ),
+    // Decision 185's cases: the default, what wins over it, and what a seed draws.
+    (
+        "R57",
+        "src/steps/tests/tries.rs#a_stateful_property_makes_five_hundred_tries_for_each_step",
+    ),
+    (
+        "R57",
+        "src/steps/tests/tries.rs#the_first_hundred_runs_are_the_ones_a_hundred_tries_drew",
+    ),
+    (
+        "R57",
+        "src/steps/tests/tries.rs#the_default_finds_the_race_that_a_hundred_tries_miss",
     ),
 ];
