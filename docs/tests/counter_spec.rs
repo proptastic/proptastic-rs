@@ -39,6 +39,20 @@ fn the_counter_follows_its_spec() {
 }
 // end snippet
 
+// snippet: big-counter-follows
+/// The same spec, counting to a million: no graph, so TLC judges the steps.
+fn big_counter() -> Spec<BatchedCounter> {
+    let state = |counter: &BatchedCounter| Count { i: counter.get() };
+    spec("BigCounter", state, |counter| counter.get() <= 1_000_000)
+}
+
+#[ignore = "fails on purpose: the page shows its failure"]
+#[test]
+fn the_counter_follows_its_spec_past_the_graph() {
+    for_all(counting()).follows(big_counter());
+}
+// end snippet
+
 mod fixed {
     use super::Count;
     use docs::counter::fixed::BatchedCounter;
@@ -59,10 +73,21 @@ mod fixed {
         spec("Counter", state, |counter| counter.get() <= 8)
     }
 
+    fn big_counter() -> Spec<BatchedCounter> {
+        let state = |counter: &BatchedCounter| Count { i: counter.get() };
+        spec("BigCounter", state, |counter| counter.get() <= 1_000_000)
+    }
+
     #[ignore = "the page shows what it prints, run by its test"]
     #[test]
     fn the_counter_follows_its_spec() {
         for_all(counting()).follows(counter());
+    }
+
+    #[ignore = "the page shows what it prints, run by its test"]
+    #[test]
+    fn the_counter_follows_its_spec_past_the_graph() {
+        for_all(counting()).follows(big_counter());
     }
 }
 
@@ -74,20 +99,36 @@ fn the_pages_follow_the_spec() {
     }
     support::failures(
         "counter-spec",
-        &[support::Failing {
-            name: "follows",
-            test: "the_counter_follows_its_spec",
-            seed: "0x5eed",
-            under: &[],
-        }],
+        &[
+            support::Failing {
+                name: "follows",
+                test: "the_counter_follows_its_spec",
+                seed: "0x5eed",
+                under: &[],
+            },
+            support::Failing {
+                name: "past-the-graph",
+                test: "the_counter_follows_its_spec_past_the_graph",
+                seed: "0x5eed",
+                under: &[],
+            },
+        ],
     );
     support::passes(
         "counter-spec-passes",
-        &[support::Passing {
-            name: "fixed",
-            test: "fixed::the_counter_follows_its_spec",
-            seed: "0x5eed",
-            under: &[],
-        }],
+        &[
+            support::Passing {
+                name: "fixed",
+                test: "fixed::the_counter_follows_its_spec",
+                seed: "0x5eed",
+                under: &[],
+            },
+            support::Passing {
+                name: "past-the-graph",
+                test: "fixed::the_counter_follows_its_spec_past_the_graph",
+                seed: "0x5eed",
+                under: &[],
+            },
+        ],
     );
 }

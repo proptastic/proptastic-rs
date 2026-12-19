@@ -80,6 +80,21 @@ pub(crate) trait Floor {
     /// What the pass's event says of what was followed, or what the run fails with, saying how to
     /// see it `again`.
     fn floor(&self, again: &Again) -> Result<Followed, String>;
+
+    /// Whether the runs are judged once they all ran, as TLC judges a spec's steps where it has
+    /// no graph (decision 110), so the tries that ran are kept to run again.
+    fn judges_later(&self) -> bool {
+        false
+    }
+
+    /// Judges each step as it's taken, `on`, or once the runs all ran.
+    fn judging(&self, _on: bool) {}
+
+    /// Judges what the runs took: whether a run failed, and from now on each step is judged as
+    /// it's taken; or why it couldn't be judged.
+    fn failed_later(&self) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// What a pass's event says of the model it followed and its outcomes.
@@ -295,6 +310,29 @@ impl Run {
     pub(crate) fn following(mut self, following: Option<Rc<dyn Floor>>) -> Self {
         self.following = following;
         self
+    }
+
+    /// What the run follows judges each step as it's taken, `on`, or once the runs all ran.
+    pub(crate) fn judging(&self, on: bool) {
+        if let Some(following) = &self.following {
+            following.judging(on);
+        }
+    }
+
+    /// Whether what the run follows judges the runs once they all ran (decision 110).
+    pub(crate) fn judges_later(&self) -> bool {
+        self.following
+            .as_ref()
+            .is_some_and(|following| following.judges_later())
+    }
+
+    /// Whether what the run follows, judging the runs once they all ran, found one that fails it,
+    /// from now on judging each run as it runs; or why it couldn't judge them.
+    pub(crate) fn failed_later(&self) -> Result<bool, String> {
+        match &self.following {
+            Some(following) => following.failed_later().map_err(|why| self.painted(why)),
+            None => Ok(false),
+        }
     }
 
     /// The floor of the model the run follows, if it follows one: what its pass's event says of

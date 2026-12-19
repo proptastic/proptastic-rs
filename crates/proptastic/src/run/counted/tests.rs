@@ -561,6 +561,7 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
         targeted: 0,
         ran_out: false,
         passed: crate::health::Passed::default(),
+        ran: Vec::new(),
     }
 }
 

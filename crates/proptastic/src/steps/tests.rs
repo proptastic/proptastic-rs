@@ -526,3 +526,11 @@ fn a_stateful_property_kept_to_run_later_keeps_its_chain() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn steps_have_a_state_s_text_only_once_shown() {
+    let counting = || crate::steps(|| 3_u8).step("increment", (), |count, ()| *count += 1);
+    assert!(counting().text().is_none());
+    let text = counting().show().text().unwrap();
+    assert_eq!(text(&4), "4");
+}

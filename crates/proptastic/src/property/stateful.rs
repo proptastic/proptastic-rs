@@ -4,17 +4,15 @@
 //! least 1,000 (decision 185).
 
 use std::any::Any;
-use std::rc::Rc;
 
 use super::{Chain, Property, checked};
 use crate::checker::{Asynchronous, now};
-use crate::following::Floor;
 use crate::how_sure;
 use crate::report::ByValue;
 use crate::run::Example;
 use crate::search::armed::Armed;
 use crate::settings::{Settings, stateful_tries};
-use crate::steps::{EveryStepReturns, Run, Steps, Watch};
+use crate::steps::{EveryStepReturns, Run, Steps};
 use crate::tla::Spec;
 
 // These take `&mut self`, so that method lookup, which tries `self` first, finds a plain property's
@@ -185,16 +183,15 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
             );
         }
         let unreachable = std::mem::take(&mut self.unreachable);
-        let following = Rc::new(spec.following(&settings, unreachable)?);
-        let steps = steps.watched_by(Rc::clone(&following) as Rc<dyn Watch<S>>);
+        let route = spec.route(&settings, unreachable, steps.text())?;
+        let steps = steps.watched_by(route.watch());
         self.statefully();
-        let floor = Some(Rc::clone(&following) as Rc<dyn Floor>);
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun(Ok(settings));
-        let random = now(self.running::<ByValue>(begun, Armed::taken, check, floor))?;
+        let random = now(self.running::<ByValue>(begun, Armed::taken, check, Some(route.floor())))?;
         Ok(crate::colour::painted_if(
             colours,
-            following.claim(random, explain, &how_sure::POINTED),
+            route.claim(random, explain, &how_sure::POINTED),
         ))
     }
 

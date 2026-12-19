@@ -1,0 +1,24 @@
+does not follow spec BigCounter sha256:685ac333 (TLA+)
+step 4 is not one spec BigCounter allows: increment()
+  allowed i = 4
+  did     i = 0
+  differs i 4 → 0
+
+[1mthe_counter_follows_its_spec_past_the_graph[0m [1;31mfailed[0m after 6 tries (seed [36m0x5eed[0m)
+  [2mshrunk steps:[0m
+    [2m1.[0m [1mincrement()[0m
+    [2m2.[0m [1mincrement()[0m
+    [2m3.[0m [1mincrement()[0m
+    [2m4.[0m [1mincrement()[0m
+  [2mpin it:[0m
+    [36m.example([[0m
+        [36mproptastic::step("increment", ()),[0m
+        [36mproptastic::step("increment", ()),[0m
+        [36mproptastic::step("increment", ()),[0m
+        [36mproptastic::step("increment", ()),[0m
+    [36m])[0m
+    [2m// typed pins come from #[step_builder][0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test counter_spec -- --exact the_counter_follows_its_spec_past_the_graph[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__counter_spec_the_counter_follows_its_spec_past_the_graph-dddda1eb.json[0m

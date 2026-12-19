@@ -1,0 +1,24 @@
+does not follow spec BigCounter sha256:685ac333 (TLA+)
+step 4 is not one spec BigCounter allows: increment()
+  allowed i = 4
+  did     i = 0
+  differs i 4 → 0
+
+the_counter_follows_its_spec_past_the_graph failed after 6 tries (seed 0x5eed)
+  shrunk steps:
+    1. increment()
+    2. increment()
+    3. increment()
+    4. increment()
+  pin it:
+    .example([
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+        proptastic::step("increment", ()),
+    ])
+    // typed pins come from #[step_builder]
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test counter_spec -- --exact the_counter_follows_its_spec_past_the_graph
+  saved:
+    target/proptastic/events/docs__counter_spec_the_counter_follows_its_spec_past_the_graph-dddda1eb.json
