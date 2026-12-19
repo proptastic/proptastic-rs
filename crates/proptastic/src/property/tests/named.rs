@@ -34,7 +34,7 @@ fn unnamed(failure: &str, names: &[&str]) -> String {
             .replace(&format!("/* {name} */ "), "");
     }
     let out = out.replace("fails for any: flags", "fails for any: value 2 of 2");
-    format!("{out}\n  ! value 1 of 2{NO_NAME}")
+    format!("{out}\n  ! value 2 of 2{NO_NAME}")
 }
 
 /// What follows a draw's place in the `!` line a failure with a draw with no name ends with.

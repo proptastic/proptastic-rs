@@ -715,4 +715,8 @@ pub const HELD: &[(&str, &str)] = &[
         "R58",
         "src/run/tests/unnamed.rs#the_sizes_table_says_which_of_how_many",
     ),
+    (
+        "R58",
+        "src/explain/tests.rs#the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first",
+    ),
 ];

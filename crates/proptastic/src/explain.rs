@@ -148,14 +148,31 @@ pub(crate) fn named(places: &[usize], names: &[Option<String>], draws: usize) ->
         .collect()
 }
 
-/// The `!` line saying how to name the first of `draws` with no name in `names`, which the
-/// counterexample shows bare: none for one draw, nothing to tell it from, nor when every draw has
-/// a name (decision 187).
-pub(crate) fn unnamed(names: &[Option<String>], draws: usize) -> Option<String> {
+/// The draws at `free`, which fail whatever their value, as `fails for any:` names them, and the
+/// `!` line saying how to name a draw with no name (decision 187): by `names`, of `draws`.
+pub(crate) fn said(
+    free: &[usize],
+    names: &[Option<String>],
+    draws: usize,
+) -> (Vec<String>, Option<String>) {
+    (named(free, names, draws), unnamed(free, names, draws))
+}
+
+/// The `!` line saying how to name a draw of `draws` with no name in `names`, which the
+/// counterexample shows bare: the first such among those `free` names, where `fails for any:`
+/// points the reader, else the first of all. None for one draw, nothing to tell it from, nor when
+/// every draw has a name (decision 187).
+pub(crate) fn unnamed(free: &[usize], names: &[Option<String>], draws: usize) -> Option<String> {
     if draws < 2 {
         return None;
     }
-    let place = (0..draws).find(|place| !matches!(names.get(*place), Some(Some(_))))?;
+    let bare = |place: &usize| *place < draws && !matches!(names.get(*place), Some(Some(_)));
+    let place = free
+        .iter()
+        .copied()
+        .filter(bare)
+        .min()
+        .or_else(|| (0..draws).find(bare))?;
     Some(format!(
         "{}{NO_NAME}",
         named(&[place], names, draws).concat()

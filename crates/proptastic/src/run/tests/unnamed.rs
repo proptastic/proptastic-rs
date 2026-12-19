@@ -169,3 +169,21 @@ fn the_sizes_table_says_which_of_how_many() {
     assert!(said.contains(&line), "{said}");
     assert!(said.find(&line) < said.find("\n\n  sizes"), "{said}");
 }
+
+#[test]
+fn the_line_names_the_bare_draw_fails_for_any_names_before_one_that_mattered() {
+    let dir = scratch();
+    let draws = (
+        integers::<u32>().at_most(1_000).named("cents"),
+        integers::<u8>().at_most(9),
+        strings(),
+    );
+    let said = for_all(draws)
+        .seed(0x5eed)
+        .run(settings(&dir, &[]), |(cents, digit, _)| {
+            assert!(cents < 100 || digit > 0, "{cents} cents, {digit}");
+        })
+        .unwrap_err();
+    assert!(said.contains("fails for any: value 3 of 3\n"), "{said}");
+    assert!(said.ends_with(&no_name(3, 3)), "{said}");
+}

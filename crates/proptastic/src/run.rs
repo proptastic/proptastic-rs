@@ -744,12 +744,11 @@ impl Run {
         // A stateful test's steps as the failing run took them, which name their own failure.
         let (shown, unnamed) = match found.failure.steps.as_deref() {
             Some(steps) => (steps.shown(), None),
-            None => (
-                redrawn(domain, &found)
-                    .named(&self.names)
-                    .explained(self.free(domain, check, &found).await),
-                explain::unnamed(&self.names, domain.draws()),
-            ),
+            None => {
+                let (fails_for_any, unnamed) = self.free(domain, check, &found).await;
+                let shown = redrawn(domain, &found).named(&self.names);
+                (shown.explained(fails_for_any), unnamed)
+            }
         };
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
@@ -774,16 +773,17 @@ impl Run {
         (id, message)
     }
 
-    /// The draws of a shrunk failure that fail whatever their value, as the failure names them;
-    /// none when shrinking didn't run or found nothing (decision 60).
+    /// The draws of a shrunk failure that fail whatever their value, as the failure names them,
+    /// none when shrinking didn't run or found nothing (decision 60); and the `!` line saying how
+    /// to name a draw with no name, if one has none (decision 187).
     async fn free<T>(
         &self,
         domain: &impl Domain<T>,
         check: &mut impl Checker<T>,
         found: &Found,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, Option<String>) {
         if !found.shrunk {
-            return Vec::new();
+            return explain::said(&[], &self.names, domain.draws());
         }
         let property = Checked {
             domain,
@@ -791,7 +791,7 @@ impl Run {
             bug: Bug::of(&found.failure),
         };
         let free = explain::free(property, &found.choices, found.seed, self.redraws).await;
-        explain::named(&free, &self.names, domain.draws())
+        explain::said(&free, &self.names, domain.draws())
     }
 
     /// The error for a property whose assumptions or domains discarded nearly every try, naming
