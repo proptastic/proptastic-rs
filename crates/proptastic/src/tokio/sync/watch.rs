@@ -57,6 +57,10 @@ impl<T> Clone for Receiver<T> {
 impl<T> Receiver<T> {
     /// Waits for a value this receiver hasn't seen, as tokio's does: a point first, `waits for a
     /// change at config.rs:21`.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the sender is dropped.
     #[track_caller]
     pub fn changed(&mut self) -> impl Future<Output = Result<(), error::RecvError>> {
         let point = Point::new("waits for a change", Location::caller());

@@ -28,6 +28,10 @@ use crate::steps::plain;
 /// A failure names each by its name and its order, `let account1 = open()` then
 /// `deposit(account1, 1)`, and pins it `proptastic::handle("account", 1)`.
 ///
+/// # Panics
+///
+/// When `name` isn't a word a number can follow, as `"account"` is and `"account1"` isn't.
+///
 /// # Examples
 ///
 /// ```

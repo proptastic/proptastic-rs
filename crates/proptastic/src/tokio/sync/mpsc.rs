@@ -39,6 +39,10 @@ impl<T> Clone for Sender<T> {
 
 impl<T> Sender<T> {
     /// Sends `value`, waiting for room, as tokio's does: a point first, `sends at jobs.rs:7`.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the receiver is closed or dropped, with the value.
     #[track_caller]
     pub fn send(&self, value: T) -> impl Future<Output = Result<(), error::SendError<T>>> {
         let point = Point::new("sends", Location::caller());
@@ -49,6 +53,10 @@ impl<T> Sender<T> {
     }
 
     /// Waits for room for one message, as tokio's does: a point first, `reserves at jobs.rs:7`.
+    ///
+    /// # Errors
+    ///
+    /// As tokio's: when the receiver is closed or dropped.
     #[track_caller]
     pub fn reserve(&self) -> impl Future<Output = Result<Permit<'_, T>, error::SendError<()>>> {
         let point = Point::new("reserves", Location::caller());

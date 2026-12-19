@@ -436,6 +436,10 @@ impl<S: 'static> SharedSteps<S> {
     /// checked once the step is picked, on the state it's drawn on, the first steps' or the one
     /// the threads start from, and a step it skips draws no arguments, so an argument's domain
     /// can rely on it; one on a thread isn't placed there, so no failure shows it.
+    ///
+    /// # Panics
+    ///
+    /// When no `.step(…)` comes before it.
     #[track_caller]
     pub fn when(mut self, holds: impl Fn(&S) -> bool + Send + Sync + 'static) -> Self {
         match self.kinds.last_mut() {

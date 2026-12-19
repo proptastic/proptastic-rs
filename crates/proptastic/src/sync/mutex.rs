@@ -36,6 +36,11 @@ impl<T> Mutex<T> {
     }
 
     /// What it guards, poisoned or not, as std's gives it.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// value.
     pub fn into_inner(self) -> LockResult<T> {
         self.data.into_inner()
     }
@@ -45,6 +50,11 @@ impl<T: ?Sized> Mutex<T> {
     /// Takes the lock, waiting while another thread holds it, and gives what it guards until the
     /// guard is dropped: an `Err` holding the guard when a thread panicked holding it. On a
     /// schedule, it's a point first, and the wait is the schedule's: another thread goes on.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// guard.
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
         points::lock(&self.ident, View::Whole);
         self.guarded(self.data.lock())
@@ -52,6 +62,11 @@ impl<T: ?Sized> Mutex<T> {
 
     /// Takes the lock if no thread holds it, without waiting: `WouldBlock` when one does, and an
     /// `Err` holding the guard when a thread panicked holding it. On a schedule, a point first.
+    ///
+    /// # Errors
+    ///
+    /// As std's: `WouldBlock` when another thread holds it, and `Poisoned`, holding the guard, when
+    /// a thread panicked holding it.
     pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, T>> {
         if points::try_lock(&self.ident, View::Whole) == Some(false) {
             return Err(TryLockError::WouldBlock);
@@ -81,6 +96,11 @@ impl<T: ?Sized> Mutex<T> {
     }
 
     /// What it guards, through the only reference to it, so no lock is taken.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it, the lock is poisoned, and the `Err` holds the
+    /// reference.
     pub fn get_mut(&mut self) -> LockResult<&mut T> {
         self.data.get_mut()
     }

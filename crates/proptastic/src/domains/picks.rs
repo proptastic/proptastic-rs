@@ -34,6 +34,10 @@ impl Domain<bool> for Booleans {
 /// One of `values`, each as likely, so a value given twice is drawn twice as often; the first the
 /// simplest: `elements(["buy", "sell", "hold"])`. Each value is cloned as it's drawn.
 ///
+/// # Panics
+///
+/// When `values` is empty.
+///
 /// # Examples
 ///
 /// ```
@@ -60,6 +64,10 @@ impl<T: PartialEq> Elements<T> {
     /// These values without `values`, every copy of each, so none is drawn and a shrink never
     /// lands on one (decision 92): `elements(["buy", "sell", "hold"]).excluding(["hold"])`. Refused
     /// if none is left.
+    ///
+    /// # Panics
+    ///
+    /// When it leaves no value to draw.
     #[track_caller]
     pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
         let out = values.into_excluded();
@@ -105,6 +113,10 @@ pub struct OneOf<P>(P);
 /// `domain`, weighing `weight` in a [`one_of`]: `one_of((weighted(3, elements([Buy])),
 /// elements([Sell])))` draws `Buy` three times in four. A domain without a weight weighs 1. The
 /// first part is still the simplest, what a counterexample shrinks to.
+///
+/// # Panics
+///
+/// When `weight` is 0.
 ///
 /// # Examples
 ///

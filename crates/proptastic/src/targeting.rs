@@ -63,6 +63,10 @@ scores!(
 /// 62). A try's score for a label is the most it said; a pass's event records each label's best.
 /// Outside a property's try it does nothing.
 ///
+/// # Panics
+///
+/// When the score is NaN, which fails the try.
+///
 /// # Examples
 ///
 /// ```

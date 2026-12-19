@@ -164,6 +164,10 @@ impl<T: Integer> Integers<T> {
 
     /// `n` or more.
     ///
+    /// # Panics
+    ///
+    /// When the bounds leave no integer to draw: `.at_most(5).at_least(10)`.
+    ///
     /// # Examples
     ///
     /// ```
@@ -181,6 +185,10 @@ impl<T: Integer> Integers<T> {
 
     /// `n` or less.
     ///
+    /// # Panics
+    ///
+    /// When the bounds leave no integer to draw: `.at_least(10).at_most(5)`.
+    ///
     /// # Examples
     ///
     /// ```
@@ -197,6 +205,11 @@ impl<T: Integer> Integers<T> {
     }
 
     /// More than `n`.
+    ///
+    /// # Panics
+    ///
+    /// When no integer of `T` is more than `n`, `integers::<u8>().greater_than(255)`, or the bounds
+    /// leave none to draw.
     ///
     /// # Examples
     ///
@@ -220,6 +233,11 @@ impl<T: Integer> Integers<T> {
     }
 
     /// Less than `n`.
+    ///
+    /// # Panics
+    ///
+    /// When no integer of `T` is less than `n`, `integers::<u8>().less_than(0)`, or the bounds
+    /// leave none to draw.
     ///
     /// # Examples
     ///

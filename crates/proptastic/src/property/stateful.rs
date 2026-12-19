@@ -67,6 +67,10 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// for_all(waits).check();
     /// ```
     ///
+    /// # Panics
+    ///
+    /// When an invariant breaks or a step fails, with the shrunk steps.
+    ///
     /// # Examples
     ///
     /// ```
@@ -123,6 +127,11 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// what the code did, what differs, and which of the invariants the spec's config names the
     /// state keeps, as TLC says (`PROPTASTIC_TLC`). Then the floor: every action of the spec came
     /// up, or `.unreachable(action, reason)` says why it can't. A pass prints what it followed.
+    ///
+    /// # Panics
+    ///
+    /// When a step isn't one the spec allows, an invariant breaks or a step fails, with the shrunk
+    /// steps, and when an action of the spec never came up and `.unreachable` doesn't say why.
     ///
     /// # Examples
     ///

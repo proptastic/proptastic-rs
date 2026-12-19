@@ -19,6 +19,11 @@
 //! - [`process`]: the command run, its output shown or kept, and how it exited.
 //!
 //! Each host is a [`Host`]: the CLI runs any of them the same way.
+#![expect(
+    clippy::missing_errors_doc,
+    reason = "published nowhere, so no reader looks for `# Errors` on docs.rs: \
+              the CLI is its one caller, and says each error to the person"
+)]
 
 use std::path::{Path, PathBuf};
 

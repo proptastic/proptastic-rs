@@ -138,6 +138,10 @@ impl<T: Arbitrary> Any<T> {
     /// token is the derive's, typed by the struct and the field, so a field renamed or retyped
     /// breaks at compile time. A field `T` never holds is refused.
     ///
+    /// # Panics
+    ///
+    /// When `T` holds no `S`, so the field is never drawn.
+    ///
     /// # Examples
     ///
     /// ```

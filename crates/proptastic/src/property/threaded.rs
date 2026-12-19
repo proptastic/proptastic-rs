@@ -23,6 +23,10 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// with at most 2 preemptions, fewest first, up to 1,000 a try. Only one thread runs at a time,
     /// and proptastic switches only before each step and each [`lock`](crate::lock).
     ///
+    /// # Panics
+    ///
+    /// When `count` isn't 1 to 8, or a step is async, which only `.tasks(n)` awaits.
+    ///
     /// # Examples
     ///
     /// ```
@@ -116,6 +120,10 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
     /// Runs it now: the examples, then the random tries, each on every schedule within the bound.
     /// It panics with the shrunk steps and their interleaving if a schedule goes wrong; a pass
     /// prints what it searched and checked, and how sure it is.
+    ///
+    /// # Panics
+    ///
+    /// When a schedule goes wrong, with the shrunk steps and their interleaving.
     #[track_caller]
     pub fn check(&mut self) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
@@ -178,6 +186,10 @@ impl<S: 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// `tokio::spawn` isn't one of them: it runs in the runtime's own order. Code that takes the
     /// `tokio` feature's shims under `cfg(proptastic)` has a point before each of `tokio::sync`'s
     /// operations that await, and the tasks it spawns played beside the steps' (R41).
+    ///
+    /// # Panics
+    ///
+    /// When `count` isn't 1 to 8.
     #[track_caller]
     pub fn tasks(self, count: usize) -> Property<Threaded<S>, Tasks<S>> {
         let chain = self.0;
@@ -226,6 +238,11 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     /// deadlock it can't tell from one says so. It panics with the shrunk steps and their
     /// interleaving if a schedule goes wrong; a pass prints what it searched and checked, and how
     /// sure it is.
+    ///
+    /// # Panics
+    ///
+    /// When a schedule goes wrong, with the shrunk steps and their interleaving, and when it
+    /// notices a runtime's deferred wake, as above.
     #[track_caller]
     pub fn check(&mut self) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
@@ -238,6 +255,11 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     /// Runs it as [`check`](Self::check) does, as a future for the test's runtime to await: the
     /// tasks played within it, so a step may await its timers, IO and actors, and a play still
     /// waiting after 10 seconds is dropped and fails as stuck (R39).
+    ///
+    /// # Panics
+    ///
+    /// The future panics when a schedule goes wrong or a play is stuck, with the shrunk steps and
+    /// their interleaving.
     ///
     /// # Examples
     ///
