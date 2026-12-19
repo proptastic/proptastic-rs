@@ -93,3 +93,4 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           TITLE: ${{ github.event.pull_request.title }}
       - run: sh scripts/test-changelog.sh
+      - run: sh scripts/test-reference-serves.sh
