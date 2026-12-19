@@ -171,7 +171,7 @@ macro_rules! width {
 
 macro_rules! signed {
     ($($integer:ident),*) => {$(
-        whole!($integer, Some($integer::MIN.unsigned_abs() as u128), |number: $integer| {
+        whole!($integer, $integer::MIN.unsigned_abs() as u128, |number: $integer| {
             whole::Whole { negative: number < 0, magnitude: number.unsigned_abs() as u128 }
         });
     )*};
@@ -179,7 +179,7 @@ macro_rules! signed {
 
 macro_rules! unsigned {
     ($($integer:ident),*) => {$(
-        whole!($integer, None, |number: $integer| {
+        whole!($integer, 0, |number: $integer| {
             whole::Whole { negative: false, magnitude: number as u128 }
         });
     )*};

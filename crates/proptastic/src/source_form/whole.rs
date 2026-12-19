@@ -51,8 +51,9 @@ pub(crate) struct Width {
     pub bits: u32,
     /// Its largest number.
     pub max: u128,
-    /// Its least number's magnitude, where that's below zero: none for an unsigned type.
-    pub min: Option<u128>,
+    /// Its least number's magnitude: 0 for an unsigned type, whose least no negative number
+    /// nears, and which five digits keep as `0`.
+    pub min: u128,
 }
 
 /// A whole number by its sign and magnitude, so every type's fits one.
@@ -94,9 +95,9 @@ fn bound(number: Whole, width: Width) -> Option<String> {
         return None;
     }
     let (name, from, sign) = if number.negative {
-        ("MIN", width.min?.checked_sub(number.magnitude)?, " + ")
+        ("MIN", width.min - number.magnitude, " + ")
     } else {
-        ("MAX", width.max.checked_sub(number.magnitude)?, " - ")
+        ("MAX", width.max - number.magnitude, " - ")
     };
     if from > NEAR {
         return None;
