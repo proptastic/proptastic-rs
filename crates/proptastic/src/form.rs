@@ -34,7 +34,7 @@ enum Node {
     },
     /// `prefix` then `value`: a field, `held: 0_i64`, or a map's entry, `1: 2`.
     Field {
-        prefix: String,
+        prefix: Box<Form>,
         value: Box<Form>,
     },
 }
@@ -74,7 +74,16 @@ impl Form {
     /// `prefix` then `value`: a field, `held: 0_i64`, whose value breaks as it would alone.
     pub fn field(prefix: impl Into<String>, value: Form) -> Self {
         Self(Node::Field {
-            prefix: prefix.into(),
+            prefix: Box::new(Self::text(prefix)),
+            value: Box::new(value),
+        })
+    }
+
+    /// A map's entry, `key: value`, the key written as itself, so a whole number in it is
+    /// written as it is while raw, as any other (decision 188).
+    pub(crate) fn entry(key: Form, value: Form) -> Self {
+        Self(Node::Field {
+            prefix: Box::new(key.followed_by(": ")),
             value: Box::new(value),
         })
     }
@@ -114,7 +123,10 @@ impl Form {
                 close: close + suffix,
                 spaced,
             }),
-            Node::Field { prefix, value } => Self::field(prefix, value.followed_by(suffix)),
+            Node::Field { prefix, value } => Self(Node::Field {
+                prefix,
+                value: Box::new(value.followed_by(suffix)),
+            }),
         }
     }
 
@@ -172,7 +184,7 @@ impl Form {
                     format!("{open}{}{close}", joined.join(", "))
                 }
             }
-            Node::Field { prefix, value } => format!("{prefix}{}", value.flat()),
+            Node::Field { prefix, value } => format!("{}{}", prefix.flat(), value.flat()),
         }
     }
 
@@ -186,6 +198,7 @@ impl Form {
         match &self.0 {
             Node::Text(_) | Node::Whole { .. } => flat,
             Node::Field { prefix, value } => {
+                let prefix = prefix.flat();
                 let column = column + prefix.chars().count();
                 format!("{prefix}{}", value.render(column, indent, width))
             }
@@ -234,12 +247,15 @@ mod tests {
     fn a_whole_number_is_written_as_it_is_while_raw_however_long_after_it_was_shown() {
         let most = Form::whole("u32::MAX".into(), "4294967295".into());
         let step = Form::call("add(", vec![most.clone()], ")");
-        let kept = most.followed_by("  // most");
+        let kept = most.clone().followed_by("  // most");
         assert_eq!(step.render(0, 0, 4), "add(u32::MAX)");
         assert_eq!(kept.flat(), "u32::MAX  // most");
         assert_eq!(whole::raw(|| step.flat()), "add(4294967295)");
         assert_eq!(whole::raw(|| kept.flat()), "4294967295  // most");
         assert_eq!(step.called(), Some(("add(", vec!["u32::MAX".to_string()])));
+        let entry = Form::call("{", vec![Form::entry(most, Form::text("1"))], "}");
+        assert_eq!(entry.render(0, 0, 40), "{u32::MAX: 1}");
+        assert_eq!(whole::raw(|| entry.flat()), "{4294967295: 1}");
     }
 
     #[test]

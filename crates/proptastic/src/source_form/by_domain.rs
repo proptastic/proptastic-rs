@@ -152,9 +152,9 @@ pub(crate) fn map_shown<K, V>(
     values: &impl Writes<V>,
     map: &HashMap<K, V>,
 ) -> Form {
-    let entries = entries_in_order(keys, map).into_iter().map(|(key, value)| {
-        Form::field(format!("{}: ", keys.shown(key).flat()), values.shown(value))
-    });
+    let entries = entries_in_order(keys, map)
+        .into_iter()
+        .map(|(key, value)| Form::entry(keys.shown(key), values.shown(value)));
     Form::call("{", entries.collect(), "}")
 }
 

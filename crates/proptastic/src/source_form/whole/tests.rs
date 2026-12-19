@@ -266,3 +266,19 @@ fn the_pins_table_is_what_the_pins_print() {
         "tests/pins/table.rs isn't what the pins print: BLESS=1 cargo test -p proptastic --lib pins"
     );
 }
+
+#[test]
+fn a_map_s_key_is_written_as_it_is_while_raw_however_long_after_it_was_shown() {
+    use std::collections::HashMap;
+
+    use crate::{Writes, integers, maps};
+
+    let map = HashMap::from([(u32::MAX, 1_u8)]);
+    // shown as a step's argument is, when it's drawn, and written out later
+    let by_type = map.shown();
+    let by_domain = maps(integers::<u32>(), integers::<u8>()).shown(&map);
+    for shown in [by_type, by_domain] {
+        assert_eq!(shown.flat(), "{u32::MAX: 1}");
+        assert_eq!(raw(|| shown.flat()), "{4294967295: 1}");
+    }
+}

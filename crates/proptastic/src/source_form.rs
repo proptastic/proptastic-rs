@@ -488,7 +488,7 @@ pub(crate) fn set_source(kind: &str, items: Vec<Form>) -> Option<Form> {
 
 /// `key: value`, as a map's `Debug` shows an entry.
 fn shown_entry<K: SourceForm, V: SourceForm>((key, value): (&K, &V)) -> Form {
-    Form::field(format!("{}: ", key.shown().flat()), value.shown())
+    Form::entry(key.shown(), value.shown())
 }
 
 /// `items` in a stable order: by how each is shown.
