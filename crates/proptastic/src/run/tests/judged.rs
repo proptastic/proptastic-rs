@@ -155,12 +155,19 @@ fn a_failure_found_before_the_runs_were_judged_gives_way_to_a_refused_digit_chec
         discarded: None,
         failing: Some(failing),
     };
-    let failed = judged(&scratch(), &[], &judging, &checking).unwrap_err();
+    let dir = scratch();
+    let file = dir.join("runs.tsv");
+    let log = file.display().to_string();
+    let failed = judged(&dir, &[("PROPTASTIC_LOG", &log)], &judging, &checking).unwrap_err();
     assert!(failed.contains("failed after 1 try"), "{failed}");
     assert!(
         failed.contains(&format!("digit {refused} isn't allowed")),
         "{failed}"
     );
+    // Found once, where the run stopped: the tries left aren't run.
+    let lines = logged(&file);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!([&lines[0][3], &lines[0][4]], ["failed", "1"]);
 }
 
 #[test]

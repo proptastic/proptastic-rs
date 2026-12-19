@@ -39,6 +39,11 @@ fn a_value_is_beyond_tlc_where_a_number_or_a_key_of_digits_is_past_32_bits() {
     assert!(beyond(&keyed("4294967296", number("1"))));
     assert!(beyond(&keyed("1", number("4294967296"))));
     assert!(!beyond(&keyed("-12", number("1"))));
+    let pair = Value::map([
+        ("1".to_string(), number("1")),
+        ("2".to_string(), number("4294967296")),
+    ]);
+    assert!(beyond(&pair));
     assert!(!beyond(&keyed("x99999999999", Value::Bool(true))));
     assert!(!beyond(&Value::Text("99999999999".into())));
     assert!(!beyond(&Value::Other("99999999999".into())));
