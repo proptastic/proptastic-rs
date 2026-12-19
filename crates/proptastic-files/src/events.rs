@@ -387,6 +387,10 @@ fn nulls(failed: &Failed) -> Map<String, Value> {
 
 /// Writes `event` as the last event of the property whose exact id is `property`, in proptastic's
 /// directory `dir`, over the one before.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn write(dir: &Path, property: &str, event: &Event) -> Result<(), Error> {
     crate::replace(&file(dir, property), &format!("{}\n", event.line()))
 }
@@ -398,6 +402,10 @@ pub fn file(dir: &Path, property: &str) -> PathBuf {
 }
 
 /// The last event of the property whose exact id is `property`, `None` when it has none.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read(dir: &Path, property: &str) -> Result<Option<Event>, Error> {
     let file = file(dir, property);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -411,6 +419,10 @@ pub fn read(dir: &Path, property: &str) -> Result<Option<Event>, Error> {
 /// The name the test's framework shows for the property whose exact id is `property`, as its last
 /// event in proptastic's directory `dir` gives it (decision 180); `None` when it has no event, or
 /// the code gives no name, as libtest never does.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, Error> {
     let file = file(dir, property);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -423,6 +435,10 @@ pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, E
 /// be a [`SCHEMA`] event: the `displayName` beside its `property`, where the code gives one. Read
 /// apart from [`Stamp`], which a user of this crate may build whole, so it keeps the fields it had
 /// at 1.1.0.
+///
+/// # Errors
+///
+/// When `line` isn't an event of [`SCHEMA`], saying why.
 pub fn display_name(line: &str) -> Result<Option<String>, String> {
     match &checked(line)?["displayName"] {
         Value::Null => Ok(None),
@@ -435,6 +451,10 @@ pub fn display_name(line: &str) -> Result<Option<String>, String> {
 
 /// Every property's last event in proptastic's directory `dir`, in order of their files' names;
 /// none when there's no events directory.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read_all(dir: &Path) -> Result<Vec<Event>, Error> {
     let events = dir.join(DIR);
     let files = crate::files_in(&events, "json")?;
@@ -449,6 +469,10 @@ pub fn read_all(dir: &Path) -> Result<Vec<Event>, Error> {
 }
 
 /// One event's line.
+///
+/// # Errors
+///
+/// When `line` isn't an event of [`SCHEMA`], saying why.
 pub fn parse(line: &str) -> Result<Event, String> {
     let value = checked(line)?;
     match value["reason"].as_str() {

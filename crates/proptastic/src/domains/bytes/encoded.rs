@@ -84,6 +84,16 @@ impl InHex {
     }
 
     /// Text a strict decoder must refuse, made from drawn bytes: their hex and a digit too many.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{bytes, for_all};
+    ///
+    /// for_all(bytes().in_hex().non_canonical())
+    ///     .id("non_canonical_hex_has_a_digit_left_over")
+    ///     .check(|text| assert_eq!(text.len() % 2, 1));
+    /// ```
     pub fn non_canonical(self) -> NonCanonical {
         NonCanonical {
             bytes: self.bytes,

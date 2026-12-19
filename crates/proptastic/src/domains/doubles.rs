@@ -158,11 +158,31 @@ const EDGE: f64 = 1.0 / 16.0;
 /// also draws NaN, the infinities, -0.0 and the smallest subnormal, one try in 16 among them,
 /// in place of a number drawn first: so a special is always more choices than the number beside
 /// it. `f32` is drawn by the same laws in its own range.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{doubles, for_all};
+///
+/// for_all(doubles::<f64>())
+///     .id("an_absolute_value_is_never_below_zero")
+///     .check(|x| assert!(!x.abs().is_sign_negative()));
+/// ```
 pub fn doubles<T: Float>() -> Doubles<T> {
     Doubles::all()
 }
 
 /// Every `f32`, NaN and the infinities among them: `doubles::<f32>()`, by the shared word (E28).
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{floats, for_all};
+///
+/// for_all(floats().finite())
+///     .id("an_f32_comes_back_from_an_f64")
+///     .check(|x| assert_eq!(f64::from(x) as f32, x));
+/// ```
 pub fn floats() -> Doubles<f32> {
     doubles()
 }
@@ -193,6 +213,16 @@ impl<T: Float> Doubles<T> {
 
     /// Finite numbers only: no NaN, no infinities, no -0.0 and no subnormal special. A bounded
     /// range is always finite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{doubles, for_all};
+    ///
+    /// for_all(doubles::<f64>().finite())
+    ///     .id("a_finite_number_comes_back_from_its_text")
+    ///     .check(|x| assert_eq!(x.to_string().parse::<f64>().unwrap(), x));
+    /// ```
     pub fn finite(self) -> Self {
         Self {
             specials: false,

@@ -73,6 +73,8 @@ pub(crate) fn tzdb() -> &'static str {
 /// never the system's: how a pin names a region zone, so it gives the same rules wherever it runs
 /// (decision 168).
 ///
+/// # Examples
+///
 /// ```
 /// use jiff::Timestamp;
 /// use proptastic::zones::zone;
@@ -100,6 +102,8 @@ pub fn zone(name: &str) -> TimeZone {
 /// and zone wherever it runs (decision 168). Its offset is kept, so a wall time the zone repeats is
 /// read at the offset it says, the later where it says the later; one the zone doesn't have there
 /// is refused, as `.parse()` refuses it.
+///
+/// # Examples
 ///
 /// ```
 /// use jiff::tz::Offset;
@@ -130,6 +134,8 @@ pub fn zoned(text: &str) -> ZonedDateTime {
 /// lately. Their rules are jiff's bundled copy of the tz database, never the system's. In
 /// `date_times::<DateTime>().in_zones(zones())`, a zone's transitions are edges, and a failure
 /// names the database's version.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::for_all;

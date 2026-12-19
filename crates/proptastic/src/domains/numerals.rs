@@ -47,6 +47,8 @@ const EDGES: [&str; 18] = [
 /// (fullwidth) and `²`: where `str::parse`, `i32::from_str_radix` and a hand-written parser
 /// disagree. An edge no plain path draws shrinks among the edges, toward `-`.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, numerals};
 ///

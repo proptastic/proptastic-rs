@@ -65,6 +65,10 @@ macro_rules! atomic {
             }
 
             /// Holds `new` if it holds `current`: `compares and swaps` on a schedule.
+            ///
+            /// # Errors
+            ///
+            /// As std's: when it doesn't hold `current`, with what it holds.
             #[track_caller]
             pub fn compare_exchange(
                 &self,
@@ -79,6 +83,10 @@ macro_rules! atomic {
 
             /// Holds `new` if it holds `current`, perhaps failing when it does, as std's may:
             /// `compares and swaps` on a schedule.
+            ///
+            /// # Errors
+            ///
+            /// As std's: when it doesn't hold `current`, or fails spuriously, with what it holds.
             #[track_caller]
             pub fn compare_exchange_weak(
                 &self,
@@ -94,6 +102,10 @@ macro_rules! atomic {
 
             /// Holds what `f` makes of what it holds, trying again while another thread changes
             /// it between: `updates` on a schedule, once.
+            ///
+            /// # Errors
+            ///
+            /// As std's: when `f` gives `None`, with what it holds.
             #[track_caller]
             pub fn fetch_update<F>(
                 &self,

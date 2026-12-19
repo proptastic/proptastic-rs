@@ -19,6 +19,8 @@ pub trait DateTime: Stamped {}
 /// holds the time only on the bound's own date. `.every(step)` keeps them on a grid of whole steps
 /// from midnight.
 ///
+/// # Examples
+///
 /// ```
 /// # #[cfg(feature = "jiff")] {
 /// use jiff::civil::{DateTime, date};

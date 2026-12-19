@@ -1,20 +1,38 @@
 //! proptastic for Rust: properties checked over drawn inputs, a failure shrunk to the smallest
 //! input that fails, and a seed to replay it, held to the same contract as the Java edition.
 //!
-//! A property is a chain inside a plain `#[test]`: [`for_all`] over a [`Domain`], settings, and
-//! `.check(…)`, which runs it there and then.
+//! # Quick start
+//!
+//! Add it to your tests, `cargo add proptastic --dev`. A property is a chain inside a plain
+//! `#[test]`: [`for_all`] over a [`Domain`], settings, and `.check(…)`, which runs it there and
+//! then, so `cargo test` and nextest run it as they run any other test.
+//!
+//! ```
+//! use proptastic::{for_all, integers, lists};
+//!
+//! // In a `#[test] fn sorting_keeps_every_element()`, the test's name names the property; a
+//! // doctest has none, so it names itself.
+//! for_all(lists(integers::<i32>()))
+//!     .id("sorting_keeps_every_element")
+//!     .check(|list| {
+//!         let mut sorted = list.clone();
+//!         sorted.sort();
+//!         assert_eq!(sorted.len(), list.len());
+//!     });
+//! ```
+//!
+//! Several draws are a tuple, and a domain of your own draws its parts from a [`Source`]:
 //!
 //! ```
 //! use proptastic::{domain, elements, for_all, integers, lists};
 //!
-//! /// An order line: a product, and how many, drawn in the order written.
+//! // An order line: a product, and how many, drawn in the order written.
 //! let lines = domain(|source| {
 //!     let product = source.draw(elements(["tea", "cake"]));
 //!     let quantity = source.draw(1..=9_u32);
 //!     (product, quantity)
 //! });
 //!
-//! // A doctest runs where no test's name can be seen, so the property names itself.
 //! for_all((lists(lines), integers::<u32>().at_most(100)))
 //!     .id("a_discount_never_raises_the_total")
 //!     .tries(50)
@@ -23,6 +41,8 @@
 //!         assert!(total.saturating_sub(discount) <= total);
 //!     });
 //! ```
+//!
+//! # Async checks and steps
 //!
 //! A check that awaits is an async closure, given to `.check_async(async |x| …)` and awaited in the
 //! test's own runtime, `#[tokio::test]` or another: proptastic depends on none
@@ -37,11 +57,15 @@
 //! [`sync`]'s for std's: each operation that awaits is a point, and a task it spawns is played
 //! beside the steps' (R41). It's never on by default, and starts no runtime.
 //!
+//! # Domains
+//!
 //! Domains draw from choices, whole numbers each with a bound, so a smaller choice draws a simpler
 //! value: a [`Domain`] of your own draws from a [`Source`] as these do.
 //!
 //! The `num-bigint` feature adds integers of any size: `big_integers()`, and
 //! `num_bigint::BigInt` by type, `any::<BigInt>()`.
+//!
+//! # When a property fails
 //!
 //! A failing property panics with the check's own message, then which property failed and how,
 //! the input that failed, the line that pins it as an example, in Rust source, and the command
@@ -71,6 +95,8 @@
 //! the orphan rule keeps from being one, is written as its domain says, `.written_as(…)`: then
 //! the property asks only that it's `Debug` ([`Writes`]).
 //!
+//! # Settings and files
+//!
 //! The environment steers a run, never the code's settings alone: `PROPTASTIC_SEED=0x…` replays
 //! one (a `.seed(…)` in the code wins over it), `PROPTASTIC_TRIES` sets every property's tries,
 //! and a blank variable counts as not set.
@@ -80,6 +106,8 @@
 //! `properties.json`, its last event, and the input that failed, replayed first next time. Inputs
 //! worth trying first are kept in `.proptastic/corpus/` beside the package, which is meant to be
 //! committed.
+//!
+//! # Features
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
 //! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
@@ -102,6 +130,9 @@
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// The examples compile without a warning, as a reader copying one would want: an example's
+// struct may leave a field unread, and `cfg(proptastic)` is the reader's own.
+#![doc(test(attr(deny(warnings), allow(dead_code, unexpected_cfgs))))]
 
 // The derives name the library as `::proptastic`, which its own tests use them by too.
 extern crate self as proptastic;
@@ -229,8 +260,10 @@ pub use proptastic_macros::SourceForm;
 /// attribute's name. It changes nothing but the names: each `.check(…)` is the same call, so ids,
 /// streams and seeds are as they were, and a test's other `.check(…)` calls are left alone.
 ///
+/// # Examples
+///
 /// ```
-/// use proptastic::{Domain, for_all, integers, strings};
+/// use proptastic::{for_all, integers, strings};
 ///
 /// #[proptastic::property]
 /// fn a_line_keeps_its_sku() {
@@ -279,6 +312,8 @@ pub use proptastic_macros::property;
 /// `banking_step` and `BankingStep` have a reference for each name, `account(1)`, which their pins
 /// take where a step drew one: `.example([open(), deposit(account(1), 1_i64)])`. A name that isn't
 /// a word a number can follow, is a keyword or a step's, or has two types, is a compile error.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::{elements, for_all, integers, step_builder};

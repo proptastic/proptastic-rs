@@ -109,6 +109,16 @@ impl sealed::Keyed for usize {
 /// negative: so a counterexample shrinks toward 0, or the bound nearest it. Both ends are drawn
 /// often. `integers::<i32>()` draws -1 as the choice `2/4294967295`; a 128-bit integer takes two
 /// choices, the most significant first.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers};
+///
+/// for_all(integers::<i64>())
+///     .id("a_number_comes_back_from_its_bytes")
+///     .check(|n| assert_eq!(i64::from_le_bytes(n.to_le_bytes()), n));
+/// ```
 pub fn integers<T: Integer>() -> Integers<T> {
     Integers::all()
 }
@@ -153,6 +163,20 @@ impl<T: Integer> Integers<T> {
     }
 
     /// `n` or more.
+    ///
+    /// # Panics
+    ///
+    /// When the bounds leave no integer to draw: `.at_most(5).at_least(10)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all(integers::<u32>().at_least(1))
+    ///     .id("a_number_above_zero_divides_itself")
+    ///     .check(|n| assert_eq!(n / n, 1));
+    /// ```
     #[track_caller]
     pub fn at_least(self, n: T) -> Self {
         let max = self.max;
@@ -160,6 +184,20 @@ impl<T: Integer> Integers<T> {
     }
 
     /// `n` or less.
+    ///
+    /// # Panics
+    ///
+    /// When the bounds leave no integer to draw: `.at_least(10).at_most(5)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all(integers::<u8>().at_most(99))
+    ///     .id("a_number_to_99_has_two_digits_at_most")
+    ///     .check(|n| assert!(n.to_string().len() <= 2));
+    /// ```
     #[track_caller]
     pub fn at_most(self, n: T) -> Self {
         let min = self.min;
@@ -167,6 +205,21 @@ impl<T: Integer> Integers<T> {
     }
 
     /// More than `n`.
+    ///
+    /// # Panics
+    ///
+    /// When no integer of `T` is more than `n`, `integers::<u8>().greater_than(255)`, or the bounds
+    /// leave none to draw.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all(integers::<i32>().greater_than(0))
+    ///     .id("half_a_positive_number_is_less")
+    ///     .check(|n| assert!(n / 2 < n));
+    /// ```
     #[track_caller]
     pub fn greater_than(self, n: T) -> Self {
         let word = format!("greater_than({n})");
@@ -180,6 +233,22 @@ impl<T: Integer> Integers<T> {
     }
 
     /// Less than `n`.
+    ///
+    /// # Panics
+    ///
+    /// When no integer of `T` is less than `n`, `integers::<u8>().less_than(0)`, or the bounds
+    /// leave none to draw.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// let digits = [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    /// for_all(integers::<usize>().less_than(digits.len()))
+    ///     .id("an_index_below_the_length_reaches_an_element")
+    ///     .check(|index| assert_eq!(digits.get(index), Some(&(index as u8))));
+    /// ```
     #[track_caller]
     pub fn less_than(self, n: T) -> Self {
         let word = format!("less_than({n})");

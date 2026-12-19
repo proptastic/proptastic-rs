@@ -29,6 +29,11 @@ impl<T> RwLock<T> {
     }
 
     /// What it guards, poisoned or not, as std's gives it.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it to write, the lock is poisoned, and the `Err`
+    /// holds the value.
     pub fn into_inner(self) -> LockResult<T> {
         self.data.into_inner()
     }
@@ -37,6 +42,11 @@ impl<T> RwLock<T> {
 impl<T: ?Sized> RwLock<T> {
     /// Takes its read lock, waiting while a thread holds its write lock. On a schedule, a point
     /// first, and the wait is the schedule's.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it to write, the lock is poisoned, and the `Err`
+    /// holds the guard.
     pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>> {
         points::lock(&self.ident, View::Read);
         let held = self.held(View::Read);
@@ -51,6 +61,11 @@ impl<T: ?Sized> RwLock<T> {
 
     /// Takes its write lock, waiting while any thread holds it. On a schedule, a point first, and
     /// the wait is the schedule's.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it to write, the lock is poisoned, and the `Err`
+    /// holds the guard.
     pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>> {
         points::lock(&self.ident, View::Write);
         let held = self.held(View::Write);
@@ -65,6 +80,11 @@ impl<T: ?Sized> RwLock<T> {
 
     /// Takes its read lock if no thread holds its write lock, without waiting. On a schedule, a
     /// point first.
+    ///
+    /// # Errors
+    ///
+    /// As std's: `WouldBlock` when a thread holds it to write, and `Poisoned`, holding the guard,
+    /// when a thread panicked holding it to write.
     pub fn try_read(&self) -> TryLockResult<RwLockReadGuard<'_, T>> {
         if points::try_lock(&self.ident, View::Read) == Some(false) {
             return Err(TryLockError::WouldBlock);
@@ -83,6 +103,11 @@ impl<T: ?Sized> RwLock<T> {
     }
 
     /// Takes its write lock if no thread holds it, without waiting. On a schedule, a point first.
+    ///
+    /// # Errors
+    ///
+    /// As std's: `WouldBlock` when another thread holds it, and `Poisoned`, holding the guard, when
+    /// a thread panicked holding it to write.
     pub fn try_write(&self) -> TryLockResult<RwLockWriteGuard<'_, T>> {
         if points::try_lock(&self.ident, View::Write) == Some(false) {
             return Err(TryLockError::WouldBlock);
@@ -111,6 +136,11 @@ impl<T: ?Sized> RwLock<T> {
     }
 
     /// What it guards, through the only reference to it, so no lock is taken.
+    ///
+    /// # Errors
+    ///
+    /// As std's: when a thread panicked holding it to write, the lock is poisoned, and the `Err`
+    /// holds the reference.
     pub fn get_mut(&mut self) -> LockResult<&mut T> {
         self.data.get_mut()
     }

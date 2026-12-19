@@ -195,6 +195,8 @@ impl sealed::Parted for Duration {
 /// std's [`Duration`] is unsigned, so `durations::<Duration>()` draws from zero up only: where
 /// Java's edition draws a length either way, this draws its half from zero.
 ///
+/// # Examples
+///
 /// ```
 /// use std::time::Duration;
 ///
@@ -282,6 +284,10 @@ impl<T: Length> Durations<T> {
     }
 
     /// Longer than `length`.
+    ///
+    /// # Panics
+    ///
+    /// When no length is longer than `length`, or the bounds leave none to draw.
     #[track_caller]
     pub fn greater_than(self, length: T) -> Self {
         let said = self.word("greater_than", length);
@@ -294,6 +300,10 @@ impl<T: Length> Durations<T> {
     }
 
     /// Shorter than `length`.
+    ///
+    /// # Panics
+    ///
+    /// When no length is shorter than `length`, or the bounds leave none to draw.
     #[track_caller]
     pub fn less_than(self, length: T) -> Self {
         let said = self.word("less_than", length);

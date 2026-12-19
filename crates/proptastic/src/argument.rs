@@ -110,6 +110,8 @@ impl<S, T: Clone + 'static> Argument<S, OfHandles> for Handles<T> {
 /// so the domain can rely on it. The domain sees the state, not the step's other arguments: a
 /// value that depends on another is one argument, drawn with `flat_map`.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, from_state, integers, steps};
 ///

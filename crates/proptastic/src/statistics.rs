@@ -50,6 +50,8 @@ impl Scope for Marking {
 /// passing run prints them with `PROPTASTIC_STATISTICS=on`. Outside a property's try it does
 /// nothing.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{classify, for_all, lists};
 ///
@@ -76,6 +78,25 @@ pub fn classify(condition: bool, label: &str) {
 /// (decisions 45 and 107).
 ///
 /// `percent` is above 0 and at most 100, and one label asks for one share.
+///
+/// # Panics
+///
+/// When `percent` isn't above 0 and at most 100.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, lists, require};
+///
+/// for_all(lists(0..=9_u8))
+///     .id("a_sorted_list_starts_with_its_least")
+///     .check(|list| {
+///         require(10, list.len() >= 2, "two or more");
+///         let mut sorted = list.clone();
+///         sorted.sort();
+///         assert_eq!(sorted.first(), list.iter().min());
+///     });
+/// ```
 #[track_caller]
 pub fn require(percent: impl Into<f64>, condition: bool, label: &str) {
     let percent = percent.into();

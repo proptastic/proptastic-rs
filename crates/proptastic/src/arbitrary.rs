@@ -26,6 +26,8 @@ pub use by_type::{ByType, Parts, Variant};
 /// tree does, draws only the variants that don't once it's 4 levels deep, and a collection of it
 /// draws fewer elements the deeper it is, so every draw ends.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{Arbitrary, SourceForm, any, for_all};
 ///
@@ -74,6 +76,37 @@ pub trait Arbitrary: Sized + 'static {
 
 /// Every value of `T` by its type, as its [`Arbitrary`] says: `any::<u8>()`,
 /// `any::<BTreeSet<u32>>()`, `any::<Trade>()`.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeSet;
+///
+/// use proptastic::{any, for_all};
+///
+/// for_all(any::<BTreeSet<u8>>())
+///     .id("a_set_holds_no_value_twice")
+///     .check(|set| {
+///         let mut values: Vec<u8> = set.iter().copied().collect();
+///         values.dedup();
+///         assert_eq!(values.len(), set.len());
+///     });
+/// ```
+///
+/// ```
+/// use proptastic::{Arbitrary, SourceForm, any, for_all};
+///
+/// // A struct of yours, by its derive: each field by its own type.
+/// #[derive(Arbitrary, Debug, SourceForm)]
+/// struct Line {
+///     quantity: u32,
+///     gift: bool,
+/// }
+///
+/// for_all(any::<Line>())
+///     .id("a_line_costs_no_less_than_one_of_it")
+///     .check(|line| assert!(u64::from(line.quantity) * 2 >= u64::from(line.quantity)));
+/// ```
 pub fn any<T: Arbitrary>() -> Any<T> {
     Any {
         overrides: Rc::new(HashMap::new()),
@@ -104,6 +137,12 @@ impl<T: Arbitrary> Any<T> {
     /// `any::<Order>().with(Line::QUANTITY, 1..=9)` reaches every `Line` of every `Order`. The
     /// token is the derive's, typed by the struct and the field, so a field renamed or retyped
     /// breaks at compile time. A field `T` never holds is refused.
+    ///
+    /// # Panics
+    ///
+    /// When `T` holds no `S`, so the field is never drawn.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{Arbitrary, Domain, Source, any};

@@ -23,6 +23,9 @@ pub struct Surface {
     pub constants: BTreeSet<String>,
     /// Public modules, as `proptastic::domains`.
     pub modules: BTreeSet<String>,
+    /// The functions and methods a public declaration's doc comment shows at work, under
+    /// `# Examples`, in a block rustdoc runs (D9).
+    pub exemplified: BTreeSet<String>,
     /// The lower-case names a `pub use` re-exports, a function's or a module's.
     reexported: BTreeSet<String>,
 }
@@ -50,6 +53,10 @@ struct Reading<'a> {
     owner: Owner,
     /// The attributes and doc comments since the last item.
     attributes: Vec<String>,
+    /// How many brackets the attribute being read leaves open: its lines go on until it closes.
+    open: usize,
+    /// The doc comment of the item on the line being read, its `///` taken off.
+    docs: Vec<String>,
 }
 
 impl Surface {
@@ -65,6 +72,8 @@ impl Surface {
                 hidden: &hidden,
                 owner: Owner::Top,
                 attributes: Vec::new(),
+                open: 0,
+                docs: Vec::new(),
             };
             let lines: Vec<&str> = text.lines().collect();
             for (at, line) in lines.iter().enumerate() {
@@ -89,7 +98,11 @@ impl Surface {
 impl Reading<'_> {
     fn line(&mut self, line: &str, rest: &[&str]) {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("#[") || trimmed.starts_with("//") {
+        if self.open > 0 || trimmed.starts_with("#[") || trimmed.starts_with("//") {
+            if !trimmed.starts_with("//") {
+                let opened = trimmed.matches('[').count() + self.open;
+                self.open = opened.saturating_sub(trimmed.matches(']').count());
+            }
             self.attributes.push(trimmed.to_string());
             return;
         }
@@ -97,7 +110,8 @@ impl Reading<'_> {
             .attributes
             .iter()
             .any(|said| said.contains("doc(hidden)") || said.contains("cfg(test)"));
-        self.attributes.clear();
+        let said = std::mem::take(&mut self.attributes);
+        self.docs = said.iter().filter_map(|said| doc_line(said)).collect();
         if line.starts_with(char::is_whitespace) {
             self.inside(trimmed, hidden);
         } else if !line.is_empty() {
@@ -126,9 +140,11 @@ impl Reading<'_> {
 
     /// A `pub` item at a file's top: a function, a type, a constant or a module.
     fn declared(&mut self, line: &str, hidden: bool) {
-        let kinds: [(&str, Kind); 7] = [
-            ("pub fn ", |surface| &mut surface.functions),
-            ("pub const fn ", |surface| &mut surface.functions),
+        if let Some(name) = item(line, "pub fn ").or_else(|| item(line, "pub const fn ")) {
+            self.function(hidden, name);
+            return;
+        }
+        let kinds: [(&str, Kind); 5] = [
             ("pub struct ", |surface| &mut surface.types),
             ("pub enum ", |surface| &mut surface.types),
             ("pub type ", |surface| &mut surface.types),
@@ -154,8 +170,19 @@ impl Reading<'_> {
             Owner::Top => None,
         };
         if let Some(name) = method {
-            self.add(hidden, |surface| &mut surface.functions, name);
+            self.function(hidden, name);
         }
+    }
+
+    /// A public function or method, and whether its doc comment shows it at work.
+    fn function(&mut self, hidden: bool, name: String) {
+        if hidden {
+            return;
+        }
+        if examples(&self.docs).iter().any(|code| spells(code, &name)) {
+            self.surface.exemplified.insert(name.clone());
+        }
+        self.surface.functions.insert(name);
     }
 
     fn reexported(&mut self, name: String) {
@@ -178,6 +205,65 @@ impl Reading<'_> {
             kind(self.surface).insert(name);
         }
     }
+}
+
+/// The text of a doc comment's line, `/// Draws…`, without its `///` and the space after it.
+fn doc_line(said: &str) -> Option<String> {
+    let text = said.strip_prefix("///")?;
+    Some(text.strip_prefix(' ').unwrap_or(text).to_string())
+}
+
+/// The code of each block under a doc comment's `# Examples` heading that rustdoc compiles and
+/// runs as a test, as docs.rs shows it, its hidden `# ` lines left out: a block marked `text`,
+/// `ignore`, `no_run` or `compile_fail` runs nothing, so it's no example.
+fn examples(docs: &[String]) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut section = false;
+    let mut open: Option<(bool, String)> = None;
+    for line in docs {
+        let fence = line.trim_start().strip_prefix("```");
+        match (open.take(), fence) {
+            (Some(block), Some(_)) => blocks.push(block),
+            (Some((runs, code)), None) => open = Some((runs, code + &shown(line))),
+            (None, Some(info)) => open = Some((section && runs(info), String::new())),
+            (None, None) => {
+                section = line
+                    .strip_prefix("# ")
+                    .map_or(section, |heading| heading == "Examples");
+            }
+        }
+    }
+    blocks
+        .into_iter()
+        .filter_map(|(runs, code)| runs.then_some(code))
+        .collect()
+}
+
+/// A line of an example as docs.rs shows it, ended: none for a line rustdoc hides, `# use …`.
+fn shown(line: &str) -> String {
+    let hidden = line.trim() == "#" || line.trim_start().starts_with("# ");
+    if hidden {
+        String::new()
+    } else {
+        format!("{line}\n")
+    }
+}
+
+/// Whether a block whose info string is `info`, ```` ```should_panic ````, is one rustdoc runs.
+fn runs(info: &str) -> bool {
+    info.split(',').map(str::trim).all(|attribute| {
+        ["", "rust", "should_panic"].contains(&attribute) || attribute.starts_with("edition")
+    })
+}
+
+/// Whether `code` calls `name`: `lists(…)`, `.at_most(…)` or `integers::<u8>()`.
+fn spells(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        let before = code[..at].chars().next_back();
+        let after = &code[at + name.len()..];
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && (after.starts_with('(') || after.starts_with("::<"))
+    })
 }
 
 /// Every `.rs` file under `src`, but the unit tests': a `tests.rs`, or a file under `tests/`.

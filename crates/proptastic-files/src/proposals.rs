@@ -114,6 +114,10 @@ fn quoted(value: &str) -> String {
 }
 
 /// The proposals of the project in `project`, none when there's no file.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read(project: &Path) -> Result<Vec<Proposal>, Error> {
     let file = project.join(FILE);
     let Some(text) = crate::read_if_there(&file)? else {
@@ -123,6 +127,10 @@ pub fn read(project: &Path) -> Result<Vec<Proposal>, Error> {
 }
 
 /// A proposals file's text.
+///
+/// # Errors
+///
+/// When `text` isn't a proposals file this reads, saying why.
 pub fn parse(text: &str) -> Result<Vec<Proposal>, String> {
     let mut proposals = Vec::new();
     let mut fields: Vec<(String, String)> = Vec::new();

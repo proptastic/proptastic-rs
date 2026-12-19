@@ -41,6 +41,8 @@ const FURTHER_TIE: u64 = 4;
 /// negative scale and `Decimal` can't hold (decision 158). Rounding twice, to three places and then
 /// two, turns `0.4445` into `0.45`: ties at every place find it.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{decimals, for_all};
 /// use rust_decimal::Decimal;
@@ -163,6 +165,16 @@ impl Decimals {
 
     /// At most `most` places after the point, `.places(2)` for cents; refused past 28, the most a
     /// `Decimal` holds (R33).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{decimals, for_all};
+    ///
+    /// for_all(decimals().places(2))
+    ///     .id("an_amount_in_cents_has_two_places_at_most")
+    ///     .check(|amount| assert!(amount.scale() <= 2));
+    /// ```
     #[track_caller]
     pub fn places(self, most: u32) -> Self {
         Self::new(

@@ -79,6 +79,8 @@ const ANOTHER: f64 = 7.0 / 8.0;
 /// Steps to take on a state, each try on a new one from `start`: `steps(Accounts::new)`, then
 /// `.step`, `.when` and `.invariant`, and `for_all(…).check()` to run them.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, integers, steps};
 ///
@@ -115,6 +117,8 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
 /// Steps as an enum's values: each step one value drawn from `domain`, taken by `take`. A failure
 /// prints each step as its value and pins them as themselves, `.example([Op::Pay(1_i64), …])`. A
 /// step's precondition is its own: skip it with `assume(…)` in `take`.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::{Domain, SourceForm, assume, for_all, integers, one_of, steps_of};
@@ -167,6 +171,26 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
 /// One step for `.example([…])` on a stateful test, by its name and its arguments, typed exactly
 /// as the step takes them, a tuple for several: `step("deposit", ("alice".to_string(), 1_i64))`,
 /// as a failure's `pin it:` line writes it.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, step, steps};
+///
+/// let purse = steps(|| 0_i64)
+///     .step("pay", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, paid| {
+///         *cents += paid;
+///     })
+///     .step("spend", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, spent| {
+///         *cents -= spent;
+///     })
+///     .when(|cents| *cents >= 100)
+///     .invariant("never in debt", |cents| *cents >= 0);
+/// for_all(purse)
+///     .id("paying_then_spending_it_all_leaves_nothing")
+///     .example([step("pay", 100_i64), step("spend", 100_i64)])
+///     .check();
+/// ```
 pub fn step<A: Any>(name: &str, arguments: A) -> Step {
     Step {
         name: name.to_string(),
@@ -400,6 +424,20 @@ impl<S: 'static, W> Steps<S, W> {
     /// `()`. A failed assertion in it fails the step, `step 3 failed: deposit("alice", 1)`; an
     /// `Err` it returns, `step 3 threw: …`; an `assume(…)` on its arguments, before it changes
     /// anything, skips it, as a handle drawn when none is live does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// let tally = steps(Vec::<u32>::new)
+    ///     .step("push", integers::<u32>().at_most(9), |tally: &mut Vec<u32>, n| tally.push(n))
+    ///     .step("pop", (), |tally: &mut Vec<u32>, ()| {
+    ///         tally.pop();
+    ///     })
+    ///     .invariant("holds only digits", |tally| tally.iter().all(|n| *n <= 9));
+    /// for_all(tally).id("a_tally_holds_only_digits").check();
+    /// ```
     #[track_caller]
     pub fn step<M, X: Argument<S, M> + 'static, R: CheckResult>(
         mut self,
@@ -419,6 +457,8 @@ impl<S: 'static, W> Steps<S, W> {
     /// `for_all(steps).check_async().await`, and pinned as any step is (R37). Where the steps draw
     /// as the run goes, each is drawn as the try plays it, then taken once, on the state `start`
     /// made for the try (decision 167).
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{for_all, steps};
@@ -533,6 +573,27 @@ impl<S: 'static, W> Steps<S, W> {
     /// skips it, its arguments still drawn, and goes on. Where the steps draw as the run goes, as
     /// they do when one draws handles or from the state, it's checked once the step is picked,
     /// and a step it skips draws no arguments, so an argument's domain can rely on it.
+    ///
+    /// # Panics
+    ///
+    /// When no `.step(…)` comes before it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// let purse = steps(|| 0_i64)
+    ///     .step("pay", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, paid| {
+    ///         *cents += paid;
+    ///     })
+    ///     .step("spend", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, spent| {
+    ///         *cents -= spent;
+    ///     })
+    ///     .when(|cents| *cents >= 100)
+    ///     .invariant("never in debt", |cents| *cents >= 0);
+    /// for_all(purse).id("a_purse_spends_only_when_it_holds_a_hundred").check();
+    /// ```
     #[track_caller]
     pub fn when(mut self, holds: impl Fn(&S) -> bool + 'static) -> Self {
         self.refuse_records("a precondition");
@@ -548,6 +609,23 @@ impl<S: 'static, W> Steps<S, W> {
 
     /// What holds at the start and after every step, whatever ran: `.invariant("money is
     /// conserved", |accounts| …)`. A failure names it, and the step after which it broke.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// let purse = steps(|| 0_i64)
+    ///     .step("pay", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, paid| {
+    ///         *cents += paid;
+    ///     })
+    ///     .step("spend", integers::<i64>().at_least(1).at_most(100), |cents: &mut i64, spent| {
+    ///         *cents -= spent;
+    ///     })
+    ///     .when(|cents| *cents >= 100)
+    ///     .invariant("never in debt", |cents| *cents >= 0);
+    /// for_all(purse).id("a_purse_is_never_in_debt").check();
+    /// ```
     #[track_caller]
     pub fn invariant(mut self, name: &str, holds: impl Fn(&S) -> bool + 'static) -> Self {
         self.invariants.push(Invariant {
@@ -574,6 +652,12 @@ impl<S: 'static, W> Steps<S, W> {
     pub(crate) fn watched_by(mut self, watch: Rc<dyn Watch<S>>) -> Self {
         self.watch = Some(watch);
         self
+    }
+
+    /// How many steps a try picks each of its steps from: one for steps of an enum, whose values
+    /// are drawn inside it.
+    pub(crate) fn to_pick_from(&self) -> usize {
+        self.kinds.len()
     }
 
     /// Whether the steps are an enum's values, which have no names of their own.

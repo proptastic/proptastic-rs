@@ -33,6 +33,29 @@ mod written;
 /// `for_all((names, ages))` hands its check `(name, age)`. Nothing runs until `.check(…)`.
 ///
 /// It keeps where it was called, the property's `at` in the files proptastic writes.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, lists};
+///
+/// for_all(lists(integers::<i32>()))
+///     .id("sorting_keeps_the_length")
+///     .check(|list| {
+///         let mut sorted = list.clone();
+///         sorted.sort();
+///         assert_eq!(sorted.len(), list.len());
+///     });
+/// ```
+///
+/// ```
+/// use proptastic::{for_all, integers};
+///
+/// // Two draws, a domain and a range, handed to the check as a tuple.
+/// for_all((integers::<u16>(), 1..=6_u16))
+///     .id("a_remainder_is_less_than_its_divisor")
+///     .check(|(n, divisor)| assert!(n % divisor < divisor));
+/// ```
 #[track_caller]
 pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
     Property(Chain {
@@ -40,7 +63,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         examples: Vec::new(),
         abc_examples: Vec::new(),
         abc_last: false,
-        tries: TRIES_BY_DEFAULT,
+        tries: None,
         seed: None,
         id: None,
         allowed: Vec::new(),
@@ -70,7 +93,8 @@ pub struct Chain<T, D> {
     abc_examples: Vec<Example<(T, T, T)>>,
     /// Whether the last example pinned is one of three values, which `.via(…)` names.
     abc_last: bool,
-    tries: u32,
+    /// The tries its `.tries(…)` said, if it did: else 100, or a stateful test's default.
+    tries: Option<u32>,
     seed: Option<u64>,
     id: Option<String>,
     allowed: Vec<(&'static str, String)>,
@@ -109,6 +133,17 @@ impl<T, D> DerefMut for Property<T, D> {
 impl<T: Debug, D: Domain<T>> Property<T, D> {
     /// Pins an input, run before the random tries: examples run in order, don't count toward the
     /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all((integers::<i32>(), integers::<i32>()))
+    ///     .id("adding_in_either_order_agrees")
+    ///     .example((i32::MAX, 1))
+    ///     .check(|(a, b)| assert_eq!(a.wrapping_add(b), b.wrapping_add(a)));
+    /// ```
     pub fn example(mut self, value: T) -> Self {
         self.examples.push(Example { value, via: None });
         self.abc_last = false;
@@ -116,6 +151,17 @@ impl<T: Debug, D: Domain<T>> Property<T, D> {
     }
 
     /// Pins each of `values`, as `.example(…)` pins one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all(integers::<i64>())
+    ///     .id("negating_twice_gives_the_number_back")
+    ///     .examples([0, -1, i64::MIN])
+    ///     .check(|n| assert_eq!(n.wrapping_neg().wrapping_neg(), n));
+    /// ```
     pub fn examples(mut self, values: impl IntoIterator<Item = T>) -> Self {
         let pinned = values.into_iter().map(|value| Example { value, via: None });
         self.examples.extend(pinned);
@@ -144,6 +190,33 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
     /// that says which property failed, after how many tries and from which seed, with the input
     /// under it and the line that pins it, `.example(…)` ([`SourceForm`], or the domain's
     /// [`Writes`](crate::Writes)).
+    ///
+    /// # Panics
+    ///
+    /// When a try fails, with the report above, and when a setting in the environment can't be
+    /// read, naming it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings())
+    ///     .id("a_string_comes_back_from_its_bytes")
+    ///     .check(|text| assert_eq!(String::from_utf8(text.clone().into_bytes()).unwrap(), text));
+    /// ```
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// // A try fails on an `Err` as on a panic.
+    /// for_all(integers::<u32>())
+    ///     .id("a_number_reads_back_from_its_text")
+    ///     .check(|n| -> Result<(), std::num::ParseIntError> {
+    ///         assert_eq!(n.to_string().parse::<u32>()?, n);
+    ///         Ok(())
+    ///     });
+    /// ```
     #[track_caller]
     pub fn check<R: CheckResult>(self, check: impl FnMut(T) -> R) {
         self.one_value(".check(…)");
@@ -155,7 +228,9 @@ impl<T: SourceForm, D: Domain<T>> Property<T, D> {
 
     /// Runs the property as [`check`](Self::check) does, but with a check that waits: `async |x|
     /// …`, which may `.await` and borrow what it captures across its `.await`s. It returns a future
-    /// for the test's runtime to await, which panics with the same report when the property fails:
+    /// for the test's runtime to await, which panics with the same report when the property fails.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{for_all, lists};
@@ -238,6 +313,22 @@ impl<X> DrawNames for X {}
 
 impl<T, D: Domain<T>> Property<T, D> {
     /// Says where the example before it came from, `.via("issue 123")`: shown if it fails.
+    ///
+    /// # Panics
+    ///
+    /// When no `.example(…)` comes before it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings())
+    ///     .id("upper_case_keeps_every_character")
+    ///     .example("straße".to_string())
+    ///     .via("issue 123")
+    ///     .check(|text| assert!(text.to_uppercase().chars().count() >= text.chars().count()));
+    /// ```
     #[track_caller]
     pub fn via(mut self, text: impl Into<String>) -> Self {
         let last = if self.abc_last {
@@ -254,15 +345,43 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
-    /// How many random tries to make after the examples: 100 unless said, and
-    /// `PROPTASTIC_TRIES` wins over it.
+    /// How many random tries to make after the examples, and `PROPTASTIC_TRIES` wins over it.
+    /// Unless said, 100; a stateful test, 500 for each step it can take, and at least 1,000, as a
+    /// bug needs its steps in an order; steps on threads or tasks, 100 (decision 185).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// for_all(integers::<u64>())
+    ///     .id("a_number_reads_back_from_its_decimal_text")
+    ///     .tries(1_000)
+    ///     .check(|n| assert_eq!(n.to_string().parse::<u64>().unwrap(), n));
+    /// ```
     pub fn tries(mut self, tries: u32) -> Self {
-        self.tries = tries;
+        self.tries = Some(tries);
         self
     }
 
     /// The seed the random tries are drawn from, `.seed(0x5eed)`: it wins over `PROPTASTIC_SEED`
     /// (decision 11).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{booleans, for_all, lists};
+    ///
+    /// for_all(lists(booleans()))
+    ///     .id("reversing_twice_gives_the_list_back")
+    ///     .seed(0x5eed)
+    ///     .check(|flags| {
+    ///         let mut twice = flags.clone();
+    ///         twice.reverse();
+    ///         twice.reverse();
+    ///         assert_eq!(twice, flags);
+    ///     });
+    /// ```
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = Some(seed);
         self
@@ -272,6 +391,21 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// checked them all: `for_all((sides(), booleans())).exhaustively()`. The values come simplest
     /// first, after any corpus entries, and the seed draws nothing. Draws with more than 100,000
     /// values, such as a list or an unbounded number, are refused (decision 47).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{booleans, for_all};
+    ///
+    /// // Six sides, either way up: twelve tries, and a pass has checked them all.
+    /// for_all((1..=6_u8, booleans()))
+    ///     .id("a_die_shows_a_side_either_way_up")
+    ///     .exhaustively()
+    ///     .check(|(side, upside_down)| {
+    ///         let shown = if upside_down { 7 - side } else { side };
+    ///         assert!((1..=6).contains(&shown));
+    ///     });
+    /// ```
     pub fn exhaustively(mut self) -> Self {
         self.exhaustively = true;
         self
@@ -280,6 +414,21 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// The property's own name, `.id("total_never_negative")`: letters, digits, `.`, `_` and `-`.
     /// A property needs one where no test's name can be seen, in a doctest, a `harness = false`
     /// test or a thread the test started; there its stream and files are keyed on it.
+    ///
+    /// # Panics
+    ///
+    /// When `id` is empty or holds a character other than letters, digits, `.`, `_` and `-`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers};
+    ///
+    /// // A doctest runs on a thread named `main`, so its property says its name.
+    /// for_all(integers::<u8>())
+    ///     .id("a_byte_fits_in_two")
+    ///     .check(|byte| assert!(u16::from(byte) <= 0xff));
+    /// ```
     #[track_caller]
     pub fn id(mut self, id: &str) -> Self {
         if let Err(refused) = checked_id(id) {
@@ -294,6 +443,22 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// first random tries discarded or of the values filters drew rejected; `large`, more than 1 in
     /// 4 draws taking over 10,000 choices; and `slow`, drawing them taking over a second, which
     /// only warns (decision 46).
+    ///
+    /// # Panics
+    ///
+    /// When `check` isn't `filter`, `large` or `slow`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Domain, for_all, integers};
+    ///
+    /// let sevens = integers::<u32>().filter(|n| n % 7 == 0);
+    /// for_all(sevens)
+    ///     .id("a_multiple_of_seven_leaves_no_remainder")
+    ///     .allow("filter", "one number in seven is a multiple of seven")
+    ///     .check(|n| assert_eq!(n % 7, 0));
+    /// ```
     #[track_caller]
     pub fn allow(mut self, check: &str, reason: impl Into<String>) -> Self {
         match crate::health::named(check) {
@@ -488,7 +653,7 @@ impl<T, D: Domain<T>> Chain<T, D> {
         Ok(Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),
-            settings.tries(self.tries),
+            settings.tries(self.tries.unwrap_or(TRIES_BY_DEFAULT)),
             settings,
             shape::<D>(),
         )

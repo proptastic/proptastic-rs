@@ -43,6 +43,8 @@ enum Program {
 /// `command(["python3", "models/desk.py"])`. It's run from the directory the tests run in, the
 /// package's.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::command;
 ///
@@ -77,6 +79,8 @@ pub fn command<S: Into<String>>(command: impl IntoIterator<Item = S>) -> Model {
 /// isn't built, or whose Lean isn't installed, is skipped, saying so and how to build it; with
 /// `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails, naming how to build it
 /// (decision 179).
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::lean;

@@ -51,6 +51,8 @@ impl<T: Debug, D: Writes<T>> Property<T, D> {
     ///   keys are fixed, so a `HashMap` finds a key again and a `HashSet` holds no two equal
     ///   values.
     ///
+    /// # Examples
+    ///
     /// ```
     /// use proptastic::{for_all, strings};
     ///
@@ -91,6 +93,8 @@ impl<T: Debug, D: Writes<T>> Property<T, D> {
     /// `consistent with equals`, comparing gives `Equal` exactly when `==` says equal, only warns,
     /// on stderr, naming the pair, and the run passes: an order may tell apart less than `==`, but
     /// a `BTreeSet` ordered so keeps only one of two values `==` tells apart.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{doubles, for_all};

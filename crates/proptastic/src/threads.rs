@@ -158,6 +158,38 @@ impl<S> Shows for Threaded<S> {
 /// One thread's steps, in order, for `.example([…])` on steps run on threads, a `thread(…)` for
 /// each thread: `proptastic::thread([proptastic::step("withdraw", 60_i64)])`, as a failure's `pin
 /// it:` line gives them.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::atomic::{AtomicI64, Ordering};
+///
+/// use proptastic::{first, for_all, integers, shared_steps, step, thread};
+///
+/// let account = shared_steps(|| AtomicI64::new(0))
+///     .step("deposit", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+///         balance.fetch_add(amount, Ordering::SeqCst);
+///     })
+///     .step("withdraw", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+///         // proptastic switches threads between steps and at a lock, never inside a step,
+///         // so no other thread's step comes between the check and the take.
+///         let held = balance.load(Ordering::SeqCst);
+///         if held >= amount {
+///             balance.store(held - amount, Ordering::SeqCst);
+///         }
+///     })
+///     .invariant("never overdrawn", |balance| balance.load(Ordering::SeqCst) >= 0);
+/// for_all(account)
+///     .threads(2)
+///     .id("two_threads_withdraw_at_once")
+///     .example([
+///         first([step("deposit", 100_i64)]),
+///         thread([step("withdraw", 60_i64)]),
+///         thread([step("withdraw", 60_i64)]),
+///     ])
+///     .tries(10)
+///     .check();
+/// ```
 pub fn thread(steps: impl IntoIterator<Item = Step>) -> Part {
     Part {
         first: false,
@@ -168,6 +200,38 @@ pub fn thread(steps: impl IntoIterator<Item = Step>) -> Part {
 
 /// The steps taken on one thread before the threads start, for `.example([…])` on steps run on
 /// threads, before the `thread(…)`s: `first([step("deposit", 100_i64)])` (decision 109).
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::atomic::{AtomicI64, Ordering};
+///
+/// use proptastic::{first, for_all, integers, shared_steps, step, thread};
+///
+/// let account = shared_steps(|| AtomicI64::new(0))
+///     .step("deposit", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+///         balance.fetch_add(amount, Ordering::SeqCst);
+///     })
+///     .step("withdraw", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+///         // proptastic switches threads between steps and at a lock, never inside a step,
+///         // so no other thread's step comes between the check and the take.
+///         let held = balance.load(Ordering::SeqCst);
+///         if held >= amount {
+///             balance.store(held - amount, Ordering::SeqCst);
+///         }
+///     })
+///     .invariant("never overdrawn", |balance| balance.load(Ordering::SeqCst) >= 0);
+/// for_all(account)
+///     .threads(2)
+///     .id("a_deposit_first_then_two_withdrawals")
+///     .example([
+///         first([step("deposit", 50_i64), step("deposit", 50_i64)]),
+///         thread([step("withdraw", 100_i64)]),
+///         thread([step("withdraw", 1_i64)]),
+///     ])
+///     .tries(10)
+///     .check();
+/// ```
 pub fn first(steps: impl IntoIterator<Item = Step>) -> Part {
     Part {
         first: true,

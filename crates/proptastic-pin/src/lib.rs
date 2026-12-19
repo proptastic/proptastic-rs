@@ -19,6 +19,11 @@
 //!
 //! Swift's chains, which start with `forAll(…)` as Java's do, are [`swift`]'s: the same edit, a
 //! chain `swift format` kept on one line broken to take it.
+#![expect(
+    clippy::missing_errors_doc,
+    reason = "published nowhere, so no reader looks for `# Errors` on docs.rs: \
+              the CLI is its one caller, and says each refusal to the person"
+)]
 
 pub mod rust;
 pub mod swift;

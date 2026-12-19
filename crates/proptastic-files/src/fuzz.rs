@@ -45,6 +45,10 @@ pub fn dir(root: &Path, id: &str) -> PathBuf {
 
 /// The inputs kept in the property's directory `dir`, in order of their files' names; none when
 /// there's no such directory. A file that isn't an input is left out, as the corpus leaves one out.
+///
+/// # Errors
+///
+/// When `dir` can't be listed, or an input there can't be read.
 pub fn read(dir: &Path) -> Result<Vec<Choices>, Error> {
     let mut read = Vec::new();
     for file in crate::files_in(dir, "txt")? {
@@ -73,6 +77,10 @@ pub fn file_name(choices: &Choices) -> String {
 /// of them there after it, the directory made as the first is written; with a cap of 0, nothing,
 /// and what's there is left. A file that can't be removed is left past the cap: the next search
 /// starts from one more input.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn write(dir: &Path, search: &Searched<'_>, cap: usize) -> Result<(), Error> {
     if cap == 0 {
         return Ok(());
