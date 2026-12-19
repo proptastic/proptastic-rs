@@ -427,6 +427,7 @@ impl<S: 'static> Judge<'_, S> {
                 ),
                 at: Some(place(invariant.at)),
                 steps: None,
+                key: None,
             };
             let key = format!("invariant {}", invariant.name);
             unwind(failure, shown(None, Some(key)));
@@ -503,6 +504,7 @@ impl<S: 'static> Judge<'_, S> {
                     ),
                     at: Some(place(invariant.at)),
                     steps: None,
+                    key: None,
                 };
                 (failure, None, Some(format!("invariant {}", invariant.name)))
             }

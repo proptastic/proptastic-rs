@@ -71,7 +71,11 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         };
         let unreachable = std::mem::take(&mut self.unreachable);
         let following = Rc::new(Following::new(running, unreachable, self.domain.several())?);
-        let check = |value| following.one_try(value, &mut answer);
+        let check = |value| {
+            if let Err(unfollowed) = following.one_try(value, &mut answer) {
+                unfollowed.unwind();
+            }
+        };
         let following_too: Option<Rc<dyn Floor>> = Some(Rc::clone(&following) as Rc<dyn Floor>);
         let random = self.ran_with(Ok(settings), Armed::taken, check, following_too)?;
         Ok(Ending::Claimed(crate::colour::painted_if(

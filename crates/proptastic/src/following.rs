@@ -12,6 +12,7 @@ use proptastic_files::events;
 use serde::Serialize;
 
 use crate::SourceForm;
+use crate::attempt::{Failure, Traced};
 use crate::how_sure::{self, Pointed, Unit};
 use crate::json::{self, Json};
 use crate::model::Running;
@@ -36,12 +37,33 @@ struct Reached {
 }
 
 /// A try that didn't follow the model, or whose model went wrong: its message, which the try
-/// fails with as a check that returned it, from no place.
-pub(crate) struct Unfollowed(String);
+/// fails with, from no place, and for an answer the model doesn't give, the model, which keys the
+/// bug in place of the message's shape: every such answer fails from the same place, its message
+/// printing both answers, which a shorter input shortens, so shrinking may trade one outcome for
+/// another as Java's does.
+pub(crate) struct Unfollowed {
+    pub message: String,
+    pub key: Option<String>,
+}
+
+impl Unfollowed {
+    /// A model that went wrong, saying `message`: it keys nothing, as a failure of its own.
+    fn wrong(message: String) -> Self {
+        Self { message, key: None }
+    }
+
+    /// The try's failure, unwound so its key goes with it, as a check's `Err` would lose it.
+    pub(crate) fn unwind(self) -> ! {
+        std::panic::panic_any(Traced(Failure {
+            key: self.key,
+            ..Failure::said(self.message)
+        }))
+    }
+}
 
 impl Debug for Unfollowed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -108,11 +130,11 @@ impl Following {
         answer: &mut impl FnMut(T) -> A,
     ) -> Result<(), Unfollowed> {
         let input = Shown::of(&value, self.several).text(usize::MAX);
-        let values = self.values(&value).map_err(Unfollowed)?;
+        let values = self.values(&value).map_err(Unfollowed::wrong)?;
         let mut running = self.running.borrow_mut();
-        let said = running.ask(&values).map_err(Unfollowed)?;
+        let said = running.ask(&values).map_err(Unfollowed::wrong)?;
         let did = json::written(&answer(value)).map_err(|why| {
-            Unfollowed(format!(
+            Unfollowed::wrong(format!(
                 "the code's answer couldn't be written as JSON: {why}"
             ))
         })?;
@@ -131,7 +153,7 @@ impl Following {
         if json::same(&said.answer, &did) {
             return Ok(());
         }
-        Err(Unfollowed(format!(
+        let message = format!(
             "does not follow {} ({})\nmodel {} said {}, code said {} (outcome {})",
             running.named(),
             running.kind,
@@ -139,7 +161,11 @@ impl Following {
             said.answer.shown(),
             did.shown(),
             said.outcome
-        )))
+        );
+        Err(Unfollowed {
+            message,
+            key: Some(format!("follows {}", running.named())),
+        })
     }
 
     /// A try's values as the model reads them: an array of its draws, in order.

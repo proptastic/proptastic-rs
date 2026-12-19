@@ -82,12 +82,15 @@ pub(crate) enum Outcome {
 
 /// What a failing try said: the assertion's message, where it panicked, if it did, and, for a
 /// stateful test, the steps it took ([`crate::steps`]), whose last failed or after which an
-/// invariant broke, or how its threads interleaved ([`crate::threads`]).
+/// invariant broke, or how its threads interleaved ([`crate::threads`]). A failure whose message
+/// changes shape with its input, as an answer a model doesn't give prints both answers, has a key
+/// that names the bug in its place ([`Bug`](crate::bug::Bug)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub message: String,
     pub at: Option<Place>,
     pub steps: Option<Box<Played>>,
+    pub key: Option<String>,
 }
 
 impl Failure {
@@ -97,6 +100,7 @@ impl Failure {
             message: message.into(),
             at: None,
             steps: None,
+            key: None,
         }
     }
 
@@ -216,6 +220,7 @@ fn ended(payload: Box<dyn Any + Send>, at: Option<Place>) -> Outcome {
             message: message(payload.as_ref()),
             at,
             steps: None,
+            key: None,
         }),
     }
 }
@@ -313,6 +318,7 @@ mod tests {
             message: "sums".into(),
             at: Some(at),
             steps: None,
+            key: None,
         };
         assert_eq!(outcome, Outcome::Failed(failure));
         // The place is taken with the failure, so the next try starts with none.
