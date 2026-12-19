@@ -782,7 +782,10 @@ fn a_label_names_its_draw_through_the_wrappers_without_the_attribute() {
         message.contains("counterexample: amount = 100, []\n"),
         "{message}"
     );
-    assert!(message.contains("fails for any: value 2\n"), "{message}");
+    assert!(
+        message.contains("fails for any: value 2 of 2\n"),
+        "{message}"
+    );
     assert!(
         message.contains(".example((/* amount */ 100_u32, vec![]))"),
         "{message}"

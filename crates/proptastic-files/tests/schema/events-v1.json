@@ -74,7 +74,7 @@
     },
     "sizes": {
       "type": "object",
-      "description": "The sizes the counted tries drew (decision 100): each sized draw by its name, or each kind of sized value inside one, `strings in xs`, and the 50th, 90th and 99th percentiles, by nearest rank, of every such value's size; absent when no sized value was drawn.",
+      "description": "The sizes the counted tries drew (decision 100): each sized draw by its name, else `value <n> of <m>` or `the value` as `fails for any:` names it (decision 187), or each kind of sized value inside one, `strings in xs`, and the 50th, 90th and 99th percentiles, by nearest rank, of every such value's size; absent when no sized value was drawn.",
       "additionalProperties": {
         "type": "object",
         "required": ["p50", "p90", "p99"],
@@ -327,7 +327,7 @@
         "failsForAny": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "The draws whose values didn't matter, as the `fails for any:` fact names them: by draw name where the edition has them, else `value <n>`, or `the value` for one draw. Empty when none, or when the edition didn't look."
+          "description": "The draws whose values didn't matter, as the `fails for any:` fact names them: by draw name where the edition has them, else which of how many, `value <n> of <m>` (`value 2 of 3`, decision 187), or `the value` for one draw. Empty when none, or when the edition didn't look."
         },
         "rerun": {
           "type": ["string", "null"],

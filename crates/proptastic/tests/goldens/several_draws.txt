@@ -5,3 +5,4 @@ several_draws failed after 1 try (seed 0x5eed)
                  pin it: .example((b"\x00\x00".to_vec(), true))
               failed at: crates/proptastic/tests/report/cases.rs:47:31
                   saved: $DIR/events/proptastic__report_cases__several_draws-f0ebf43d.json
+  ! value 1 of 2 has no name: put #[proptastic::property] beside #[test] to name each by the check's parameters, or name its domain with .named("…")

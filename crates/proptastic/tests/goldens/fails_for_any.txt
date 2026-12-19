@@ -2,7 +2,8 @@
 
 fails_for_any failed after 1 try (seed 0x5eed)
   shrunk counterexample: 100, []
-          fails for any: value 2
+          fails for any: value 2 of 2
                  pin it: .example((100_u32, vec![]))
               failed at: crates/proptastic/tests/report/explored.rs:15:29
                   saved: $DIR/events/proptastic__report_explored__fails_for_any-5ff70df3.json
+  ! value 1 of 2 has no name: put #[proptastic::property] beside #[test] to name each by the check's parameters, or name its domain with .named("…")

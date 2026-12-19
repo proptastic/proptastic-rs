@@ -197,12 +197,12 @@ fn a_failure_names_the_draws_that_fail_whatever_their_value() {
     let property = for_all((Digits, Digits)).seed(1);
     let said = property.run(settings(&dir, &[]), check).unwrap_err();
     assert!(
-        said.contains("\n          fails for any: value 2\n"),
+        said.contains("\n          fails for any: value 2 of 2\n"),
         "{said}"
     );
     assert_eq!(
         failed(&dir).fails_for_any,
-        Some(vec!["value 2".to_string()])
+        Some(vec!["value 2 of 2".to_string()])
     );
     for off in [("PROPTASTIC_REDRAWS", "0"), ("PROPTASTIC_SHRINK", "false")] {
         let property = for_all((Digits, Digits)).seed(1);

@@ -2,7 +2,7 @@
 //! turn is drawn afresh, `PROPTASTIC_REDRAWS` times, 20 unless it says, from a stream of its own
 //! keyed on the run's seed, the others held at the choices shrinking left them; a draw for which
 //! every counted try still fails as the same bug didn't matter, and the failure says so: `fails
-//! for any: value 2`. A try a filter or an assumption rejects isn't counted, and fewer than half
+//! for any: value 2 of 3`. A try a filter or an assumption rejects isn't counted, and fewer than half
 //! counted say nothing.
 
 use proptastic_files::choices::Choices;
@@ -131,17 +131,35 @@ async fn always_fails<T>(
     counted >= redraws.div_ceil(2)
 }
 
-/// The draws at `places` as a failure names them: by its name in `names`, else `value 2`, or
-/// `the value` when there's one draw.
+/// What follows a draw's place in the `!` line for a draw with no name (decision 187).
+const NO_NAME: &str = " has no name: put #[proptastic::property] beside #[test] to name each by \
+                       the check's parameters, or name its domain with .named(\"…\")";
+
+/// The draws at `places` as a failure names them: by its name in `names`, else which of how
+/// many, `value 2 of 3`, or `the value` when there's one draw (decision 187).
 pub(crate) fn named(places: &[usize], names: &[Option<String>], draws: usize) -> Vec<String> {
     places
         .iter()
         .map(|place| match names.get(*place) {
             Some(Some(name)) => name.clone(),
             _ if draws == 1 => "the value".to_string(),
-            _ => format!("value {}", place + 1),
+            _ => format!("value {} of {draws}", place + 1),
         })
         .collect()
+}
+
+/// The `!` line saying how to name the first of `draws` with no name in `names`, which the
+/// counterexample shows bare: none for one draw, nothing to tell it from, nor when every draw has
+/// a name (decision 187).
+pub(crate) fn unnamed(names: &[Option<String>], draws: usize) -> Option<String> {
+    if draws < 2 {
+        return None;
+    }
+    let place = (0..draws).find(|place| !matches!(names.get(*place), Some(Some(_))))?;
+    Some(format!(
+        "{}{NO_NAME}",
+        named(&[place], names, draws).concat()
+    ))
 }
 
 #[cfg(test)]

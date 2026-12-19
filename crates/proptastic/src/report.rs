@@ -320,7 +320,7 @@ impl Shown {
         }
     }
 
-    /// The draws that fail whatever their value, by name: `value 2`, `the value`.
+    /// The draws that fail whatever their value, by name: `value 2 of 3`, `the value`.
     pub(crate) fn fails_for_any(&self) -> &[String] {
         &self.fails_for_any
     }

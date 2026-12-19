@@ -180,7 +180,7 @@ fn a_written_tuple_is_shown_and_explained_as_its_draws_and_pinned_whole() {
         .written_as(|(a, b)| format!("pair({a}, {b})"));
     let failed = failure(pairs, |(a, _)| *a >= 3);
     assert!(failed.contains("counterexample: 3, 0\n"), "{failed}");
-    assert!(failed.contains("fails for any: value 2\n"), "{failed}");
+    assert!(failed.contains("fails for any: value 2 of 2\n"), "{failed}");
     assert_eq!(pin(&failed), ".example(pair(3, 0))");
 }
 
@@ -254,7 +254,7 @@ fn a_list_and_a_tuple_of_them_are_written_through_its_domain() {
     let paired = written_failure(pairs, &[], |(coin, n)| coin.0 + u64::from(*n) >= 3);
     assert_eq!(pin(&paired), ".example((Coin::of(0), 3_u8))");
     assert!(paired.contains("counterexample: Coin(0), 3\n"), "{paired}");
-    assert!(paired.contains("fails for any: value 1\n"), "{paired}");
+    assert!(paired.contains("fails for any: value 1 of 2\n"), "{paired}");
 }
 
 #[test]

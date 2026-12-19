@@ -118,7 +118,7 @@ fn a_line_that_only_looks_like_a_header_is_left() {
 #[test]
 fn each_fact_s_key_is_dim_and_its_value_as_the_key_says() {
     let block = "sort failed after 2 tries (seed 0x5)\n  shrunk counterexample: [0, 0]\n         \
-                 fails for any: value 2\n                pin it: .example(vec![0_i32])\n             \
+                 fails for any: value 2 of 2\n                pin it: .example(vec![0_i32])\n             \
                  failed at: tests/sort.rs:19:9\n                 rerun: PROPTASTIC_SEED=0x5 cargo \
                  test\n                 saved: target/e.json";
     let lines: Vec<String> = paint(block).split('\n').map(str::to_string).collect();
@@ -128,7 +128,11 @@ fn each_fact_s_key_is_dim_and_its_value_as_the_key_says() {
     );
     assert_eq!(
         lines[2],
-        format!("         {} {}", dim("fails for any:"), bold("value 2"))
+        format!(
+            "         {} {}",
+            dim("fails for any:"),
+            bold("value 2 of 2")
+        )
     );
     assert_eq!(
         lines[3],
@@ -162,6 +166,26 @@ fn each_fact_s_key_is_dim_and_its_value_as_the_key_says() {
             cyan("target/e.json")
         )
     );
+}
+
+#[test]
+fn the_line_saying_a_draw_has_no_name_is_amber_after_the_facts() {
+    let warning = "! value 2 of 2 has no name: put #[proptastic::property] beside #[test] to name \
+                   each by the check's parameters, or name its domain with .named(\"…\")";
+    let block = format!(
+        "sort failed after 2 tries (seed 0x5)\n  shrunk counterexample: [0, 0], 1\n                 \
+         saved: target/e.json\n  {warning}"
+    );
+    let lines: Vec<String> = paint(&block).split('\n').map(str::to_string).collect();
+    assert_eq!(
+        lines[2],
+        format!(
+            "                 {} {}",
+            dim("saved:"),
+            cyan("target/e.json")
+        )
+    );
+    assert_eq!(lines[3], format!("  {}", amber(warning)));
 }
 
 #[test]

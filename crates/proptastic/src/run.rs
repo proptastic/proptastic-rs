@@ -688,11 +688,14 @@ impl Run {
             .flatten();
         let id = self.files.save(found.seed, &found.choices, tzdb);
         // A stateful test's steps as the failing run took them, which name their own failure.
-        let shown = match found.failure.steps.as_deref() {
-            Some(steps) => steps.shown(),
-            None => redrawn(domain, &found)
-                .named(&self.names)
-                .explained(self.free(domain, check, &found).await),
+        let (shown, unnamed) = match found.failure.steps.as_deref() {
+            Some(steps) => (steps.shown(), None),
+            None => (
+                redrawn(domain, &found)
+                    .named(&self.names)
+                    .explained(self.free(domain, check, &found).await),
+                explain::unnamed(&self.names, domain.draws()),
+            ),
         };
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
@@ -708,7 +711,10 @@ impl Run {
                 rerun: self.rerun_line(found.seed),
                 tzdb,
             },
-            warnings: report::warnings(&found),
+            warnings: report::warnings(&found)
+                .into_iter()
+                .chain(unnamed)
+                .collect(),
             message: &lead,
             statistics: self.failure_statistics(found.tries),
         };
