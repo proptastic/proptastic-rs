@@ -334,7 +334,7 @@ impl<S> Watch<S> for Traces<S> {
     /// first it doesn't allow.
     fn end(&self) -> Result<(), Left> {
         let waiting = std::mem::take(&mut self.progress.borrow_mut().pending);
-        if waiting.is_empty() || self.tlc().is_none() {
+        if waiting.is_empty() {
             return Ok(());
         }
         let mut distinct: Vec<TracedStep> = Vec::new();
@@ -344,11 +344,12 @@ impl<S> Watch<S> for Traces<S> {
             }
         }
         self.judge(&distinct).map_err(|why| self.left(why, None))?;
-        let steps = self.steps.borrow();
-        let refused = waiting
-            .into_iter()
-            .find(|taken| steps.verdict(taken.step) == Some(Verdict::NotAllowed));
-        drop(steps);
+        let refused = {
+            let steps = self.steps.borrow();
+            waiting
+                .into_iter()
+                .find(|taken| steps.verdict(taken.step) == Some(Verdict::NotAllowed))
+        };
         match refused {
             Some(taken) => Err(self.failed(taken)),
             None => Ok(()),
@@ -385,9 +386,6 @@ impl<S> Floor for Traces<S> {
     /// Every step the runs took goes to TLC, each distinct one once: whether it allowed them all.
     /// If not, from now on each step is judged as it's taken.
     fn failed_later(&self) -> Result<bool, String> {
-        if self.tlc().is_none() {
-            return Ok(false);
-        }
         let unjudged = self.steps.borrow().unjudged();
         if !unjudged.is_empty() {
             self.judge(&unjudged)?;

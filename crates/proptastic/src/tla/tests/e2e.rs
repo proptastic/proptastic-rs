@@ -365,3 +365,42 @@ fn a_run_that_leaves_the_spec_fails_the_property() {
         "{failure}"
     );
 }
+
+#[test]
+fn a_spec_with_a_config_and_no_graph_is_followed_by_tlc_traces_or_says_why_not() {
+    let big = |name: &str, directory: &Path| {
+        spec(
+            (name, directory.join(format!("{name}.dot"))),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |_| true,
+        )
+    };
+    let fixtures = fixture("");
+    let traced = big("BigCounter", &fixtures).route(&settings(), Vec::new(), None);
+    let claim = traced.ok().unwrap().claim(0, false, &Pointed::new());
+    assert!(
+        claim.contains("(TLC traces: 0 steps, 0 distinct)"),
+        "{claim}"
+    );
+    let unknown = vec![("Decrement".to_string(), "never".to_string())];
+    let refused = big("BigCounter", &fixtures).route(&settings(), unknown, None);
+    let refused = refused.err().unwrap();
+    assert!(refused.contains("Decrement"), "{refused}");
+    let work = crate::tla::tlc::Work::new().unwrap();
+    work.write(
+        "Broken.tla",
+        "---- MODULE Broken ----\nVARIABLE i\nInit == i = 0\n====\n",
+    )
+    .unwrap();
+    work.write("Broken.cfg", "INIT Init\n").unwrap();
+    let broken = big("Broken", &work.path).route(&settings(), Vec::new(), None);
+    let broken = broken.err().unwrap();
+    let module = work.path.join("Broken.tla");
+    assert!(
+        broken.starts_with(&format!(
+            "proptastic: {} can't be followed: ",
+            module.display()
+        )),
+        "{broken}"
+    );
+}

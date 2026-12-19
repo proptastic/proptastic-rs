@@ -340,3 +340,6 @@ fn tlc_finished_only_when_it_says_it_found_no_error() {
         Err("nothing".to_string())
     );
 }
+
+/// The tests that start TLC: the end-to-end tier.
+mod e2e;

@@ -267,3 +267,11 @@ fn the_smaller_input_is_the_shorter_then_the_first_in_order() {
     assert!(!smaller("1", "1"));
     assert!(smaller("é", "ab"));
 }
+
+#[test]
+fn a_model_s_floor_judges_its_runs_as_they_run_not_once_they_all_ran() {
+    let following = following(HELLO, &[LEAP], &[]);
+    following.judging(true);
+    assert!(!following.judges_later());
+    assert_eq!(following.failed_later(), Ok(false));
+}

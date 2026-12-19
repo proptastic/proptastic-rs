@@ -169,6 +169,8 @@ fn the_states_tlc_says_the_spec_allows_are_each_read_once() {
                    [i |-> 5]";
     assert_eq!(allowed(printed), [count("4"), count("0")]);
     assert!(allowed("").is_empty());
+    let spaced = "<< \"proptastic allowed\" ,\n [i |-> 2] >>";
+    assert_eq!(allowed(spaced), [count("2")]);
 }
 
 #[test]
@@ -187,6 +189,7 @@ fn a_state_tlc_breaks_over_lines_is_read_to_the_end_of_its_tuple() {
 #[test]
 fn a_tuple_closes_at_its_own_angles_past_those_inside_it_strings_and_operators() {
     assert_eq!(closing(" 1>>"), Some(2));
+    assert_eq!(closing(" 1 < 2>>"), Some(6));
     assert_eq!(closing(" <<1>> >> x"), Some(7));
     assert_eq!(closing(" \">>\" >>"), Some(6));
     assert_eq!(closing(" \"\\\">>\" >>"), Some(8));

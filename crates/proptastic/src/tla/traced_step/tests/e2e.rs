@@ -102,3 +102,27 @@ fn a_step_tlc_can_t_say_anything_of_says_why() {
     let said = refused.said(&not_tlc);
     assert_eq!(said.invariants, ["  TLC said TLA+ has no value 1.5"]);
 }
+
+#[test]
+fn a_mutant_s_run_says_nothing_of_the_invariants() {
+    let Some(jar) = tlc::for_tests() else {
+        return;
+    };
+    let spec = traced("Reserve");
+    let mutant = invariants(&spec, Some(jar.clone()), true);
+    let (before, did) = (desk("80", "0", "new"), desk("80", "30", "approved"));
+    let reserve = named("Reserve", &[Value::Text("A".into())]);
+    let unallowed = Unallowed {
+        spec: &spec,
+        invariants: &mutant,
+        before: &before,
+        last: &reserve,
+        did: &did,
+    };
+    assert_eq!(
+        unallowed.detail(&jar),
+        "\n  allowed position = 80, reserved = 15, status = {A=approved, B=new, C=new}\n  did     \
+         position = 80, reserved = 30, status = {A=approved, B=new, C=new}\n  differs reserved 15 \
+         → 30"
+    );
+}

@@ -2,7 +2,7 @@
 //! are the end-to-end tier's, which the unit tier skips (`cargo xtask tiers`). Their steps are
 //! judged by a judge of their own, as the spec would judge them, so none starts TLC.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -47,12 +47,18 @@ fn unjudged() -> Traces<u32> {
 /// Spec BigCounter's runs followed by traces, each step judged as the spec would, counting in
 /// `asked` each time the steps are judged; a failure shows the count.
 fn judged(asked: &Rc<Cell<u32>>) -> Traces<u32> {
+    judged_keeping(asked, &Rc::default())
+}
+
+/// [`judged`]'s traces, keeping in `sizes` how many steps each judgment had.
+fn judged_keeping(asked: &Rc<Cell<u32>>, sizes: &Rc<RefCell<Vec<usize>>>) -> Traces<u32> {
     let traces = traces_of(&big(counted, 1_000), Some(fixtures()), Vec::new()).unwrap();
-    let asked = Rc::clone(asked);
+    let (asked, sizes) = (Rc::clone(asked), Rc::clone(sizes));
     let text: Text<u32> = Rc::new(|count: &u32| format!("count {count}"));
     traces
         .judged_by(Box::new(move |_, steps, judged| {
             asked.set(asked.get() + 1);
+            sizes.borrow_mut().push(judged.len());
             Ok(judged
                 .iter()
                 .map(|step| (*step, counter_allows(steps, *step)))
@@ -360,4 +366,103 @@ fn a_try_run_again_for_nondeterminism_is_no_run_of_the_spec() {
         claim.contains("on 0 runs (TLC traces: 0 steps, 0 distinct)"),
         "{claim}"
     );
+}
+
+#[test]
+fn a_run_that_never_ended_leaves_nothing_for_the_next_to_judge() {
+    let asked = Rc::new(Cell::new(0));
+    let traces = judged(&asked);
+    traces.judging(true);
+    traces.start(&0).unwrap();
+    // A step the spec doesn't allow, and the run ends without its end: a step panicked.
+    traces.step(&3, &taken(&["increment"])).unwrap();
+    ran(&traces, &["increment"], &[1]).unwrap();
+    assert_eq!(asked.get(), 1);
+}
+
+#[test]
+fn a_run_that_starts_outside_the_model_judges_nothing() {
+    let asked = Rc::new(Cell::new(0));
+    let traces = traces_of(&big(counted, 2), Some(fixtures()), Vec::new()).unwrap();
+    let counting = Rc::clone(&asked);
+    let traces = traces.judged_by(Box::new(move |_, _, judged| {
+        counting.set(counting.get() + 1);
+        Ok(judged
+            .iter()
+            .map(|step| (*step, Verdict::NotAllowed))
+            .collect())
+    }));
+    traces.judging(true);
+    traces.start(&5).unwrap();
+    assert!(traces.progress.borrow().pending.is_empty());
+    traces.end().unwrap();
+    assert_eq!(asked.get(), 0);
+}
+
+#[test]
+fn a_step_taken_twice_before_its_run_ends_is_judged_once() {
+    let (asked, sizes) = (Rc::new(Cell::new(0)), Rc::default());
+    let traces = judged_keeping(&asked, &sizes);
+    traces.judging(true);
+    let names = ["increment", "reset", "increment"];
+    ran(&traces, &names, &[1, 0, 1]).unwrap();
+    assert_eq!(*sizes.borrow(), [3], "the first state, 0 → 1 and 1 → 0");
+}
+
+/// A spec of two variables, `i` and `j`, whose one action `Up` counts `i` up, in a directory of
+/// its own.
+fn pair() -> PathBuf {
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "proptastic-traces-pair-{}-{}",
+        std::process::id(),
+        MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let module = "---- MODULE Pair ----\nEXTENDS Naturals\nVARIABLES i, j\nInit == i = 0 /\\ j = \
+                  0\nUp == i' = i + 1 /\\ j' = j\nNext == Up\n====\n";
+    std::fs::write(dir.join("Pair.tla"), module).unwrap();
+    std::fs::write(dir.join("Pair.cfg"), "INIT Init\nNEXT Next\n").unwrap();
+    dir
+}
+
+/// Spec Pair's runs followed by traces, `i` the count and `j` 0, every step allowed.
+fn paired(dir: &Path) -> Traces<u64> {
+    let spec = crate::tla::spec(
+        ("Pair", dir.join("Pair.dot")),
+        |count: &u64| BTreeMap::from([("i", *count), ("j", 0)]),
+        |_| true,
+    );
+    let traced = TracedSpec::beside("Pair", dir).unwrap().unwrap();
+    let invariants = Invariants::of(traced.config.clone(), Some(dir.to_path_buf()), false);
+    let traces = Traces::new(&spec, traced, "1".into(), invariants, Vec::new()).unwrap();
+    traces.judged_by(Box::new(|_, _, judged| {
+        Ok(judged.iter().map(|step| (*step, Verdict::Taken)).collect())
+    }))
+}
+
+#[test]
+fn one_variable_past_tlc_s_integers_is_enough_to_leave_the_model() {
+    let dir = pair();
+    let past = 1_u64 << 31;
+    let starting = paired(&dir);
+    starting.judging(true);
+    starting.start(&past).unwrap();
+    assert!(starting.progress.borrow().pending.is_empty());
+    let stepping = paired(&dir);
+    stepping.start(&0).unwrap();
+    stepping.step(&past, &taken(&["up"])).unwrap();
+    let claim = claimed_by(&stepping);
+    assert!(
+        claim.contains("(TLC traces: 0 steps, 0 distinct)"),
+        "{claim}"
+    );
+    assert!(claim.contains("left the model 100%"), "{claim}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the pass of spec Pair's traces says.
+fn claimed_by(traces: &Traces<u64>) -> String {
+    traces.claim(0, false, &Pointed::new())
 }
