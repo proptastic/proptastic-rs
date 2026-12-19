@@ -106,6 +106,16 @@ fn counter_spec() -> proptastic::Spec<Counter> {
     )
 }
 
+/// Spec BigCounter, which counts to a million: too many states for a graph, so it's followed by TLC
+/// traces (decision 110).
+fn big_counter_spec() -> proptastic::Spec<Counter> {
+    spec(
+        "BigCounter",
+        |counter: &Counter| Counted { i: counter.get() },
+        |counter| counter.get() <= 1_000_000,
+    )
+}
+
 /// The orders, as spec Reserve's config names them.
 const ORDERS: [&str; 3] = ["A", "B", "C"];
 const QUANTITY: i64 = 15;
@@ -275,4 +285,37 @@ fn follows_a_spec_with_no_graph() {
         |_| true,
     );
     for_all(counting(false)).seed(0x5eed).follows(no_graph);
+}
+
+#[test]
+#[ignore = "run by a_counter_follows_a_spec_with_no_graph_by_tlc_traces, in a child process"]
+fn the_counter_follows_its_spec_past_the_graph() {
+    for_all(counting(false))
+        .seed(0x5eed)
+        .follows(big_counter_spec());
+}
+
+#[test]
+#[ignore = "run by a_batched_counter_doesn_t_follow_a_spec_with_no_graph, in a child process"]
+fn the_batched_counter_follows_its_spec_past_the_graph() {
+    for_all(counting(true))
+        .seed(0x5eed)
+        .follows(big_counter_spec());
+}
+
+/// Whether the counter has counted once yet, in this process.
+static COUNTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[test]
+#[ignore = "run by a_step_no_run_takes_again_is_flaky, in a child process"]
+fn a_counter_that_loses_its_first_increment_follows_its_spec() {
+    // Only the first increment of all is lost: no run takes that step again.
+    let once = steps(Counter::default)
+        .step("increment", (), |counter, ()| {
+            if COUNTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                counter.increment();
+            }
+        })
+        .step("reset", (), |counter, ()| counter.reset());
+    for_all(once).seed(0x5eed).follows(big_counter_spec());
 }

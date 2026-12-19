@@ -143,61 +143,6 @@ fn what_s_allowed_did_and_differs_is_said_nearest_first() {
     assert!(detail(&[near, one], &[], &two).ends_with("differs j 0 → 1"));
 }
 
-#[test]
-fn a_spec_is_followed_by_named_steps_under_settings_that_hold() {
-    let counted = || {
-        spec(
-            ("Counter", fixture("Counter.dot")),
-            |count: &u32| BTreeMap::from([("i", *count)]),
-            |_| true,
-        )
-    };
-    let values = crate::steps_of(|| 0_u32, 0..=1_u8, |count, step| *count += u32::from(step));
-    let refused = crate::for_all(values).spec_followed(Ok(settings()), &counted());
-    assert_eq!(
-        refused.unwrap_err(),
-        "proptastic: a spec's actions are steps by name: follow it with steps(…) and .step(…), \
-         not steps_of(…)"
-    );
-    let named = || crate::steps(|| 0_u32).step("increment", (), |count, ()| *count += 1);
-    let unsettled = crate::for_all(named()).spec_followed(Err("refused".into()), &counted());
-    assert_eq!(unsettled.unwrap_err(), "refused");
-    let missing = spec(
-        "Missing",
-        |count: &u32| BTreeMap::from([("i", *count)]),
-        |_| true,
-    );
-    let unread = crate::for_all(named()).spec_followed(Ok(settings()), &missing);
-    assert!(unread.unwrap_err().contains("Missing.dot"));
-    let none = crate::steps(|| 0_u32);
-    let empty = crate::for_all(none).spec_followed(Ok(settings()), &counted());
-    assert_eq!(
-        empty.unwrap_err(),
-        "proptastic: steps(…) needs at least one .step(…) to take"
-    );
-}
-
-#[test]
-fn a_run_that_leaves_the_spec_fails_the_property() {
-    let counted = spec(
-        ("Counter", fixture("Counter.dot")),
-        |count: &u32| BTreeMap::from([("i", *count)]),
-        |_| true,
-    );
-    let stuck = crate::steps(|| 0_u32)
-        .step("increment", (), |_, ()| {})
-        .step("reset", (), |count, ()| *count = 0);
-    let failed = crate::for_all(stuck)
-        .id("a_stuck_counter")
-        .seed(0x5eed)
-        .spec_followed(Ok(settings()), &counted);
-    let failure = failed.unwrap_err();
-    assert!(
-        failure.contains("does not follow spec Counter sha256:989bea44 (TLA+)"),
-        "{failure}"
-    );
-}
-
 /// A spec whose one step out of its start, `Go`, has `last` each of `lasts`.
 fn going(lasts: &[&str]) -> (crate::tla::tlc::Work, PathBuf) {
     let work = crate::tla::tlc::Work::new().unwrap();
@@ -236,32 +181,6 @@ mod e2e;
 
 /// A stateful test following a spec makes the stateful default, 500 tries for each step and at
 /// least 1,000, unless it says (decision 185).
-#[test]
-fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
-    let counted = || {
-        spec(
-            ("Counter", fixture("Counter.dot")),
-            |count: &u32| BTreeMap::from([("i", *count)]),
-            |count| *count < 9,
-        )
-    };
-    let mut quiet = settings();
-    quiet.tries = None;
-    quiet.profile = crate::settings::Profile::Local;
-    quiet.colours = false;
-    let by_default = crate::for_all(a_counter())
-        .seed(0x5eed)
-        .spec_followed(Ok(quiet.clone()), &counted());
-    let claim = by_default.unwrap();
-    assert!(claim.contains(" on 1,000 runs "), "{claim}");
-    let said = crate::for_all(a_counter())
-        .seed(0x5eed)
-        .tries(7)
-        .spec_followed(Ok(quiet), &counted());
-    let claim = said.unwrap();
-    assert!(claim.contains(" on 7 runs "), "{claim}");
-}
-
 /// A counter as spec Counter has it: it increments, and resets.
 fn a_counter() -> crate::Steps<u32> {
     crate::steps(|| 0_u32)

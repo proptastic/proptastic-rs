@@ -309,3 +309,124 @@ fn a_step_whose_argument_is_the_spec_s_own_kind_is_allowed() {
     let set = std::collections::BTreeSet::from([2_u8, 1]);
     assert_eq!(goes("<<\"Go\", {2, 1}>>", &set), Ok(()));
 }
+
+// spec_followed may follow a spec by TLC traces, so these reach TLC.
+#[test]
+fn a_spec_is_followed_by_named_steps_under_settings_that_hold() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |_| true,
+        )
+    };
+    let values = crate::steps_of(|| 0_u32, 0..=1_u8, |count, step| *count += u32::from(step));
+    let refused = crate::for_all(values).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        refused.unwrap_err(),
+        "proptastic: a spec's actions are steps by name: follow it with steps(…) and .step(…), \
+         not steps_of(…)"
+    );
+    let named = || crate::steps(|| 0_u32).step("increment", (), |count, ()| *count += 1);
+    let unsettled = crate::for_all(named()).spec_followed(Err("refused".into()), &counted());
+    assert_eq!(unsettled.unwrap_err(), "refused");
+    let missing = spec(
+        "Missing",
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let unread = crate::for_all(named()).spec_followed(Ok(settings()), &missing);
+    assert!(unread.unwrap_err().contains("Missing.dot"));
+    let none = crate::steps(|| 0_u32);
+    let empty = crate::for_all(none).spec_followed(Ok(settings()), &counted());
+    assert_eq!(
+        empty.unwrap_err(),
+        "proptastic: steps(…) needs at least one .step(…) to take"
+    );
+}
+
+#[test]
+fn a_run_that_leaves_the_spec_fails_the_property() {
+    let counted = spec(
+        ("Counter", fixture("Counter.dot")),
+        |count: &u32| BTreeMap::from([("i", *count)]),
+        |_| true,
+    );
+    let stuck = crate::steps(|| 0_u32)
+        .step("increment", (), |_, ()| {})
+        .step("reset", (), |count, ()| *count = 0);
+    let failed = crate::for_all(stuck)
+        .id("a_stuck_counter")
+        .seed(0x5eed)
+        .spec_followed(Ok(settings()), &counted);
+    let failure = failed.unwrap_err();
+    assert!(
+        failure.contains("does not follow spec Counter sha256:989bea44 (TLA+)"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_spec_with_a_config_and_no_graph_is_followed_by_tlc_traces_or_says_why_not() {
+    let big = |name: &str, directory: &Path| {
+        spec(
+            (name, directory.join(format!("{name}.dot"))),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |_| true,
+        )
+    };
+    let fixtures = fixture("");
+    let traced = big("BigCounter", &fixtures).route(&settings(), Vec::new(), None);
+    let claim = traced.ok().unwrap().claim(0, false, &Pointed::new());
+    assert!(
+        claim.contains("(TLC traces: 0 steps, 0 distinct)"),
+        "{claim}"
+    );
+    let unknown = vec![("Decrement".to_string(), "never".to_string())];
+    let refused = big("BigCounter", &fixtures).route(&settings(), unknown, None);
+    let refused = refused.err().unwrap();
+    assert!(refused.contains("Decrement"), "{refused}");
+    let work = crate::tla::tlc::Work::new().unwrap();
+    work.write(
+        "Broken.tla",
+        "---- MODULE Broken ----\nVARIABLE i\nInit == i = 0\n====\n",
+    )
+    .unwrap();
+    work.write("Broken.cfg", "INIT Init\n").unwrap();
+    let broken = big("Broken", &work.path).route(&settings(), Vec::new(), None);
+    let broken = broken.err().unwrap();
+    let module = work.path.join("Broken.tla");
+    assert!(
+        broken.starts_with(&format!(
+            "proptastic: {} can't be followed: ",
+            module.display()
+        )),
+        "{broken}"
+    );
+}
+
+#[test]
+fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
+    let counted = || {
+        spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |count| *count < 9,
+        )
+    };
+    let mut quiet = settings();
+    quiet.tries = None;
+    quiet.profile = crate::settings::Profile::Local;
+    quiet.colours = false;
+    let by_default = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .spec_followed(Ok(quiet.clone()), &counted());
+    let claim = by_default.unwrap();
+    assert!(claim.contains(" on 1,000 runs "), "{claim}");
+    let said = crate::for_all(a_counter())
+        .seed(0x5eed)
+        .tries(7)
+        .spec_followed(Ok(quiet), &counted());
+    let claim = said.unwrap();
+    assert!(claim.contains(" on 7 runs "), "{claim}");
+}

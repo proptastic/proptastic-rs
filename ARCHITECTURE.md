@@ -386,7 +386,12 @@ rev here.
   E18). `tla::followed` is Java's `Followed`, ported: the module that adds `last` to a spec's
   `Next`, and the one TLC dumps its graph from. `models::build` runs it and TLC on each spec in
   `models/tla` and writes its graph beside it, then `lake build` in `models/lean`;
-  `models::check` fails while a graph there isn't TLC's.
+  `models::check` fails while a graph there isn't TLC's. A spec with a config and no graph is
+  followed by TLC traces (decision 110) instead: `tla::traces` keeps each run's steps
+  (`tla::traced`), and once the runs are done `run` asks its floor whether TLC
+  (`tla::traced_spec`, which writes one module of every distinct step) allows them all; if not,
+  the tries run again, each step judged as it's taken, and a failure's detail comes from one more
+  TLC run (`tla::traced_step`). `tla::Route` is either way's watch, floor and claim.
 - `shrinking`: a failing input replayed once, flaky if it passes (decision 18), then shrunk unless
   `PROPTASTIC_SHRINK=false` says, keeping only candidates that fail as the same `bug`: both panics
   at one place or with one message shape, or both returned `Err`s of one shape.

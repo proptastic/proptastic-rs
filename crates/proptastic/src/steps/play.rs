@@ -219,6 +219,7 @@ impl<S: 'static, W> Steps<S, W> {
             self.watched(&state, &taken, |watch| watch.step(&state, &taken));
             self.holds(&state, &taken);
         }
+        self.watched(&state, &taken, |watch| watch.end());
     }
 
     /// What watches the steps, as a spec they follow does, says of the run so far, `taken`
@@ -237,7 +238,14 @@ impl<S: 'static, W> Steps<S, W> {
                 key: left.key,
                 more: left.more,
             };
-            let steps = self.trace(taken.to_vec(), state, ending);
+            let steps = match left.through {
+                Some(through) => Trace {
+                    taken: through.taken,
+                    state: through.state,
+                    ending,
+                },
+                None => self.trace(taken.to_vec(), state, ending),
+            };
             unwind(Failure {
                 message: left.message,
                 at: None,

@@ -120,6 +120,9 @@ struct Tries {
     /// Each random try that passed, by its count, and its choices, for `nondeterministic` to run
     /// again (decision 160).
     passed: health::Passed<Choices>,
+    /// The choices of each try that ran, in order, where what it follows judges the runs once
+    /// they all ran, so they can run again judged (decision 110).
+    ran: Vec<Choices>,
 }
 
 /// Where a try's input came from.
@@ -462,12 +465,16 @@ impl Run {
             targeted: 0,
             ran_out: false,
             passed: health::Passed::default(),
+            ran: Vec::new(),
         };
         self.more(&mut tries, domain, entries, check).await?;
         if tries.health.waiting() {
             self.healthy(&mut tries.health)?;
         }
         let incomplete = self.covered(&mut tries, domain, entries, check).await?;
+        if self.failed_later()? {
+            return Err(self.judged_again(&tries, domain, check).await);
+        }
         let followed = self.followed()?;
         let outcome = if tries.ran_out { "budget" } else { "passed" };
         self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
@@ -551,6 +558,9 @@ impl Run {
             let Some(outcome) = one.outcome else {
                 continue;
             };
+            if self.judges_later() && !matches!(outcome, Outcome::Discarded(_)) {
+                tries.ran.push(source.choices());
+            }
             if by == By::Random {
                 self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
             }
@@ -564,11 +574,16 @@ impl Run {
                 source: &source,
                 from_corpus: by == By::Corpus,
             };
-            if let Some(found) = self.count(outcome, &mut tries.count, tried)? {
-                let by = said_by(by, entries, tries.next);
-                self.log("failed", found.tries, &by, &tries.count);
-                return Err(self.found(domain, check, found).await);
+            let Some(found) = self.count(outcome, &mut tries.count, tried)? else {
+                continue;
+            };
+            // A step the spec doesn't allow is still the failure where it came first.
+            if self.failed_later()? {
+                return Err(self.judged_again(tries, domain, check).await);
             }
+            let by = said_by(by, entries, tries.next);
+            self.log("failed", found.tries, &by, &tries.count);
+            return Err(self.found(domain, check, found).await);
         }
         Ok(())
     }
@@ -670,6 +685,45 @@ impl Run {
         found: Found,
     ) -> String {
         self.saved_found(domain, check, found).await.1
+    }
+
+    /// The tries that ran, run again in order now what the run follows judges each as it runs:
+    /// the first to fail fails the property, shrunk and saved as any failure is. One that fails
+    /// nothing now, though one failed what was judged, is flaky.
+    async fn judged_again<T>(
+        &self,
+        tries: &Tries,
+        domain: &impl Showing<T>,
+        check: &mut impl Checker<T>,
+    ) -> String {
+        for (index, choices) in tries.ran.iter().enumerate() {
+            let mut source = Source::replay(choices);
+            if let Outcome::Failed(failure) = tried(&mut source, domain, check).await {
+                let found = Found {
+                    choices: source.choices(),
+                    seed: self.seeding.seed,
+                    tries: index as u64 + 1,
+                    discarded: 0,
+                    from_corpus: false,
+                    corpus: true,
+                    saved: false,
+                    failure,
+                    shrink_steps: 0,
+                    shrunk: false,
+                    flaky: false,
+                    searched: false,
+                    saved_under: None,
+                };
+                self.log("failed", found.tries, "-", &tries.count);
+                return self.found(domain, check, found).await;
+            }
+        }
+        self.painted(format!(
+            "{}: a step its runs took failed once they all ran, but no run fails when run again: \
+             {}",
+            self.identity.name,
+            report::FLAKY
+        ))
     }
 
     /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was

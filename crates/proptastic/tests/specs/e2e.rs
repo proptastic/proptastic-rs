@@ -127,3 +127,86 @@ fn a_spec_with_no_graph_says_how_to_dump_one() {
     );
     assert!(printed.contains(&said), "{printed}");
 }
+
+/// TLC's jar, `PROPTASTIC_TEST_TLC`, as a child's `PROPTASTIC_TLC`: none skips, as the everyday
+/// task may; CI sets it.
+fn tlc() -> Option<String> {
+    std::env::var("PROPTASTIC_TEST_TLC")
+        .ok()
+        .filter(|jar| !jar.is_empty())
+}
+
+#[test]
+fn a_counter_follows_a_spec_with_no_graph_by_tlc_traces() {
+    let Some(jar) = tlc() else {
+        return;
+    };
+    let (passed, printed) = child(
+        "the_counter_follows_its_spec_past_the_graph",
+        &[("PROPTASTIC_TLC", &jar)],
+    );
+    assert!(passed, "{printed}");
+    assert!(
+        printed.contains("followed spec BigCounter sha256:685ac333 on 1,000 runs (TLC traces: "),
+        "{printed}"
+    );
+    assert!(printed.contains(" · left the model 0%\n"), "{printed}");
+    assert!(!printed.contains("weren't checked"), "{printed}");
+}
+
+#[test]
+fn a_spec_with_no_graph_and_no_tlc_says_its_steps_weren_t_checked() {
+    let (passed, printed) = child("the_batched_counter_follows_its_spec_past_the_graph", &[]);
+    assert!(passed, "{printed}");
+    assert!(
+        printed
+            .contains("\n! the steps weren't checked: set PROPTASTIC_TLC to TLC's tla2tools.jar\n"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_batched_counter_doesn_t_follow_a_spec_with_no_graph() {
+    let Some(jar) = tlc() else {
+        return;
+    };
+    let (passed, printed) = child(
+        "the_batched_counter_follows_its_spec_past_the_graph",
+        &[("PROPTASTIC_TLC", &jar)],
+    );
+    assert!(!passed, "{printed}");
+    assert!(
+        printed.contains(
+            "does not follow spec BigCounter sha256:685ac333 (TLA+)\nstep 4 is not one spec \
+             BigCounter allows: increment()\n  allowed i = 4\n  did     i = 0\n  differs i 4 → \
+             0\n\nthe_batched_counter_follows_its_spec_past_the_graph failed after "
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(
+            "  shrunk steps:\n    1. increment()\n    2. increment()\n    3. increment()\n    4. \
+             increment()\n"
+        ),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_step_no_run_takes_again_is_flaky() {
+    let Some(jar) = tlc() else {
+        return;
+    };
+    let (passed, printed) = child(
+        "a_counter_that_loses_its_first_increment_follows_its_spec",
+        &[("PROPTASTIC_TLC", &jar)],
+    );
+    assert!(!passed, "{printed}");
+    assert!(
+        printed.contains(
+            "a_counter_that_loses_its_first_increment_follows_its_spec: a step its runs took \
+             failed once they all ran, but no run fails when run again: "
+        ),
+        "{printed}"
+    );
+}

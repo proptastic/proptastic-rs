@@ -55,7 +55,7 @@ const FAILS_FOR_ANY: &str = "fails for any";
 const TZDB: &str = "tzdb";
 
 /// What a flaky failure warns, on its `!` lines.
-const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
+pub(crate) const FLAKY: &str = "flaky: the same input passed and failed, so the result depends on more than \
                      the input:\ntime, shared state, threads or iteration order. A pinned example \
                      will be flaky too.";
 
