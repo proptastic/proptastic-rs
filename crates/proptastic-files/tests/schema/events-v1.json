@@ -110,7 +110,7 @@
                 "type": ["string", "null"],
                 "description": "The draw's name, where the edition knows it (decision 31), else `null`."
               },
-              "text": { "type": "string", "description": "The value as the counterexample shows it." }
+              "text": { "type": "string", "description": "The value as the counterexample shows it, but every whole number in decimal, as it is, where the counterexample may name a bound or write hex (decision 188): `2147483647` for `Integer.MAX_VALUE`, `[4294967295]` for `[0xFFFF_FFFF]`. `text`, `pin` and `rendered` are as the failure printed them." }
             }
           }
         }

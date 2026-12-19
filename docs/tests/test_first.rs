@@ -143,7 +143,7 @@ mod green {
             .example((1_i32, 1_i32))
             .example((2_i32, 1_i32))
             .example((1_i32, 2_i32))
-            .example((2147483647_i32, 1_i32))
+            .example((i32::MAX, 1_i32))
             .check(|(items, per_page)| {
                 let pages = pages(items, per_page);
                 let places = i64::from(pages) * i64::from(per_page);
@@ -168,7 +168,7 @@ mod refactor {
 
     #[test]
     fn every_item_has_a_place() {
-        let pinned = [(1_i32, 1_i32), (2, 1), (1, 2), (2_147_483_647, 1)];
+        let pinned = [(1_i32, 1_i32), (2, 1), (1, 2), (i32::MAX, 1)];
         for_all((items(), per_page()))
             .examples(pinned)
             .check(every_item(pages));
@@ -200,7 +200,7 @@ mod refactored {
 
     #[test]
     fn every_item_has_a_place() {
-        let pinned = [(1_i32, 1_i32), (2, 1), (1, 2), (2_147_483_647, 1)];
+        let pinned = [(1_i32, 1_i32), (2, 1), (1, 2), (i32::MAX, 1)];
         for_all((items(), per_page()))
             .examples(pinned)
             .check(every_item(pages));

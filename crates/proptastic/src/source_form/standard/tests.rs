@@ -1,5 +1,5 @@
 use std::net::IpAddr;
-use std::num::{NonZeroI32, NonZeroU8};
+use std::num::{NonZeroI32, NonZeroU8, NonZeroU64};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -86,7 +86,19 @@ fn a_non_zero_integer_is_written_as_its_constructor() {
         written(&least),
         (
             Some("NonZeroI32::new(i32::MIN).unwrap()".into()),
-            "-2147483648".into()
+            "i32::MIN".into()
+        )
+    );
+}
+
+#[test]
+fn a_non_zero_number_at_its_bound_is_named_by_it() {
+    let most = NonZeroU64::new(u64::MAX).unwrap();
+    assert_eq!(
+        written(&most),
+        (
+            Some("NonZeroU64::new(u64::MAX).unwrap()".into()),
+            "u64::MAX".into()
         )
     );
 }

@@ -266,3 +266,17 @@ fn handles_built() {
         });
     for_all(ledger).seed(0x5eed).check();
 }
+
+#[test]
+#[ignore = "a golden's case, run by its test in a child process"]
+fn a_step_at_its_bound() {
+    // A counter that overflows on the step that adds the most a u32 holds.
+    let counter = steps_of(
+        || 0_u32,
+        integers::<u32>(),
+        |count, by| {
+            *count = count.checked_add(by).unwrap_or_else(|| panic!("overflow"));
+        },
+    );
+    for_all(counter).seed(0x5eed).check();
+}

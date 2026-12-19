@@ -1,0 +1,7 @@
+overflow
+
+a_number_at_its_bound_is_named_by_it failed after 28 tries (seed 0x5eed)
+  shrunk counterexample: count = u32::MAX
+                 pin it: .example(u32::MAX)
+              failed at: crates/proptastic/tests/report/named.rs:115:24
+                  saved: $DIR/events/proptastic__report_named__a_number_at_its_bound_is_named_by_it-e16642b2.json

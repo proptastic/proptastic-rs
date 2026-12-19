@@ -220,7 +220,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
     assert_eq!(
         said.facts(Some(saved), 100),
         [
-            fact("shrunk counterexample", "[0, -2147483648]"),
+            fact("shrunk counterexample", "[0, i32::MIN]"),
             fact("pin it", ".example(vec![0_i32, i32::MIN])"),
             fact("failed at", "tests/sort.rs:19:9"),
             fact(
@@ -239,8 +239,25 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
     };
     assert_eq!(
         example.facts(None, 100),
-        [fact("counterexample", "[0, -2147483648]")]
+        [fact("counterexample", "[0, i32::MIN]")]
     );
+}
+
+#[test]
+fn an_event_s_values_keep_each_number_as_it_is() {
+    let drawn = Shown::of(&(vec![0_i32, i32::MIN], 1_u64 << 32), true);
+    let texts: Vec<String> = drawn.values().into_iter().map(|value| value.text).collect();
+    assert_eq!(texts, ["[0, -2147483648]", "4294967296"]);
+    assert_eq!(drawn.text(100), "[0, i32::MIN], 0x1_0000_0000");
+    let written = Shown::written(&crate::integers::<u32>(), &u32::MAX);
+    assert_eq!(written.values()[0].text, "4294967295");
+    assert_eq!(written.text(100), "u32::MAX");
+    let step = Form::call("deposit(", vec![u64::MAX.shown()], ")");
+    let steps = Shown::stepped(|| format!("1. {}", step.flat()), None, None);
+    assert_eq!(steps.text(100), "1. deposit(u64::MAX)");
+    assert_eq!(steps.values()[0].text, "1. deposit(18446744073709551615)");
+    let undrawn = Shown::undrawn("3/9");
+    assert_eq!(undrawn.values()[0].text, "choices 3/9");
 }
 
 #[derive(Debug)]
@@ -407,7 +424,7 @@ fn names_that_aren_t_one_for_each_draw_or_for_no_drawn_value_name_nothing() {
     assert_eq!(unnamed.values()[0].name, None);
     let undrawn = Shown::undrawn("3/9").named(&names(&["n"]));
     assert_eq!(undrawn.text(100), "choices 3/9");
-    let steps = Shown::stepped("1. open()".to_string(), None, None).named(&names(&["n"]));
+    let steps = Shown::stepped(|| "1. open()".to_string(), None, None).named(&names(&["n"]));
     assert_eq!(steps.text(100), "1. open()");
     assert_eq!(steps.values()[0].name, None);
 }

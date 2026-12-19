@@ -15,7 +15,12 @@ impl SourceForm for BigInt {
         Some(Form::text(if let Ok(small) = i32::try_from(self) {
             format!("BigInt::from({small})")
         } else if let Ok(wide) = i128::try_from(self) {
-            format!("BigInt::from({})", wide.source_form()?.flat())
+            // in decimal, as a big integer is never named by a bound nor in hex (decision 188)
+            if wide == i128::MIN {
+                "BigInt::from(i128::MIN)".to_string()
+            } else {
+                format!("BigInt::from({wide}_i128)")
+            }
         } else {
             format!("\"{self}\".parse::<BigInt>().unwrap()")
         }))

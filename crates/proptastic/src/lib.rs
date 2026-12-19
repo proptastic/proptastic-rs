@@ -73,7 +73,7 @@
 //!
 //! ```text
 //! sort_keeps_size failed after 2 tries (seed 0x1ba2e4772f7cf8cc)
-//!   counterexample: [0, -2147483648]
+//!   counterexample: [0, i32::MIN]
 //!           pin it: .example(vec![0_i32, i32::MIN])
 //!        failed at: tests/sort.rs:19:9
 //!            rerun: PROPTASTIC_SEED=0x1ba2e4772f7cf8cc cargo test -p shop --test sort -- --exact sort_keeps_size
