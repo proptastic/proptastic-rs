@@ -197,11 +197,67 @@ fn a_reference_or_a_box_is_as_many_draws_as_its_domain() {
 
 #[test]
 fn draws_are_named_by_name_else_by_place_or_as_the_value() {
-    assert_eq!(named(&[0, 2], &[], 3), ["value 1", "value 3"]);
+    assert_eq!(named(&[0, 2], &[], 3), ["value 1 of 3", "value 3 of 3"]);
     assert_eq!(named(&[0], &[], 1), ["the value"]);
     assert_eq!(named(&[], &[], 2), Vec::<String>::new());
     let names = [Some("cents".to_string()), None, Some("flags".to_string())];
-    assert_eq!(named(&[0, 1, 2], &names, 3), ["cents", "value 2", "flags"]);
+    assert_eq!(
+        named(&[0, 1, 2], &names, 3),
+        ["cents", "value 2 of 3", "flags"]
+    );
+    assert_eq!(named(&[11], &[], 1_200), ["value 12 of 1200"]);
     assert_eq!(named(&[0], &[None], 1), ["the value"]);
     assert_eq!(named(&[0], &names[..1], 1), ["cents"]);
+}
+
+#[test]
+fn the_first_draw_with_no_name_is_said_how_to_name() {
+    let line = |place: &str| {
+        format!(
+            "{place} has no name: put #[proptastic::property] beside #[test] to name each by the \
+             check's parameters, or name its domain with .named(\"…\")"
+        )
+    };
+    let cents = Some("cents".to_string());
+    let flags = Some("flags".to_string());
+    assert_eq!(unnamed(&[], &[], 2), Some(line("value 1 of 2")));
+    assert_eq!(
+        unnamed(&[], &[cents.clone(), None, None], 3),
+        Some(line("value 2 of 3"))
+    );
+    assert_eq!(
+        unnamed(&[], std::slice::from_ref(&cents), 3),
+        Some(line("value 2 of 3"))
+    );
+    assert_eq!(
+        unnamed(&[], &[cents.clone(), flags.clone(), None], 3),
+        Some(line("value 3 of 3"))
+    );
+    assert_eq!(unnamed(&[], &[cents.clone(), flags], 2), None);
+    assert_eq!(unnamed(&[], &[], 1), None);
+    assert_eq!(unnamed(&[], &[None], 1), None);
+    assert_eq!(unnamed(&[], &[], 0), None);
+}
+
+#[test]
+fn the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first() {
+    let line = |place: &str| {
+        format!(
+            "{place} has no name: put #[proptastic::property] beside #[test] to name each by the \
+             check's parameters, or name its domain with .named(\"…\")"
+        )
+    };
+    let cents = Some("cents".to_string());
+    let names = [cents.clone(), None, None];
+    assert_eq!(unnamed(&[2], &names, 3), Some(line("value 3 of 3")));
+    assert_eq!(unnamed(&[0, 2], &names, 3), Some(line("value 3 of 3")));
+    assert_eq!(unnamed(&[2, 1], &names, 3), Some(line("value 2 of 3")));
+    assert_eq!(unnamed(&[0], &names, 3), Some(line("value 2 of 3")));
+    assert_eq!(unnamed(&[1, 2], &[], 3), Some(line("value 2 of 3")));
+    assert_eq!(unnamed(&[7], &[], 3), Some(line("value 1 of 3")));
+    assert_eq!(unnamed(&[3], &[], 3), Some(line("value 1 of 3")));
+    assert_eq!(unnamed(&[0], &[cents.clone(), cents], 2), None);
+    let said = said(&[1, 2], &names, 3);
+    assert_eq!(said.0, ["value 2 of 3", "value 3 of 3"]);
+    assert_eq!(said.1, Some(line("value 2 of 3")));
 }

@@ -678,6 +678,12 @@ pub const HELD: &[(&str, &str)] = &[
         "D6",
         "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
     ),
+    // The site's parts Rust lacks, each saying why: the site's build checks them
+    // (`check-editions.mjs`), and docs-check, run here, says D8 is checked there.
+    (
+        "D8",
+        "tests/contract/e2e.rs#the_docs_hold_what_rust_s_adoption_says",
+    ),
     // The reference docs.rs builds for each release crates.io takes, where the contract says.
     (
         "D7",
@@ -700,5 +706,23 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R57",
         "src/steps/tests/tries.rs#the_default_finds_the_race_that_a_hundred_tries_miss",
+    ),
+    // Decision 187's cases: a draw with no name is which of how many, and the line that says how
+    // to name it.
+    (
+        "R58",
+        "src/explain/tests.rs#draws_are_named_by_name_else_by_place_or_as_the_value",
+    ),
+    (
+        "R58",
+        "src/run/tests/unnamed.rs#a_draw_with_no_name_is_which_of_how_many",
+    ),
+    (
+        "R58",
+        "src/run/tests/unnamed.rs#the_sizes_table_says_which_of_how_many",
+    ),
+    (
+        "R58",
+        "src/explain/tests.rs#the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first",
     ),
 ];

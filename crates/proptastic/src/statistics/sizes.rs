@@ -6,9 +6,9 @@
 //! line:
 //!
 //! ```text
-//!   sizes                   p50   p90   p99
-//!   value 1                   5    15    30
-//!   strings in value 1        6    16    33
+//!   sizes                        p50   p90   p99
+//!   value 1 of 2                   5    15    30
+//!   strings in value 1 of 2        6    16    33
 //! ```
 
 use std::collections::BTreeMap;
@@ -171,7 +171,7 @@ impl Sizes {
             .collect()
     }
 
-    /// A row's label: its draw's name, `amount`, `value 2` or `the value`, after the kind inside
+    /// A row's label: its draw's name, `amount`, `value 2 of 3` or `the value`, after the kind inside
     /// it, if any.
     fn label(&self, key: &Key) -> String {
         let draw = named(&[key.draw], &self.names, self.draws).concat();

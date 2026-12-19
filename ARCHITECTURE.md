@@ -273,7 +273,8 @@ rev here.
   found by drawing the tuple apart (`Domain::draw_apart`, hidden, from `Apart`'s sources); each in
   turn is drawn afresh `PROPTASTIC_REDRAWS` times from a stream of its own, the others held, and a
   draw for which every counted try fails as the same `bug` is named in the `fails for any` fact
-  and the event's `failsForAny`, `value <n>` or `the value`.
+  and the event's `failsForAny`, `value <n> of <m>` or `the value` (decision 187). A failure of
+  two or more draws, one with no name, ends with a `!` line saying how to name the first.
 - `steps`: stateful tests (decision 32): `Steps`, its named steps or an enum's values
   (`steps_of`), preconditions and invariants, and a domain of runs, each step a span of its flag,
   its pick and its arguments, at most 50, each step's arguments drawn with their shown and source

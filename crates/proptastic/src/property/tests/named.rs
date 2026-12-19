@@ -33,8 +33,13 @@ fn unnamed(failure: &str, names: &[&str]) -> String {
             .replace(&format!("{name} = "), "")
             .replace(&format!("/* {name} */ "), "");
     }
-    out.replace("fails for any: flags", "fails for any: value 2")
+    let out = out.replace("fails for any: flags", "fails for any: value 2 of 2");
+    format!("{out}\n  ! value 2 of 2{NO_NAME}")
 }
+
+/// What follows a draw's place in the `!` line a failure with a draw with no name ends with.
+const NO_NAME: &str = " has no name: put #[proptastic::property] beside #[test] to name each by \
+                       the check's parameters, or name its domain with .named(\"…\")";
 
 #[test]
 fn the_attribute_s_names_and_labels_change_only_what_a_failure_says() {
@@ -46,6 +51,7 @@ fn the_attribute_s_names_and_labels_change_only_what_a_failure_says() {
         "{read}"
     );
     assert!(read.contains("fails for any: flags\n"), "{read}");
+    assert!(!read.contains("has no name"), "{read}");
     assert!(
         read.contains(".example((/* cents */ 100_u32, /* flags */ vec![]))"),
         "{read}"
@@ -71,9 +77,13 @@ fn a_label_wins_over_the_attribute_s_name_and_a_draw_with_neither_is_bare() {
         both.contains("counterexample: amount = 100, []\n"),
         "{both}"
     );
-    assert!(both.contains("fails for any: value 2\n"), "{both}");
+    assert!(both.contains("fails for any: value 2 of 2\n"), "{both}");
     assert!(
         both.contains(".example((/* amount */ 100_u32, vec![]))"),
+        "{both}"
+    );
+    assert!(
+        both.ends_with(&format!("\n  ! value 2 of 2{NO_NAME}")),
         "{both}"
     );
 }
