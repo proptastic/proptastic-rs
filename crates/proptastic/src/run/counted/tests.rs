@@ -650,9 +650,9 @@ fn a_pass_records_the_sizes_of_each_draw_and_what_s_inside_it() {
     assert_eq!(
         sized(passed(&dir).sizes),
         [
-            ("strings in value 1".into(), 2, 2, 2),
-            ("value 1".into(), 3, 3, 3),
-            ("value 2".into(), 4, 4, 4),
+            ("strings in value 1 of 3".into(), 2, 2, 2),
+            ("value 1 of 3".into(), 3, 3, 3),
+            ("value 2 of 3".into(), 4, 4, 4),
         ]
     );
 }

@@ -137,8 +137,13 @@ fn the_header_says_how_the_input_was_found() {
         header("sort", &flaky),
         "sort failed on try 1,234, then passed when that input ran again (seed 0x5eed)"
     );
-    assert_eq!(warnings(&flaky), [FLAKY]);
-    assert_eq!(warnings(&found(1)), Vec::<String>::new());
+    assert_eq!(warnings(&flaky, None), [FLAKY]);
+    let unnamed = Some("value 1 of 2 has no name".to_string());
+    assert_eq!(
+        warnings(&flaky, unnamed),
+        [FLAKY, "value 1 of 2 has no name"]
+    );
+    assert_eq!(warnings(&found(1), None), Vec::<String>::new());
 }
 
 #[cfg(feature = "zones")]
@@ -151,19 +156,22 @@ fn a_counterexample_saved_under_another_tzdb_says_so_and_one_under_this_doesnt()
         ..found(0)
     };
     assert_eq!(
-        warnings(&saved_under("1999z")),
+        warnings(&saved_under("1999z"), None),
         [format!(
             "saved under tzdb 1999z, replayed under {now}: a zone's rules may have changed, and \
              with them the value its choices draw"
         )]
     );
-    assert_eq!(warnings(&saved_under(now)), Vec::<String>::new());
+    assert_eq!(warnings(&saved_under(now), None), Vec::<String>::new());
     let flaky = Found {
         flaky: true,
         ..saved_under("1999z")
     };
-    assert_eq!(warnings(&flaky)[0], FLAKY);
-    assert_eq!(warnings(&flaky).len(), 2);
+    let unnamed = Some("value 1 of 2 has no name".to_string());
+    let said = warnings(&flaky, unnamed);
+    assert_eq!(said[0], FLAKY);
+    assert_eq!(said.len(), 3);
+    assert_eq!(said[2], "value 1 of 2 has no name");
 }
 
 #[test]

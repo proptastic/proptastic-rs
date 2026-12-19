@@ -9,3 +9,4 @@ narrow failed after 7 tries (seed 0x5eed)
     crates/proptastic/tests/report/cases.rs:83:25
   saved:
     $DIR/events/proptastic__report_cases__narrow-44a151b1.json
+  ! value 1 of 2 has no name: put #[proptastic::property] beside #[test] to name each by the check's parameters, or name its domain with .named("…")

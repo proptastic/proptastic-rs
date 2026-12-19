@@ -27,7 +27,7 @@ fn a_pass_and_a_failure_leave_files_the_schemas_take() {
         panic!("a failure");
     };
     assert_eq!(failed.id, saved.id);
-    assert_eq!(failed.fails_for_any, Some(vec!["value 2".to_string()]));
+    assert_eq!(failed.fails_for_any, Some(vec!["value 2 of 2".to_string()]));
     let Some(Event::Passed(passed)) = events::read(&dir, &id("passes")).unwrap() else {
         panic!("a pass");
     };

@@ -327,7 +327,7 @@ impl Shown {
         }
     }
 
-    /// The draws that fail whatever their value, by name: `value 2`, `the value`.
+    /// The draws that fail whatever their value, by name: `value 2 of 3`, `the value`.
     pub(crate) fn fails_for_any(&self) -> &[String] {
         &self.fails_for_any
     }
@@ -520,8 +520,9 @@ pub(crate) fn header(name: &str, found: &Found) -> String {
 }
 
 /// The `!` lines a failure ends with: a flaky input, and a counterexample saved under another tz
-/// database than the one it's replayed under (decision 91).
-pub(crate) fn warnings(found: &Found) -> Vec<String> {
+/// database than the one it's replayed under (decision 91); then `unnamed`, the line saying how to
+/// name a draw with no name, if there is one (decision 187).
+pub(crate) fn warnings(found: &Found, unnamed: Option<String>) -> Vec<String> {
     let mut warnings = Vec::new();
     if found.flaky {
         warnings.push(FLAKY.to_string());
@@ -530,6 +531,7 @@ pub(crate) fn warnings(found: &Found) -> Vec<String> {
     if let Some((saved, now)) = saved.zip(tzdb()).filter(|(saved, now)| saved != now) {
         warnings.push(other_tzdb(saved, now));
     }
+    warnings.extend(unnamed);
     warnings
 }
 

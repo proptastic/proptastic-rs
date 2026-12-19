@@ -52,10 +52,10 @@ fn each_sized_draw_and_the_sized_values_inside_it_have_a_row() {
     assert_eq!(
         labels,
         [
-            "value 1",
-            "strings in value 1",
-            "sets in value 1",
-            "value 2"
+            "value 1 of 2",
+            "strings in value 1 of 2",
+            "sets in value 1 of 2",
+            "value 2 of 2"
         ]
     );
     let percentiles = |p50, p90, p99| Percentiles { p50, p90, p99 };
@@ -99,7 +99,7 @@ fn the_table_lines_up_under_the_classify_one() {
     short.add(&[drawn(0, true, Kind::List, 3)], 2);
     assert_eq!(
         short.table(),
-        "  sizes        p50   p90   p99\n  value 1        3     3     3"
+        "  sizes             p50   p90   p99\n  value 1 of 2        3     3     3"
     );
 }
 
