@@ -51,6 +51,20 @@ const LINE_BREAKS: [char; 7] = [
 /// first character drawn as an edge is one time in 8 one a spreadsheet reads as a formula: `=`,
 /// `+`, `-`, `@`, `＝`, a tab or a carriage return. Only the random draw leans to them, so a saved
 /// counterexample draws as it always did.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, strings};
+///
+/// for_all(strings())
+///     .id("a_string_reversed_twice_is_itself")
+///     .check(|text| {
+///         let reversed: String = text.chars().rev().collect();
+///         let twice: String = reversed.chars().rev().collect();
+///         assert_eq!(twice, text);
+///     });
+/// ```
 pub fn strings() -> Strings {
     Strings::new(Spec {
         sizing: Sizing::unbounded(),
@@ -108,6 +122,16 @@ impl Strings {
     /// Exactly so many characters, `of_length(8)`, or between bounds: `of_length(at_most(8))`,
     /// `of_length((at_least(1), at_most(8)))` or `of_length(1..=8)`. A length counts characters,
     /// `chars().count()`, not `len()`'s bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().of_length(1..=8))
+    ///     .id("a_short_name_has_one_to_eight_characters")
+    ///     .check(|name| assert!((1..=8).contains(&name.chars().count())));
+    /// ```
     #[track_caller]
     pub fn of_length(self, length: impl Into<Size>) -> Self {
         Self::new(Spec {
@@ -117,6 +141,16 @@ impl Strings {
     }
 
     /// At least one character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().non_empty())
+    ///     .id("a_string_with_a_character_has_a_first")
+    ///     .check(|text| assert!(text.chars().next().is_some()));
+    /// ```
     #[track_caller]
     pub fn non_empty(self) -> Self {
         Self::new(Spec {
@@ -128,6 +162,16 @@ impl Strings {
     /// About `n` characters on average, within the bounds: `strings().average_length(30.0)`.
     /// Without it, a string is its least length and about 7 more. The longest bound still cuts a
     /// draw off, so an average near it comes out a little shorter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().average_length(30.0))
+    ///     .id("a_string_comes_back_from_its_characters")
+    ///     .check(|text| assert_eq!(text.chars().collect::<String>(), text));
+    /// ```
     #[track_caller]
     pub fn average_length(self, n: f64) -> Self {
         refuse_average("average_length", "length", n);
@@ -143,6 +187,29 @@ impl Strings {
     /// twice is drawn twice as often, and the first is the simplest, the character a counterexample
     /// shrinks to. An alphabet turns off the awkward characters `strings()` leans to, so keep
     /// `strings()` where untrusted text comes in.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// /// The base each pairs with in DNA's other strand.
+    /// fn complement(strand: &str) -> String {
+    ///     strand
+    ///         .chars()
+    ///         .map(|base| match base {
+    ///             'A' => 'T',
+    ///             'T' => 'A',
+    ///             'C' => 'G',
+    ///             _ => 'C',
+    ///         })
+    ///         .collect()
+    /// }
+    ///
+    /// for_all(strings().from("ACGT"))
+    ///     .id("a_strand_s_complement_s_complement_is_the_strand")
+    ///     .check(|strand| assert_eq!(complement(&complement(&strand)), strand));
+    /// ```
     #[track_caller]
     pub fn from(self, alphabets: impl Alphabets) -> Self {
         let alphabet = alphabets.characters();
@@ -160,6 +227,16 @@ impl Strings {
     /// one of its characters, at a drawn place, drawn again from those that aren't, so no try is
     /// discarded and a counterexample shrinks to `"a"`. Whitespace is Unicode's White_Space and
     /// the separators below the space (decision 96).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().non_blank())
+    ///     .id("a_non_blank_string_is_something_once_trimmed")
+    ///     .check(|text| assert!(!text.trim().is_empty()));
+    /// ```
     #[track_caller]
     pub fn non_blank(self) -> Self {
         Self::new(Spec {
@@ -171,6 +248,16 @@ impl Strings {
     /// No line breaks: line feed, carriage return, the vertical tab, form feed, next line, and the
     /// line and paragraph separators are never drawn, left out by their place rather than filtered
     /// (decision 96). Other awkward characters stay.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().single_line())
+    ///     .id("a_single_line_is_one_line_at_most")
+    ///     .check(|text| assert!(text.lines().count() <= 1));
+    /// ```
     #[track_caller]
     pub fn single_line(self) -> Self {
         Self::new(Spec {
@@ -193,6 +280,16 @@ impl Strings {
     /// an anchor other than `^` at the start and `$` at the end, or a quantifier on a quantifier.
     /// The regex sets the length and the characters, so it takes no bounds or alphabet of its own
     /// (decision 42).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, strings};
+    ///
+    /// for_all(strings().matching(r"[A-Z]{3}-\d{4}"))
+    ///     .id("a_sku_has_its_dash_fourth")
+    ///     .check(|sku| assert_eq!(sku.chars().nth(3), Some('-')));
+    /// ```
     #[track_caller]
     pub fn matching(self, regex: &str) -> Matching {
         if self != strings() {

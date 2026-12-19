@@ -80,6 +80,24 @@ impl<T: Instant> Instants<T> {
 
     /// Only instants a whole number of `step`s from midnight UTC:
     /// `.every(Duration::from_secs(60))`. The step must divide a day.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use proptastic::{for_all, instants};
+    ///
+    /// let minutes = instants::<SystemTime>()
+    ///     .at_least(SystemTime::UNIX_EPOCH)
+    ///     .every(Duration::from_secs(60));
+    /// for_all(minutes)
+    ///     .id("an_instant_on_the_minute_has_no_seconds")
+    ///     .check(|at| {
+    ///         let since = at.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    ///         assert_eq!((since.as_secs() % 60, since.subsec_nanos()), (0, 0));
+    ///     });
+    /// ```
     #[track_caller]
     pub fn every(self, step: impl Length) -> Self {
         Self::with(self.stamps.every(step))
