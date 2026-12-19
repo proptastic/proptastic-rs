@@ -255,6 +255,7 @@ fn the_line_names_the_first_bare_draw_fails_for_any_names_else_the_first() {
     assert_eq!(unnamed(&[0], &names, 3), Some(line("value 2 of 3")));
     assert_eq!(unnamed(&[1, 2], &[], 3), Some(line("value 2 of 3")));
     assert_eq!(unnamed(&[7], &[], 3), Some(line("value 1 of 3")));
+    assert_eq!(unnamed(&[3], &[], 3), Some(line("value 1 of 3")));
     assert_eq!(unnamed(&[0], &[cents.clone(), cents], 2), None);
     let said = said(&[1, 2], &names, 3);
     assert_eq!(said.0, ["value 2 of 3", "value 3 of 3"]);
