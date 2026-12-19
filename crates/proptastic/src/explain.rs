@@ -135,6 +135,11 @@ async fn always_fails<T>(
 const NO_NAME: &str = " has no name: put #[proptastic::property] beside #[test] to name each by \
                        the check's parameters, or name its domain with .named(\"…\")";
 
+/// What follows it where `#[proptastic::property]` read a part of the check's parameters for
+/// each draw, and this draw's isn't a name (decision 190).
+const NO_NAME_READ: &str =
+    " has no name: name it in the check's parameters, or name its domain with .named(\"…\")";
+
 /// The draws at `places` as a failure names them: by its name in `names`, else which of how
 /// many, `value 2 of 3`, or `the value` when there's one draw (decision 187).
 pub(crate) fn named(places: &[usize], names: &[Option<String>], draws: usize) -> Vec<String> {
@@ -149,19 +154,25 @@ pub(crate) fn named(places: &[usize], names: &[Option<String>], draws: usize) ->
 }
 
 /// The draws at `free`, which fail whatever their value, as `fails for any:` names them, and the
-/// `!` line saying how to name a draw with no name (decision 187): by `names`, of `draws`.
+/// `!` line saying how to name a draw with no name (decision 187): by `names`, of `draws`, where
+/// `read_each` says the attribute read a part of the check's parameters for each draw.
 pub(crate) fn said(
     free: &[usize],
     names: &[Option<String>],
     draws: usize,
+    read_each: bool,
 ) -> (Vec<String>, Option<String>) {
-    (named(free, names, draws), unnamed(free, names, draws))
+    let line = unnamed(free, names, draws).map(|place| {
+        let how = if read_each { NO_NAME_READ } else { NO_NAME };
+        format!("{place}{how}")
+    });
+    (named(free, names, draws), line)
 }
 
-/// The `!` line saying how to name a draw of `draws` with no name in `names`, which the
-/// counterexample shows bare: the first such among those `free` names, where `fails for any:`
-/// points the reader, else the first of all. None for one draw, nothing to tell it from, nor when
-/// every draw has a name (decision 187).
+/// The draw of `draws` with no name in `names` the `!` line names, as the failure names it: the
+/// first such among those `free` names, where `fails for any:` points the reader, else the first
+/// of all (decision 189). None for one draw, nothing to tell it from, nor when every draw has a
+/// name (decision 187).
 pub(crate) fn unnamed(free: &[usize], names: &[Option<String>], draws: usize) -> Option<String> {
     if draws < 2 {
         return None;
@@ -173,10 +184,7 @@ pub(crate) fn unnamed(free: &[usize], names: &[Option<String>], draws: usize) ->
         .filter(bare)
         .min()
         .or_else(|| (0..draws).find(bare))?;
-    Some(format!(
-        "{}{NO_NAME}",
-        named(&[place], names, draws).concat()
-    ))
+    Some(named(&[place], names, draws).concat())
 }
 
 #[cfg(test)]

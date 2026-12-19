@@ -58,6 +58,13 @@ impl Run {
         self
     }
 
+    /// With whether `#[proptastic::property]` read a part of the check's parameters for each
+    /// draw, which says how a failure tells the reader to name a draw with none (decision 190).
+    pub(crate) fn read_each(mut self, read: bool) -> Self {
+        self.read_each = read;
+        self
+    }
+
     /// One try of `check` on what `source` draws from `domain`, counting the labels it marks and
     /// keeping the scores it says when it runs and isn't discarded.
     pub(super) async fn one<T>(
