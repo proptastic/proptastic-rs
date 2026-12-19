@@ -26,6 +26,8 @@ struct Rejected(&'static str);
 /// so it neither passes nor fails, and doesn't count as a try. A property whose tries are nearly
 /// all discarded gives up, and says how to draw only the inputs it's about.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::assume;
 ///

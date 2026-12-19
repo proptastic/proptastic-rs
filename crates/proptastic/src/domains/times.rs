@@ -35,6 +35,8 @@ pub(crate) mod sealed {
 /// the next day, and the day's last nanosecond. So a format with `hh` for `HH`, or that rounds where
 /// it should cut, fails within a run's tries (decision 146).
 ///
+/// # Examples
+///
 /// ```
 /// # #[cfg(feature = "jiff")] {
 /// use std::time::Duration;

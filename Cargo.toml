@@ -51,6 +51,11 @@ unsafe_code = "forbid"
 # fails the build, not only CI's lint, so it's written with the item.
 missing_docs = "deny"
 
+[workspace.lints.rustdoc]
+# A doc comment's link to an item that isn't there fails every `cargo doc`, not only CI's build as
+# docs.rs builds it (D9), so the reference never shows a dead link.
+broken_intra_doc_links = "deny"
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 # mutastic-rs's, kept so from the first line: no `unwrap` outside tests (clippy.toml allows it

@@ -29,6 +29,8 @@ pub(crate) mod written;
 /// [`.written_as(…)`](crate::Domain::written_as), and a property over it asks only that it's
 /// `Debug` ([`Writes`](crate::Writes), decision 127). A newtype of your own still works.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{Form, SourceForm};
 ///

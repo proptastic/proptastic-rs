@@ -209,8 +209,8 @@ impl Values {
 }
 
 /// Dates or dates and times as serial numbers in one [`Serial`] system: made by `.in_serials(…)`
-/// on [`dates`](crate::dates) or [`date_times`](crate::date_times). Each drawn value, edges and
-/// all, converted, so a counterexample shrinks with the date. One more class of edges joins the
+/// on `dates()` or `date_times()`, behind the `jiff` feature. Each drawn value, edges and all,
+/// converted, so a counterexample shrinks with the date. One more class of edges joins the
 /// calendar's, drawn about as often as one of them: the serials no real date gives, and, for
 /// date-times, the times whose fraction of a day is 0, 0.5, a millisecond, or under half a
 /// millisecond before 1.

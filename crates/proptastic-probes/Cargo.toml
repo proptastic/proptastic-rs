@@ -39,6 +39,10 @@ unsafe_code = "deny"
 # The workspace's, as `[lints] workspace = true` would give it: every public item documented.
 missing_docs = "deny"
 
+[lints.rustdoc]
+# The workspace's: a doc comment's link to an item that isn't there fails every `cargo doc` (D9).
+broken_intra_doc_links = "deny"
+
 [lints.clippy]
 # The workspace's, as `[lints] workspace = true` would give them, which can't be combined with the
 # `unsafe_code` above.

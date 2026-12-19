@@ -19,12 +19,14 @@ pub trait Instant: Stamped {}
 
 /// Instants of type `T`, in the dates' window, 1900 to 2100 in UTC, unless bounded with
 /// `.at_least`, `.at_most`, `.greater_than` and `.less_than`: a date and a time on it in UTC, as
-/// [`date_times`](crate::date_times) draws them, with the calendar's edges, so a counterexample
-/// shrinks toward `2001-01-01T00:00:00Z`, or the bound nearest it. `.every(step)` keeps them on a
-/// grid of whole steps from midnight UTC.
+/// `date_times()`, behind the `jiff` feature, draws them, with the calendar's edges, so a
+/// counterexample shrinks toward `2001-01-01T00:00:00Z`, or the bound nearest it. `.every(step)`
+/// keeps them on a grid of whole steps from midnight UTC.
+///
+/// # Examples
 ///
 /// ```
-/// use std::time::{Duration, SystemTime};
+/// use std::time::SystemTime;
 ///
 /// use proptastic::{for_all, instants};
 ///

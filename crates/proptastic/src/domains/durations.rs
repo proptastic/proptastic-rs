@@ -195,6 +195,8 @@ impl sealed::Parted for Duration {
 /// std's [`Duration`] is unsigned, so `durations::<Duration>()` draws from zero up only: where
 /// Java's edition draws a length either way, this draws its half from zero.
 ///
+/// # Examples
+///
 /// ```
 /// use std::time::Duration;
 ///
