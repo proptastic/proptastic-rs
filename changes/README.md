@@ -40,9 +40,12 @@ reached `main`. A section's `_intro.md`, if it has one, is a paragraph above its
 scripts/changelog.sh check                     # each file is in a section and shaped as an entry
 scripts/changelog.sh preview                   # the next release's section, as it would read
 scripts/changelog.sh release X.Y.Z             # writes it into CHANGELOG.md, deletes the files
-scripts/changelog.sh notes X.Y.Z               # its section, the notes for its GitHub release
+scripts/changelog.sh notes X.Y.Z               # release-notes/X.Y.Z.md, for its GitHub release
 sh scripts/test-changelog.sh                   # tests notes and check --for
 ```
 
-CI runs `check` on every pull request, and fails one that edits CHANGELOG.md unless it's a
-release, its subject `chore(release): version X.Y.Z`.
+CHANGELOG.md is the full record. A release's GitHub notes aren't its section but a few highlights
+written for it, `release-notes/X.Y.Z.md` ([RELEASING.md](../RELEASING.md#release-notes)).
+
+CI runs `check` on every pull request, which holds those notes to their rules too, and fails one
+that edits CHANGELOG.md unless it's a release, its subject `chore(release): version X.Y.Z`.

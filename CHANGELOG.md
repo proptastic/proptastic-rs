@@ -1,7 +1,8 @@
 # Changes
 
-What changes from one release of proptastic's Rust edition to the next, written as changes land.
-The newest come first. A release's notes on GitHub are its section here.
+What changes from one release of proptastic's Rust edition to the next, written as changes land. The
+newest come first. That's the full record: a release's notes on GitHub are a few highlights, written
+for it in `release-notes/`.
 
 ## Unreleased
 
