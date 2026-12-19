@@ -32,6 +32,8 @@ use crate::steps::{Pins, Said, Step, named_said, plain};
 /// `Sync`, held in an `Arc`, as a thread stuck where proptastic can't see can outlive the test; on
 /// tasks, `for_all(…).tasks(2)`, it needs neither, as the tasks share one thread (R38).
 ///
+/// # Examples
+///
 /// ```
 /// use std::sync::atomic::{AtomicI64, Ordering};
 ///
@@ -370,6 +372,8 @@ impl<S: 'static> SharedSteps<S> {
     /// amounts(), async |account: &Account, amount| …)`. Steps with one run on tasks,
     /// `for_all(steps).tasks(2)`, and `.threads(n)` refuses them; neither the state, the arguments
     /// nor the step's future need be `Send` (R38).
+    ///
+    /// # Examples
     ///
     /// ```
     /// use std::cell::Cell;

@@ -63,6 +63,8 @@ type Variables<S> = dyn Fn(&S) -> Result<State, String>;
 /// checked the spec with: a step to one that isn't left the model, and the rest of its run is
 /// counted, not checked.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, spec, steps};
 /// use serde::Serialize;

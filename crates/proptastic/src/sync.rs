@@ -70,6 +70,8 @@ use crate::threads::points::Ident;
 /// Off a schedule it's a plain lock. It guards nothing: it's [`lock_of`]`(name, ())`, and a lock
 /// that guards a value is [`lock_of`]'s.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::lock;
 ///
@@ -85,6 +87,8 @@ pub fn lock(name: &str) -> Mutex<()> {
 /// `lock_of("balance", 100)`. It's a [`Mutex<T>`](Mutex) as [`Mutex::new`] makes, but a failure
 /// names it as [`lock`]'s, `waits for "balance"`, not by where it was made. Off a schedule it's a
 /// plain lock, and it's poisoned as std's is.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::lock_of;

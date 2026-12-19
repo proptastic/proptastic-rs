@@ -39,7 +39,9 @@ pub fn isbns() -> Identifiers {
 
 /// Identifiers with a check, as `String`s: made by [`luhn_numbers`], [`ibans`], [`isins`] and
 /// [`isbns`], each valid, or each a character off with [`mistyped`](Identifiers::mistyped), so
-/// both sides of a validator are drawn:
+/// both sides of a validator are drawn.
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::{for_all, ibans};

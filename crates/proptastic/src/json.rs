@@ -39,6 +39,8 @@ const SET: &str = "$proptastic::Set";
 /// same members in any order, one given twice counting once (R12). serde writes a `HashSet` exactly
 /// as a `Vec`, so without it a set is compared as a list, in order.
 ///
+/// # Examples
+///
 /// ```
 /// use std::collections::HashSet;
 /// use proptastic::Set;

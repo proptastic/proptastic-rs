@@ -19,6 +19,8 @@ thread_local! {
 /// fails, `no order of the threads' steps, one at a time, gives what they saw`. The last a step
 /// records is what it saw. Anywhere else it does nothing.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::record;
 ///

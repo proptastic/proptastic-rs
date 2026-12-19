@@ -439,6 +439,38 @@ fn each_entry_rust_has_implemented_is_held() {
     }
 }
 
+/// D9: each word Rust has is shown at work in the doc comment of a public declaration that spells
+/// it, under `# Examples`, as docs.rs readers look for it, in a block rustdoc compiles and runs as
+/// a test, so the reference shows only code that runs.
+#[test]
+fn each_word_has_an_example_where_it_is_declared() {
+    let contract = contract();
+    let surface = surface();
+    let unbuilt: BTreeSet<&str> = ledger::UNBUILT_WORDS
+        .iter()
+        .map(|(word, ..)| *word)
+        .collect();
+    let owed: BTreeSet<&str> = ledger::UNEXAMPLED_WORDS.iter().copied().collect();
+    let missing: Vec<String> = listed(&contract, "words")
+        .into_iter()
+        .filter(|word| !unbuilt.contains(word.as_str()) && !owed.contains(word.as_str()))
+        .filter(|word| !surface.exemplified.contains(word))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "words with no example under `# Examples` in a doc comment of a public declaration \
+         that spells them: {missing:?}"
+    );
+    let stale: Vec<&&str> = owed
+        .iter()
+        .filter(|word| surface.exemplified.contains(**word))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "ledger::UNEXAMPLED_WORDS lists words that have an example now: {stale:?}"
+    );
+}
+
 /// D7: the API reference is docs.rs's, which builds each release crates.io takes, at the address
 /// the contract names, `{version}` the release; the crate's README links it.
 #[test]

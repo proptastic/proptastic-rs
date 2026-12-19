@@ -22,6 +22,23 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// drawn for each thread, and some to take first, on one thread, then run on every schedule
     /// with at most 2 preemptions, fewest first, up to 1,000 a try. Only one thread runs at a time,
     /// and proptastic switches only before each step and each [`lock`](crate::lock).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::atomic::{AtomicU32, Ordering};
+    ///
+    /// use proptastic::{for_all, shared_steps};
+    ///
+    /// let counter = shared_steps(|| AtomicU32::new(0))
+    ///     .step("add", (), |count, ()| {
+    ///         count.fetch_add(1, Ordering::SeqCst);
+    ///     })
+    ///     .invariant("counts no further than it was asked", |count| {
+    ///         count.load(Ordering::SeqCst) < 1_000
+    ///     });
+    /// for_all(counter).threads(2).id("adds_on_two_threads").tries(10).check();
+    /// ```
     #[track_caller]
     pub fn threads(self, count: usize) -> Property<Threaded<S>, Threads<S>> {
         let chain = self.0;
@@ -54,6 +71,38 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
     /// `thread(…)` for each thread, after a `first(…)` of the steps taken before the threads, if
     /// any: `.example([thread([step("withdraw", 60_i64)]), thread([step("withdraw", 60_i64)])])`.
     /// Every schedule is tried, as for a drawn try.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::atomic::{AtomicI64, Ordering};
+    ///
+    /// use proptastic::{first, for_all, integers, shared_steps, step, thread};
+    ///
+    /// let account = shared_steps(|| AtomicI64::new(0))
+    ///     .step("deposit", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+    ///         balance.fetch_add(amount, Ordering::SeqCst);
+    ///     })
+    ///     .step("withdraw", integers::<i64>().at_least(1).at_most(100), |balance, amount| {
+    ///         // proptastic switches threads between steps and at a lock, never inside a step,
+    ///         // so no other thread's step comes between the check and the take.
+    ///         let held = balance.load(Ordering::SeqCst);
+    ///         if held >= amount {
+    ///             balance.store(held - amount, Ordering::SeqCst);
+    ///         }
+    ///     })
+    ///     .invariant("never overdrawn", |balance| balance.load(Ordering::SeqCst) >= 0);
+    /// for_all(account)
+    ///     .threads(2)
+    ///     .id("withdrawals_on_two_threads")
+    ///     .example([
+    ///         first([step("deposit", 100_i64)]),
+    ///         thread([step("withdraw", 60_i64)]),
+    ///         thread([step("withdraw", 60_i64)]),
+    ///     ])
+    ///     .tries(10)
+    ///     .check();
+    /// ```
     #[track_caller]
     pub fn example(&mut self, parts: impl IntoIterator<Item = Part>) -> Self {
         let run = self.domain.pinned(parts.into_iter().collect());
@@ -189,6 +238,8 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     /// Runs it as [`check`](Self::check) does, as a future for the test's runtime to await: the
     /// tasks played within it, so a step may await its timers, IO and actors, and a play still
     /// waiting after 10 seconds is dropped and fails as stuck (R39).
+    ///
+    /// # Examples
     ///
     /// ```
     /// use std::rc::Rc;

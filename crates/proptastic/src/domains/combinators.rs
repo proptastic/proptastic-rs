@@ -268,6 +268,8 @@ pub struct Tuple<P>(pub(crate) P);
 /// Your own domain, named: each value drawn from the [`Source`] the closure is handed, in the
 /// order written (decision 6). Rust's docs lead with this form.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{booleans, domain, elements};
 ///
@@ -300,6 +302,8 @@ impl<T, F: Fn(&mut Source) -> T> Domain<T> for Named<F> {
 
 /// Your own domain, combined: a value made from one drawn from each of `domains`, in order, by
 /// `make` (decision 6). Rust has no overloads, so this form has a name of its own (R4).
+///
+/// # Examples
 ///
 /// ```
 /// use proptastic::{booleans, domain_of, elements};

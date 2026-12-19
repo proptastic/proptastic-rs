@@ -47,6 +47,8 @@ pub(crate) mod sealed {
 /// they allow are listed once, when the domain is made, and each draw picks one by its index, so
 /// no try is discarded and no shrink lands on a day left out.
 ///
+/// # Examples
+///
 /// ```
 /// # #[cfg(feature = "jiff")] {
 /// use jiff::civil::{Date, Weekday};

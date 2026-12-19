@@ -28,6 +28,8 @@ use crate::steps::plain;
 /// A failure names each by its name and its order, `let account1 = open()` then
 /// `deposit(account1, 1)`, and pins it `proptastic::handle("account", 1)`.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{for_all, handles, integers, steps};
 ///
@@ -67,6 +69,30 @@ pub fn handles<T: Clone + 'static>(name: &str) -> Handles<T> {
 
 /// The handle `name` names `number`th, from 1, in the order its run kept them, as a pin names an
 /// argument a step drew from handles: `step("deposit", (handle("account", 1), 1_i64))`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, handle, handles, integers, step, steps};
+///
+/// let accounts = handles::<usize>("account");
+/// let opened = accounts.clone();
+/// let bank = steps(Vec::<i64>::new)
+///     .step("open", (), move |balances: &mut Vec<i64>, ()| {
+///         balances.push(0);
+///         opened.keep(balances.len() - 1);
+///     })
+///     .step(
+///         "deposit",
+///         (accounts, integers::<i64>().at_least(1).at_most(100)),
+///         |balances: &mut Vec<i64>, (account, amount)| balances[account] += amount,
+///     )
+///     .invariant("no balance below zero", |balances| balances.iter().all(|cents| *cents >= 0));
+/// for_all(bank)
+///     .id("a_deposit_reaches_the_account_opened")
+///     .example([step("open", ()), step("deposit", (handle("account", 1), 5_i64))])
+///     .check();
+/// ```
 pub fn handle(name: &str, number: usize) -> Kept {
     Kept {
         name: name.to_string(),
@@ -111,6 +137,27 @@ impl<T: Clone + 'static> Handles<T> {
     /// Keeps `value`, which the step being taken made, for later steps to draw:
     /// `accounts.keep(bank.open())`. Returns it. Outside a step, or in a step on a thread, it keeps
     /// nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, handles, integers, steps};
+    ///
+    /// let accounts = handles::<usize>("account");
+    /// let opened = accounts.clone();
+    /// let bank = steps(Vec::<i64>::new)
+    ///     .step("open", (), move |balances: &mut Vec<i64>, ()| {
+    ///         balances.push(0);
+    ///         opened.keep(balances.len() - 1);
+    ///     })
+    ///     .step(
+    ///         "deposit",
+    ///         (accounts, integers::<i64>().at_least(1).at_most(100)),
+    ///         |balances: &mut Vec<i64>, (account, amount)| balances[account] += amount,
+    ///     )
+    ///     .invariant("no balance below zero", |balances| balances.iter().all(|cents| *cents >= 0));
+    /// for_all(bank).id("deposits_reach_the_accounts_opened").check();
+    /// ```
     pub fn keep(&self, value: T) -> T {
         if let Some(pool) = Pool::current() {
             pool.keep(&self.name, Box::new(value.clone()), type_name::<T>());
@@ -123,6 +170,33 @@ impl<T: PartialEq + 'static> Handles<T> {
     /// The step being taken is done with `value`, such as an account it closed: each live handle
     /// holding a value equal to it goes, and no later step draws it. Outside a step, or in a step
     /// on a thread, it does nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, handles, integers, steps};
+    ///
+    /// let accounts = handles::<usize>("account");
+    /// let (opened, closed) = (accounts.clone(), accounts.clone());
+    /// let bank = steps(Vec::<Option<i64>>::new)
+    ///     .step("open", (), move |balances: &mut Vec<Option<i64>>, ()| {
+    ///         balances.push(Some(0));
+    ///         opened.keep(balances.len() - 1);
+    ///     })
+    ///     .step("close", accounts.clone(), move |balances: &mut Vec<Option<i64>>, account| {
+    ///         balances[account] = None;
+    ///         closed.drop(&account);
+    ///     })
+    ///     .step(
+    ///         "deposit",
+    ///         (accounts, integers::<i64>().at_least(1).at_most(100)),
+    ///         |balances: &mut Vec<Option<i64>>, (account, amount)| {
+    ///             assert!(balances[account].is_some(), "account {account} is closed");
+    ///             balances[account] = balances[account].map(|cents| cents + amount);
+    ///         },
+    ///     );
+    /// for_all(bank).id("no_deposit_reaches_a_closed_account").check();
+    /// ```
     pub fn drop(&self, value: &T) {
         if let Some(pool) = Pool::current() {
             pool.drop_equal(&self.name, &|kept| kept.downcast_ref::<T>() == Some(value));

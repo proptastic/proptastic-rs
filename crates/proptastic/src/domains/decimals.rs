@@ -41,6 +41,8 @@ const FURTHER_TIE: u64 = 4;
 /// negative scale and `Decimal` can't hold (decision 158). Rounding twice, to three places and then
 /// two, turns `0.4445` into `0.45`: ties at every place find it.
 ///
+/// # Examples
+///
 /// ```
 /// use proptastic::{decimals, for_all};
 /// use rust_decimal::Decimal;

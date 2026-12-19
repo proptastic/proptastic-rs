@@ -27,6 +27,17 @@ pub trait Domain<T> {
     ///
     /// A range stays an iterator, so `(1..=6).map(f)` is `Iterator::map`: write
     /// `integers().at_least(1).at_most(6).map(f)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Domain, for_all, integers};
+    ///
+    /// let evens = integers::<u32>().at_most(1_000).map(|n| n * 2);
+    /// for_all(evens)
+    ///     .id("a_doubled_number_is_even")
+    ///     .check(|even| assert_eq!(even % 2, 0));
+    /// ```
     fn map<U, F: Fn(T) -> U>(self, f: F) -> Map<Self, F, T>
     where
         Self: Sized,
@@ -36,6 +47,17 @@ pub trait Domain<T> {
 
     /// Only the values that pass `keep`. A try that can't find one within 100 draws is discarded,
     /// as [`assume`](crate::assume) discards it, and counts toward giving up.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Domain, for_all, integers};
+    ///
+    /// let odds = integers::<u32>().filter(|n| n % 2 == 1);
+    /// for_all(odds)
+    ///     .id("an_odd_number_is_never_even")
+    ///     .check(|odd| assert_ne!(odd % 2, 0));
+    /// ```
     fn filter<P: Fn(&T) -> bool>(self, keep: P) -> Filter<Self, P>
     where
         Self: Sized,
@@ -49,6 +71,8 @@ pub trait Domain<T> {
     /// [`elements`](crate::elements) step over the values by their index, so none is ever drawn and
     /// a shrink never lands on one; any other domain rejects one as [`filter`](Domain::filter)
     /// does, and the discard health check counts it (decision 92).
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{Domain, booleans, for_all};
@@ -68,6 +92,20 @@ pub trait Domain<T> {
     /// A value from the domain that this one's value picks, for when one value decides another's
     /// domain (decision 7): `integers::<usize>().at_most(9).flat_map(|n|
     /// lists(booleans()).of_size(n))`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Domain, booleans, for_all, integers, lists};
+    ///
+    /// // The size, then a list of that size.
+    /// let sized = integers::<usize>()
+    ///     .at_most(9)
+    ///     .flat_map(|size| lists(booleans()).of_size(size).map(move |flags| (size, flags)));
+    /// for_all(sized)
+    ///     .id("a_list_has_the_size_it_was_drawn_with")
+    ///     .check(|(size, flags)| assert_eq!(flags.len(), size));
+    /// ```
     fn flat_map<U, E: IntoDomain<U>, F: Fn(T) -> E>(self, f: F) -> FlatMap<Self, F, T>
     where
         Self: Sized,
@@ -79,6 +117,24 @@ pub trait Domain<T> {
     /// `integers::<i32>().at_least(1).at_most(3000).edges([1900, 2000, 2100])` for a leap-year
     /// rule. The other tries draw from this domain as before. Each value is cloned as it's drawn, and
     /// one found at an edge shrinks among the edges, then to any smaller value of this domain.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{Domain, for_all, integers};
+    ///
+    /// fn is_leap(year: i32) -> bool {
+    ///     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    /// }
+    ///
+    /// let years = integers::<i32>()
+    ///     .at_least(1)
+    ///     .at_most(3000)
+    ///     .edges([1900, 2000, 2100]);
+    /// for_all(years)
+    ///     .id("leap_years_repeat_every_400_years")
+    ///     .check(|year| assert_eq!(is_leap(year), is_leap(year + 400)));
+    /// ```
     #[track_caller]
     fn edges(self, values: impl IntoIterator<Item = T>) -> Edges<Self, T>
     where
@@ -109,6 +165,8 @@ pub trait Domain<T> {
     /// It draws as this domain does, so no seed, corpus entry or shrink changes, and `form` is
     /// called only when a pin line is written. A `form` that panics leaves the value with no
     /// source form, and the pin line pins the seed.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{Domain, Writes, for_all, integers, lists};
@@ -152,6 +210,8 @@ pub trait Domain<T> {
     /// It panics if `label` is empty, holds `*/`, which would end the pin's comment, or `/*`,
     /// which would open another, as Rust's block comments nest, or breaks a line. A character a
     /// value's text escapes, as a bidi control, is shown escaped, `\u{202e}`.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use proptastic::{Domain, for_all, integers, strings};
