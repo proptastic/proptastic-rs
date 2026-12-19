@@ -242,6 +242,7 @@ impl<S: 'static, W> Steps<S, W> {
                 message: left.message,
                 at: None,
                 steps: Some(Box::new(Played::Alone(steps))),
+                key: None,
             });
         }
     }
@@ -260,6 +261,7 @@ impl<S: 'static, W> Steps<S, W> {
             message: trace::broke(&broken.name, taken),
             at: Some(place(broken.at)),
             steps: None,
+            key: None,
         };
         let ending = Ending::Broke(broken.name.clone());
         let steps = self.trace(taken.to_vec(), state, ending);
