@@ -203,3 +203,38 @@ fn a_failure_once_judged_that_no_try_run_again_fails_is_flaky() {
         "{failed}"
     );
 }
+
+#[test]
+fn a_failure_found_before_the_runs_were_judged_is_judged_before_the_health_checks() {
+    // Over 3 in 4 tries are discarded, which the health checks fail once the run ends; the
+    // fifth try that counts fails first, and those before it are refused once judged.
+    let judging = Rc::new(Judging {
+        refused: Some(0),
+        ..Judging::default()
+    });
+    let floor: Rc<dyn Floor> = Rc::clone(&judging) as Rc<dyn Floor>;
+    let judge = Rc::clone(&judging);
+    let counted = Cell::new(0);
+    let check = move |digit: u64| {
+        let first = !judge.on.get() && !crate::health::running_again();
+        if first {
+            judge.checked.borrow_mut().push(digit);
+        }
+        assume(digit == 0);
+        let refused = judge.on.get() && Some(digit) == judge.refused;
+        assert!(!refused, "digit {digit} isn't allowed");
+        if first {
+            counted.set(counted.get() + 1);
+            assert!(counted.get() != 5, "the fifth try fails");
+        }
+    };
+    let property = for_all(Digits).seed(1).tries(50);
+    let failed = property
+        .ran_with(settings(&scratch(), &[]), Armed::taken, check, Some(floor))
+        .unwrap_err();
+    let drawn = judging.checked.take();
+    let discarded = drawn.iter().filter(|digit| **digit != 0).count();
+    assert!((20..100).contains(&drawn.len()), "{drawn:?}");
+    assert!(discarded * 4 > drawn.len() * 3, "{drawn:?}");
+    assert!(failed.contains("digit 0 isn't allowed"), "{failed}");
+}
