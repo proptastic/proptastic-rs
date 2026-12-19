@@ -783,6 +783,23 @@ fn a_number_at_its_bound_is_named_by_it_where_its_event_keeps_it() {
     assert_eq!(event["pin"], ".example(u32::MAX)", "{event}");
 }
 
+/// A step's argument is named by its bound where the failure shows it, and kept as it is in the
+/// event's value, as a drawn value's is (decision 188).
+#[test]
+fn a_step_at_its_bound_is_named_by_it_where_its_event_keeps_it() {
+    let dir = scratch("a_step_at_its_bound");
+    let message = failed("stateful::a_step_at_its_bound", &dir, &[]);
+    held("a_step_at_its_bound", &message);
+    let event = events(&dir).pop().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = event["counterexample"]["values"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(message.contains("2. u32::MAX\n"), "{message}");
+    assert_eq!(text, "1. 1\n2. 4294967295", "{event}");
+    assert!(!text.contains("u32::MAX"), "{event}");
+}
+
 #[test]
 fn a_number_next_to_a_power_of_two_is_in_hex() {
     let (message, event) = named_case("named::a_number_next_to_a_power_of_two_is_in_hex");

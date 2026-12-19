@@ -219,11 +219,12 @@ impl Shown {
         } else {
             vec![value as &dyn SourceForm]
         };
+        let shown = || draws.iter().map(|draw| draw.shown()).collect::<Vec<Form>>();
         let mut unnamed = Vec::new();
         value.unnamed(&mut unnamed);
         Self {
-            raw: whole::raw(|| draws.iter().map(|draw| draw.shown().flat()).collect()),
-            draws: draws.iter().map(|draw| draw.shown()).collect(),
+            raw: raw(shown),
+            draws: shown(),
             source: value.pinned(),
             unnamed,
             fails_for_any: Vec::new(),
@@ -238,7 +239,7 @@ impl Shown {
     /// `value` as `domain` writes it, its draws one after another when the domain is a tuple of
     /// them; its source is asked only while a pin line is written.
     pub(crate) fn written<T>(domain: &impl Writes<T>, value: &T) -> Self {
-        let each_shown = || {
+        let shown = || {
             if domain.several() {
                 domain.each_shown(value)
             } else {
@@ -248,8 +249,8 @@ impl Shown {
         let mut unnamed = Vec::new();
         domain.unnamed(value, &mut unnamed);
         Self {
-            raw: whole::raw(|| each_shown().iter().map(Form::flat).collect()),
-            draws: each_shown(),
+            raw: raw(shown),
+            draws: shown(),
             source: written::is_writing()
                 .then(|| domain.source(value))
                 .flatten(),
@@ -287,17 +288,23 @@ impl Shown {
     /// A stateful test's steps as its run took them: numbered, a line each, and pinned as the
     /// run that replays them (decision 32).
     pub(crate) fn steps(trace: &Trace) -> Self {
-        Self::stepped(trace.text(), trace.source(), trace.note())
+        Self::stepped(|| trace.text(), trace.source(), trace.note())
     }
 
-    /// Steps shown as `text`, pinned as `source` with `note` after the pin: one thread's, or the
-    /// interleaving of several ([`crate::threads`]).
-    pub(crate) fn stepped(text: String, source: Option<Form>, note: Option<String>) -> Self {
+    /// Steps shown as `text` writes them, pinned as `source` with `note` after the pin: one
+    /// thread's, or the interleaving of several ([`crate::threads`]). The event's value is `text`
+    /// written again with every whole number in decimal, as it is (decision 188).
+    pub(crate) fn stepped(
+        text: impl Fn() -> String,
+        source: Option<Form>,
+        note: Option<String>,
+    ) -> Self {
         Self {
+            raw: vec![whole::raw(&text)],
             source,
             steps: true,
             pin_note: note,
-            ..Self::described(text)
+            ..Self::described(text())
         }
     }
 
@@ -392,6 +399,12 @@ impl Shown {
     fn note(&self) -> String {
         self.unnamed.join(", ")
     }
+}
+
+/// Each of the draws `shown` gives on one line, every whole number in decimal, as it is
+/// (decision 188): shown again, as a map's keys are flattened as they're shown.
+fn raw(shown: impl FnOnce() -> Vec<Form>) -> Vec<String> {
+    whole::raw(|| shown().iter().map(Form::flat).collect())
 }
 
 /// A failure's report: its header, what it says under it, its `!` warnings, the check's own

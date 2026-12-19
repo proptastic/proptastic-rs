@@ -148,7 +148,7 @@ macro_rules! whole {
             }
 
             fn shown(&self) -> Form {
-                Form::text(whole::shown($whole(*self), width!($integer, $min)))
+                whole::shown($whole(*self), width!($integer, $min))
             }
 
             fn plain(&self) -> Option<Plain> {

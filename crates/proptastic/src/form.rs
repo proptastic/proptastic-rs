@@ -1,6 +1,8 @@
 //! [`Form`], a value written out: a literal, or brackets around items that break over lines as
 //! rustfmt breaks a call when the value is too wide for its line (decision 15).
 
+use crate::source_form::whole;
+
 /// A value written out, as Rust source for a pin line or as a failure shows it to people: a
 /// literal, `50_i64`; brackets around items, `vec![1_i64, 2_i64]`; a struct literal's braces,
 /// `Order { held: 0_i64 }`; or a field, `held: 0_i64`.
@@ -16,6 +18,13 @@ pub struct Form(Node);
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
     Text(String),
+    /// A whole number as people read it, `u32::MAX`, and as it is, `4294967295`: flat as the one
+    /// or the other as it's written, the second while [`crate::source_form::whole::raw`], so a
+    /// step drawn before an event is written still reads in decimal in it (decision 188).
+    Whole {
+        shown: String,
+        raw: String,
+    },
     /// `open`, the items, `close`; a struct literal's are `spaced` inside its braces when flat.
     Items {
         open: String,
@@ -34,6 +43,11 @@ impl Form {
     /// A literal, written as it is: `50_i64`, `"alice".to_string()`, `Side::Buy`.
     pub fn text(text: impl Into<String>) -> Self {
         Self(Node::Text(text.into()))
+    }
+
+    /// A whole number, `shown` as people read it and `raw` as it is: see [`Node::Whole`].
+    pub(crate) fn whole(shown: String, raw: String) -> Self {
+        Self(Node::Whole { shown, raw })
     }
 
     /// `open`, the items, then `close`: `vec![` and `]`, `Some(` and `)`, `(` and `)`. A tuple of
@@ -70,7 +84,7 @@ impl Form {
     pub(crate) fn called(&self) -> Option<(&str, Vec<String>)> {
         match &self.0 {
             Node::Items { open, items, .. } => Some((open, items.iter().map(Form::flat).collect())),
-            Node::Text(_) | Node::Field { .. } => None,
+            Node::Text(_) | Node::Whole { .. } | Node::Field { .. } => None,
         }
     }
 
@@ -88,6 +102,7 @@ impl Form {
     pub(crate) fn followed_by(self, suffix: &str) -> Self {
         match self.0 {
             Node::Text(text) => Self::text(text + suffix),
+            Node::Whole { shown, raw } => Self::whole(shown + suffix, raw + suffix),
             Node::Items {
                 open,
                 items,
@@ -137,6 +152,13 @@ impl Form {
     pub fn flat(&self) -> String {
         match &self.0 {
             Node::Text(text) => text.clone(),
+            Node::Whole { shown, raw } => {
+                if whole::is_raw() {
+                    raw.clone()
+                } else {
+                    shown.clone()
+                }
+            }
             Node::Items {
                 open,
                 items,
@@ -162,7 +184,7 @@ impl Form {
             return flat;
         }
         match &self.0 {
-            Node::Text(_) => flat,
+            Node::Text(_) | Node::Whole { .. } => flat,
             Node::Field { prefix, value } => {
                 let column = column + prefix.chars().count();
                 format!("{prefix}{}", value.render(column, indent, width))
@@ -170,7 +192,7 @@ impl Form {
             Node::Items {
                 open, items, close, ..
             } => match items.as_slice() {
-                [] | [Form(Node::Text(_))] => flat,
+                [] | [Form(Node::Text(_) | Node::Whole { .. })] => flat,
                 [only @ Form(Node::Items { .. })] => {
                     let column = column + open.chars().count();
                     format!("{open}{}{close}", only.render(column, indent, width))
@@ -206,6 +228,18 @@ mod tests {
 
     fn vec_of(items: Vec<Form>) -> Form {
         Form::call("vec![", items, "]")
+    }
+
+    #[test]
+    fn a_whole_number_is_written_as_it_is_while_raw_however_long_after_it_was_shown() {
+        let most = Form::whole("u32::MAX".into(), "4294967295".into());
+        let step = Form::call("add(", vec![most.clone()], ")");
+        let kept = most.followed_by("  // most");
+        assert_eq!(step.render(0, 0, 4), "add(u32::MAX)");
+        assert_eq!(kept.flat(), "u32::MAX  // most");
+        assert_eq!(whole::raw(|| step.flat()), "add(4294967295)");
+        assert_eq!(whole::raw(|| kept.flat()), "4294967295  // most");
+        assert_eq!(step.called(), Some(("add(", vec!["u32::MAX".to_string()])));
     }
 
     #[test]

@@ -8,6 +8,8 @@
 
 use std::cell::Cell;
 
+use crate::form::Form;
+
 /// How far from its bound a number is still named by it: two digits. The nearest multiple of
 /// 1,000 to any bound of 32 bits or more is 295 from it (`4_294_967_000`), so a number a person
 /// rounded, such as a threshold, prints as they wrote it.
@@ -63,15 +65,17 @@ pub(crate) struct Whole {
     pub magnitude: u128,
 }
 
-/// `number` as people read it: `u64::MAX`, `0xFFFF_FFFF`, `50`, with no suffix; in decimal while
-/// [`raw`].
-pub(crate) fn shown(number: Whole, width: Width) -> String {
-    if RAW.with(Cell::get) {
-        return decimal(number);
-    }
-    bound(number, width)
-        .or_else(|| hex(number))
-        .unwrap_or_else(|| decimal(number))
+/// Whether whole numbers are shown as they are, inside [`raw`].
+pub(crate) fn is_raw() -> bool {
+    RAW.with(Cell::get)
+}
+
+/// `number` as people read it, `u64::MAX`, `0xFFFF_FFFF`, `50`, with no suffix; and in decimal,
+/// as it is, while [`raw`], however long after it was drawn it's written.
+pub(crate) fn shown(number: Whole, width: Width) -> Form {
+    let named = bound(number, width).or_else(|| hex(number));
+    let raw = decimal(number);
+    Form::whole(named.unwrap_or_else(|| raw.clone()), raw)
 }
 
 /// `number` as Rust source: `u64::MAX`, `i32::MIN + 1`, `0xFFFF_FFFF_u64`, `50_u64`.

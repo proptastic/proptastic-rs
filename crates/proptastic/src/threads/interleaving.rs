@@ -83,7 +83,7 @@ impl Interleaving {
     /// are `shared_steps(…)`'s, which `#[step_builder]` doesn't type, so naming a step by its name
     /// is the only pin there is.
     pub(crate) fn shown(&self) -> Shown {
-        Shown::stepped(self.text(), self.source(), None)
+        Shown::stepped(|| self.text(), self.source(), None)
     }
 
     /// `first` and the steps taken first, numbered, when there are any; then the threads' columns,

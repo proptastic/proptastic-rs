@@ -1,0 +1,13 @@
+overflow
+step 2 failed: u32::MAX
+
+a_step_at_its_bound failed after 1 try (seed 0x5eed)
+  shrunk steps:
+    1. 1
+    2. u32::MAX
+  pin it:
+    .example([1_u32, u32::MAX])
+  failed at:
+    crates/proptastic/tests/report/stateful.rs:278:62
+  saved:
+    $DIR/events/proptastic__report_stateful__a_step_at_its_bound-a434d734.json
