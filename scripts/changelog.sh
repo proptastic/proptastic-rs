@@ -310,8 +310,8 @@ case $command in
     fi
     file="release-notes/$1.md"
     if [ ! -s "$file" ]; then
-      echo "changelog: $1 has no release notes: write $file from its changelog section" >&2
-      echo "changelog: (RELEASING.md, \"Release notes\"); a release publishes that, not the changelog" >&2
+      echo "changelog: $1 has no release notes: write $file from its changelog section" \
+        "(RELEASING.md, \"Release notes\"); a release publishes that, not the changelog" >&2
       exit 1
     fi
     notes_problems "$file" > "$tmp/problems"
