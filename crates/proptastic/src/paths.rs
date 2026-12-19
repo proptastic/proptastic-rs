@@ -61,6 +61,18 @@ pub enum PathProfile {
 
 /// Path text that must be safe on every system, [`PathProfile::Portable`]'s: see
 /// [`paths_under`]. A counterexample shrinks toward `a`. Provisional.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::for_all;
+/// use proptastic::paths::paths;
+///
+/// for_all(paths())
+///     .id("a_portable_path_has_a_name")
+///     .tries(50)
+///     .check(|path| assert!(!path.is_empty()));
+/// ```
 #[cfg_attr(docsrs, doc(cfg(feature = "paths")))]
 pub fn paths() -> Paths {
     paths_under(PathProfile::Portable)

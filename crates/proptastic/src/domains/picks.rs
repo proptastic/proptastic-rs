@@ -7,6 +7,16 @@ use crate::spans::Label;
 use crate::{Domain, IntoDomain, Source, Writes};
 
 /// `false`, then `true`, each as likely.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{booleans, for_all};
+///
+/// for_all((booleans(), booleans()))
+///     .id("de_morgan_holds")
+///     .check(|(a, b)| assert_eq!(!(a && b), !a || !b));
+/// ```
 pub fn booleans() -> Booleans {
     Booleans
 }
@@ -23,6 +33,16 @@ impl Domain<bool> for Booleans {
 
 /// One of `values`, each as likely, so a value given twice is drawn twice as often; the first the
 /// simplest: `elements(["buy", "sell", "hold"])`. Each value is cloned as it's drawn.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{elements, for_all};
+///
+/// for_all(elements(["buy", "sell", "hold"]))
+///     .id("an_order_side_is_one_of_three")
+///     .check(|side| assert!(["buy", "sell", "hold"].contains(&side)));
+/// ```
 #[track_caller]
 pub fn elements<T: Clone>(values: impl IntoIterator<Item = T>) -> Elements<T> {
     let values: Vec<T> = values.into_iter().collect();
@@ -63,6 +83,17 @@ impl<T: Clone> Domain<T> for Elements<T> {
 
 /// A value from one of `domains`, a tuple, each as likely unless [`weighted`]; the first the
 /// simplest: `one_of((deposits(), withdrawals()))`, as Rust has no variadics (R1).
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, integers, one_of};
+///
+/// let not_zero = one_of((integers::<i32>().at_most(-1), integers::<i32>().at_least(1)));
+/// for_all(not_zero)
+///     .id("a_number_not_zero_has_a_sign")
+///     .check(|n| assert_ne!(n.signum(), 0));
+/// ```
 pub fn one_of<T, P: sealed::Parts<T>>(domains: P) -> OneOf<P::Domains> {
     OneOf(domains.into_domains())
 }
@@ -74,6 +105,18 @@ pub struct OneOf<P>(P);
 /// `domain`, weighing `weight` in a [`one_of`]: `one_of((weighted(3, elements([Buy])),
 /// elements([Sell])))` draws `Buy` three times in four. A domain without a weight weighs 1. The
 /// first part is still the simplest, what a counterexample shrinks to.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{elements, for_all, one_of, weighted};
+///
+/// // Three buys for each sell.
+/// let sides = one_of((weighted(3, elements(["buy"])), elements(["sell"])));
+/// for_all(sides)
+///     .id("an_order_is_a_buy_or_a_sell")
+///     .check(|side| assert!(side == "buy" || side == "sell"));
+/// ```
 #[track_caller]
 pub fn weighted<T, D: IntoDomain<T>>(weight: u32, domain: D) -> Weighted<D::Domain> {
     if weight < 1 {

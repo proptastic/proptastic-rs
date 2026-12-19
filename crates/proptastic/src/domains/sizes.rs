@@ -10,21 +10,61 @@ use super::written_range::WrittenRange;
 pub(crate) const MAX: usize = 100;
 
 /// A size of `n` or more: `of_size(at_least(1))`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{at_least, at_most, booleans, for_all, lists};
+///
+/// for_all(lists(booleans()).of_size((at_least(1), at_most(5))))
+///     .id("a_short_list_has_a_first")
+///     .check(|flags| assert!(flags.first().is_some()));
+/// ```
 pub fn at_least(n: usize) -> Bound {
     Bound::new(true, n as i128)
 }
 
 /// A size of `n` or less: `of_size(at_most(50))`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{at_most, for_all, integers, lists};
+///
+/// for_all(lists(integers::<u8>()).of_size(at_most(4)))
+///     .id("four_bytes_fit_a_u32")
+///     .check(|bytes| assert!(bytes.iter().fold(0_u64, |total, byte| total * 256 + u64::from(*byte)) <= u64::from(u32::MAX)));
+/// ```
 pub fn at_most(n: usize) -> Bound {
     Bound::new(false, n as i128)
 }
 
 /// A size of more than `n`: `of_size(greater_than(0))`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{for_all, greater_than, integers, lists};
+///
+/// for_all(lists(integers::<i32>()).of_size(greater_than(0)))
+///     .id("a_list_with_an_element_has_a_least")
+///     .check(|list| assert!(list.iter().min().is_some()));
+/// ```
 pub fn greater_than(n: usize) -> Bound {
     Bound::new(true, n as i128 + 1)
 }
 
 /// A size of less than `n`: `of_size(less_than(10))`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::{booleans, for_all, less_than, lists};
+///
+/// for_all(lists(booleans()).of_size(less_than(10)))
+///     .id("fewer_than_ten_flags_count_in_a_digit")
+///     .check(|flags| assert!(flags.len().to_string().len() == 1));
+/// ```
 pub fn less_than(n: usize) -> Bound {
     Bound::new(false, n as i128 - 1)
 }
@@ -287,6 +327,16 @@ macro_rules! sized {
         impl<$($parameter),+> $domain<$($parameter),+> {
             /// Sized: `of_size(3)`, `of_size(at_most(50))`, `of_size((at_least(1), at_most(50)))` or
             /// `of_size(1..=50)`.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use proptastic::{for_all, integers, lists};
+            ///
+            /// for_all(lists(integers::<i32>()).of_size(3))
+            ///     .id("a_triple_has_a_middle")
+            ///     .check(|triple| assert!(triple.get(1).is_some()));
+            /// ```
             #[track_caller]
             pub fn of_size(self, size: impl Into<Size>) -> Self {
                 Self {
@@ -298,6 +348,22 @@ macro_rules! sized {
             /// About `n` elements on average, within the bounds: `lists(integers::<i32>())
             /// .average_size(20.0)`. Without it, a collection is its least size and about 7 more.
             /// The most still cuts a draw off, so an average near it comes out a little smaller.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use proptastic::{for_all, integers, lists};
+            ///
+            /// for_all(lists(integers::<u8>()).average_size(20.0))
+            ///     .id("sorting_twice_sorts_once")
+            ///     .check(|list| {
+            ///         let mut once = list.clone();
+            ///         once.sort();
+            ///         let mut twice = once.clone();
+            ///         twice.sort();
+            ///         assert_eq!(twice, once);
+            ///     });
+            /// ```
             #[track_caller]
             pub fn average_size(self, n: f64) -> Self {
                 $crate::domains::sizes::refuse_average("average_size", "size", n);
@@ -308,6 +374,16 @@ macro_rules! sized {
             }
 
             /// At least one element.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use proptastic::{for_all, integers, lists};
+            ///
+            /// for_all(lists(integers::<i32>()).non_empty())
+            ///     .id("a_list_with_an_element_has_a_largest")
+            ///     .check(|list| assert!(list.iter().max().is_some()));
+            /// ```
             pub fn non_empty(self) -> Self {
                 Self {
                     sizing: self.sizing.non_empty(),

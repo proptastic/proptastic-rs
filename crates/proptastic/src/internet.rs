@@ -96,6 +96,19 @@ type CommonHosts = Edges<Hosts<Elements<&'static str>, &'static str>, String>;
 /// as numbers. Edges include loopback, the private, link-local, shared and multicast ranges, the
 /// documentation range and an IPv4-mapped address, kept as version 6. A counterexample shrinks
 /// toward 0.0.0.0.
+///
+/// # Examples
+///
+/// ```
+/// use std::net::IpAddr;
+///
+/// use proptastic::for_all;
+/// use proptastic::internet::ip_addresses;
+///
+/// for_all(ip_addresses())
+///     .id("an_address_comes_back_from_its_text")
+///     .check(|address| assert_eq!(address.to_string().parse::<IpAddr>().unwrap(), address));
+/// ```
 pub fn ip_addresses() -> IpAddresses {
     let fours: Drawn<IpAddr> = |source| {
         let part = integers::<u8>().without_widths();
@@ -122,6 +135,17 @@ impl Domain<IpAddr> for IpAddresses {
 /// domain, `com`, `org`, `net`, `io`, `dev` or the reserved `example`, at most 253 characters,
 /// lower case. Edges include a 63-character label, a label of digits only and an
 /// internationalized name's `xn--` form. A counterexample shrinks toward `a.com`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::for_all;
+/// use proptastic::internet::domains;
+///
+/// for_all(domains())
+///     .id("a_host_name_s_labels_are_63_characters_at_most")
+///     .check(|host| assert!(host.split('.').all(|label| (1..=63).contains(&label.len()))));
+/// ```
 pub fn domains() -> CommonHosts {
     domains_under(elements(TOP_LEVEL)).edges([
         "0.com".to_string(),
@@ -186,6 +210,20 @@ fn within_host(mut labels: Vec<String>) -> String {
 /// and a host name as [`domains`] draws it. No quoted local part, comment or address literal,
 /// which many validators refuse. At most 254 characters. A counterexample shrinks toward
 /// `a@a.com`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::for_all;
+/// use proptastic::internet::emails;
+///
+/// for_all(emails())
+///     .id("an_email_splits_at_its_last_at")
+///     .check(|email| {
+///         let (local, host) = email.rsplit_once('@').unwrap();
+///         assert!(!local.is_empty() && host.contains('.'));
+///     });
+/// ```
 pub fn emails() -> Edges<Emails<CommonHosts, String>, String> {
     emails_at(domains()).edges([
         "a+tag@example.com".to_string(),
@@ -233,6 +271,17 @@ fn local_within<'a>(local: &'a str, host: &str) -> &'a str {
 /// are: a host as [`domains`] draws it, a port only when it isn't the scheme's own, a path of up
 /// to three segments, never `.` or `..`, then an optional query and fragment. A counterexample
 /// shrinks toward `https://a.com/`.
+///
+/// # Examples
+///
+/// ```
+/// use proptastic::for_all;
+/// use proptastic::internet::urls;
+///
+/// for_all(urls())
+///     .id("a_url_is_http_or_https")
+///     .check(|url| assert!(url.starts_with("https://") || url.starts_with("http://")));
+/// ```
 pub fn urls() -> Urls<CommonHosts, String> {
     urls_at(domains())
 }

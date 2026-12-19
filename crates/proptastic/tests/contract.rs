@@ -450,24 +450,14 @@ fn each_word_has_an_example_where_it_is_declared() {
         .iter()
         .map(|(word, ..)| *word)
         .collect();
-    let owed: BTreeSet<&str> = ledger::UNEXAMPLED_WORDS.iter().copied().collect();
     let missing: Vec<String> = listed(&contract, "words")
         .into_iter()
-        .filter(|word| !unbuilt.contains(word.as_str()) && !owed.contains(word.as_str()))
-        .filter(|word| !surface.exemplified.contains(word))
+        .filter(|word| !unbuilt.contains(word.as_str()) && !surface.exemplified.contains(word))
         .collect();
     assert!(
         missing.is_empty(),
         "words with no example under `# Examples` in a doc comment of a public declaration \
          that spells them: {missing:?}"
-    );
-    let stale: Vec<&&str> = owed
-        .iter()
-        .filter(|word| surface.exemplified.contains(**word))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "ledger::UNEXAMPLED_WORDS lists words that have an example now: {stale:?}"
     );
 }
 

@@ -146,6 +146,19 @@ impl<T: Date> Dates<T> {
 
     /// Only dates on `days` of the week: `.on([Weekday::Saturday, Weekday::Sunday])`. Drawn by
     /// construction, as [`excluding`](Self::excluding) is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "jiff")] {
+    /// use jiff::civil::{Date, Weekday};
+    /// use proptastic::{dates, for_all};
+    ///
+    /// for_all(dates::<Date>().on([Weekday::Saturday, Weekday::Sunday]))
+    ///     .id("a_weekend_day_is_saturday_or_sunday")
+    ///     .check(|day| assert!(day.weekday().to_monday_zero_offset() >= 5));
+    /// # }
+    /// ```
     #[track_caller]
     pub fn on(self, days: impl IntoIterator<Item = T::Weekday>) -> Self {
         let kept: HashSet<u32> = days.into_iter().map(T::monday_zero).collect();
@@ -168,6 +181,20 @@ impl<T: Date> Dates<T> {
     /// as often as one calendar edge, a serial no real date gives, such as Excel 1900's 0 and
     /// fictitious 60, where the range reaches them (decision 85). An unsaid lower end starts at
     /// the system's first day.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "jiff")] {
+    /// use jiff::civil::Date;
+    /// use proptastic::serials::Serial;
+    /// use proptastic::{dates, for_all};
+    ///
+    /// for_all(dates::<Date>().in_serials(Serial::Excel1904))
+    ///     .id("a_1904_serial_is_never_negative")
+    ///     .check(|serial| assert!(serial >= 0.0));
+    /// # }
+    /// ```
     #[cfg(feature = "serials")]
     #[cfg_attr(docsrs, doc(cfg(feature = "serials")))]
     #[track_caller]

@@ -28,55 +28,6 @@ pub const UNBUILT_WORDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The words whose example comes with the domains' (DP9's second pull request): each other word
-/// has one now, and one listed here that has one fails, so the list only shrinks, to none.
-pub const UNEXAMPLED_WORDS: &[&str] = &[
-    "at_least",
-    "at_most",
-    "average_length",
-    "average_size",
-    "booleans",
-    "bytes",
-    "domains",
-    "doubles",
-    "elements",
-    "emails",
-    "every",
-    "finite",
-    "floats",
-    "from",
-    "greater_than",
-    "ibans",
-    "in_base64",
-    "in_hex",
-    "in_serials",
-    "integers",
-    "ip_addresses",
-    "isbns",
-    "isins",
-    "less_than",
-    "lists",
-    "luhn_numbers",
-    "maps",
-    "matching",
-    "mistyped",
-    "non_blank",
-    "non_canonical",
-    "non_empty",
-    "of_length",
-    "of_size",
-    "on",
-    "one_of",
-    "optionals",
-    "paths",
-    "places",
-    "sets",
-    "single_line",
-    "strings",
-    "urls",
-    "weighted",
-];
-
 /// The contract's types Rust hasn't built, or binds in another form, each with why.
 pub const UNBUILT_TYPES: &[(&str, &str)] = &[
     (
@@ -731,6 +682,11 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "D7",
         "tests/contract.rs#the_api_reference_is_docs_rs_s_for_each_release",
+    ),
+    // Each word shown at work under `# Examples` where it's declared, in a block rustdoc runs.
+    (
+        "D9",
+        "tests/contract.rs#each_word_has_an_example_where_it_is_declared",
     ),
     // Decision 185's cases: the default, what wins over it, and what a seed draws.
     (
