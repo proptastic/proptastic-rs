@@ -17,6 +17,7 @@
 //! Where the file can't be found or read there's no line, and the failure is as before.
 
 use std::path::Path;
+use std::str::CharIndices;
 
 use proptastic_files::escaping;
 
@@ -61,10 +62,11 @@ pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<
     let first = lines.get(number.checked_sub(1)?)?;
     let from: String = first.chars().skip(column.saturating_sub(1)).collect();
     let mut text = code(&from).trim().to_string();
-    let mut next = number;
-    while next < lines.len() && next - number + 1 < MOST && continues(&text, lines[next]) {
-        join(&mut text, code(lines[next]).trim());
-        next += 1;
+    for line in lines.iter().skip(number).take(MOST - 1) {
+        if !continues(&text, line) {
+            break;
+        }
+        join(&mut text, code(line).trim());
     }
     let said = closed(&text);
     if said.is_empty() {
@@ -99,8 +101,11 @@ fn join(text: &mut String, piece: &str) {
 /// before the statement, and without its closing `;`.
 fn closed(text: &str) -> String {
     let mut said = text.trim();
-    while said.ends_with(';') || (depth(said) < 0 && said.ends_with([')', ']', '}'])) {
-        said = said[..said.len() - 1].trim_end();
+    while let Some(rest) = said.strip_suffix(';').or_else(|| {
+        said.strip_suffix([')', ']', '}'])
+            .filter(|_| depth(said) < 0)
+    }) {
+        said = rest.trim_end();
     }
     said.to_string()
 }
@@ -132,12 +137,15 @@ pub(crate) fn depth(text: &str) -> i64 {
 /// are stepped over whole. A lifetime, `'a`, isn't a character literal.
 struct Scan<'a> {
     text: &'a str,
-    at: usize,
+    chars: CharIndices<'a>,
 }
 
 impl<'a> Scan<'a> {
     fn new(text: &'a str) -> Self {
-        Self { text, at: 0 }
+        Self {
+            text,
+            chars: text.char_indices(),
+        }
     }
 
     /// Whether a string or a character literal starts at byte `at`.
@@ -153,19 +161,15 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Steps past the string or character literal at byte `at`.
-    fn skip_quoted(&mut self, at: usize) {
-        let mut chars = self.text[at..].char_indices();
-        let quote = chars.next().map_or('"', |(_, c)| c);
-        while let Some((offset, c)) = chars.next() {
+    /// Steps past the rest of the string or character literal that `quote` opened.
+    fn skip_quoted(&mut self, quote: char) {
+        while let Some((_, c)) = self.chars.next() {
             if c == '\\' {
-                chars.next();
+                self.chars.next();
             } else if c == quote {
-                self.at = at + offset + c.len_utf8();
                 return;
             }
         }
-        self.at = self.text.len();
     }
 }
 
@@ -173,13 +177,13 @@ impl Iterator for Scan<'_> {
     type Item = usize;
 
     fn next(&mut self) -> Option<usize> {
-        while self.at < self.text.len() && self.quote(self.at) {
-            self.skip_quoted(self.at);
+        loop {
+            let (at, c) = self.chars.next()?;
+            if !self.quote(at) {
+                return Some(at);
+            }
+            self.skip_quoted(c);
         }
-        let at = self.at;
-        let c = self.text[at..].chars().next()?;
-        self.at += c.len_utf8();
-        Some(at)
     }
 }
 

@@ -43,6 +43,28 @@ fn a_statement_longer_than_the_most_ends_in_an_ellipsis() {
 }
 
 #[test]
+fn a_statement_is_read_across_the_most_lines_and_no_more() {
+    let over = |count: usize| {
+        let mut lines = vec!["f("];
+        lines.extend(std::iter::repeat_n("x,", count - 2));
+        lines.push(")");
+        at(&lines, 1, 1).unwrap()
+    };
+    assert!(over(MOST).ends_with("x,)"), "{}", over(MOST));
+    assert!(over(MOST + 1).ends_with("x, …"), "{}", over(MOST + 1));
+}
+
+#[test]
+fn a_call_chained_on_the_next_lines_is_part_of_the_statement() {
+    let lines = [
+        "        sorted(&xs)",
+        "            .check();",
+        "        next();",
+    ];
+    assert_eq!(at(&lines, 1, 9), Some("sorted(&xs).check()".into()));
+}
+
+#[test]
 fn brackets_in_strings_characters_and_comments_close_nothing() {
     assert_eq!(depth(r#"assert!(s == ")", "{}", ')');"#), 0);
     assert_eq!(depth(r"f('\'', '(')"), 0);
