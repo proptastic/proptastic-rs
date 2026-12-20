@@ -68,6 +68,7 @@ fn a_call_chained_on_the_next_lines_is_part_of_the_statement() {
 fn brackets_in_strings_characters_and_comments_close_nothing() {
     assert_eq!(depth(r#"assert!(s == ")", "{}", ')');"#), 0);
     assert_eq!(depth(r"f('\'', '(')"), 0);
+    assert_eq!(depth(r#"assert!(s == "\"(");"#), 0);
     assert_eq!(depth("fn x<'a>(s: &'a str) {"), 1);
     assert_eq!(code(r#"a(b) // c(d"#), "a(b) ");
     assert_eq!(code(r#"a("// not")"#), r#"a("// not")"#);
