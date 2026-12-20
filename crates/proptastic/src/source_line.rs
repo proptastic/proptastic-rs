@@ -98,16 +98,20 @@ fn join(text: &mut String, piece: &str) {
 }
 
 /// `text` without the brackets it closes that it didn't open, a closure's or a call's from
-/// before the statement, and without its closing `;`.
+/// before the statement, and without its closing `;`. Each step strips a suffix from the last, so
+/// the walk ends.
 fn closed(text: &str) -> String {
-    let mut said = text.trim();
-    while let Some(rest) = said.strip_suffix(';').or_else(|| {
-        said.strip_suffix([')', ']', '}'])
-            .filter(|_| depth(said) < 0)
-    }) {
-        said = rest.trim_end();
-    }
-    said.to_string()
+    std::iter::successors(Some(text.trim()), |said| {
+        said.strip_suffix(';')
+            .or_else(|| {
+                said.strip_suffix([')', ']', '}'])
+                    .filter(|_| depth(said) < 0)
+            })
+            .map(str::trim_end)
+    })
+    .last()
+    .unwrap_or_default()
+    .to_string()
 }
 
 /// `line` without a `//` comment at its end.
