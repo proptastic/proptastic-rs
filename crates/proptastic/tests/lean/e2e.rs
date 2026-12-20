@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn a_model_lake_built_is_followed_by_its_path_and_versioned_by_its_package() {
-    let Some(models) = models() else {
+    let Some((_held, models)) = models() else {
         return;
     };
     let project = models.join("lean");
@@ -30,7 +30,7 @@ fn a_model_lake_built_is_followed_by_its_path_and_versioned_by_its_package() {
 
 #[test]
 fn a_model_lake_built_is_found_by_its_name_where_models_go() {
-    let Some(models) = models() else {
+    let Some((_held, models)) = models() else {
         return;
     };
     let mut child = Command::new(std::env::current_exe().unwrap());
