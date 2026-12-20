@@ -148,8 +148,9 @@ jobs:
         env:
           PROPTASTIC_TEST_LEAN: required
       # The docs' walkthrough and Lean counter, which follow the models in docs/models/lean,
-      # built the same way: their pages' captures are checked here, where Lean is.
-      - run: just test -p docs --test walkthrough --test counter_lean
+      # built the same way: their pages' captures are checked here, where Lean is. And the API
+      # reference's example of following `lean(…)`, which docs.rs links.
+      - run: just test -p docs --test walkthrough --test counter_lean --test follows_a_lean_model
         env:
           PROPTASTIC_TEST_LEAN: required
 
