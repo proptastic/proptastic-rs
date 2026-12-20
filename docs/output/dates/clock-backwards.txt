@@ -1,3 +1,4 @@
+↳ assert!(took >= SignedDuration::ZERO, "took {took:?}")   dates.rs:211
 took 1s ago
 
 a_run_never_takes_less_than_nothing failed after 2 tries (seed 0x5eed)

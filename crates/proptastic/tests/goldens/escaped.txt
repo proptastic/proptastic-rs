@@ -1,3 +1,4 @@
+↳ assert!(text.is_ascii(), "not ascii")   cases.rs:110
 not ascii
 
 escaped failed after 1 try (seed 0x5eed)

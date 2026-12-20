@@ -1,3 +1,4 @@
+↳ assert!(day != Weekday::Saturday && day != Weekday::Sunday, "{day:?}")   another_library.rs:34
 Sunday
 
 a_trade_settles_on_a_weekday failed after 2 tries (seed 0x5eed)

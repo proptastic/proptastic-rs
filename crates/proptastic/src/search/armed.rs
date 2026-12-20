@@ -18,6 +18,7 @@ use super::probes::{Probes, Sancov};
 use crate::identity::Identity;
 use crate::property::fresh_seed;
 use crate::settings::{Settings, parse_seed};
+use crate::source_line;
 
 /// Why a binary with no counters can't search, as `NOT-READY` says it.
 pub(crate) const NO_COUNTERS: &str = "the test binary has no coverage counters: it was built \
@@ -186,9 +187,13 @@ impl Armed {
     }
 
     /// `ERROR`: the property `name` failed before its search, on a pinned example or its saved
-    /// counterexample, with the first line of what it said.
+    /// counterexample, with the first line of what it said, after the line of the test it failed
+    /// on (decision 191), which a reader of the log has no use for alone.
     pub(crate) fn failed_before(&self, name: &str, failure: &str) {
-        let first = failure.lines().next().unwrap_or_default();
+        let first = failure
+            .lines()
+            .find(|line| !line.starts_with(source_line::MARK))
+            .unwrap_or_default();
         let said = format!("{name} failed before its search: {first}");
         self.answers.say(&["ERROR", &said]);
     }

@@ -1,3 +1,4 @@
+↳ assert_eq!(cache.borrow_mut().price(sku), list_price(sku))   shrinking.rs:67
 assertion `left == right` failed
   left: 0
  right: 142

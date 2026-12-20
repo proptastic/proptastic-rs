@@ -1,3 +1,4 @@
+use crate::source_line::after_line;
 use std::collections::{BTreeMap, HashMap};
 use std::panic::{self, AssertUnwindSafe};
 use std::thread;
@@ -148,7 +149,7 @@ fn a_failure_says_its_message_then_the_property_tries_and_seed() {
         assert!(calls < 3, "call {calls}");
     });
     assert_eq!(
-        ended.map_err(|failure| headed(&failure)),
+        ended.map_err(|failure| headed(after_line(&failure, "tests.rs"))),
         Err(
             "call 3\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after 3 \
              tries (seed 0x5eed)"
@@ -159,7 +160,7 @@ fn a_failure_says_its_message_then_the_property_tries_and_seed() {
         .seed(0xabc)
         .run(settings(&[]), |_| fail("at once"));
     assert_eq!(
-        ended.map_err(|failure| headed(&failure)),
+        ended.map_err(|failure| headed(after_line(&failure, "tests.rs"))),
         Err(
             "at once\n\na_failure_says_its_message_then_the_property_tries_and_seed failed after \
              1 try (seed 0xabc)"
@@ -227,7 +228,7 @@ fn a_failing_example_says_which_and_where_it_came_from() {
         .example(5)
         .run(settings(&[]), |_| fail("five"));
     assert_eq!(
-        ended.map_err(|failure| headed(&failure)),
+        ended.map_err(|failure| headed(after_line(&failure, "tests.rs"))),
         Err(
             "five\n\na_failing_example_says_which_and_where_it_came_from failed on example 1 of 1"
                 .into()
@@ -377,7 +378,7 @@ fn a_property_on_a_thread_the_test_started_needs_an_id() {
     });
     let failure = named.join().unwrap().unwrap_err();
     assert_eq!(
-        headed(&failure),
+        headed(after_line(&failure, "tests.rs")),
         "bad\n\ntotals failed after 1 try (seed 0x7)"
     );
     let keyed = thread::spawn(|| drawn(for_all(Numbers).id("sorts").seed(7).tries(20), &[]).0);
@@ -437,7 +438,12 @@ fn check_panics_with_the_failure() {
     let payload = failed.err().unwrap();
     // Plain, whatever colour the tests' own environment asks for.
     let plain = crate::colour::stripped(payload.downcast_ref::<String>().unwrap());
-    let said = &headed(&plain);
+    // A refusal of the tests' own settings is proptastic's, with no source line.
+    let said = &headed(if plain.starts_with("proptastic: ") {
+        &plain
+    } else {
+        after_line(&plain, "tests.rs")
+    });
     // After 1 try, or on the counterexample an earlier run of this test saved, as the settings in
     // the tests' own environment say.
     let failed = ["after 1 try", "on its saved counterexample"]

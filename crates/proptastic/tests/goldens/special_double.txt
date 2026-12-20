@@ -1,3 +1,4 @@
+↳ assert!(x.is_finite(), "{x} isn't finite")   cases.rs:147
 NaN isn't finite
 
 special_double failed after 56 tries (seed 0x5eed)

@@ -1,3 +1,4 @@
+use crate::source_line::after_line;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -396,7 +397,10 @@ fn a_property_that_fails_before_its_search_says_so() {
             |byte| assert!(byte < 3, "three or more"),
         )
         .unwrap_err();
-    assert!(failed.starts_with("three or more"), "{failed}");
+    assert!(
+        after_line(&failed, "tests.rs").starts_with("three or more"),
+        "{failed}"
+    );
     let thread = std::thread::current();
     let name = thread.name().unwrap().rsplit("::").next().unwrap();
     let said = fake::said();

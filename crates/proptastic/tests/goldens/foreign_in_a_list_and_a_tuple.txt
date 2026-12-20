@@ -1,3 +1,4 @@
+↳ assert!(total * u32::from(retries) < Duration::from_secs(1), "gave up")   foreign.rs:35
 gave up
 
 foreign_in_a_list_and_a_tuple failed after 1 try (seed 0x5eed)

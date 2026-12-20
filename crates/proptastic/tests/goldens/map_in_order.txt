@@ -1,3 +1,4 @@
+↳ assert!(map.len() < 3, "{} entries", map.len())   cases.rs:118
 3 entries
 
 map_in_order failed after 1 try (seed 0x5eed)

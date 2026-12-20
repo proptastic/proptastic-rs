@@ -1,3 +1,4 @@
+↳ assert!(bytes.len() < 2 || !set, "long and set")   cases.rs:47
 long and set
 
 several_draws failed after 1 try (seed 0x5eed)

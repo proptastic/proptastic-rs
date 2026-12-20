@@ -64,14 +64,15 @@ fn failing() {
 }
 ```
 
-It fails with the check's own message, then which property failed and how, the smallest input
-that fails, the `.example(…)` that pins it, where it failed, the command that runs it again from
-its seed, and the file the run saved. This is the library's own test of it,
-`crates/proptastic/tests/report/rerun.rs`, as its golden,
+It fails with the line it failed on and the check's own message, then which property failed
+and how, the smallest input that fails, the `.example(…)` that pins it, where it failed, the
+command that runs it again from its seed, and the file the run saved. This is the library's
+own test of it, `crates/proptastic/tests/report/rerun.rs`, as its golden,
 [rerun.txt](crates/proptastic/tests/goldens/rerun.txt), holds it:
 
 <!-- capture: crates/proptastic/tests/goldens/rerun.txt -->
 ```text
+↳ assert!(n.unsigned_abs() < 1_000, "{n} is too big")   rerun.rs:15
 1000 is too big
 
 failing failed after 1 try (seed 0x5eed)

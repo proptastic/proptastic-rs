@@ -1,3 +1,4 @@
+↳ assert!(sku.is_empty(), "{sku:?} isn't empty")   named.rs:63
 "a" isn't empty
 
 one_draw_named failed after 1 try (seed 0x5eed)

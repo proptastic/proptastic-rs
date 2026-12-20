@@ -1,3 +1,4 @@
+↳ assert_ne!(n, 4, "four")   cases.rs:94
 assertion `left != right` failed: four
   left: 4
  right: 4

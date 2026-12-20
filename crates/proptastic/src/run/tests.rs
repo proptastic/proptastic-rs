@@ -1,3 +1,4 @@
+use crate::source_line::after_line;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -80,7 +81,7 @@ fn checked(
 }
 
 /// Where `checked`'s check fails: its `assert!`.
-const CHECKED_AT: u32 = 77;
+const CHECKED_AT: u32 = 78;
 
 fn event(dir: &Path) -> Event {
     events::read(&dir.join("out"), &id()).unwrap().unwrap()
@@ -282,7 +283,10 @@ fn a_failure_saves_its_input_with_an_id_and_writes_its_event() {
     let message = "digit 3";
     let digit = 3;
     assert_eq!(failed.assertion.as_deref(), Some(message));
-    assert_eq!(failure, format!("{message}\n\n{}", failed.rendered));
+    assert_eq!(
+        after_line(&failure, "tests.rs"),
+        format!("{message}\n\n{}", failed.rendered)
+    );
     let events = events::file(&dir.join("out"), &self::id());
     assert_eq!(
         failed.rendered,
@@ -391,7 +395,17 @@ fn a_failing_example_writes_its_event_and_saves_nothing() {
     let failed = failed(&dir);
     assert_eq!(failed.example, Some(2));
     assert_eq!((failed.id, failed.tries), (None, None));
-    let message = failure.split("\n\n").next().unwrap();
+    // The check's line leads, from where it panicked (decision 191).
+    let (source, message) = failure
+        .split("\n\n")
+        .next()
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
+    assert_eq!(
+        source,
+        format!("↳ assert_ne!(digit, 4, \"four\")   tests.rs:{line}")
+    );
     assert_eq!(failed.assertion.as_deref(), Some(message));
     let events = events::file(&dir.join("out"), &id());
     assert!(
@@ -663,7 +677,8 @@ fn with_shrinking_off_the_input_found_is_saved_and_said() {
     let failed = failed(&dir);
     assert_eq!((failed.shrunk, failed.flaky), (false, false));
     assert_eq!(failed.shrink_steps, Some(0));
-    assert!(ended.unwrap_err().starts_with("digit 5\n\n"));
+    let failure = ended.unwrap_err();
+    assert!(after_line(&failure, "tests.rs").starts_with("digit 5\n\n"));
 }
 
 /// The line a flaky failure warns with.
@@ -692,7 +707,10 @@ fn a_flaky_failure_is_said_saved_as_found_and_not_shrunk() {
         "digit 2\n\n{name} failed on try 1, then passed when that input ran again (seed 0x1)\n  \
          counterexample: 2\n"
     );
-    assert!(failure.starts_with(&header), "{failure}");
+    assert!(
+        after_line(&failure, "tests.rs").starts_with(&header),
+        "{failure}"
+    );
     assert!(failure.contains(FLAKY_LINE), "{failure}");
     assert_eq!(saved(&dir).unwrap().choices.text(), "2/9");
     let failed = failed(&dir);
@@ -717,7 +735,8 @@ fn a_shrunk_failure_s_event_counts_its_steps() {
     let dir = scratch();
     let property = for_all(crate::integers::<u32>()).seed(1);
     let ended = property.run(settings(&dir, &[]), |n| assert!(n < 1000, "{n}"));
-    assert!(ended.unwrap_err().starts_with("1000\n\n"));
+    let failure = ended.unwrap_err();
+    assert!(after_line(&failure, "tests.rs").starts_with("1000\n\n"));
     let failed = failed(&dir);
     assert!(failed.shrunk);
     assert!(failed.shrink_steps > Some(1), "{:?}", failed.shrink_steps);
@@ -815,8 +834,9 @@ fn in_colour_the_failure_is_painted_and_its_event_is_not() {
     let failure = checked(&dir, &always, |digit| digit >= 3).1.unwrap_err();
     let rendered = failed(&dir).rendered;
     assert!(!rendered.contains('\u{1b}'), "{rendered}");
+    let stripped = crate::colour::stripped(&failure);
     assert_eq!(
-        crate::colour::stripped(&failure),
+        after_line(&stripped, "tests.rs"),
         format!("digit 3\n\n{rendered}")
     );
     assert!(failure.contains("\u{1b}[1;31mfailed\u{1b}[0m"), "{failure}");

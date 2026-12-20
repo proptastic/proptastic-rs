@@ -1,3 +1,4 @@
+↳ assert!(lots > 2 || fee(Side::Buy, lots, true) == 0)   every_value.rs:43
 assertion failed: lots > 2 || fee(Side::Buy, lots, true) == 0
 
 an_urgent_buy_of_up_to_two_lots_is_free failed after 2 tries (seed 0x5eed)

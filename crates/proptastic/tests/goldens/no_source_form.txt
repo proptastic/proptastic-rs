@@ -1,3 +1,4 @@
+↳ assert!(n > 200, "small")   cases.rs:67
 small
 
 no_source_form failed after 1 try (seed 0x5eed)

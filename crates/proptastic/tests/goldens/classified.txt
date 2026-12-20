@@ -1,3 +1,4 @@
+↳ assert!(bytes.len() < 5, "{} bytes", bytes.len())   counted.rs:20
 5 bytes
 
 classified failed after 1 try (seed 0x5eed)

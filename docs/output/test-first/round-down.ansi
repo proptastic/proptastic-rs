@@ -1,3 +1,4 @@
+↳ assert!(places >= i64::from(items))   test_first.rs:35
 assertion failed: places >= i64::from(items)
 
 [1mevery_item_has_a_place[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)

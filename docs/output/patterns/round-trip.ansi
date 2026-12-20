@@ -1,3 +1,4 @@
+↳ assert_eq!(money::parse(&money::format(cents)), Some(cents))   patterns.rs:25
 assertion `left == right` failed
   left: Some(10)
  right: Some(1)

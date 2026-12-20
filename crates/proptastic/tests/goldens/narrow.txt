@@ -1,3 +1,4 @@
+↳ assert!(a.checked_add(b…   cases.rs:83
 overflow
 
 narrow failed after 7 tries (seed 0x5eed)

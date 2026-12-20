@@ -1,3 +1,4 @@
+↳ assert_eq!(one_way, other_way)   patterns.rs:131
 assertion `left == right` failed
   left: {"apple": 2}
  right: {"apple": 1}

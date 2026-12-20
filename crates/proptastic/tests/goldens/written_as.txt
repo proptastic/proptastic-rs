@@ -1,3 +1,4 @@
+↳ assert!(n > 200, "small")   cases.rs:168
 small
 
 written_as failed after 1 try (seed 0x5eed)

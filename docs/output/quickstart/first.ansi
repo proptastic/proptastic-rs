@@ -1,3 +1,4 @@
+↳ assert_eq!(xs.len(), sort(&xs).len())   sort.rs:17
 assertion `left == right` failed
   left: 2
  right: 1

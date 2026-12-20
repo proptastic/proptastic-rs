@@ -1,3 +1,4 @@
+↳ self.quantity * self.price_in_cents   trading.rs:23
 attempt to multiply with overflow
 
 a_trade_s_value_is_its_quantity_times_its_price failed after 21 tries (seed 0x5eed)

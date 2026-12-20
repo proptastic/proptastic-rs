@@ -1,3 +1,4 @@
+↳ assert!(cents < 100, "{cents} cents is too dear")   named.rs:12
 100 cents is too dear
 
 labelled_over_the_attribute failed after 2 tries (seed 0x5eed)

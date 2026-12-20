@@ -1,3 +1,4 @@
+↳ assert!(basket.total() < 1_000, "{}", basket.total())   reading.rs:53
 1000
 
 a_basket_costs_under_a_thousand failed after 2 tries (seed 0x5eed)

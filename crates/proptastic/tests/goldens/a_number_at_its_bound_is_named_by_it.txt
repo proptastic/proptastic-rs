@@ -1,3 +1,4 @@
+↳ assert!(count.checked_add(1).is_some(), "overflow")   named.rs:115
 overflow
 
 a_number_at_its_bound_is_named_by_it failed after 28 tries (seed 0x5eed)

@@ -1,3 +1,4 @@
+use crate::source_line::after_line;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -286,7 +287,10 @@ fn a_failure_while_drawing_more_for_a_share_fails_the_property() {
             assert!(tries.get() < 150, "try 150");
         });
     let failure = ended.unwrap_err();
-    assert!(failure.starts_with("try 150\n\n"), "{failure}");
+    assert!(
+        after_line(&failure, "tests.rs").starts_with("try 150\n\n"),
+        "{failure}"
+    );
     assert!(failure.contains(" failed after 150 tries "), "{failure}");
 }
 

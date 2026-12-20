@@ -1,3 +1,4 @@
+↳ assert!(total < 100, "{prices:?} add up to {total}")   asynchronous.rs:20
 [1, 99] add up to 100
 
 totals_on_a_worker failed after 1 try (seed 0x5eed)

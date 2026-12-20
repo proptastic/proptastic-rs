@@ -1,3 +1,4 @@
+↳ assert!(total < 1_000, "the basket costs {total}")   seeds.rs:22
 the basket costs 1000
 
 [1ma_basket_costs_under_a_thousand[0m [1;31mfailed[0m after 9 tries (seed [36m0x5eed[0m)

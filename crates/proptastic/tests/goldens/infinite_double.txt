@@ -1,3 +1,4 @@
+↳ assert!(!x.is_infinite(), "the double is infinite")   cases.rs:139
 the double is infinite
 
 infinite_double failed after 24 tries (seed 0x5eed)

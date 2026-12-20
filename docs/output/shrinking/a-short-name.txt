@@ -1,3 +1,4 @@
+↳ assert!(length <= 5, "{length} characters")   shrinking.rs:36
 6 characters
 
 a_name_fits_the_field failed after 3 tries (seed 0x5eed)

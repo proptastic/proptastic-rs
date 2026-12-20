@@ -1,3 +1,4 @@
+↳ date(next_year, issued.month(), issued.day())   certificates.rs:9
 invalid date
 
 a_certificate_is_valid_for_a_year failed after 9 tries (seed 0x5eed)
