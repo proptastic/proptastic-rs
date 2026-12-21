@@ -20,18 +20,11 @@ use std::str::FromStr;
 const IN_FULL: usize = 800;
 
 /// A float this module writes: `f64` or `f32`.
-pub(crate) trait Float: Copy + PartialEq + LowerExp + FromStr {
-    /// The most digits a shortest decimal of the type needs: 17 for `f64`, 9 for `f32`.
-    const MOST: usize;
-}
+pub(crate) trait Float: Copy + PartialEq + LowerExp + FromStr {}
 
-impl Float for f64 {
-    const MOST: usize = 17;
-}
+impl Float for f64 {}
 
-impl Float for f32 {
-    const MOST: usize = 9;
-}
+impl Float for f32 {}
 
 /// A decimal's digits, the first not zero, and the power of ten of the first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,13 +33,13 @@ struct Decimal {
     exponent: i32,
 }
 
-/// `magnitude`, finite and above zero, as Java 19 writes it. A decimal of `F::MOST` digits always
-/// reads back, so the search for the fewest ends there.
+/// `magnitude`, finite and above zero, as Java 19 writes it. A decimal of 17 digits, 9 for an
+/// `f32`, always reads back, so the search for the fewest ends there.
 pub(crate) fn written<F: Float>(magnitude: F) -> String {
     let exact = expansion(magnitude);
     let reads_back = |decimal: &Decimal| decimal.text().parse::<F>().ok() == Some(magnitude);
     let mut fewest = 1;
-    while fewest < F::MOST && {
+    while {
         let (below, above) = either_side(&exact, fewest);
         !reads_back(&below) && !reads_back(&above)
     } {
@@ -55,36 +48,28 @@ pub(crate) fn written<F: Float>(magnitude: F) -> String {
     laid_out(&closest(&exact, fewest.max(2), reads_back))
 }
 
-/// The value's whole decimal expansion, its trailing zeros dropped.
+/// The value's whole decimal expansion, and zeros after it.
 fn expansion<F: Float>(magnitude: F) -> Decimal {
     let text = format!("{magnitude:.IN_FULL$e}");
     let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let mut digits: Vec<u8> = mantissa
+    let digits: Vec<u8> = mantissa
         .bytes()
         .filter(u8::is_ascii_digit)
         .map(|digit| digit - b'0')
         .collect();
-    while digits.len() > 1 && digits.last() == Some(&0) {
-        digits.pop();
-    }
     Decimal {
         digits,
         exponent: exponent.parse().unwrap_or(0),
     }
 }
 
-/// The decimals of `length` digits at and above `exact`, or the same one twice when `exact` has
-/// no more digits than that.
+/// The decimals of `length` digits at or below `exact`, and one unit above that. Where `exact` has
+/// no more digits, the one below is `exact` itself, the nearer.
 fn either_side(exact: &Decimal, length: usize) -> (Decimal, Decimal) {
-    let mut below = exact.digits.clone();
-    below.resize(length, 0);
     let below = Decimal {
-        digits: below,
+        digits: exact.digits[..length].to_vec(),
         exponent: exact.exponent,
     };
-    if exact.digits.len() <= length {
-        return (below.clone(), below);
-    }
     let above = below.next();
     (below, above)
 }
@@ -96,7 +81,7 @@ fn either_side(exact: &Decimal, length: usize) -> (Decimal, Decimal) {
 /// a power of two.
 fn closest(exact: &Decimal, length: usize, reads_back: impl Fn(&Decimal) -> bool) -> Decimal {
     let (below, above) = either_side(exact, length);
-    let below_is_nearer = match rest_against_half(&exact.digits[length.min(exact.digits.len())..]) {
+    let below_is_nearer = match rest_against_half(&exact.digits[length..]) {
         std::cmp::Ordering::Less => true,
         std::cmp::Ordering::Greater => false,
         std::cmp::Ordering::Equal => below.digits.last().is_some_and(|last| last % 2 == 0),
@@ -108,14 +93,13 @@ fn closest(exact: &Decimal, length: usize, reads_back: impl Fn(&Decimal) -> bool
     }
 }
 
-/// How the digits past the cut, as a fraction of the last digit kept, compare with a half.
+/// How the digits past the cut, as a fraction of the last digit kept, compare with a half: as
+/// digits of one length, they compare as their text does with `5000…`.
 fn rest_against_half(rest: &[u8]) -> std::cmp::Ordering {
-    match rest.split_first() {
-        None => std::cmp::Ordering::Less,
-        Some((&5, after)) if after.iter().all(|&digit| digit == 0) => std::cmp::Ordering::Equal,
-        Some((&first, _)) if first >= 5 => std::cmp::Ordering::Greater,
-        Some(_) => std::cmp::Ordering::Less,
-    }
+    let half = std::iter::once(5)
+        .chain(std::iter::repeat(0))
+        .take(rest.len());
+    rest.iter().copied().cmp(half)
 }
 
 impl Decimal {
@@ -154,19 +138,21 @@ impl Decimal {
 
 /// `0.001` and `9999999.0` written out; `1.0E-4` and `1.0E7` in E notation.
 fn laid_out(decimal: &Decimal) -> String {
-    let mut digits: String = decimal
+    let all: String = decimal
         .digits
         .iter()
         .map(|digit| char::from(b'0' + digit))
         .collect();
-    while digits.len() > 1 && digits.ends_with('0') {
-        digits.pop();
-    }
+    let digits = all.trim_end_matches('0');
     let exponent = decimal.exponent;
     if (-3..7).contains(&exponent) {
-        return written_out(&digits, exponent);
+        return written_out(digits, exponent);
     }
-    let rest = if digits.len() == 1 { "0" } else { &digits[1..] };
+    let rest = if digits[1..].is_empty() {
+        "0"
+    } else {
+        &digits[1..]
+    };
     format!("{}.{rest}E{exponent}", &digits[..1])
 }
 

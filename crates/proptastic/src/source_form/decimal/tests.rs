@@ -77,7 +77,8 @@ fn a_tie_takes_the_even_digit_and_a_half_and_more_rounds_up() {
     assert_eq!(rest_against_half(&[5, 0, 1]), std::cmp::Ordering::Greater);
     assert_eq!(rest_against_half(&[4, 9]), std::cmp::Ordering::Less);
     assert_eq!(rest_against_half(&[6]), std::cmp::Ordering::Greater);
-    assert_eq!(rest_against_half(&[]), std::cmp::Ordering::Less);
+    assert_eq!(rest_against_half(&[5, 0, 0]), std::cmp::Ordering::Equal);
+    assert_eq!(rest_against_half(&[0, 0, 0]), std::cmp::Ordering::Less);
 }
 
 #[test]
@@ -87,6 +88,19 @@ fn a_tie_takes_the_even_digit_whichever_side_it_is_on() {
     assert_eq!(f64::from(halfway_above_even), 1_048_576.75);
     assert_eq!(shown(halfway_above_even), "1048576.8");
     assert_eq!(shown(-halfway_above_even), "-1048576.8");
+}
+
+/// A value whose shortest decimal is the midpoint with its neighbour takes it only when its
+/// significand is even, as rounding to nearest gives a tie to the even one.
+#[test]
+fn a_midpoint_belongs_to_the_even_neighbour() {
+    assert_eq!(shown(f64::from_bits(0x44AD_A56A_4B08_35C0)), "7.0E22");
+    assert_eq!(
+        shown(f64::from_bits(0x44AD_A56A_4B08_35BF)),
+        "6.9999999999999996E22"
+    );
+    assert_eq!(shown(f32::from_bits(0x50DF_8476)), "3.0E10");
+    assert_eq!(shown(f32::from_bits(0x50DF_8475)), "2.9999999E10");
 }
 
 /// Below a power of two the decimals that read back reach half as far as above it, so the nearer
