@@ -8,7 +8,7 @@
 
 use proptastic_files::choices::{Choice, Choices};
 
-use super::Checked;
+use super::{Checked, seed_at};
 use crate::Source;
 use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
@@ -38,19 +38,16 @@ pub(crate) async fn parts<T>(
     shrunk: &Choices,
     (seed, redraws): (u64, u32),
     free: &[usize],
-) -> Vec<Vec<Vec<usize>>> {
+) -> Ways {
     let Some((forms, spans)) = drawn(property.domain, shrunk.choices()) else {
-        return Vec::new();
+        return Ways::none();
     };
-    let several = property.domain.several();
-    let free_draws = free_draws(&spans, several, free);
+    let candidates = Candidates::of(&spans, property.domain.several(), free);
     let mut left_out: Vec<(usize, Found)> = Vec::new();
-    for span in candidates(&spans, several) {
-        let inside_one = |(_, found): &(usize, Found)| found.holds(&spans, span);
-        if left_out.iter().any(inside_one) || free_draws.iter().any(|&draw| spans.holds(draw, span))
-        {
+    for at in 0..candidates.len() {
+        let Some(span) = candidates.open(at, &spans, &left_out) else {
             continue;
-        }
+        };
         let hole = Hole {
             from: spans.from(span),
             to: spans.to(span),
@@ -67,11 +64,112 @@ pub(crate) async fn parts<T>(
     if left_out.len() > 1 && !together(property, shrunk.choices(), &left_out, seed, redraws).await {
         left_out.clear();
     }
-    let mut ways = vec![Vec::new(); forms.len()];
-    for (draw, part) in left_out {
-        ways[draw].push(part.way);
+    Ways::of(left_out, forms.len())
+}
+
+// What follows is kept out of the generic functions on purpose: they're compiled into the crate
+// under test once for each property, so std's code they call for std's own types, a `Vec` of
+// `Vec`s say, would be counted as the person's branches (decision 165). Code here, and types of
+// proptastic's, are told apart as proptastic's.
+
+/// Each draw's parts that didn't matter, as ways into its form.
+pub(crate) struct Ways(Vec<Vec<Vec<usize>>>);
+
+impl Ways {
+    /// No part left out of any draw.
+    fn none() -> Self {
+        Self(Vec::new())
     }
-    ways
+
+    /// The parts `left_out`, by the draw each is in, of `draws`.
+    fn of(left_out: Vec<(usize, Found)>, draws: usize) -> Self {
+        let mut ways = vec![Vec::new(); draws];
+        for (draw, part) in left_out {
+            ways[draw].push(part.way);
+        }
+        Self(ways)
+    }
+
+    /// Each of `forms` with its parts left out, none for a draw with none.
+    pub(crate) fn elided(self, forms: &[Form]) -> Vec<Option<Form>> {
+        forms
+            .iter()
+            .enumerate()
+            .map(|(draw, form)| {
+                let ways = self.0.get(draw).filter(|ways| !ways.is_empty())?;
+                Some(form.elided(ways))
+            })
+            .collect()
+    }
+}
+
+/// The spans whose parts are checked, outermost first, and those of the draws that didn't matter
+/// as a whole, whose parts aren't.
+struct Candidates {
+    spans: Vec<usize>,
+    free: Vec<usize>,
+}
+
+impl Candidates {
+    /// The candidates of `spans`, with the draws at `free` left alone, as [`candidates`] says.
+    fn of(spans: &Spans, several: bool, free: &[usize]) -> Self {
+        Self {
+            spans: candidates(spans, several),
+            free: free_draws(spans, several, free),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    /// The candidate at `at`, unless it's inside a draw that didn't matter or a part already
+    /// `left_out`.
+    fn open(&self, at: usize, spans: &Spans, left_out: &[(usize, Found)]) -> Option<usize> {
+        let span = self.spans[at];
+        let inside_free = self.free.iter().any(|&draw| spans.holds(draw, span));
+        let inside_part = left_out.iter().any(|(_, found)| found.holds(spans, span));
+        (!inside_free && !inside_part).then_some(span)
+    }
+}
+
+/// What the tries of a part showed: how many counted, and the one item they changed.
+struct Tally {
+    counted: u32,
+    place: Option<(usize, Vec<usize>)>,
+}
+
+impl Tally {
+    /// No try yet.
+    fn new() -> Self {
+        Self {
+            counted: 0,
+            place: None,
+        }
+    }
+
+    /// Counts a try that failed as the bug with forms `redrawn`; false where it changed more than
+    /// one item, or another item than an earlier try.
+    fn count(&mut self, forms: &[Form], redrawn: &[Form]) -> bool {
+        self.counted += 1;
+        let Some(changed) = changed(forms, redrawn) else {
+            return false;
+        };
+        let Some(changed) = changed else {
+            return true;
+        };
+        if self.place.as_ref().is_some_and(|kept| *kept != changed) {
+            return false;
+        }
+        self.place = Some(changed);
+        true
+    }
+
+    /// The part at `hole`, if its tries changed an item and at least half of `redraws` counted.
+    fn found(self, hole: Hole, redraws: u32) -> Option<(usize, Found)> {
+        let (draw, way) = self.place.filter(|_| self.counted >= redraws.div_ceil(2))?;
+        Some((draw, Found { hole, way }))
+    }
 }
 
 /// A part to draw afresh: where it is in the choices, and the stream its tries are drawn from.
@@ -162,27 +260,20 @@ async fn free_part<T>(
     redraws: u32,
 ) -> Option<(usize, Found)> {
     let Part { hole, mut stream } = part;
-    let mut counted = 0;
-    let mut place: Option<(usize, Vec<usize>)> = None;
-    // The part's simplest value first, which shrinking passed by when it could, then fresh ones.
-    let seeds = std::iter::once(None).chain((0..redraws).map(|_| Some(stream.next())));
-    for seed in seeds {
-        let holes = vec![Hole { seed, ..hole }];
-        let redrawn = match redrawn(property, shrunk, holes).await {
-            Redrawn::Rejected => continue,
+    let mut tally = Tally::new();
+    for at in 0..redraws.saturating_add(1) {
+        let holes = vec![Hole {
+            seed: seed_at(at, &mut stream),
+            ..hole
+        }];
+        match redrawn(property, shrunk, holes).await {
+            Redrawn::Rejected => {}
             Redrawn::Passed => return None,
-            Redrawn::Failed(redrawn) => redrawn,
-        };
-        counted += 1;
-        if let Some(changed) = changed(forms, &redrawn)? {
-            if place.as_ref().is_some_and(|kept| *kept != changed) {
-                return None;
-            }
-            place = Some(changed);
+            Redrawn::Failed(redrawn) if !tally.count(forms, &redrawn) => return None,
+            Redrawn::Failed(_) => {}
         }
     }
-    let (draw, way) = place.filter(|_| counted >= redraws.div_ceil(2))?;
-    Some((draw, Found { hole, way }))
+    tally.found(hole, redraws)
 }
 
 /// Where `redrawn` changed `forms`: none when it didn't; the draw and the item in it as it can be

@@ -7,8 +7,8 @@
 
 use proptastic_files::choices::{Choice, Choices};
 
-use super::Checked;
 use super::parts::drawn;
+use super::{Checked, seed_at};
 use crate::Source;
 use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
@@ -103,15 +103,15 @@ pub(crate) async fn related<T>(
     shrunk: &Choices,
     (seed, redraws): (u64, u32),
     draws: &Draws<'_>,
-) -> Vec<Option<String>> {
+) -> Said {
     let count = draws.raws.len();
-    let mut said = vec![None; count];
+    let mut said = Said::new(count);
     let Some(fields) = fields(property.domain, shrunk.choices(), count) else {
         return said;
     };
     let mut checked = 0;
     for later in 1..count {
-        for earlier in 0..later {
+        for (earlier, &field) in fields.iter().enumerate().take(later) {
             let Some(relation) = draws.relation(earlier, later) else {
                 continue;
             };
@@ -125,17 +125,43 @@ pub(crate) async fn related<T>(
                 earlier,
                 later,
                 relation,
-                field: fields[earlier],
+                field,
             };
-            if holds(property, shrunk.choices(), pair, stream, redraws).await {
-                said[later] = draws.names[earlier]
-                    .as_deref()
-                    .map(|name| relation.said(name));
+            if holds(property, shrunk.choices(), &pair, stream, redraws).await {
+                said.say(&pair, draws.names);
                 break;
             }
         }
     }
     said
+}
+
+/// Each draw said by an earlier one, as the counterexample says it, `a + 1`; none for the others.
+// A type of proptastic's, and its code not generic, so std's code for it isn't counted as the
+// person's branches where the generic engine is compiled into the crate under test (decision 165).
+pub(crate) struct Said(Vec<Option<String>>);
+
+impl Said {
+    /// None of `count` draws said by another.
+    fn new(count: usize) -> Self {
+        Self(vec![None; count])
+    }
+
+    /// The later draw of `pair` said by the earlier, by its name in `names`.
+    fn say(&mut self, pair: &Pair, names: &[Option<String>]) {
+        self.0[pair.later] = names[pair.earlier]
+            .as_deref()
+            .map(|name| pair.relation.said(name));
+    }
+
+    /// `general` with each draw said here said so.
+    pub(crate) fn into_general(self, general: &mut [Option<Form>]) {
+        for (draw, said) in self.0.into_iter().enumerate() {
+            if let Some(said) = said {
+                general[draw] = Some(Form::text(said));
+            }
+        }
+    }
 }
 
 impl Draws<'_> {
@@ -203,15 +229,15 @@ struct Pair {
 async fn holds<T>(
     property: &mut Checked<'_, impl Showing<T>, impl Checker<T>>,
     shrunk: &[Choice],
-    pair: Pair,
+    pair: &Pair,
     mut stream: SplitMix64,
     redraws: u32,
 ) -> bool {
     let mut counted = 0;
     // The earlier draw's simplest value first, then fresh ones.
-    let seeds = std::iter::once(None).chain((0..redraws).map(|_| Some(stream.next())));
-    for seed in seeds {
-        let Some(candidate) = following(property.domain, shrunk, &pair, seed) else {
+    for at in 0..redraws.saturating_add(1) {
+        let seed = seed_at(at, &mut stream);
+        let Some(candidate) = following(property.domain, shrunk, pair, seed) else {
             continue;
         };
         let mut source = Source::replay(&Choices::from(candidate));
@@ -245,31 +271,67 @@ fn following<T>(
     let mut source = Source::holed(shrunk, vec![hole]);
     caught(|| source.draw_for_check_in(Label::Draw, domain)).ok()?;
     let drawn = source.drawn();
-    let fields = draw_fields(&drawn.spans)?;
-    let span = |place: usize| {
-        Some((
-            drawn.spans.from(*fields.get(place)?),
-            drawn.spans.to(*fields.get(place)?),
-        ))
-    };
-    let (earlier_from, earlier_to) = span(pair.earlier)?;
-    let (later_from, later_to) = span(pair.later)?;
-    let fresh = &drawn.choices[earlier_from..earlier_to];
-    let earlier = raws(domain, &drawn.choices)?.get(pair.earlier)?.clone();
-    let wanted = pair.relation.applied(&earlier)?;
+    let places = Places::of(&drawn.spans, pair)?;
+    let fresh = &drawn.choices[places.earlier.clone()];
+    let want = raws(domain, &drawn.choices)?.wanted(pair)?;
     NUDGES.iter().find_map(|&nudge| {
         let copy = nudged(fresh, nudge)?;
         let candidate = [
-            &drawn.choices[..later_from],
+            &drawn.choices[..places.later.start],
             &copy,
-            &drawn.choices[later_to..],
+            &drawn.choices[places.later.end..],
         ]
         .concat();
-        let drawn = raws(domain, &candidate)?;
-        let follows =
-            drawn.get(pair.later) == Some(&wanted) && drawn.get(pair.earlier) == Some(&earlier);
-        follows.then_some(candidate)
+        raws(domain, &candidate)?
+            .follows(pair, &want)
+            .then_some(candidate)
     })
+}
+
+/// Where the two draws of a pair are in a try's choices.
+struct Places {
+    earlier: std::ops::Range<usize>,
+    later: std::ops::Range<usize>,
+}
+
+impl Places {
+    /// The places of `pair`'s draws, as `spans` hold them; none if either isn't there.
+    fn of(spans: &Spans, pair: &Pair) -> Option<Self> {
+        let fields = draw_fields(spans)?;
+        let span = |place: usize| {
+            let field = *fields.get(place)?;
+            Some(spans.from(field)..spans.to(field))
+        };
+        Some(Self {
+            earlier: span(pair.earlier)?,
+            later: span(pair.later)?,
+        })
+    }
+}
+
+/// What a later draw follows: the earlier one as a try drew it, and what the later one is to be.
+struct Want {
+    earlier: String,
+    later: String,
+}
+
+/// Each draw as an event writes it.
+struct Raws(Vec<String>);
+
+impl Raws {
+    /// What `pair`'s later draw is to be, following its earlier as drawn here; none if no value
+    /// is.
+    fn wanted(&self, pair: &Pair) -> Option<Want> {
+        let earlier = self.0.get(pair.earlier)?.clone();
+        let later = pair.relation.applied(&earlier)?;
+        Some(Want { earlier, later })
+    }
+
+    /// Whether these draws are what `want` says, for `pair`.
+    fn follows(&self, pair: &Pair, want: &Want) -> bool {
+        self.0.get(pair.later) == Some(&want.later)
+            && self.0.get(pair.earlier) == Some(&want.earlier)
+    }
 }
 
 /// `choices` with the last moved by `nudge`, if it stays within its bound.
@@ -282,7 +344,7 @@ fn nudged(choices: &[Choice], nudge: i128) -> Option<Vec<Choice>> {
 }
 
 /// Each draw as an event writes it, from the value `choices` draw; none if they don't draw.
-fn raws<T>(domain: &impl Showing<T>, choices: &[Choice]) -> Option<Vec<String>> {
+fn raws<T>(domain: &impl Showing<T>, choices: &[Choice]) -> Option<Raws> {
     let value = caught(|| Source::replay(&Choices::from(choices.to_vec())).draw(domain)).ok()?;
-    Some(domain.showing(&value).raws().to_vec())
+    Some(Raws(domain.showing(&value).raws().to_vec()))
 }

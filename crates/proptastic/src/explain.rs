@@ -155,30 +155,32 @@ pub(crate) async fn general<T>(
     let mut property = property;
     let ways = parts::parts(&mut property, shrunk, (seed, redraws), free).await;
     let forms = shown.forms();
-    let mut general: Vec<Option<Form>> = forms
-        .iter()
-        .enumerate()
-        .map(|(draw, form)| {
-            let ways = ways.get(draw).filter(|ways| !ways.is_empty())?;
-            Some(form.elided(ways))
-        })
-        .collect();
+    let mut general = ways.elided(forms);
     let draws = Draws {
         names,
         kinds: shown.kinds(),
         raws: shown.raws(),
         forms,
-        kept: (0..forms.len())
-            .map(|draw| free.contains(&draw) || general[draw].is_some())
-            .collect(),
+        kept: kept(free, &general),
     };
-    let said = relations::related(&mut property, shrunk, (seed, redraws), &draws).await;
-    for (draw, said) in said.into_iter().enumerate() {
-        if let Some(said) = said {
-            general[draw] = Some(Form::text(said));
-        }
-    }
+    relations::related(&mut property, shrunk, (seed, redraws), &draws)
+        .await
+        .into_general(&mut general);
     general
+}
+
+/// Whether each draw is to be said as it is, by its place: those at `free`, which didn't matter,
+/// and those `general` says with parts left out.
+fn kept(free: &[usize], general: &[Option<Form>]) -> Vec<bool> {
+    (0..general.len())
+        .map(|draw| free.contains(&draw) || general[draw].is_some())
+        .collect()
+}
+
+/// The seed of try `at` of a part or a draw drawn afresh: none first, for its simplest value,
+/// then `stream`'s.
+fn seed_at(at: u32, stream: &mut SplitMix64) -> Option<u64> {
+    (at > 0).then(|| stream.next())
 }
 
 /// What follows a draw's place in the `!` line for a draw with no name (decision 187).
