@@ -769,7 +769,7 @@ impl Run {
             None => {
                 let (free, unnamed) = self.free(domain, check, &found).await;
                 let shown = redrawn(domain, &found).named(&self.names);
-                let general = self.general(domain, check, &found, &shown, &free).await;
+                let general = self.general(domain, check, &found, (&shown, &free)).await;
                 let fails_for_any = explain::named(&free, &self.names, domain.draws());
                 (shown.generalised(general).explained(fails_for_any), unnamed)
             }
@@ -828,8 +828,7 @@ impl Run {
         domain: &impl Showing<T>,
         check: &mut impl Checker<T>,
         found: &Found,
-        shown: &Shown,
-        free: &[usize],
+        (shown, free): (&Shown, &[usize]),
     ) -> Vec<Option<Form>> {
         if !found.shrunk {
             return Vec::new();

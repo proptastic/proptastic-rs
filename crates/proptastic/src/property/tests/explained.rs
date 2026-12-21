@@ -7,7 +7,7 @@ use crate::{Domain, IntoDomain, for_all, integers, lists, sets, strings};
 
 /// What a property over `domain`, its draws named `names`, seeded `seed`, fails with where
 /// `fails` says, under the variables `variables`.
-fn failure<T: std::fmt::Debug + Clone + 'static>(
+fn failure<T: crate::report::Shows>(
     domain: impl Domain<T> + 'static,
     names: &[Option<&'static str>],
     variables: &[(&str, &str)],

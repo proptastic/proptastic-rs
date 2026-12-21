@@ -44,13 +44,12 @@ impl<T: Test> Shrinker<'_, T> {
     async fn relate_draws(&mut self) -> bool {
         let mut progress = false;
         let count = self.draws().len();
-        for later in 1..count {
-            for earlier in 0..later {
-                if self.spent() {
-                    return progress;
-                }
-                progress |= self.relate(earlier, later).await;
+        let pairs = (1..count).flat_map(|later| (0..later).map(move |earlier| (earlier, later)));
+        for (earlier, later) in pairs {
+            if self.spent() {
+                return progress;
             }
+            progress |= self.relate(earlier, later).await;
         }
         progress
     }
@@ -102,13 +101,13 @@ impl<T: Test> Shrinker<'_, T> {
                 return true;
             }
         }
-        self.lower_both(one.1 - 1, two.1 - 1).await || self.from_zero(low_at, high).await
+        self.lower_both(one.1 - 1, two.1 - 1).await || self.zeroed_and_raised(low_at, high).await
     }
 
     /// The lower of two draws at `low`, its choices all 0, and the higher at `high` equal to it,
     /// then one or two choices above it: where lowering both together can't reach the least pair,
     /// as a number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
-    async fn from_zero(&mut self, low: (usize, usize), high: (usize, usize)) -> bool {
+    async fn zeroed_and_raised(&mut self, low: (usize, usize), high: (usize, usize)) -> bool {
         let zeroed: Vec<Choice> = self
             .segment(low)
             .iter()
