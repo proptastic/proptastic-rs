@@ -118,8 +118,8 @@ fn chained_from(lines: &[&str], number: usize, column: usize) -> (usize, usize) 
         start = receiver;
     }
     match text.get(start) {
-        Some(&(_, line, column)) if start < text.len() => (line, column),
-        _ => (number, column),
+        Some(&(_, line, column)) => (line, column),
+        None => (number, column),
     }
 }
 
@@ -149,7 +149,8 @@ fn receiver_start(text: &[(char, usize, usize)], end: usize) -> usize {
             return at;
         }
     }
-    at
+    // read back to the start of the lines read
+    0
 }
 
 /// The bracket a closing one closes, a turbofish's `>` among them.

@@ -106,6 +106,11 @@ fn a_call_not_chained_on_anything_starts_where_it_is() {
     assert_eq!(at(&lines, 2, 10), Some("unwrap()".into()));
     // An unmatched bracket before the dot stops the reading back.
     assert_eq!(at(&["    x).unwrap();"], 1, 8), Some("unwrap()".into()));
+    // A receiver at the very start of the lines read is read whole.
+    assert_eq!(
+        at(&["price", "    .expect(\"overflow\");"], 2, 6),
+        Some("price.expect(\"overflow\")".into())
+    );
     // At the start of the file, or a chain longer than the most lines, it stops there.
     assert_eq!(at(&[".unwrap();"], 1, 2), Some("unwrap()".into()));
     let mut long = vec!["start"];
