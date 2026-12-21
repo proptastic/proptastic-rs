@@ -69,6 +69,13 @@ pub trait SourceForm: Debug {
         Form::text(format!("{self:?}"))
     }
 
+    /// The value's type as Rust names it, so two draws of one type can be said one by the other,
+    /// `b = a` (decision 193).
+    #[doc(hidden)]
+    fn kind(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
+
     /// Adds each type in this value, at any depth, whose source form doesn't name its fields,
     /// as its declaration reads, `Point(i64, i64)`, in the order they first appear (decision 35).
     #[doc(hidden)]

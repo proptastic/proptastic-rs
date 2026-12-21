@@ -244,11 +244,19 @@ fn a_value_of_another_crate_s_type_is_pinned_as_its_domain_writes_it() {
 
 #[test]
 fn a_list_and_a_tuple_of_them_are_written_through_its_domain() {
-    let listed = written_failure(crate::lists(coins()), &[], |coins| coins.len() > 1);
+    let unexplained = [("PROPTASTIC_REDRAWS", "0")];
+    let listed = written_failure(crate::lists(coins()), &unexplained, |coins| coins.len() > 1);
     assert_eq!(pin(&listed), ".example(vec![Coin::of(0), Coin::of(0)])");
     assert!(
         listed.contains("counterexample: [Coin(0), Coin(0)]\n"),
         "{listed}"
+    );
+    // Any two coins fail, so the explain phase leaves both out, and the pin keeps them.
+    let explained = written_failure(crate::lists(coins()), &[], |coins| coins.len() > 1);
+    assert_eq!(pin(&explained), pin(&listed));
+    assert!(
+        explained.contains("counterexample: [_, _]\n"),
+        "{explained}"
     );
     let pairs = (coins(), integers::<u8>()).into_domain();
     let paired = written_failure(pairs, &[], |(coin, n)| coin.0 + u64::from(*n) >= 3);

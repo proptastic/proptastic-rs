@@ -58,6 +58,10 @@ pub struct Source {
     /// The choices a random draw wrote ahead, the next last, which the draws after it take in
     /// place of fresh ones: see [`write`](Self::write).
     written: Vec<u64>,
+    /// The parts of a replay to draw afresh, each where its span opens ([`holed`](Self::holed)).
+    holes: Vec<Hole>,
+    /// The part being drawn afresh now, if one is: its span, and the replay to go on with.
+    inside: Option<Inside>,
 }
 
 /// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
@@ -148,6 +152,8 @@ impl Source {
             hints: Vec::new(),
             hinted: 0,
             written: Vec::new(),
+            holes: Vec::new(),
+            inside: None,
         }
     }
 
@@ -321,7 +327,10 @@ impl Source {
     /// an element follows.
     pub(crate) fn open_at(&mut self, label: Label, from: usize) -> Option<usize> {
         let spans = self.spans.as_mut()?;
-        Some(spans.open(label, from))
+        let depth = spans.open_depth();
+        let span = spans.open(label, from);
+        self.hole_at(span, label, from, depth);
+        Some(span)
     }
 
     /// Ends `span`, which [`open`](Self::open) gave, after the last choice drawn.
@@ -330,6 +339,7 @@ impl Source {
         if let (Some(spans), Some(span)) = (self.spans.as_mut(), span) {
             spans.close(span, at);
         }
+        self.hole_closed();
     }
 
     /// A value from `domain` in a span labelled `label`.
@@ -692,6 +702,10 @@ pub(crate) fn mixed(value: u64) -> u64 {
     bits ^ (bits >> 31)
 }
 
+mod holes;
 #[cfg(test)]
 mod tests;
 mod wide;
+
+pub(crate) use holes::Hole;
+use holes::Inside;

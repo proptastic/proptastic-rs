@@ -9,7 +9,7 @@ use crate::checker::{Checker, within};
 use crate::found::Found;
 use crate::health::{self, AGAIN};
 use crate::run::tried;
-use crate::shrink::{BUDGET, Ran, Seeing, shrink};
+use crate::shrink::{BUDGET, Ran, Seeing, Shrunk, related, shrink};
 use crate::source_form::written::Writing;
 use crate::typed::Typed;
 use crate::{Domain, Source};
@@ -69,7 +69,7 @@ pub(crate) async fn shrunk<T>(
             failed,
         }
     });
-    let result = shrink(start, &mut test, BUDGET).await;
+    let result = shrunk_related(start, &mut test).await;
     let smallest = result.choices.kept();
     // Writing, as this is the run a stateful test's failure shows its steps from.
     let again = trial(domain, check, smallest.choices());
@@ -83,6 +83,36 @@ pub(crate) async fn shrunk<T>(
         },
         _ => found,
     }
+}
+
+/// The smallest failing choices from `start` within the budget: shrunk, then, while bringing the
+/// property's draws together makes them smaller still (decision 193), shrunk again from there.
+async fn shrunk_related(start: Typed, test: &mut impl crate::shrink::Test) -> Shrunk {
+    let mut result = shrink(start, test, BUDGET).await;
+    while result.runs < BUDGET {
+        let together = related(result.choices, test, left(result.runs)).await;
+        let runs = result.runs + together.runs;
+        let steps = result.steps + together.steps;
+        if together.steps == 0 {
+            return Shrunk {
+                runs,
+                steps,
+                ..together
+            };
+        }
+        let again = shrink(together.choices, test, left(runs)).await;
+        result = Shrunk {
+            runs: runs + again.runs,
+            steps: steps + again.steps,
+            ..again
+        };
+    }
+    result
+}
+
+/// The runs left of the budget once `runs` have been made.
+fn left(runs: u32) -> u32 {
+    BUDGET.saturating_sub(runs)
 }
 
 /// One try of `check` on what `candidate` draws, keeping each draw's span: how it failed and what

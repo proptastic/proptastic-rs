@@ -160,6 +160,140 @@ impl Form {
         }
     }
 
+    /// Whether this is a whole number, a fixed-width integer's.
+    pub(crate) fn is_whole(&self) -> bool {
+        matches!(self.0, Node::Whole { .. })
+    }
+
+    /// Where `other` differs from this: the way, item by item, to the innermost part that holds
+    /// every difference, empty when it's the whole; none when they're the same. An item is a
+    /// bracketed item, or a field's value, its only item.
+    pub(crate) fn differs(&self, other: &Form) -> Option<Vec<usize>> {
+        let children = match (&self.0, &other.0) {
+            (Node::Text(one), Node::Text(two)) => return (one != two).then(Vec::new),
+            (Node::Whole { raw: one, .. }, Node::Whole { raw: two, .. }) => {
+                return (one != two).then(Vec::new);
+            }
+            (
+                Node::Field { prefix, value },
+                Node::Field {
+                    prefix: other,
+                    value: two,
+                },
+            ) => {
+                if prefix != other {
+                    return Some(Vec::new());
+                }
+                vec![(value.as_ref(), two.as_ref())]
+            }
+            // Brackets of the same kind, `vec![` and `]`, around as many items.
+            (
+                Node::Items {
+                    open,
+                    close,
+                    spaced,
+                    items,
+                },
+                Node::Items {
+                    open: other_open,
+                    close: other_close,
+                    spaced: other_spaced,
+                    items: others,
+                },
+            ) if (open, close, spaced) == (other_open, other_close, other_spaced)
+                && items.len() == others.len() =>
+            {
+                items.iter().zip(others).collect()
+            }
+            _ => return Some(Vec::new()),
+        };
+        let mut differing = children
+            .into_iter()
+            .enumerate()
+            .filter_map(|(place, (one, two))| Some((place, one.differs(two)?)));
+        let (place, inner) = differing.next()?;
+        if differing.next().is_some() {
+            return Some(Vec::new());
+        }
+        Some([vec![place], inner].concat())
+    }
+
+    /// The part `way` leads to, item by item, as [`differs`](Self::differs) says a way.
+    fn part(&self, way: &[usize]) -> Option<&Form> {
+        let Some((&first, rest)) = way.split_first() else {
+            return Some(self);
+        };
+        let inner = match &self.0 {
+            Node::Items { items, .. } => items.get(first)?,
+            Node::Field { value, .. } if first == 0 => value,
+            _ => return None,
+        };
+        inner.part(rest)
+    }
+
+    /// The part at `way` as an item that can be left out: an item in brackets, as it is, or the
+    /// field a field's value is in; none for the whole, or anything else.
+    pub(crate) fn elidable(&self, way: &[usize]) -> Option<Vec<usize>> {
+        let (_, outer) = way.split_last()?;
+        self.part(way)?;
+        match self.part(outer)?.0 {
+            Node::Items { .. } => Some(way.to_vec()),
+            Node::Field { .. } => {
+                let (_, around) = outer.split_last()?;
+                matches!(self.part(around)?.0, Node::Items { .. }).then(|| outer.to_vec())
+            }
+            Node::Text(_) | Node::Whole { .. } => None,
+        }
+    }
+
+    /// This with the parts at `ways` left out, as a pattern leaves them out: an item as `_`, and a
+    /// struct's fields as one `..` after the rest, `Order { quantity: 11, .. }` (decision 192).
+    pub(crate) fn elided(&self, ways: &[Vec<usize>]) -> Form {
+        if ways.is_empty() {
+            return self.clone();
+        }
+        let inside = |place: usize| -> Vec<Vec<usize>> {
+            ways.iter()
+                .filter_map(|way| way.split_first())
+                .filter(|(first, rest)| **first == place && !rest.is_empty())
+                .map(|(_, rest)| rest.to_vec())
+                .collect()
+        };
+        match &self.0 {
+            Node::Items {
+                open,
+                items,
+                close,
+                spaced,
+            } => {
+                let mut kept = Vec::new();
+                let mut rest = false;
+                for (place, item) in items.iter().enumerate() {
+                    let left_out = ways.iter().any(|way| way.as_slice() == [place]);
+                    match (left_out, &item.0) {
+                        (true, Node::Field { .. }) => rest = true,
+                        (true, _) => kept.push(Self::text("_")),
+                        (false, _) => kept.push(item.elided(&inside(place))),
+                    }
+                }
+                if rest {
+                    kept.push(Self::text(".."));
+                }
+                Self(Node::Items {
+                    open: open.clone(),
+                    items: kept,
+                    close: close.clone(),
+                    spaced: *spaced,
+                })
+            }
+            Node::Field { prefix, value } => Self(Node::Field {
+                prefix: prefix.clone(),
+                value: Box::new(value.elided(&inside(0))),
+            }),
+            Node::Text(_) | Node::Whole { .. } => self.clone(),
+        }
+    }
+
     /// On one line, however long.
     pub fn flat(&self) -> String {
         match &self.0 {
@@ -256,6 +390,30 @@ mod tests {
         let entry = Form::call("{", vec![Form::entry(most, Form::text("1"))], "}");
         assert_eq!(entry.render(0, 0, 40), "{u32::MAX: 1}");
         assert_eq!(whole::raw(|| entry.flat()), "{4294967295: 1}");
+    }
+
+    #[test]
+    fn values_differ_where_one_item_does_or_whole_where_their_brackets_do() {
+        let one = |text: &str| Form::text(text);
+        let list = vec_of(vec![one("1"), one("2")]);
+        assert_eq!(
+            list.differs(&vec_of(vec![one("1"), one("3")])),
+            Some(vec![1])
+        );
+        assert_eq!(list.differs(&list.clone()), None);
+        // Other brackets, or another count of items, differ whole.
+        for other in [
+            Form::call("vec![", vec![one("1"), one("2")], ")"),
+            Form::call("[", vec![one("1"), one("2")], "]"),
+            Form::fields("vec!", vec![one("1"), one("2")]),
+            vec_of(vec![one("1")]),
+        ] {
+            assert_eq!(list.differs(&other), Some(Vec::new()), "{}", other.flat());
+        }
+        // The same brackets, one spaced.
+        let order = Form::fields("Order", vec![one("1")]);
+        let unspaced = Form::call("Order {", vec![one("1")], "}");
+        assert_eq!(order.differs(&unspaced), Some(Vec::new()));
     }
 
     #[test]
@@ -357,5 +515,99 @@ mod tests {
         );
         let field = Form::field("let a1 = ", Form::call("open(", vec![], ")"));
         assert_eq!(field.followed_by(" // x").flat(), "let a1 = open() // x");
+    }
+
+    /// `Order { id: 1, quantity: 15, note: "" }`, its quantity `quantity`.
+    fn order(quantity: &str) -> Form {
+        Form::fields(
+            "Order",
+            vec![
+                Form::field("id: ", Form::text("1")),
+                Form::field("quantity: ", Form::text(quantity)),
+                Form::field("note: ", Form::text("\"\"")),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_difference_is_found_at_the_innermost_part_that_holds_it() {
+        let three = vec_of(vec![Form::text("0"), Form::text("1"), Form::text("2")]);
+        assert_eq!(three.differs(&three), None);
+        let middle = vec_of(vec![Form::text("0"), Form::text("9"), Form::text("2")]);
+        assert_eq!(three.differs(&middle), Some(vec![1]));
+        let both = vec_of(vec![Form::text("9"), Form::text("9"), Form::text("2")]);
+        assert_eq!(three.differs(&both), Some(vec![]));
+        let longer = vec_of(vec![
+            Form::text("0"),
+            Form::text("1"),
+            Form::text("2"),
+            Form::text("3"),
+        ]);
+        assert_eq!(three.differs(&longer), Some(vec![]));
+        let other_brackets = Form::call(
+            "(",
+            vec![Form::text("0"), Form::text("1"), Form::text("2")],
+            ")",
+        );
+        assert_eq!(three.differs(&other_brackets), Some(vec![]));
+        assert_eq!(three.differs(&Form::text("0")), Some(vec![]));
+        // A field's value is its only item, so the way goes through it.
+        assert_eq!(order("15").differs(&order("16")), Some(vec![1, 0]));
+        let renamed = Form::fields(
+            "Order",
+            vec![
+                Form::field("id: ", Form::text("1")),
+                Form::field("count: ", Form::text("15")),
+                Form::field("note: ", Form::text("\"\"")),
+            ],
+        );
+        assert_eq!(order("15").differs(&renamed), Some(vec![1]));
+        let most = |raw: &str| Form::whole("u32::MAX".into(), raw.into());
+        assert_eq!(most("4294967295").differs(&most("4294967295")), None);
+        assert_eq!(
+            most("4294967295").differs(&most("4294967294")),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn only_an_item_in_brackets_or_a_field_in_them_can_be_left_out() {
+        let nested = vec_of(vec![Form::text("0"), order("15")]);
+        assert_eq!(nested.elidable(&[0]), Some(vec![0]));
+        assert_eq!(nested.elidable(&[1, 1]), Some(vec![1, 1]));
+        // A field's value is left out as its field.
+        assert_eq!(nested.elidable(&[1, 1, 0]), Some(vec![1, 1]));
+        assert_eq!(nested.elidable(&[]), None);
+        assert_eq!(nested.elidable(&[2]), None);
+        assert_eq!(nested.elidable(&[0, 0]), None);
+        // A field not in brackets, as a map's entry alone, isn't an item.
+        let entry = Form::entry(Form::text("1"), Form::text("2"));
+        assert_eq!(entry.elidable(&[0]), None);
+        assert_eq!(
+            nested.part(&[1, 1, 0]).map(Form::flat),
+            Some("15".to_string())
+        );
+        assert_eq!(nested.part(&[1, 1, 1]), None);
+        assert_eq!(nested.part(&[0, 0]), None);
+    }
+
+    #[test]
+    fn parts_left_out_read_as_a_pattern() {
+        let nested = vec_of(vec![Form::text("0"), order("15"), Form::text("2")]);
+        assert_eq!(nested.elided(&[]).flat(), nested.flat());
+        assert_eq!(
+            nested.elided(&[vec![0], vec![1, 0], vec![1, 2]]).flat(),
+            "vec![_, Order { quantity: 15, .. }, 2]"
+        );
+        assert_eq!(
+            nested.elided(&[vec![2]]).flat(),
+            "vec![0, Order { id: 1, quantity: 15, note: \"\" }, _]"
+        );
+        let held = Form::field("order: ", order("15"));
+        assert_eq!(
+            held.elided(&[vec![0, 1]]).flat(),
+            "order: Order { id: 1, note: \"\", .. }"
+        );
+        assert_eq!(Form::text("7").elided(&[vec![0]]).flat(), "7");
     }
 }
