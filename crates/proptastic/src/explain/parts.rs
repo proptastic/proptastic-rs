@@ -31,20 +31,24 @@ pub(crate) const MOST_PARTS: usize = 16;
 
 /// Each draw's parts that didn't matter, as ways into the draw's form ([`Form::elided`]), none
 /// for a draw whose parts all mattered; each part drawn afresh `redraws` times from a stream keyed
-/// on `seed`, the rest held at `shrunk`'s.
+/// on `seed`, the rest held at `shrunk`'s. The draws at `free` didn't matter as a whole, and
+/// `fails for any:` says so, so their parts aren't checked: `[_]` beside it would say it twice.
 pub(crate) async fn parts<T>(
     property: &mut Checked<'_, impl Showing<T>, impl Checker<T>>,
     shrunk: &Choices,
-    seed: u64,
-    redraws: u32,
+    (seed, redraws): (u64, u32),
+    free: &[usize],
 ) -> Vec<Vec<Vec<usize>>> {
     let Some((forms, spans)) = drawn(property.domain, shrunk.choices()) else {
         return Vec::new();
     };
+    let several = property.domain.several();
+    let free_draws = free_draws(&spans, several, free);
     let mut left_out: Vec<(usize, Found)> = Vec::new();
-    for span in candidates(&spans, property.domain.several()) {
+    for span in candidates(&spans, several) {
         let inside_one = |(_, found): &(usize, Found)| found.holds(&spans, span);
-        if left_out.iter().any(inside_one) {
+        if left_out.iter().any(inside_one) || free_draws.iter().any(|&draw| spans.holds(draw, span))
+        {
             continue;
         }
         let hole = Hole {
@@ -98,6 +102,28 @@ pub(super) fn drawn<T>(domain: &impl Showing<T>, choices: &[Choice]) -> Option<(
         domain.showing(&value).forms().to_vec(),
         source.drawn().spans,
     ))
+}
+
+/// The spans of the draws at `free`: each a field of the record the draws make when there are
+/// `several`, else the one draw's own.
+fn free_draws(spans: &Spans, several: bool, free: &[usize]) -> Vec<usize> {
+    if !several {
+        return if free.contains(&0) {
+            vec![0]
+        } else {
+            Vec::new()
+        };
+    }
+    let Some(&draws) = spans.inside(Some(0), &[Label::Record]).first() else {
+        return Vec::new();
+    };
+    spans
+        .inside(Some(draws), &[Label::Field])
+        .into_iter()
+        .enumerate()
+        .filter(|(place, _)| free.contains(place))
+        .map(|(_, span)| span)
+        .collect()
 }
 
 /// The spans that are parts of a value, outermost first: each field of a record but the

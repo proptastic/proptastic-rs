@@ -153,7 +153,7 @@ pub(crate) async fn general<T>(
         return Vec::new();
     }
     let mut property = property;
-    let ways = parts::parts(&mut property, shrunk, seed, redraws).await;
+    let ways = parts::parts(&mut property, shrunk, (seed, redraws), free).await;
     let forms = shown.forms();
     let mut general: Vec<Option<Form>> = forms
         .iter()

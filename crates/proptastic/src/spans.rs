@@ -127,6 +127,11 @@ impl Spans {
             .collect()
     }
 
+    /// Whether `span` is `outer` or inside it.
+    pub(crate) fn holds(&self, outer: usize, span: usize) -> bool {
+        std::iter::successors(Some(span), |&inner| self.parent(inner)).any(|each| each == outer)
+    }
+
     /// How many spans `span` is inside.
     pub(crate) fn depth(&self, span: usize) -> usize {
         std::iter::successors(self.parent(span), |&outer| self.parent(outer)).count()

@@ -160,3 +160,24 @@ fn a_set_s_elements_are_not_left_out() {
     );
     assert!(!counterexample(&said).contains('_'), "{said}");
 }
+
+#[test]
+fn a_draw_that_didn_t_matter_has_no_parts_left_out() {
+    let said = failure(lists(integers::<u16>()).non_empty(), &[], &[], |_| true);
+    assert_eq!(counterexample(&said), "[0]", "{said}");
+    assert!(said.contains("fails for any: the value\n"), "{said}");
+}
+
+#[test]
+fn a_part_is_left_out_beside_a_draw_that_didn_t_matter() {
+    let two = (
+        lists(integers::<u16>()).non_empty(),
+        lists(integers::<u16>()),
+    )
+        .into_domain();
+    let said = failure(two, &AB, &[], |(_, b): &(Vec<u16>, Vec<u16>)| {
+        b.len() >= 2 && b[1] >= 10
+    });
+    assert_eq!(counterexample(&said), "a = [0], b = [_, 10]", "{said}");
+    assert!(said.contains("fails for any: a\n"), "{said}");
+}
