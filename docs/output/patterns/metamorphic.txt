@@ -1,3 +1,4 @@
+↳ assert!(heavier >= lighter, "the heavier parcel costs {heavier}")   patterns.rs:187
 the heavier parcel costs 650
 
 a_heavier_parcel_never_costs_less failed after 56 tries (seed 0x1)

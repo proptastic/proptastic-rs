@@ -1,3 +1,4 @@
+↳ assert_eq!(bank.total(), total_before)   bank_account.rs:48
 assertion `left == right` failed
   left: 51
  right: 50

@@ -1,3 +1,4 @@
+↳ assert!(delivered_free(&basket))   targeted.rs:26
 assertion failed: delivered_free(&basket)
 
 [1mdelivery_is_free_for_every_basket[0m [1;31mfailed[0m after 47 tries (seed [36m0xf[0m)

@@ -1,3 +1,4 @@
+↳ assert!(calls < 1_234, "call {calls}")   cases.rs:130
 call 1234
 
 thousands failed after 1,234 tries (seed 0x5eed)

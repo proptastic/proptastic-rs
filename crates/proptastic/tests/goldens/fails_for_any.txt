@@ -1,3 +1,4 @@
+↳ assert!(cents < 100, "{cents} cents is too dear")   explored.rs:15
 100 cents is too dear
 
 fails_for_any failed after 1 try (seed 0x5eed)

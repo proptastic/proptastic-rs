@@ -1,3 +1,4 @@
+↳ assert!(total < 100, "the basket costs {total}")   shrinking.rs:24
 the basket costs 1045
 
 [1ma_small_basket_costs_under_a_hundred[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)

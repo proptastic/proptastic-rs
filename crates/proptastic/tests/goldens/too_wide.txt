@@ -1,3 +1,4 @@
+↳ assert!(longs.len() < 4, "{} longs", longs.len())   cases.rs:75
 6 longs
 
 too_wide failed after 1 try (seed 0x5eed)

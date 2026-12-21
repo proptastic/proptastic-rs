@@ -1,3 +1,4 @@
+↳ assert!(timeout < Duration::from_millis(200), "too slow")   foreign.rs:25
 too slow
 
 foreign_written_as failed after 4 tries (seed 0x5eed)

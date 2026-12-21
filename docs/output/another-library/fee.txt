@@ -1,3 +1,4 @@
+↳ assert!(!fee.round(places, Round::HalfEven).is_zero())   another_library.rs:126
 assertion failed: !fee.round(places, Round::HalfEven).is_zero()
 
 a_fee_is_never_zero failed after 2 tries (seed 0x5eed)

@@ -67,11 +67,15 @@
 //!
 //! # When a property fails
 //!
-//! A failing property panics with the check's own message, then which property failed and how,
-//! the input that failed, the line that pins it as an example, in Rust source, and the command
-//! that runs the test again from its seed:
+//! A failing property panics with the line of the test it failed on, where its source can be
+//! read, and the check's own message, then which property failed and how, the input that failed,
+//! the line that pins it as an example, in Rust source, and the command that runs the test again
+//! from its seed:
 //!
 //! ```text
+//! ↳ assert!(xs.windows(2).all(|w| w[0] <= w[1]))   sort.rs:19
+//! assertion failed: xs.windows(2).all(|w| w[0] <= w[1])
+//!
 //! sort_keeps_size failed after 2 tries (seed 0x1ba2e4772f7cf8cc)
 //!   counterexample: [0, i32::MIN]
 //!           pin it: .example(vec![0_i32, i32::MIN])
@@ -192,6 +196,7 @@ mod shrink;
 mod shrinking;
 mod source;
 mod source_form;
+mod source_line;
 mod spans;
 mod splittable;
 mod statistics;

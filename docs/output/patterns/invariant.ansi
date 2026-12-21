@@ -1,3 +1,4 @@
+↳ assert!(size <= LIMIT, "the playlist holds {size}")   patterns.rs:104
 the playlist holds 6
 
 [1ma_playlist_never_holds_more_than_five_songs[0m [1;31mfailed[0m after 3 tries (seed [36m0x5eed[0m)

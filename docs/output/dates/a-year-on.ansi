@@ -1,3 +1,4 @@
+↳ date(next_year, issued.month(), issued.day())   certificates.rs:9
 invalid date
 
 [1ma_certificate_is_valid_for_a_year[0m [1;31mfailed[0m after 9 tries (seed [36m0x5eed[0m)

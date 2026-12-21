@@ -1,3 +1,4 @@
+↳ assert!(total < 1_000_000, "{total}")   layout.rs:22
 1000000
 
 a_long_order_stays_under_a_million failed after 1 try (seed 0x5eed)

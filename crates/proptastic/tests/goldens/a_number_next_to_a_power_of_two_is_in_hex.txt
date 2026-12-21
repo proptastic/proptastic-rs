@@ -1,3 +1,4 @@
+↳ assert!(i32::try_from(millis).is_ok(), "{millis} ms")   named.rs:124
 2147483648 ms
 
 a_number_next_to_a_power_of_two_is_in_hex failed after 4 tries (seed 0x5eed)

@@ -1,3 +1,4 @@
+↳ assert!(n.unsigned_abs() < 1_000, "{n} is too big")   rerun.rs:15
 1000 is too big
 
 failing failed after 1 try (seed 0x5eed)

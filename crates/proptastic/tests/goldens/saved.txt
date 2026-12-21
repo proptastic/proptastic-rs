@@ -1,3 +1,4 @@
+↳ assert!(n.unsigned_abs() < 1_000, "{n} is too big")   cases.rs:39
 1000 is too big
 
 one_draw failed on its saved counterexample (seed 0x5eed)

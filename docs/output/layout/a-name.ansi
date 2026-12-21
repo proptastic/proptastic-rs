@@ -1,3 +1,4 @@
+↳ assert!(!name.contains(RIGHT_TO_LEFT))   layout.rs:37
 assertion failed: !name.contains(RIGHT_TO_LEFT)
 
 [1ma_name_has_no_control_characters[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)

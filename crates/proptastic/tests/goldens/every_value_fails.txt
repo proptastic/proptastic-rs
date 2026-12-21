@@ -1,3 +1,4 @@
+↳ assert!(number < 7, "{number} is too many")   explored.rs:33
 7 is too many
 
 every_value_fails failed after 7 tries (seed 0x5eed)

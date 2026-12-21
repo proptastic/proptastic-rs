@@ -1,3 +1,4 @@
+↳ panic!("never ready")   explored.rs:23
 never ready
 
 fails_whatever_its_input failed after 1 try (seed 0x5eed)

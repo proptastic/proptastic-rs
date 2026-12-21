@@ -1,3 +1,4 @@
+↳ assert!(before_the_last < i64::from(items))   test_first.rs:96
 assertion failed: before_the_last < i64::from(items)
 
 [1mthe_last_page_is_never_empty[0m [1;31mfailed[0m after 2 tries (seed [36m0x5eed[0m)

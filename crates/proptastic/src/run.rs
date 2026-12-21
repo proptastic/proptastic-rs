@@ -40,6 +40,7 @@ use crate::settings::{Profile, Settings};
 use crate::shrinking::shrunk;
 use crate::source::{SplitMix64, mixed};
 use crate::source_form::written::writing;
+use crate::source_line;
 use crate::spans::Label;
 use crate::statistics::Labels;
 use crate::statistics::sizes::Sizes;
@@ -282,7 +283,7 @@ impl Run {
         failed: &Failure,
         shown: &Shown,
     ) -> String {
-        let lead = failed.lead();
+        let lead = self.lead(failed);
         let report = Report {
             header,
             said: Said {
@@ -324,6 +325,22 @@ impl Run {
             agent::wrapped(verdict, &failure)
         } else {
             self.painted(failure)
+        }
+    }
+
+    /// What leads the failure's panic: the line of the test the check panicked on, where its source
+    /// can be read (decision 191), then the failure's own lead. A stateful test's run names its
+    /// own failure, so has none.
+    fn lead(&self, failed: &Failure) -> String {
+        let lead = failed.lead();
+        let line = failed
+            .at
+            .as_ref()
+            .filter(|_| failed.steps.is_none())
+            .and_then(|at| source_line::of(at, self.width));
+        match line {
+            Some(line) => format!("{line}\n{lead}"),
+            None => lead,
         }
     }
 
@@ -757,7 +774,7 @@ impl Run {
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
         }
-        let lead = found.failure.lead();
+        let lead = self.lead(&found.failure);
         let report = Report {
             header: report::header(&self.identity.name, &found),
             said: Said {

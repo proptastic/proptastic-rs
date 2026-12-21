@@ -1,3 +1,4 @@
+↳ assert!(cents < 100, "{cents} cents is too dear")   named.rs:12
 100 cents is too dear
 
 named_by_the_attribute failed after 3 tries (seed 0x5eed)

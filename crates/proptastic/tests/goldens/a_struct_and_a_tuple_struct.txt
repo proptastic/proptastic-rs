@@ -1,3 +1,4 @@
+↳ assert!(matches!(order.side, Side::Sell), "{order:?}")   cases.rs:59
 Order { at: Point(0, 0), side: Buy }
 
 a_struct_and_a_tuple_struct failed after 1 try (seed 0x5eed)

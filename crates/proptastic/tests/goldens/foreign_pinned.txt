@@ -1,3 +1,4 @@
+↳ assert!(timeout < Duration::from_millis(200), "too slow")   foreign.rs:49
 too slow
 
 foreign_pinned failed on example 1 of 1

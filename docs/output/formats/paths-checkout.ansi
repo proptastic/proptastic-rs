@@ -1,3 +1,4 @@
+↳ assert_ne!(name.to_lowercase(), ".git")   formats.rs:65
 assertion `left != right` failed
   left: ".git"
  right: ".git"

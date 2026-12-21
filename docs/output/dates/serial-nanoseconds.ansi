@@ -1,3 +1,4 @@
+↳ assert_eq!(time, from_serial(serial, DateSystem::Excel1900))   dates.rs:257
 assertion `left == right` failed
   left: 2001-01-01T00:00:00.000000001
  right: 2001-01-01T00:00:00
