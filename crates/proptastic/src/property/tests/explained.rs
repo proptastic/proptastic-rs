@@ -269,3 +269,69 @@ fn a_string_s_characters_are_never_parts() {
     let said = failure(draws, &names, &[], fails);
     assert!(counterexample(&said).ends_with(", xs = [_]"), "{said}");
 }
+
+#[test]
+fn a_relation_is_tried_once_at_the_simplest_then_once_for_each_redraw() {
+    // Equal draws other than 0 are what the relation's fresh tries make, b following a.
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let wide = || integers::<i32>().at_least(0).at_most(2000);
+    for (redraws, tries) in [("1", 1), ("3", 3)] {
+        let fresh = AtomicU32::new(0);
+        let equal = |&(a, b): &(i32, i32)| {
+            if a == b && a != 0 {
+                fresh.fetch_add(1, Ordering::Relaxed);
+            }
+            a == b
+        };
+        let variables = [("PROPTASTIC_REDRAWS", redraws)];
+        let said = failure((wide(), wide()).into_domain(), &AB, &variables, equal);
+        assert_eq!(counterexample(&said), "a = 0, b = a", "{said}");
+        assert_eq!(fresh.load(Ordering::Relaxed), tries, "{said}");
+    }
+}
+
+#[test]
+fn a_relation_too_few_tries_count_for_is_not_said() {
+    // Equal draws other than 0 are discarded, so few fresh tries count, fewer than the half of
+    // 20 needed.
+    let digits = || integers::<i32>().at_least(0).at_most(9);
+    let equal = |&(a, b): &(i32, i32)| {
+        crate::assume(a == 0 || a != b);
+        a == b
+    };
+    let said = failure((digits(), digits()).into_domain(), &AB, &[], equal);
+    assert_eq!(counterexample(&said), "a = 0, b = 0", "{said}");
+}
+
+/// A pair whose first field, past 5, moves what's shown as `past` says.
+fn shown_past_five(past: fn(i32, i32) -> (i32, i32)) -> impl Domain<(i32, i32)> + 'static {
+    let digit = || integers::<i32>().at_least(0).at_most(9);
+    (digit(), digit())
+        .into_domain()
+        .map(move |(a, b)| if a > 5 { past(a, b) } else { (a, b) })
+}
+
+#[test]
+fn a_part_whose_redraws_change_another_item_is_kept() {
+    // Past 5, the first field moves the second item too.
+    let said = failure(
+        shown_past_five(|a, b| (a, b + 1)),
+        &[Some("pair")],
+        &[],
+        |&(_, b): &(i32, i32)| b <= 1,
+    );
+    assert_eq!(counterexample(&said), "pair = (0, 0)", "{said}");
+}
+
+#[test]
+fn a_part_whose_redraws_change_different_items_is_kept_alone() {
+    // Past 5, the first field is shown second, so its redraws change one item, then another:
+    // it's kept, while the second field, which didn't matter, is left out.
+    let said = failure(
+        shown_past_five(|a, b| (b, a)),
+        &[Some("pair")],
+        &[],
+        |&(a, b): &(i32, i32)| a.min(b) == 0,
+    );
+    assert_eq!(counterexample(&said), "pair = (0, _)", "{said}");
+}

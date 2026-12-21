@@ -200,16 +200,58 @@ fn what_a_later_draw_is_to_be_follows_the_earlier_where_it_can() {
 fn draws_that_don_t_draw_have_no_fields() {
     use crate::report::{ByValue, Through};
     use crate::{Domain, IntoDomain, integers};
-    let high = || {
-        integers::<u8>().map(|n: u8| {
-            assert!(n > 200, "not drawn");
-            n
-        })
-    };
     let two = (high(), high()).into_domain();
     let choices = Choices::parse("0/255 0/255").unwrap();
     assert!(fields(&Through::<_, ByValue>::new(&two), choices.choices(), 2).is_none());
     let choices = Choices::parse("255/255 255/255").unwrap();
     let drawn = fields(&Through::<_, ByValue>::new(&two), choices.choices(), 2);
     assert_eq!(drawn.map(|fields| fields.len()), Some(2));
+}
+
+/// Draws of `u8` that panic, as a drawing domain can, for 200 and below.
+fn high() -> impl crate::Domain<u8> {
+    use crate::{Domain, integers};
+    integers::<u8>().map(|n: u8| {
+        assert!(n > 200, "not drawn");
+        n
+    })
+}
+
+#[test]
+fn a_later_draw_follows_only_where_both_draw() {
+    use crate::report::{ByValue, Through};
+    use crate::{IntoDomain, integers};
+    let shrunk = Choices::parse("255/255 255/255").unwrap();
+    // The earlier draw at its simplest, 0, panics.
+    let both = (high(), high()).into_domain();
+    let both = Through::<_, ByValue>::new(&both);
+    let fields = fields(&both, shrunk.choices(), 2).unwrap();
+    let same = |field| Pair {
+        field,
+        ..pair(0, 1, Relation::Same)
+    };
+    assert_eq!(
+        following(&both, shrunk.choices(), &same(fields[0]), None),
+        None
+    );
+    // The earlier draws 0, but the later can't follow it.
+    let later = (integers::<u8>(), high()).into_domain();
+    let later = Through::<_, ByValue>::new(&later);
+    assert_eq!(
+        following(&later, shrunk.choices(), &same(fields[0]), None),
+        None
+    );
+    // Where it can, it does.
+    let plain = (integers::<u8>(), integers::<u8>()).into_domain();
+    let plain = Through::<_, ByValue>::new(&plain);
+    let followed = following(&plain, shrunk.choices(), &same(fields[0]), None).unwrap();
+    assert_eq!(
+        followed
+            .iter()
+            .map(|choice| choice.value)
+            .collect::<Vec<_>>(),
+        [0, 0]
+    );
+    assert!(raws(&both, shrunk.choices()).is_some());
+    assert!(raws(&both, &followed).is_none());
 }

@@ -267,3 +267,16 @@ fn a_raise_past_the_last_choice_is_none() {
     let choice = Choice { value: 0, bound: 1 };
     assert_eq!(raised(&[choice], 1, 1), None);
 }
+
+#[test]
+fn a_lower_draw_at_its_bound_where_they_differ_is_not_raised() {
+    // (0, 255) and (1, 0) differ last at 255, which can't go a choice higher.
+    let pairs = (
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+    )
+        .into_domain();
+    let fails = |(one, two): &((u8, u8), (u8, u8))| one != two;
+    let (value, _, _) = related_from(&pairs, "0/255 255/255 1/255 0/255", &fails, 100);
+    assert_eq!(value, ((0, 0), (0, 1)));
+}

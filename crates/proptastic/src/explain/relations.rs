@@ -110,7 +110,7 @@ pub(crate) async fn related<T>(
         return said;
     };
     let mut checked = 0;
-    for later in 1..count {
+    for (later, _) in fields.iter().enumerate().skip(1) {
         for (earlier, &field) in fields.iter().enumerate().take(later) {
             let Some(relation) = draws.relation(earlier, later) else {
                 continue;
@@ -285,9 +285,9 @@ fn following<T>(
     };
     let mut source = Source::holed(shrunk, vec![hole]);
     let value = caught(|| source.draw_for_check_in(Label::Draw, domain)).ok()?;
-    let want = Raws(domain.showing(&value).raws().to_vec()).wanted(pair)?;
+    let want = Raws(domain.showing(&value).raws().to_vec()).wanted(pair);
     let drawn = source.drawn();
-    let places = Places::of(&drawn.spans, pair)?;
+    let (want, places) = want.zip(Places::of(&drawn.spans, pair))?;
     let fresh = &drawn.choices[places.earlier.clone()];
     NUDGES.iter().find_map(|&nudge| {
         let copy = nudged(fresh, nudge)?;

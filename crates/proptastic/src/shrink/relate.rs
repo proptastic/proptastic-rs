@@ -185,10 +185,10 @@ impl Alike {
                 .map(|choice| choice.bound)
                 .collect::<Vec<_>>()
         };
-        if first == second || first.is_empty() || bounds(&first) != bounds(&second) {
+        if bounds(&first) != bounds(&second) {
             return None;
         }
-        // Draws that differ differ somewhere.
+        // The last choice where they differ; none where they're the same.
         let at = (0..first.len()).rfind(|&at| first[at] != second[at])?;
         let ((low, low_at), high) = match shortlex(&first, &second) {
             Ordering::Less => ((first, one), two),
