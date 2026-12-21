@@ -215,6 +215,58 @@ fn a_local_part_leaves_room_for_its_host() {
 }
 
 #[test]
+fn an_email_drops_a_host_s_leading_labels_to_fit() {
+    let fits = [
+        "a".repeat(63),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(60),
+    ]
+    .join(".");
+    assert_eq!(fits.len(), MOST_EMAIL - 2);
+    assert_eq!(host_within_email(&fits), fits, "252 leaves room for one");
+    let host = [
+        "a".repeat(63),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(61),
+    ]
+    .join(".");
+    assert_eq!(host.len(), MOST_HOST);
+    assert_eq!(
+        host_within_email(&host),
+        host[64..],
+        "the leading label goes"
+    );
+    let two = format!("{}.{}", "a".repeat(200), "b".repeat(60));
+    assert_eq!(host_within_email(&two), two, "a label stays");
+}
+
+/// A host of `length` characters, from 193 to 253: three labels of 63, then a top-level domain of
+/// what's left, so an email at it has room for 61 to 0 characters of local part.
+fn host_of(length: usize) -> String {
+    format!("{}.", "a".repeat(63)).repeat(3) + &"b".repeat(length - 192)
+}
+
+#[test]
+fn an_email_at_a_long_host_is_a_dot_atom_within_its_length() {
+    let atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+    let email = whole(&format!(r"{atom}(\.{atom})*@{}", host_pattern()));
+    let hosts = integers::<usize>().at_least(193).at_most(253).map(host_of);
+    let drawn = drawn(emails_at(hosts));
+    assert!(
+        drawn.iter().all(|address| email.is_match(address)),
+        "dot-atom"
+    );
+    assert!(drawn.iter().all(|address| address.len() <= MOST_EMAIL));
+    let locals: Vec<&str> = drawn
+        .iter()
+        .map(|address| address.split('@').next().unwrap())
+        .collect();
+    assert!(locals.iter().any(|local| local.contains('.')));
+}
+
+#[test]
 fn urls_are_as_a_parser_leaves_them() {
     let url = whole(&format!(
         r"(?<scheme>https?)://(?<host>{})(:(?<port>[0-9]+))?/(?<path>[^?#]*)(\?(?<query>[^#]*))?(#(?<fragment>.*))?",
