@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use proptastic::{booleans, doubles, for_all, integers, lists, strings};
+use proptastic::{booleans, doubles, floats, for_all, integers, lists, strings};
 use regex::Regex;
 
 /// Each scenario's id, and its property's test here.
-pub const SCENARIOS: [(&str, &str); 7] = [
+pub const SCENARIOS: [(&str, &str); 9] = [
     ("C1", "conformance::c1"),
     ("C2", "conformance::c2"),
     ("C3", "conformance::c3"),
@@ -18,6 +18,8 @@ pub const SCENARIOS: [(&str, &str); 7] = [
     ("C5", "conformance::c5"),
     ("C6", "conformance::c6"),
     ("C7", "conformance::c7"),
+    ("C8", "conformance::c8"),
+    ("C9", "conformance::c9"),
 ];
 
 /// The masks this edition applies, in the contract's order: a new one fails until it's here.
@@ -80,6 +82,31 @@ fn c7() {
     for_all(doubles::<f64>())
         .seed(1)
         .check(|number| assert!(!number.is_infinite(), "{number} is infinite"));
+}
+
+#[test]
+#[ignore = "a conformance scenario, run by the contract test in a child process"]
+fn c8() {
+    for_all(lists(doubles::<f64>()))
+        .example(vec![
+            1e-5,
+            1e-4,
+            0.001,
+            9_999_999.0,
+            1e7,
+            0.300_000_000_000_000_04,
+        ])
+        .seed(1)
+        .check(|numbers| assert!(numbers.is_empty(), "the list isn't empty"));
+}
+
+#[test]
+#[ignore = "a conformance scenario, run by the contract test in a child process"]
+fn c9() {
+    for_all(lists(floats()))
+        .example(vec![2.441_406_2e-4_f32, 1e-5, 1.4e-45, 1.677_721_6e7])
+        .seed(1)
+        .check(|numbers| assert!(numbers.is_empty(), "the list isn't empty"));
 }
 
 /// The report the scenario `test` prints when it fails alone in a child process, its files in

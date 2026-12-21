@@ -14,6 +14,7 @@ use crate::form::Form;
 #[cfg(feature = "num-bigint")]
 mod big_int;
 pub(crate) mod by_domain;
+mod decimal;
 mod standard;
 pub(crate) mod whole;
 pub(crate) mod written;
@@ -224,14 +225,17 @@ macro_rules! floats {
                 }))
             }
 
-            /// As every edition prints it (decision 117): the infinities `Infinity` and
-            /// `-Infinity`, as Java does, where Rust's `Debug` writes `inf`.
+            /// As every edition prints it: the infinities `Infinity` and `-Infinity`, as Java
+            /// does, where Rust's `Debug` writes `inf` (decision 117), and a finite value as
+            /// Java 19 writes it, `1.0E-5` where `Debug` writes `1e-5` (decision 195).
             fn shown(&self) -> Form {
+                let sign = if self.is_sign_negative() { "-" } else { "" };
                 Form::text(if self.is_infinite() {
-                    let sign = if self.is_sign_negative() { "-" } else { "" };
                     format!("{sign}Infinity")
-                } else {
+                } else if self.is_nan() || *self == 0.0 {
                     format!("{self:?}")
+                } else {
+                    format!("{sign}{}", decimal::written(self.abs()))
                 })
             }
         }

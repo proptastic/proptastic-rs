@@ -51,7 +51,7 @@ fn an_infinity_is_shown_as_every_edition_shows_it() {
     assert_eq!(shown(f32::INFINITY), "Infinity");
     assert_eq!(shown(f32::NEG_INFINITY), "-Infinity");
     assert_eq!(shown(-2.5_f64), "-2.5");
-    assert_eq!(shown(f64::MAX), "1.7976931348623157e308");
+    assert_eq!(shown(f64::MAX), "1.7976931348623157E308");
 }
 
 #[test]
