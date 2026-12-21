@@ -59,7 +59,9 @@ fn read(path: &Path) -> Option<String> {
 /// The statement starting at `column` of line `number` of `lines`, both counted from 1, on one
 /// line; none on a blank.
 pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<String> {
-    let first = lines.get(number.checked_sub(1)?)?;
+    lines.get(number.checked_sub(1)?)?;
+    let (number, column) = chained_from(lines, number, column);
+    let first = lines.get(number - 1)?;
     let from: String = first.chars().skip(column.saturating_sub(1)).collect();
     let mut text = code(&from).trim().to_string();
     for line in lines.iter().skip(number).take(MOST - 1) {
@@ -77,6 +79,106 @@ pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<
     } else {
         said
     })
+}
+
+/// Where the call at `column` of line `number` starts once the calls it's chained on are put
+/// before it: a panic in a method names the method, so `.expect("overflow")` on the last of a
+/// chain's lines starts at its receiver, `total.checked_add(fee)`, on the line it begins.
+/// Read back over names, paths, `?` and bracketed arguments, across lines that start with a `.`,
+/// as far as [`MOST`] lines; where nothing chains it on, the place is as given.
+fn chained_from(lines: &[&str], number: usize, column: usize) -> (usize, usize) {
+    let top = number.saturating_sub(MOST).max(1);
+    // The lines from `top` to the panic's, as characters, each with its line and column.
+    let mut text: Vec<(char, usize, usize)> = Vec::new();
+    for (place, line) in lines.iter().enumerate().take(number).skip(top - 1) {
+        let line_number = place + 1;
+        let mut chars: Vec<char> = code(line).chars().collect();
+        if line_number == number {
+            chars.truncate(column.saturating_sub(1));
+        }
+        text.extend(
+            chars
+                .into_iter()
+                .enumerate()
+                .map(|(at, c)| (c, line_number, at + 1)),
+        );
+        text.push(('\n', line_number, 0));
+    }
+    text.pop();
+    let mut start = text.len();
+    loop {
+        let before = skip_space(&text, start);
+        if before == 0 || text[before - 1].0 != '.' {
+            break;
+        }
+        let receiver = receiver_start(&text, skip_space(&text, before - 1));
+        if receiver == skip_space(&text, before - 1) {
+            break;
+        }
+        start = receiver;
+    }
+    match text.get(start) {
+        Some(&(_, line, column)) => (line, column),
+        None => (number, column),
+    }
+}
+
+/// The place before the white space that ends at `end`.
+fn skip_space(text: &[(char, usize, usize)], end: usize) -> usize {
+    let mut at = end;
+    while at > 0 && text[at - 1].0.is_whitespace() {
+        at -= 1;
+    }
+    at
+}
+
+/// Where the receiver that ends at `end` starts: its names, paths, `?`, `!` and bracketed
+/// groups, read back to what can't be part of it.
+fn receiver_start(text: &[(char, usize, usize)], end: usize) -> usize {
+    let mut at = end;
+    while at > 0 {
+        let c = text[at - 1].0;
+        if c.is_alphanumeric() || "_:?!".contains(c) {
+            at -= 1;
+        } else if let Some(open) = opening(c) {
+            let Some(opened) = matching(text, at - 1, open, c) else {
+                return at;
+            };
+            at = opened;
+        } else {
+            return at;
+        }
+    }
+    // read back to the start of the lines read
+    0
+}
+
+/// The bracket a closing one closes, a turbofish's `>` among them.
+fn opening(close: char) -> Option<char> {
+    match close {
+        ')' => Some('('),
+        ']' => Some('['),
+        '}' => Some('{'),
+        // a turbofish's, `parse::<u8>()`
+        '>' => Some('<'),
+        _ => None,
+    }
+}
+
+/// Where the bracket that `close`, at `at`, closes is; none if it isn't there.
+fn matching(text: &[(char, usize, usize)], at: usize, open: char, close: char) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (place, &(c, _, _)) in text[..=at].iter().enumerate().rev() {
+        if c == close {
+            depth += 1;
+        } else if c == open {
+            depth -= 1;
+            if depth == 0 {
+                return Some(place);
+            }
+        }
+    }
+    None
 }
 
 /// Whether the statement in `text` goes on at `line`.
