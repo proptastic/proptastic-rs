@@ -199,7 +199,7 @@ fn what_a_later_draw_is_to_be_follows_the_earlier_where_it_can() {
 #[test]
 fn draws_that_don_t_draw_have_no_fields() {
     use crate::report::{ByValue, Through};
-    use crate::{Domain, IntoDomain, integers};
+    use crate::IntoDomain;
     let two = (high(), high()).into_domain();
     let choices = Choices::parse("0/255 0/255").unwrap();
     assert!(fields(&Through::<_, ByValue>::new(&two), choices.choices(), 2).is_none());
