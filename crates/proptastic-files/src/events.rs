@@ -608,6 +608,29 @@ mod tests {
     }
 
     #[test]
+    fn each_short_escape_is_the_contracts_in_an_event() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+        let contract: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let short = contract["escaping"]["short"].as_array().unwrap();
+        assert_eq!(short.len(), 3);
+        for entry in short {
+            let point = u32::from_str_radix(entry["point"].as_str().unwrap(), 16).unwrap();
+            let rendered = char::from_u32(point).unwrap().to_string();
+            let failed = format!(
+                r#"{{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"a::b","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":1,"shrunk":false,"flaky":false,"counterexample":{{"text":"","values":[]}},"assertion":null,"rendered":{}}}"#,
+                Value::String(rendered)
+            );
+            let written = parse(&failed).unwrap().line();
+            let escape = entry["escape"].as_str().unwrap();
+            assert!(
+                written.ends_with(&format!("\"rendered\":\"{escape}\"}}")),
+                "{point:X}: {written}"
+            );
+        }
+    }
+
+    #[test]
     fn a_failure_found_writes_its_missing_lines_as_null() {
         let example = r#"{"schema":"proptastic.events/v1","edition":"rust","reason":"property-failed","property":"a::b","run":"6bc3ab779dec2ae6","started":"2026-12-03T03:56:14.945Z","example":1,"shrunk":false,"flaky":false,"counterexample":{"text":"","values":[]},"assertion":null,"rendered":"b failed"}"#;
         let Event::Failed(mut failed) = parse(example).unwrap() else {
