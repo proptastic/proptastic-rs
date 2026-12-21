@@ -4,7 +4,9 @@
 #
 # - A pull request, or a merge queue entry, mutates only the lines it changed, in every crate, and
 #   fails on a miss that isn't in that crate's baseline (`--since` with `--fail-on-new`). A change
-#   with no mutant on its lines builds nothing and passes.
+#   with no mutant on its lines builds nothing and passes. A crate with many mutants on its
+#   changed lines runs them in shares (`--shard`), each held to the crate's baseline, and one job,
+#   `mutants`, passes only when every share did: that's the check a pull request needs.
 # - Every night, and by hand, main runs every mutant of each crate: no new miss, and the score at
 #   or above the crate's floor, the score it had when the floor was set. A floor is never lowered;
 #   raise it as tests catch more. Its report is kept as an artifact.
@@ -19,8 +21,10 @@
 #
 # mutastic is installed by its installer, at the version below: move it forward on purpose, as a
 # newer mutastic may find what an older one didn't. Its build of a crate, in target/mutastic/, is
-# cached between runs, as mutastic's CI guide says, so a run builds only what changed. Actions are
-# pinned to a commit: a tag can be moved.
+# cached between runs, as mutastic's CI guide says, so a run builds only what changed. Its key ends
+# the crate's name with a slash, so a crate's prefix never takes the build of another whose name
+# starts with it: with a hyphen there, proptastic's pull request jobs restored proptastic-cli's
+# 2.6 GB build (20 Dec 2026). Actions are pinned to a commit: a tag can be moved.
 name: Mutants
 
 # The whole runs are nightly and by hand, not on each push to main: in shares, one is about 16 jobs
@@ -52,35 +56,53 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The crates the jobs below run on: every crate but the proc-macro one, which mutastic can't
-  # mutate yet, and says so; its derives are tested through the library's tests, whose crate it
-  # does mutate. Read from the tree, so a new crate is run without a change here.
+  # The shares the change's mutants run in, a crate at a time: none for a crate the change doesn't
+  # touch, and for one it does, a share for every 30 mutants on its changed lines, from 1 to 6, so
+  # each ends inside its job's 30 minutes (scripts/mutant-shards.sh says how it counts). Every crate
+  # but the proc-macro one, which mutastic can't mutate yet, and says so; its derives are tested
+  # through the library's tests, whose crate it does mutate. Read from the tree, so a new crate is
+  # run without a change here.
   crates:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      crates: ${{ steps.crates.outputs.crates }}
+      shards: ${{ steps.shards.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: crates
-        run: |
-          crates=$(ls -d crates/*/ | sed 's|^crates/||; s|/$||' | grep -vx proptastic-macros \
-            | jq -R . | jq -sc .)
-          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+        with:
+          # The history back to where the change left main, which the changed lines are read from.
+          fetch-depth: 0
+      # mutastic reads each crate through cargo to list its mutants; it builds nothing.
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 16 Oct 2026
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - run: |
+          curl -fsSL https://mutastic.io/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - id: shards
+        run: sh scripts/mutant-shards.sh "$BASE" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
 
-  # The lines a pull request or a merge queue entry changed, one job a crate, side by side, each
-  # judged on its own baseline, so one crate's new miss doesn't hide another's. In one job, one
-  # after another, the crates shared its 30 minutes: on 7 Dec 2026 #182's took 29.
-  mutants:
+  # The lines a pull request or a merge queue entry changed, one job a share of a crate's mutants,
+  # side by side, each judged on its crate's baseline, so one crate's new miss doesn't hide
+  # another's. In one job, one after another, the crates shared its 30 minutes: on 7 Dec 2026
+  # #182's took 29. In one job a crate, #271's 91 mutants in proptastic were cut at 30 minutes, at
+  # 78% and 81%, with nothing missed: each took about 17 s, as many tests reach the code. A share
+  # still builds the crate and runs its tests once for coverage, but only its own mutants.
+  changed:
     needs: crates
-    name: mutants (${{ matrix.crate }})
+    if: needs.crates.outputs.shards != '[]'
+    name: mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        crate: ${{ fromJSON(needs.crates.outputs.crates) }}
+        include: ${{ fromJSON(needs.crates.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,13 +123,45 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/mutastic/
-          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
-            mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-
-            mutastic-${{ matrix.crate }}-
-      - run: mutastic run "crates/${{ matrix.crate }}" --since="$BASE" --fail-on-new
+            mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-
+            mutastic-${{ matrix.crate }}/
+      # No new miss in this share: --fail-on-new judges each share on the crate's baseline, so a
+      # miss fails the share that ran it. A crate in one share runs as a whole --since run does.
+      - run: >-
+          mutastic run "crates/${{ matrix.crate }}" --since="$BASE"
+          ${SHARD:+"--shard=$SHARD"} --fail-on-new
         env:
           BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+          SHARD: ${{ matrix.shards > 1 && format('{0}/{1}', matrix.shard, matrix.shards) || '' }}
+
+  # The check a pull request needs: it passes when every share passed, or when the change has no
+  # crate to run. A share that failed, was cut at its time or was cancelled fails it, as does a
+  # crates job that didn't finish. It runs whatever came before, so it's never skipped, which a
+  # required check would count as passing.
+  mutants:
+    needs: [crates, changed]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "crates: $CRATES; shares: $CHANGED; $SHARDS"
+          if [ "$CRATES" != success ]; then
+            echo "the crates job didn't finish ($CRATES), so no share was run" >&2
+            exit 1
+          fi
+          if [ "$SHARDS" = '[]' ]; then
+            echo "no crate has a changed line to mutate"
+          elif [ "$CHANGED" != success ]; then
+            echo "a share of the change's mutants didn't pass ($CHANGED): see its job" >&2
+            exit 1
+          fi
+        env:
+          CRATES: ${{ needs.crates.result }}
+          CHANGED: ${{ needs.changed.result }}
+          SHARDS: ${{ needs.crates.outputs.shards }}
 
   # Every mutant of one crate, every night and by hand.
   whole:
@@ -145,10 +199,10 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/mutastic/
-          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
-            mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-
-            mutastic-${{ matrix.crate }}-
+            mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-
+            mutastic-${{ matrix.crate }}/
       # No new miss. --fail-on-new sets the threshold aside, so the run's events, with its score,
       # go to a file for the floor below.
       - run: mutastic run "crates/${{ matrix.crate }}" --fail-on-new --format=jsonl > events.jsonl
@@ -166,7 +220,7 @@ jobs:
         if: success() || failure()
         with:
           path: target/mutastic/
-          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
   # One share of a crate whose whole run is longer than a job may take: on 7 Dec 2026, proptastic's
   # 6,932 mutants needed about 3 hours of a runner, and proptastic-cli's 2,281 well over one; each
@@ -219,10 +273,10 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/mutastic/
-          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
-            mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-
-            mutastic-${{ matrix.crate }}-
+            mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-
+            mutastic-${{ matrix.crate }}/
       # A share's score is only its own, so it's held to no threshold: the joined run below judges
       # the whole. It keeps its results in target/mutastic/shares/<share>-of-<shares>/.
       - run: >-
@@ -242,7 +296,7 @@ jobs:
         if: matrix.share == 1 && (success() || failure())
         with:
           path: target/mutastic/
-          key: mutastic-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
   # A sharded crate's shares put back together as its whole run, judged as a whole run is: no new
   # miss against the crate's baseline, and the whole score at or above its floor. It runs no
