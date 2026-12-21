@@ -10,8 +10,15 @@ use proptastic_files::choices::Choices;
 use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
 use crate::checker::Checker;
+use crate::form::Form;
+use crate::report::{Showing, Shown};
 use crate::source::{SplitMix64, mixed};
 use crate::{Domain, Source};
+
+mod parts;
+mod relations;
+
+use relations::Draws;
 
 /// Mixed into the run's seed for the fresh draws' streams, the Java edition's constant.
 const EXPLAIN: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -129,6 +136,49 @@ async fn always_fails<T>(
         }
     }
     counted >= redraws.div_ceil(2)
+}
+
+/// Each draw of a shrunk failure as the explain phase says it, where that isn't its value as
+/// `shown` shows it: with its parts that didn't matter left out (decision 192), or by an earlier
+/// draw of its type it follows, by `names` (decision 193); none for the rest. The draws at `free`
+/// didn't matter (decision 60), so are said as they are. Nothing when `redraws` is 0.
+pub(crate) async fn general<T>(
+    property: Checked<'_, impl Showing<T>, impl Checker<T>>,
+    shrunk: &Choices,
+    (seed, redraws): (u64, u32),
+    (shown, names): (&Shown, &[Option<String>]),
+    free: &[usize],
+) -> Vec<Option<Form>> {
+    if redraws == 0 {
+        return Vec::new();
+    }
+    let mut property = property;
+    let ways = parts::parts(&mut property, shrunk, seed, redraws).await;
+    let forms = shown.forms();
+    let mut general: Vec<Option<Form>> = forms
+        .iter()
+        .enumerate()
+        .map(|(draw, form)| {
+            let ways = ways.get(draw).filter(|ways| !ways.is_empty())?;
+            Some(form.elided(ways))
+        })
+        .collect();
+    let draws = Draws {
+        names,
+        kinds: shown.kinds(),
+        raws: shown.raws(),
+        forms,
+        kept: (0..forms.len())
+            .map(|draw| free.contains(&draw) || general[draw].is_some())
+            .collect(),
+    };
+    let said = relations::related(&mut property, shrunk, (seed, redraws), &draws).await;
+    for (draw, said) in said.into_iter().enumerate() {
+        if let Some(said) = said {
+            general[draw] = Some(Form::text(said));
+        }
+    }
+    general
 }
 
 /// What follows a draw's place in the `!` line for a draw with no name (decision 187).

@@ -160,6 +160,146 @@ impl Form {
         }
     }
 
+    /// Whether this is a whole number, a fixed-width integer's.
+    pub(crate) fn is_whole(&self) -> bool {
+        matches!(self.0, Node::Whole { .. })
+    }
+
+    /// Where `other` differs from this: the way, item by item, to the innermost part that holds
+    /// every difference, empty when it's the whole; none when they're the same. An item is a
+    /// bracketed item, or a field's value, its only item.
+    pub(crate) fn differs(&self, other: &Form) -> Option<Vec<usize>> {
+        let children = match (&self.0, &other.0) {
+            (Node::Text(one), Node::Text(two)) => return (one != two).then(Vec::new),
+            (Node::Whole { raw: one, .. }, Node::Whole { raw: two, .. }) => {
+                return (one != two).then(Vec::new);
+            }
+            (
+                Node::Field { prefix, value },
+                Node::Field {
+                    prefix: other,
+                    value: two,
+                },
+            ) => {
+                if prefix != other {
+                    return Some(Vec::new());
+                }
+                vec![(value.as_ref(), two.as_ref())]
+            }
+            (Node::Items { items, .. }, Node::Items { items: others, .. })
+                if self.same_brackets(other) && items.len() == others.len() =>
+            {
+                items.iter().zip(others).collect()
+            }
+            _ => return Some(Vec::new()),
+        };
+        let mut differing = children
+            .into_iter()
+            .enumerate()
+            .filter_map(|(place, (one, two))| Some((place, one.differs(two)?)));
+        let (place, inner) = differing.next()?;
+        if differing.next().is_some() {
+            return Some(Vec::new());
+        }
+        Some([vec![place], inner].concat())
+    }
+
+    /// Whether this and `other` are brackets of the same kind, `vec![` and `]`, around items.
+    fn same_brackets(&self, other: &Form) -> bool {
+        match (&self.0, &other.0) {
+            (
+                Node::Items {
+                    open,
+                    close,
+                    spaced,
+                    ..
+                },
+                Node::Items {
+                    open: other_open,
+                    close: other_close,
+                    spaced: other_spaced,
+                    ..
+                },
+            ) => open == other_open && close == other_close && spaced == other_spaced,
+            _ => false,
+        }
+    }
+
+    /// The part `way` leads to, item by item, as [`differs`](Self::differs) says a way.
+    fn part(&self, way: &[usize]) -> Option<&Form> {
+        let Some((&first, rest)) = way.split_first() else {
+            return Some(self);
+        };
+        let inner = match &self.0 {
+            Node::Items { items, .. } => items.get(first)?,
+            Node::Field { value, .. } if first == 0 => value,
+            _ => return None,
+        };
+        inner.part(rest)
+    }
+
+    /// The part at `way` as an item that can be left out: an item in brackets, as it is, or the
+    /// field a field's value is in; none for the whole, or anything else.
+    pub(crate) fn elidable(&self, way: &[usize]) -> Option<Vec<usize>> {
+        let (_, outer) = way.split_last()?;
+        match self.part(outer)?.0 {
+            Node::Items { .. } => Some(way.to_vec()),
+            Node::Field { .. } => {
+                let (_, around) = outer.split_last()?;
+                matches!(self.part(around)?.0, Node::Items { .. }).then(|| outer.to_vec())
+            }
+            Node::Text(_) | Node::Whole { .. } => None,
+        }
+    }
+
+    /// This with the parts at `ways` left out, as a pattern leaves them out: an item as `_`, and a
+    /// struct's fields as one `..` after the rest, `Order { quantity: 11, .. }` (decision 192).
+    pub(crate) fn elided(&self, ways: &[Vec<usize>]) -> Form {
+        if ways.is_empty() {
+            return self.clone();
+        }
+        let inside = |place: usize| -> Vec<Vec<usize>> {
+            ways.iter()
+                .filter_map(|way| way.split_first())
+                .filter(|(first, rest)| **first == place && !rest.is_empty())
+                .map(|(_, rest)| rest.to_vec())
+                .collect()
+        };
+        match &self.0 {
+            Node::Items {
+                open,
+                items,
+                close,
+                spaced,
+            } => {
+                let mut kept = Vec::new();
+                let mut rest = false;
+                for (place, item) in items.iter().enumerate() {
+                    let left_out = ways.iter().any(|way| way.as_slice() == [place]);
+                    match (left_out, &item.0) {
+                        (true, Node::Field { .. }) => rest = true,
+                        (true, _) => kept.push(Self::text("_")),
+                        (false, _) => kept.push(item.elided(&inside(place))),
+                    }
+                }
+                if rest {
+                    kept.push(Self::text(".."));
+                }
+                Self(Node::Items {
+                    open: open.clone(),
+                    items: kept,
+                    close: close.clone(),
+                    spaced: *spaced,
+                })
+            }
+            Node::Field { prefix, value } => Self(Node::Field {
+                prefix: prefix.clone(),
+                value: Box::new(value.elided(&inside(0))),
+            }),
+            Node::Text(_) | Node::Whole { .. } => self.clone(),
+        }
+    }
+
     /// On one line, however long.
     pub fn flat(&self) -> String {
         match &self.0 {

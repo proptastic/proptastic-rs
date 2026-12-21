@@ -276,6 +276,11 @@ pub struct Drawn {
     /// The value, as the failure prints it but for whole numbers, each in decimal as it is,
     /// `4294967295` where the failure says `u32::MAX` (decision 188).
     pub text: String,
+    /// The value as the counterexample says it once the explain phase has run, where that isn't
+    /// the value: its parts that didn't matter left out, `Order { quantity: 11, .. }` (decision
+    /// 192), or said by an earlier draw, `a + 1` (decision 193); whole numbers in decimal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general: Option<String>,
 }
 
 /// The CLI couldn't do what it was asked: the last line of its output under `--format=agent` or

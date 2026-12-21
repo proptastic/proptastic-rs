@@ -46,6 +46,7 @@ mod filtered;
 mod gather;
 mod lower;
 mod merge;
+mod relate;
 mod sort;
 mod sparse;
 mod wide;
@@ -130,7 +131,11 @@ pub(crate) struct Shrunk {
     pub choices: Typed,
     /// How many times a candidate was kept.
     pub steps: u32,
+    /// How many candidates it ran.
+    pub runs: u32,
 }
+
+pub(crate) use relate::related;
 
 /// The smallest failing choices found from `start`, which fail the property, within `budget`
 /// runs of `test`.
@@ -148,6 +153,7 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
     Shrunk {
         choices: shrinker.current,
         steps: shrinker.steps,
+        runs: shrinker.runs,
     }
 }
 

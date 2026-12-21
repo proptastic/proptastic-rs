@@ -194,6 +194,11 @@ pub(crate) struct Shown {
     draws: Vec<Form>,
     /// Each draw as an event lists it, every whole number in decimal, as it is (decision 188).
     raw: Vec<String>,
+    /// Each draw's type, where the value says it: what one draw said by another must share.
+    kinds: Vec<&'static str>,
+    /// Each draw as the explain phase says it, where that isn't its value: its parts that didn't
+    /// matter left out (decision 192), or said by an earlier draw (decision 193).
+    general: Vec<Option<Form>>,
     source: Option<Form>,
     unnamed: Vec<String>,
     fails_for_any: Vec<String>,
@@ -223,6 +228,8 @@ impl Shown {
         let mut unnamed = Vec::new();
         value.unnamed(&mut unnamed);
         Self {
+            kinds: draws.iter().map(|draw| draw.kind()).collect(),
+            general: Vec::new(),
             raw: raw(shown),
             draws: shown(),
             source: value.pinned(),
@@ -249,6 +256,8 @@ impl Shown {
         let mut unnamed = Vec::new();
         domain.unnamed(value, &mut unnamed);
         Self {
+            kinds: Vec::new(),
+            general: Vec::new(),
             raw: raw(shown),
             draws: shown(),
             source: written::is_writing()
@@ -272,6 +281,8 @@ impl Shown {
     /// An input shown as `text` alone, with no source.
     pub(crate) fn described(text: String) -> Self {
         Self {
+            kinds: Vec::new(),
+            general: Vec::new(),
             raw: vec![text.clone()],
             draws: vec![Form::text(text)],
             source: None,
@@ -334,6 +345,36 @@ impl Shown {
         }
     }
 
+    /// This, each draw said as `general` says it where it says one: its parts that didn't matter
+    /// left out (decision 192), or by an earlier draw (decision 193).
+    pub(crate) fn generalised(self, general: Vec<Option<Form>>) -> Self {
+        Self { general, ..self }
+    }
+
+    /// Each draw as the counterexample shows it, before the explain phase.
+    pub(crate) fn forms(&self) -> &[Form] {
+        &self.draws
+    }
+
+    /// Each draw as an event lists it, every whole number in decimal.
+    pub(crate) fn raws(&self) -> &[String] {
+        &self.raw
+    }
+
+    /// Each draw's type, where the value says it; empty where it doesn't.
+    pub(crate) fn kinds(&self) -> &[&'static str] {
+        &self.kinds
+    }
+
+    /// The draw at `place` as the counterexample shows it: as the explain phase says it, else its
+    /// value.
+    fn said(&self, place: usize) -> &Form {
+        match self.general.get(place) {
+            Some(Some(general)) => general,
+            _ => &self.draws[place],
+        }
+    }
+
     /// The draws that fail whatever their value, by name: `value 2 of 3`, `the value`.
     pub(crate) fn fails_for_any(&self) -> &[String] {
         &self.fails_for_any
@@ -342,10 +383,8 @@ impl Shown {
     /// The draws one after another, `[0, 0], 7`, broken over lines when they pass `width`: then
     /// each draw takes a line of its own.
     pub(crate) fn text(&self, width: usize) -> String {
-        let parts: Vec<String> = self
-            .draws
-            .iter()
-            .enumerate()
+        let parts: Vec<String> = (0..self.draws.len())
+            .map(|place| (place, self.said(place)))
             .map(|(place, draw)| match self.name(place) {
                 Some(name) => Form::field(format!("{name} = "), draw.clone()).render(0, 0, width),
                 None => draw.render(0, 0, width),
@@ -391,6 +430,11 @@ impl Shown {
             .map(|(place, text)| Drawn {
                 name: self.name(place).map(String::from),
                 text: text.clone(),
+                general: self
+                    .general
+                    .get(place)
+                    .and_then(Option::as_ref)
+                    .map(|general| whole::raw(|| general.flat())),
             })
             .collect()
     }

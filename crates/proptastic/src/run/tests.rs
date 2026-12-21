@@ -309,6 +309,7 @@ fn a_failure_saves_its_input_with_an_id_and_writes_its_event() {
     let value = events::Drawn {
         name: None,
         text: digit.to_string(),
+        general: None,
     };
     assert_eq!(failed.counterexample.values, [value]);
     assert_eq!(failed.pin, Some(format!(".example({digit}_u64)")));

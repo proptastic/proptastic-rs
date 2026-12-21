@@ -28,6 +28,7 @@ use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
 use crate::following::{Floor, Followed};
+use crate::form::Form;
 use crate::found::Found;
 use crate::health::{self, Health};
 use crate::how_sure::{self, Unit};
@@ -766,9 +767,11 @@ impl Run {
         let (shown, unnamed) = match found.failure.steps.as_deref() {
             Some(steps) => (steps.shown(), None),
             None => {
-                let (fails_for_any, unnamed) = self.free(domain, check, &found).await;
+                let (free, unnamed) = self.free(domain, check, &found).await;
                 let shown = redrawn(domain, &found).named(&self.names);
-                (shown.explained(fails_for_any), unnamed)
+                let general = self.general(domain, check, &found, &shown, &free).await;
+                let fails_for_any = explain::named(&free, &self.names, domain.draws());
+                (shown.generalised(general).explained(fails_for_any), unnamed)
             }
         };
         if found.corpus {
@@ -802,17 +805,47 @@ impl Run {
         domain: &impl Domain<T>,
         check: &mut impl Checker<T>,
         found: &Found,
-    ) -> (Vec<String>, Option<String>) {
+    ) -> (Vec<usize>, Option<String>) {
+        let free = if found.shrunk {
+            let property = Checked {
+                domain,
+                check,
+                bug: Bug::of(&found.failure),
+            };
+            explain::free(property, &found.choices, found.seed, self.redraws).await
+        } else {
+            Vec::new()
+        };
+        let (_, unnamed) = explain::said(&free, &self.names, domain.draws(), self.read_each);
+        (free, unnamed)
+    }
+
+    /// Each draw of a shrunk failure as the explain phase says it, where that isn't its value:
+    /// its parts that didn't matter left out, or by an earlier draw it follows (decisions 192
+    /// and 193); none when shrinking didn't run or found nothing.
+    async fn general<T>(
+        &self,
+        domain: &impl Showing<T>,
+        check: &mut impl Checker<T>,
+        found: &Found,
+        shown: &Shown,
+        free: &[usize],
+    ) -> Vec<Option<Form>> {
         if !found.shrunk {
-            return explain::said(&[], &self.names, domain.draws(), self.read_each);
+            return Vec::new();
         }
         let property = Checked {
             domain,
             check,
             bug: Bug::of(&found.failure),
         };
-        let free = explain::free(property, &found.choices, found.seed, self.redraws).await;
-        explain::said(&free, &self.names, domain.draws(), self.read_each)
+        let names = if self.names.len() == shown.forms().len() {
+            self.names.as_slice()
+        } else {
+            &[]
+        };
+        let redrawing = (found.seed, self.redraws);
+        explain::general(property, &found.choices, redrawing, (shown, names), free).await
     }
 
     /// The error for a property whose assumptions or domains discarded nearly every try, naming
