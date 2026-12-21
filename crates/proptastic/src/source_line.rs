@@ -152,12 +152,14 @@ fn receiver_start(text: &[(char, usize, usize)], end: usize) -> usize {
     at
 }
 
-/// The bracket a closing one closes.
+/// The bracket a closing one closes, a turbofish's `>` among them.
 fn opening(close: char) -> Option<char> {
     match close {
         ')' => Some('('),
         ']' => Some('['),
         '}' => Some('{'),
+        // a turbofish's, `parse::<u8>()`
+        '>' => Some('<'),
         _ => None,
     }
 }
