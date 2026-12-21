@@ -1,7 +1,7 @@
 use proptastic_files::choices::Choices;
 
 use super::*;
-use crate::{Domain, IntoDomain, Source, integers};
+use crate::{Domain, IntoDomain, Source, integers, lists};
 
 /// What `related` brings the choices `start` to, as a property drawing `domain` at its top draws
 /// them, each candidate failing where `fails` says: the value it ends at, its runs and its steps.
@@ -97,7 +97,7 @@ fn draws_a_choice_apart_are_lowered_together() {
     // by twos keeps it.
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_add(1);
     let start = ints_text((37, 38));
-    assert_eq!(related_from(&ints(), &start, &fails, 100), ((0, 1), 10, 2));
+    assert_eq!(related_from(&ints(), &start, &fails, 100), ((0, 1), 8, 2));
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_add(1) && a >= 20;
     let (value, runs, _) = related_from(&ints(), &start, &fails, 100);
     assert_eq!(value, (20, 21));
@@ -120,7 +120,7 @@ fn the_lower_is_set_to_its_simplest_where_lowering_both_can_t_reach_it() {
     let fails = |&(a, b): &(u8, u8)| (a, b) == (1, 3) || (a, b) == (0, 1);
     assert_eq!(
         related_from(&bytes(), "1/255 3/255", &fails, 100),
-        ((0, 1), 7, 1)
+        ((0, 1), 5, 1)
     );
 }
 
@@ -153,6 +153,7 @@ fn a_last_choice_at_its_bound_is_not_raised() {
                 value: 255,
                 bound: 255
             }],
+            0,
             0
         )
         .map(|c| c[0].value),
@@ -164,6 +165,7 @@ fn a_last_choice_at_its_bound_is_not_raised() {
                 value: 254,
                 bound: 255
             }],
+            0,
             1
         )
         .map(|c| c[0].value),
@@ -175,6 +177,7 @@ fn a_last_choice_at_its_bound_is_not_raised() {
                 value: 255,
                 bound: 255
             }],
+            0,
             1
         ),
         None
@@ -185,11 +188,12 @@ fn a_last_choice_at_its_bound_is_not_raised() {
                 value: u64::MAX,
                 bound: u64::MAX
             }],
+            0,
             1
         ),
         None
     );
-    assert_eq!(raised(&[], 1), None);
+    assert_eq!(raised(&[], 0, 1), None);
 }
 
 #[test]
@@ -201,11 +205,12 @@ fn relating_stops_when_its_budget_is_spent() {
 }
 
 #[test]
-fn the_higher_is_zeroed_where_the_lower_is_at_its_simplest() {
-    // b = 0 is already simplest, so a = 0 and b one or two choices above it, -1.
+fn the_higher_is_never_zeroed() {
+    // b = 0 is the lower and already simplest, so only a is moved: equal to it, 0, then a choice
+    // or two above, -1 and 1. Neither fails but the 1 it is, so a = 0, b = -1 isn't reached.
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_sub(1);
     let start = ints_text((1, 0));
-    assert_eq!(related_from(&ints(), &start, &fails, 100), ((0, -1), 5, 1));
+    assert_eq!(related_from(&ints(), &start, &fails, 100), ((1, 0), 3, 0));
 }
 
 #[test]
@@ -220,7 +225,7 @@ fn the_lower_is_zeroed_where_only_some_of_its_choices_are_simplest() {
     let fails = |&((a, x), (b, y)): &((u8, u8), (u8, u8))| a == b && y == x + 1;
     assert_eq!(
         related_from(&pairs, "3/255 0/255 3/255 1/255", &fails, 100),
-        (((0, 0), (0, 1)), 5, 1)
+        (((0, 0), (0, 1)), 4, 1)
     );
 }
 
@@ -230,4 +235,35 @@ fn bringing_many_draws_together_stops_when_its_budget_is_spent() {
     let fails = |&(a, b, c): &(u8, u8, u8)| b == a + 1 && c == b + 1;
     let (_, runs, _) = related_from(&three, "100/255 101/255 102/255", &fails, 2);
     assert_eq!(runs, 2);
+}
+
+#[test]
+fn lists_are_worked_at_the_last_choice_where_they_differ() {
+    // [5] and [6] differ at their element, not at the flag that ends each.
+    let pair = (lists(integers::<u8>()), lists(integers::<u8>())).into_domain();
+    let fails = |(xs, ys): &(Vec<u8>, Vec<u8>)| match (xs.as_slice(), ys.as_slice()) {
+        ([x], [y]) => *y == x.wrapping_add(1),
+        _ => false,
+    };
+    let start = "1/1 5/255 0/1 1/1 6/255 0/1";
+    assert_eq!(
+        related_from(&pair, start, &fails, 100).0,
+        (vec![0], vec![1])
+    );
+    // Raised at the element, not past the end of the zeroed list.
+    let start = "1/1 1/255 0/1 1/1 3/255 0/1";
+    let fails = |(xs, ys): &(Vec<u8>, Vec<u8>)| match (xs.as_slice(), ys.as_slice()) {
+        ([x], [y]) => *y == x + 2 && *x <= 1,
+        _ => false,
+    };
+    assert_eq!(
+        related_from(&pair, start, &fails, 100).0,
+        (vec![0], vec![2])
+    );
+}
+
+#[test]
+fn a_raise_past_the_last_choice_is_none() {
+    let choice = Choice { value: 0, bound: 1 };
+    assert_eq!(raised(&[choice], 1, 1), None);
 }

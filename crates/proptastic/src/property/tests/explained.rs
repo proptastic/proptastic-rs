@@ -73,7 +73,8 @@ fn a_draw_one_more_one_less_or_negated_is_said_by_the_earlier() {
     let next = failure(pair(), &AB, &[], |&(a, b)| b == a.wrapping_add(1));
     assert_eq!(counterexample(&next), "a = 0, b = a + 1", "{next}");
     let previous = failure(pair(), &AB, &[], |&(a, b)| b == a.wrapping_sub(1));
-    assert_eq!(counterexample(&previous), "a = 0, b = a - 1", "{previous}");
+    // b = 0 is the lower and simplest already, and only the lower is zeroed (decision 193).
+    assert_eq!(counterexample(&previous), "a = 1, b = a - 1", "{previous}");
     let negated = failure(pair(), &AB, &[], |&(a, b)| a != 0 && b == a.wrapping_neg());
     assert_eq!(counterexample(&negated), "a = 1, b = -a", "{negated}");
 }
@@ -193,8 +194,8 @@ fn a_part_is_left_out_beside_a_draw_that_didn_t_matter() {
 
 #[test]
 fn at_most_four_relations_are_checked() {
-    // Three equal pairs: b = a holds, then c, d, e and f are each checked against those before
-    // them, and the fourth check, d against b, is the last; e = d... is never checked.
+    // Three equal pairs: b = a is checked and holds, then c against a and b, and d against a,
+    // which don't, and that's four: d = c, which would hold, is never checked.
     let bit = || integers::<i32>().at_least(0).at_most(1);
     let six = (bit(), bit(), bit(), bit(), bit(), bit()).into_domain();
     let names = ["a", "b", "c", "d", "e", "f"].map(Some);

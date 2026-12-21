@@ -1,3 +1,5 @@
+use proptastic_files::choices::Choices;
+
 use super::*;
 
 #[test]
@@ -138,4 +140,58 @@ fn draws_with_no_forms_or_types_to_go_by_are_kept() {
         ..draws
     };
     assert_eq!(draws.relation(0, 1), None);
+}
+
+fn pair(earlier: usize, later: usize, relation: Relation) -> Pair {
+    Pair {
+        earlier,
+        later,
+        relation,
+        field: Field {
+            from: 0,
+            to: 0,
+            depth: 0,
+        },
+    }
+}
+
+/// The spans `domain` draws from `text`'s choices.
+fn spans_of<T>(domain: &impl crate::Domain<T>, text: &str) -> Spans {
+    let choices = Choices::parse(text).unwrap();
+    let mut source = Source::spanned(choices.choices());
+    source.draw_in(Label::Draw, domain);
+    source.drawn().spans
+}
+
+#[test]
+fn a_pair_s_places_are_found_only_where_both_draws_are() {
+    use crate::{IntoDomain, integers};
+    let two = (integers::<u8>(), integers::<u8>()).into_domain();
+    let spans = spans_of(&two, "3/255 4/255");
+    let places = Places::of(&spans, &pair(0, 1, Relation::Same)).unwrap();
+    assert_eq!((places.earlier, places.later), (0..1, 1..2));
+    assert!(Places::of(&spans, &pair(2, 1, Relation::Same)).is_none());
+    assert!(Places::of(&spans, &pair(0, 2, Relation::Same)).is_none());
+    // One draw, no record of draws.
+    let one = spans_of(&integers::<u8>(), "3/255");
+    assert!(Places::of(&one, &pair(0, 1, Relation::Same)).is_none());
+}
+
+#[test]
+fn what_a_later_draw_is_to_be_follows_the_earlier_where_it_can() {
+    let raws = Raws(vec!["1".into(), "5".into()]);
+    let want = raws.wanted(&pair(0, 1, Relation::Next)).unwrap();
+    assert_eq!((want.earlier.as_str(), want.later.as_str()), ("1", "2"));
+    assert!(!raws.follows(&pair(0, 1, Relation::Next), &want));
+    let follows = Raws(vec!["1".into(), "2".into()]);
+    assert!(follows.follows(&pair(0, 1, Relation::Next), &want));
+    // The earlier drawn otherwise isn't followed.
+    let moved = Raws(vec!["3".into(), "2".into()]);
+    assert!(!moved.follows(&pair(0, 1, Relation::Next), &want));
+    assert!(raws.wanted(&pair(2, 1, Relation::Next)).is_none());
+    assert!(
+        Raws(vec!["0".into(), "0".into()])
+            .wanted(&pair(0, 1, Relation::Negated))
+            .is_none()
+    );
 }

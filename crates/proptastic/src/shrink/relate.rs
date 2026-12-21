@@ -72,17 +72,18 @@ impl<T: Test> Shrinker<'_, T> {
                 return true;
             }
         }
-        let (zeroed, raised) = alike.zeroed_and_raised();
-        self.lower_both(alike.one.1 - 1, alike.two.1 - 1).await
-            || self.zeroed_and_raised(zeroed, raised).await
+        self.lower_both(alike.one.0 + alike.at, alike.two.0 + alike.at)
+            .await
+            || self.zeroed_and_raised(&alike).await
     }
 
-    /// One of two draws at `low`, its choices all 0, and the other at `high` equal to it, then
-    /// one or two choices above it: where lowering both together can't reach the least pair, as a
-    /// number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
-    async fn zeroed_and_raised(&mut self, low: (usize, usize), high: (usize, usize)) -> bool {
-        let zeroed: Vec<Choice> = self
-            .segment(low)
+    /// The lower of two draws, its choices all 0, and the higher equal to it, then one or two
+    /// above it at the choice where they differed: where lowering both together can't reach the
+    /// least pair, as a number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
+    async fn zeroed_and_raised(&mut self, alike: &Alike) -> bool {
+        let (low, high) = (alike.low_at, alike.high);
+        let zeroed: Vec<Choice> = alike
+            .low
             .iter()
             .map(|choice| Choice {
                 value: 0,
@@ -90,7 +91,7 @@ impl<T: Test> Shrinker<'_, T> {
             })
             .collect();
         for &above in RAISES {
-            let Some(raised) = raised(&zeroed, above) else {
+            let Some(raised) = raised(&zeroed, alike.at, above) else {
                 continue;
             };
             if self
@@ -101,11 +102,6 @@ impl<T: Test> Shrinker<'_, T> {
             }
         }
         false
-    }
-
-    /// The best's choices from `from` up to `to`.
-    fn segment(&self, (from, to): (usize, usize)) -> Vec<Choice> {
-        self.current.choices[from..to].to_vec()
     }
 
     /// The best with each run of choices from `from` up to `to` replaced by its segment, as long.
@@ -172,6 +168,8 @@ struct Alike {
     low: Vec<Choice>,
     low_at: (usize, usize),
     high: (usize, usize),
+    /// Where in each draw the choices are worked: the last at which the two differ.
+    at: usize,
 }
 
 impl Alike {
@@ -190,6 +188,8 @@ impl Alike {
         if first == second || first.is_empty() || bounds(&first) != bounds(&second) {
             return None;
         }
+        // Draws that differ differ somewhere.
+        let at = (0..first.len()).rfind(|&at| first[at] != second[at])?;
         let ((low, low_at), high) = match shortlex(&first, &second) {
             Ordering::Less => ((first, one), two),
             _ => ((second, two), one),
@@ -200,33 +200,23 @@ impl Alike {
             low,
             low_at,
             high,
+            at,
         })
     }
 
     /// The lower draw's choices, its last `above` higher, if that's within its bound and below
     /// where the higher is in `current`.
     fn raised_below_high(&self, current: &Typed, above: u64) -> Option<Vec<Choice>> {
-        let raised = raised(&self.low, above)?;
+        let raised = raised(&self.low, self.at, above)?;
         let (from, to) = self.high;
         (shortlex(&raised, &current.choices[from..to]) == Ordering::Less).then_some(raised)
     }
-
-    /// Which draw is zeroed and which raised from it: the lower, unless it's already at its
-    /// simplest, as it was raised from above, so the higher is: `b = a - 1` from `a = 1, b = 0`
-    /// reaches `a = 0, b = -1`.
-    fn zeroed_and_raised(&self) -> ((usize, usize), (usize, usize)) {
-        if self.low.iter().all(|choice| choice.value == 0) {
-            (self.high, self.low_at)
-        } else {
-            (self.low_at, self.high)
-        }
-    }
 }
 
-/// `low` with its last choice `above` higher, if that's within its bound.
-fn raised(low: &[Choice], above: u64) -> Option<Vec<Choice>> {
+/// `low` with its choice at `at` `above` higher, if that's within its bound.
+fn raised(low: &[Choice], at: usize, above: u64) -> Option<Vec<Choice>> {
     let mut raised = low.to_vec();
-    let last = raised.last_mut()?;
+    let last = raised.get_mut(at)?;
     last.value = last
         .value
         .checked_add(above)

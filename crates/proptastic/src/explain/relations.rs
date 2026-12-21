@@ -284,11 +284,11 @@ fn following<T>(
         seed,
     };
     let mut source = Source::holed(shrunk, vec![hole]);
-    caught(|| source.draw_for_check_in(Label::Draw, domain)).ok()?;
+    let value = caught(|| source.draw_for_check_in(Label::Draw, domain)).ok()?;
+    let want = Raws(domain.showing(&value).raws().to_vec()).wanted(pair)?;
     let drawn = source.drawn();
     let places = Places::of(&drawn.spans, pair)?;
     let fresh = &drawn.choices[places.earlier.clone()];
-    let want = raws(domain, &drawn.choices)?.wanted(pair)?;
     NUDGES.iter().find_map(|&nudge| {
         let copy = nudged(fresh, nudge)?;
         let candidate = [
