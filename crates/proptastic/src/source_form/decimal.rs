@@ -40,16 +40,18 @@ struct Decimal {
     exponent: i32,
 }
 
-/// `magnitude`, finite and above zero, as Java 19 writes it.
+/// `magnitude`, finite and above zero, as Java 19 writes it. A decimal of `F::MOST` digits always
+/// reads back, so the search for the fewest ends there.
 pub(crate) fn written<F: Float>(magnitude: F) -> String {
     let exact = expansion(magnitude);
     let reads_back = |decimal: &Decimal| decimal.text().parse::<F>().ok() == Some(magnitude);
-    let fewest = (1..F::MOST)
-        .find(|&length| {
-            let (below, above) = either_side(&exact, length);
-            reads_back(&below) || reads_back(&above)
-        })
-        .unwrap_or(F::MOST);
+    let mut fewest = 1;
+    while fewest < F::MOST && {
+        let (below, above) = either_side(&exact, fewest);
+        !reads_back(&below) && !reads_back(&above)
+    } {
+        fewest += 1;
+    }
     laid_out(&closest(&exact, fewest.max(2), reads_back))
 }
 
@@ -87,22 +89,22 @@ fn either_side(exact: &Decimal, length: usize) -> (Decimal, Decimal) {
     (below, above)
 }
 
-/// Of the decimals of `length` digits either side of `exact`, the closest that reads back, the
-/// one whose last digit is even on a tie. At least one reads back: a shorter decimal that does
-/// lies beyond the one on its side.
+/// Of the decimals of `length` digits either side of `exact`, the nearer, the one whose last
+/// digit is even on a tie, if it reads back, else the other. One of them does: a shorter decimal
+/// that reads back lies beyond the one on its side. Only the one below can be nearer and not read
+/// back: the decimals that do reach no further below a value than above it, and half as far below
+/// a power of two.
 fn closest(exact: &Decimal, length: usize, reads_back: impl Fn(&Decimal) -> bool) -> Decimal {
     let (below, above) = either_side(exact, length);
-    match (reads_back(&below), reads_back(&above)) {
-        (true, false) => below,
-        (false, true) => above,
-        _ => match rest_against_half(&exact.digits[length.min(exact.digits.len())..]) {
-            std::cmp::Ordering::Less => below,
-            std::cmp::Ordering::Greater => above,
-            std::cmp::Ordering::Equal if below.digits.last().is_some_and(|last| last % 2 == 0) => {
-                below
-            }
-            std::cmp::Ordering::Equal => above,
-        },
+    let below_is_nearer = match rest_against_half(&exact.digits[length.min(exact.digits.len())..]) {
+        std::cmp::Ordering::Less => true,
+        std::cmp::Ordering::Greater => false,
+        std::cmp::Ordering::Equal => below.digits.last().is_some_and(|last| last % 2 == 0),
+    };
+    if below_is_nearer && reads_back(&below) {
+        below
+    } else {
+        above
     }
 }
 

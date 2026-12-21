@@ -80,6 +80,29 @@ fn a_tie_takes_the_even_digit_and_a_half_and_more_rounds_up() {
     assert_eq!(rest_against_half(&[]), std::cmp::Ordering::Less);
 }
 
+#[test]
+fn a_tie_takes_the_even_digit_whichever_side_it_is_on() {
+    assert_eq!(shown(f32::from_bits(0x3980_0000)), "2.4414062E-4");
+    let halfway_above_even = f32::from_bits(0x4980_0006);
+    assert_eq!(f64::from(halfway_above_even), 1_048_576.75);
+    assert_eq!(shown(halfway_above_even), "1048576.8");
+    assert_eq!(shown(-halfway_above_even), "-1048576.8");
+}
+
+/// Below a power of two the decimals that read back reach half as far as above it, so the nearer
+/// of two can be the one that doesn't.
+#[test]
+fn every_power_of_two_prints_rust_s_shortest_digits_in_java_s_layout() {
+    for bit in 0..52 + 2046 {
+        let bits = if bit < 52 { 1 << bit } else { (bit - 51) << 52 };
+        agrees_with_debug(f64::from_bits(bits));
+    }
+    for bit in 0..23 + 254 {
+        let bits = if bit < 23 { 1 << bit } else { (bit - 22) << 23 };
+        agrees_with_debug(f32::from_bits(bits));
+    }
+}
+
 /// Every value printed reads back as itself, and its digits are Rust's own shortest, laid out as
 /// Java lays them out, but where Java's rule parts from `Debug`'s: one digit, where Java may take
 /// two that are closer, and a tie, which `Debug` rounds up and Java takes to the even digit.
