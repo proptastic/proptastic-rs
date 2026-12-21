@@ -26,7 +26,7 @@ fn failure<T: crate::report::Shows>(
 fn counterexample(failure: &str) -> &str {
     failure
         .lines()
-        .find_map(|line| line.strip_prefix("  counterexample: "))
+        .find_map(|line| line.split_once("counterexample: ").map(|(_, value)| value))
         .unwrap_or_else(|| panic!("no counterexample in {failure}"))
 }
 
@@ -98,12 +98,13 @@ fn text_is_related_only_when_equal() {
 }
 
 #[test]
-fn a_draw_is_said_by_the_first_earlier_one_it_follows() {
+fn a_draw_is_said_by_an_earlier_one_past_a_draw_that_didn_t_matter() {
     let three = (integers::<i32>(), integers::<i32>(), integers::<i32>()).into_domain();
     let names = [Some("a"), Some("b"), Some("c")];
-    let fails = |&(a, b, c): &(i32, i32, i32)| c == a.wrapping_add(1) && b == 7;
+    let fails = |&(a, _, c): &(i32, i32, i32)| c == a.wrapping_add(1);
     let said = failure(three, &names, &[], fails);
-    assert_eq!(counterexample(&said), "a = 0, b = 7, c = a + 1", "{said}");
+    assert_eq!(counterexample(&said), "a = 0, b = 0, c = a + 1", "{said}");
+    assert!(said.contains("fails for any: b\n"), "{said}");
 }
 
 #[test]
@@ -117,18 +118,18 @@ fn a_draw_that_didn_t_matter_is_not_related() {
 
 #[test]
 fn elements_that_didn_t_matter_are_left_out() {
-    let last = |xs: &Vec<u8>| xs.len() >= 3 && xs[2] == 0;
-    let said = failure(lists(integers::<u8>()), &[], &[], last);
+    let last = |xs: &Vec<u16>| xs.len() >= 3 && xs[2] == 0;
+    let said = failure(lists(integers::<u16>()), &[], &[], last);
     assert_eq!(counterexample(&said), "[_, _, 0]", "{said}");
-    assert!(pin(&said).contains("vec![0_u8, 0_u8, 0_u8]"), "{said}");
-    let plain = failure(lists(integers::<u8>()), &[], &OFF, last);
+    assert!(pin(&said).contains("vec![0_u16, 0_u16, 0_u16]"), "{said}");
+    let plain = failure(lists(integers::<u16>()), &[], &OFF, last);
     assert_eq!(counterexample(&plain), "[0, 0, 0]", "{plain}");
 }
 
 #[test]
 fn an_element_that_matters_is_kept() {
-    let has_ten = |xs: &Vec<u8>| xs.len() >= 2 && xs[1] >= 10;
-    let said = failure(lists(integers::<u8>()), &[], &[], has_ten);
+    let has_ten = |xs: &Vec<u16>| xs.len() >= 2 && xs[1] >= 10;
+    let said = failure(lists(integers::<u16>()), &[], &[], has_ten);
     assert_eq!(counterexample(&said), "[_, 10]", "{said}");
 }
 
@@ -144,8 +145,8 @@ fn a_tuple_s_field_that_didn_t_matter_is_left_out() {
 #[test]
 fn parts_that_only_don_t_matter_one_at_a_time_are_kept() {
     // Either element may be anything, but not both: one of them has to be 0.
-    let one_zero = |xs: &Vec<u8>| xs.len() == 2 && (xs[0] == 0 || xs[1] == 0);
-    let said = failure(lists(integers::<u8>()), &[], &[], one_zero);
+    let one_zero = |xs: &Vec<u16>| xs.len() == 2 && (xs[0] == 0 || xs[1] == 0);
+    let said = failure(lists(integers::<u16>()), &[], &[], one_zero);
     assert_eq!(counterexample(&said), "[0, 0]", "{said}");
 }
 

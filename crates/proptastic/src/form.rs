@@ -242,6 +242,7 @@ impl Form {
     /// field a field's value is in; none for the whole, or anything else.
     pub(crate) fn elidable(&self, way: &[usize]) -> Option<Vec<usize>> {
         let (_, outer) = way.split_last()?;
+        self.part(way)?;
         match self.part(outer)?.0 {
             Node::Items { .. } => Some(way.to_vec()),
             Node::Field { .. } => {
