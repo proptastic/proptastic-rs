@@ -193,3 +193,11 @@ fn relating_stops_when_its_budget_is_spent() {
     assert_eq!(runs, 1);
     assert_ne!(value, (0, 1));
 }
+
+#[test]
+fn the_higher_is_zeroed_where_the_lower_is_at_its_simplest() {
+    // b = 0 is already simplest, so a = 0 and b one or two choices above it, -1.
+    let fails = |&(a, b): &(i32, i32)| b == a.wrapping_sub(1);
+    let start = ints_text((1, 0));
+    assert_eq!(related_from(&ints(), &start, &fails, 100).0, (0, -1));
+}

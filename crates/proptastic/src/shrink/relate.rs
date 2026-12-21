@@ -101,12 +101,19 @@ impl<T: Test> Shrinker<'_, T> {
                 return true;
             }
         }
-        self.lower_both(one.1 - 1, two.1 - 1).await || self.zeroed_and_raised(low_at, high).await
+        // A lower already at its simplest was raised from above, so the higher is zeroed:
+        // `b = a - 1` from `a = 1, b = 0` reaches `a = 0, b = -1`.
+        let (zeroed, raised) = if low.iter().all(|choice| choice.value == 0) {
+            (high, low_at)
+        } else {
+            (low_at, high)
+        };
+        self.lower_both(one.1 - 1, two.1 - 1).await || self.zeroed_and_raised(zeroed, raised).await
     }
 
-    /// The lower of two draws at `low`, its choices all 0, and the higher at `high` equal to it,
-    /// then one or two choices above it: where lowering both together can't reach the least pair,
-    /// as a number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
+    /// One of two draws at `low`, its choices all 0, and the other at `high` equal to it, then
+    /// one or two choices above it: where lowering both together can't reach the least pair, as a
+    /// number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
     async fn zeroed_and_raised(&mut self, low: (usize, usize), high: (usize, usize)) -> bool {
         let zeroed: Vec<Choice> = self
             .segment(low)

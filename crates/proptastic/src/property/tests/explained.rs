@@ -99,7 +99,9 @@ fn text_is_related_only_when_equal() {
 
 #[test]
 fn a_draw_is_said_by_an_earlier_one_past_a_draw_that_didn_t_matter() {
-    let three = (integers::<i32>(), integers::<i32>(), integers::<i32>()).into_domain();
+    // Small, so a try finds `c = a + 1` at all.
+    let small = || integers::<i32>().at_least(-3).at_most(3);
+    let three = (small(), small(), small()).into_domain();
     let names = [Some("a"), Some("b"), Some("c")];
     let fails = |&(a, _, c): &(i32, i32, i32)| c == a.wrapping_add(1);
     let said = failure(three, &names, &[], fails);
