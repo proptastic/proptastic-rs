@@ -126,6 +126,32 @@ fn what_a_reader_can_t_see_is_escaped() {
     }
 }
 
+/// The contract's `escaping.short`: each point and the escape it takes, `\n` for a line feed.
+fn short_escapes() -> Vec<(char, String)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/v1.json");
+    let contract: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    contract["escaping"]["short"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let point = u32::from_str_radix(entry["point"].as_str().unwrap(), 16).unwrap();
+            let escape = entry["escape"].as_str().unwrap().to_string();
+            (char::from_u32(point).unwrap(), escape)
+        })
+        .collect()
+}
+
+#[test]
+fn each_short_escape_is_the_contracts() {
+    let short = short_escapes();
+    assert_eq!(short.len(), 3);
+    for (c, escape) in short {
+        assert_eq!(shown(c.to_string()), format!("\"{escape}\""), "{c:?}");
+    }
+}
+
 #[test]
 fn a_collection_is_built_as_rust_builds_it() {
     assert_eq!(source(vec![0_i32, i32::MIN]), "vec![0_i32, i32::MIN]");

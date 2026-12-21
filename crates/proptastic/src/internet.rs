@@ -196,13 +196,28 @@ fn plain(label: String) -> String {
 
 /// `labels` joined by dots, its leading labels dropped while it's longer than a host name may be
 /// and more than one label stands before the top-level domain's.
-fn within_host(mut labels: Vec<String>) -> String {
+fn within_host(labels: Vec<String>) -> String {
+    within(labels, MOST_HOST)
+}
+
+/// `labels` joined by dots, its leading labels dropped while it's longer than `most` and more than
+/// one label stands before the top-level domain's.
+fn within(mut labels: Vec<String>, most: usize) -> String {
     let mut host = labels.join(".");
-    while host.len() > MOST_HOST && labels.len() > 2 {
+    while host.len() > most && labels.len() > 2 {
         labels.remove(0);
         host = labels.join(".");
     }
     host
+}
+
+/// `host`, its leading labels dropped as [`within_host`] drops them, until an email at it has
+/// room for `@` and one character of local part.
+fn host_within_email(host: &str) -> String {
+    within(
+        host.split('.').map(str::to_string).collect(),
+        MOST_EMAIL - 2,
+    )
 }
 
 /// Email addresses that RFC 5322's dot-atom and HTML's valid email address both accept: a local
@@ -234,8 +249,10 @@ pub fn emails() -> Edges<Emails<CommonHosts, String>, String> {
 }
 
 /// Email addresses as [`emails`] draws them, at the hosts `hosts` draws:
-/// `emails_at(domains_under(elements(["test"])))`. Java's `emails(hosts)`: Rust has no
-/// overloads, so it has a name of its own (R4).
+/// `emails_at(domains_under(elements(["test"])))`. A host too long to leave room for one
+/// character of local part loses leading labels, as [`domains_under`] drops them, so the email
+/// stays within 254 characters. Java's `emails(hosts)`: Rust has no overloads, so it has a name of
+/// its own (R4).
 pub fn emails_at<S: AsRef<str>, H: IntoDomain<S>>(hosts: H) -> Emails<H::Domain, S> {
     Emails {
         hosts: hosts.into_domain(),
@@ -254,9 +271,8 @@ pub struct Emails<H, S> {
 impl<S: AsRef<str>, H: Domain<S>> Domain<String> for Emails<H, S> {
     fn draw(&self, source: &mut Source) -> String {
         let local = source.draw(&self.local);
-        let host = source.draw(&self.hosts);
-        let host = host.as_ref();
-        format!("{}@{host}", local_within(&local, host))
+        let host = host_within_email(source.draw(&self.hosts).as_ref());
+        format!("{}@{host}", local_within(&local, &host))
     }
 }
 
