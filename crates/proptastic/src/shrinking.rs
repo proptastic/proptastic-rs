@@ -90,17 +90,17 @@ pub(crate) async fn shrunk<T>(
 async fn shrunk_related(start: Typed, test: &mut impl crate::shrink::Test) -> Shrunk {
     let mut result = shrink(start, test, BUDGET).await;
     while result.runs < BUDGET {
-        let together = related(result.choices, test, BUDGET - result.runs).await;
+        let together = related(result.choices, test, left(result.runs)).await;
         let runs = result.runs + together.runs;
         let steps = result.steps + together.steps;
-        if together.steps == 0 || runs >= BUDGET {
+        if together.steps == 0 {
             return Shrunk {
                 runs,
                 steps,
                 ..together
             };
         }
-        let again = shrink(together.choices, test, BUDGET - runs).await;
+        let again = shrink(together.choices, test, left(runs)).await;
         result = Shrunk {
             runs: runs + again.runs,
             steps: steps + again.steps,
@@ -108,6 +108,11 @@ async fn shrunk_related(start: Typed, test: &mut impl crate::shrink::Test) -> Sh
         };
     }
     result
+}
+
+/// The runs left of the budget once `runs` have been made.
+fn left(runs: u32) -> u32 {
+    BUDGET.saturating_sub(runs)
 }
 
 /// One try of `check` on what `candidate` draws, keeping each draw's span: how it failed and what

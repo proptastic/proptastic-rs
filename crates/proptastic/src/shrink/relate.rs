@@ -51,10 +51,8 @@ impl<T: Test> Shrinker<'_, T> {
         let mut progress = false;
         let count = draw_count(&self.current);
         let pairs = (1..count).flat_map(|later| (0..later).map(move |earlier| (earlier, later)));
+        // Once the budget is spent, every try declines without a run.
         for (earlier, later) in pairs {
-            if self.spent() {
-                return progress;
-            }
             progress |= self.relate(earlier, later).await;
         }
         progress
@@ -180,7 +178,7 @@ impl Alike {
     /// The draws at `earlier` and `later` in `current`, if they're alike.
     fn of(current: &Typed, earlier: usize, later: usize) -> Option<Self> {
         let draws = draws(current);
-        let (&one, &two) = (draws.get(earlier)?, draws.get(later)?);
+        let (one, two) = (draws[earlier], draws[later]);
         let segment = |(from, to): (usize, usize)| current.choices[from..to].to_vec();
         let (first, second) = (segment(one), segment(two));
         let bounds = |choices: &[Choice]| {

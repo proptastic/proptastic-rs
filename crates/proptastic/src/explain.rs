@@ -135,7 +135,7 @@ async fn always_fails<T>(
             _ => return false,
         }
     }
-    counted >= redraws.div_ceil(2)
+    enough(counted, redraws)
 }
 
 /// Each draw of a shrunk failure as the explain phase says it, where that isn't its value as
@@ -175,6 +175,11 @@ fn kept(free: &[usize], general: &[Option<Form>]) -> Vec<bool> {
     (0..general.len())
         .map(|draw| free.contains(&draw) || general[draw].is_some())
         .collect()
+}
+
+/// Whether `counted` tries of `redraws` are enough to say anything: at least half.
+fn enough(counted: u32, redraws: u32) -> bool {
+    counted >= redraws.div_ceil(2)
 }
 
 /// The seed of try `at` of a part or a draw drawn afresh: none first, for its simplest value,

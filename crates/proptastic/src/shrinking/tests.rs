@@ -528,3 +528,46 @@ fn only_every_10th_of_the_first_100_candidates_is_run_again() {
     assert_eq!(calls_shrinking(Some(&warn), &mut check), alone + 10);
     assert!(health::warned().is_empty());
 }
+
+#[test]
+fn shrinking_again_after_draws_are_brought_together_counts_every_run_and_step() {
+    // b = a + 1 holds a and b where lowering either alone passes; once they're brought together,
+    // c >= a lets c, drawn otherwise so never brought together with them, shrink further.
+    let domain = (integers::<i32>(), integers::<i32>(), integers::<u8>()).into_domain();
+    let fails = |&(a, b, c): &(i32, i32, u8)| b == a.wrapping_add(1) && i32::from(c) >= a;
+    let draw = |source: &mut Source| source.draw_in(crate::spans::Label::Draw, &domain);
+    let start = [37, 38, 50].map(|value| {
+        (0..=200_u64)
+            .find(|&choice| {
+                let text = format!("{choice}/{}", u32::MAX);
+                Source::replay(&Choices::parse(&text).unwrap()).draw(integers::<i32>()) == value
+            })
+            .unwrap()
+    });
+    let text = start
+        .map(|choice| format!("{choice}/{}", u32::MAX))
+        .join(" ");
+    let mut source = Source::spanned(Choices::parse(&text).unwrap().choices());
+    draw(&mut source);
+    let start = source.drawn();
+    let runs = Cell::new(0);
+    let mut test = async |candidate: &[Choice]| {
+        runs.set(runs.get() + 1);
+        let mut source = Source::spanned(candidate);
+        let failed = crate::attempt::caught(|| draw(&mut source)).is_ok_and(|value| fails(&value));
+        failed.then(|| source.drawn())
+    };
+    let shrunk = now(shrunk_related(start, &mut test));
+    let value = Source::replay(&shrunk.choices.kept()).draw(&domain);
+    assert_eq!(value, (0, 1, 0));
+    assert_eq!(shrunk.runs, runs.get());
+    // Shrunk, brought together, then shrunk again: the steps of all three.
+    assert_eq!(shrunk.steps, 7);
+}
+
+#[test]
+fn the_runs_left_are_the_budget_less_those_made() {
+    assert_eq!(left(0), BUDGET);
+    assert_eq!(left(BUDGET - 10), 10);
+    assert_eq!(left(BUDGET + 1), 0);
+}

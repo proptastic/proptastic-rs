@@ -8,7 +8,7 @@
 
 use proptastic_files::choices::{Choice, Choices};
 
-use super::{Checked, seed_at};
+use super::{Checked, enough, seed_at};
 use crate::Source;
 use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
@@ -167,7 +167,7 @@ impl Tally {
 
     /// The part at `hole`, if its tries changed an item and at least half of `redraws` counted.
     fn found(self, hole: Hole, redraws: u32) -> Option<(usize, Found)> {
-        let (draw, way) = self.place.filter(|_| self.counted >= redraws.div_ceil(2))?;
+        let (draw, way) = self.place.filter(|_| enough(self.counted, redraws))?;
         Some((draw, Found { hole, way }))
     }
 }
@@ -322,7 +322,7 @@ async fn together<T>(
             Redrawn::Failed(_) => counted += 1,
         }
     }
-    counted >= redraws.div_ceil(2)
+    enough(counted, redraws)
 }
 
 /// What a try with parts drawn afresh did.

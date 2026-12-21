@@ -8,7 +8,7 @@
 use proptastic_files::choices::{Choice, Choices};
 
 use super::parts::drawn;
-use super::{Checked, seed_at};
+use super::{Checked, enough, seed_at};
 use crate::Source;
 use crate::attempt::{Outcome, caught};
 use crate::bug::Bug;
@@ -119,8 +119,7 @@ pub(crate) async fn related<T>(
                 return said;
             }
             checked += 1;
-            let stream =
-                SplitMix64(mixed(seed ^ RELATIONS).wrapping_add((earlier * count + later) as u64));
+            let stream = stream(seed, (earlier, later), count);
             let pair = Pair {
                 earlier,
                 later,
@@ -134,6 +133,12 @@ pub(crate) async fn related<T>(
         }
     }
     said
+}
+
+/// The stream the earlier draw of the pair at `(earlier, later)`, of `count` draws, is drawn
+/// afresh from, its own, keyed on the run's `seed`.
+fn stream(seed: u64, (earlier, later): (usize, usize), count: usize) -> SplitMix64 {
+    SplitMix64(mixed(seed ^ RELATIONS).wrapping_add((earlier * count + later) as u64))
 }
 
 /// Each draw said by an earlier one, as the counterexample says it, `a + 1`; none for the others.
@@ -168,6 +173,8 @@ impl Draws<'_> {
     /// The relation the draw at `later` holds to the one at `earlier`, if both have names, share
     /// a type, and neither is kept as it is.
     fn relation(&self, earlier: usize, later: usize) -> Option<Relation> {
+        // A property whose draws have no names has none at all, and one whose forms can't be
+        // told apart has nothing to say of them, so keeps them all.
         let named = |place: usize| matches!(self.names.get(place), Some(Some(_)));
         let open = |place: usize| !self.kept.get(place).copied().unwrap_or(true) && named(place);
         let kinds = (self.kinds.get(earlier), self.kinds.get(later));
@@ -180,23 +187,14 @@ impl Draws<'_> {
     }
 }
 
-/// The property's draws' spans, a field of one record each, as a try draws `choices`; none
-/// unless there are `count` of them.
+/// The property's draws' spans, a field of one record each, as a try draws `choices`; none for
+/// fewer than two draws, `count`, which no relation is between.
 fn fields<T>(domain: &impl Showing<T>, choices: &[Choice], count: usize) -> Option<Vec<Field>> {
-    if count < 2 || !domain.several() {
+    if count < 2 {
         return None;
     }
     let (_, spans) = drawn(domain, choices)?;
-    let fields = draw_fields(&spans)?;
-    let fields: Vec<Field> = fields
-        .into_iter()
-        .map(|span| Field {
-            from: spans.from(span),
-            to: spans.to(span),
-            depth: spans.depth(span),
-        })
-        .collect();
-    (fields.len() == count).then_some(fields)
+    Field::all(&spans)
 }
 
 /// The fields of the record the property's draws are, in order.
@@ -211,6 +209,23 @@ struct Field {
     from: usize,
     to: usize,
     depth: usize,
+}
+
+impl Field {
+    /// Each of the property's draws in `spans`, in order.
+    fn all(spans: &Spans) -> Option<Vec<Self>> {
+        let fields = draw_fields(spans)?;
+        Some(
+            fields
+                .into_iter()
+                .map(|span| Self {
+                    from: spans.from(span),
+                    to: spans.to(span),
+                    depth: spans.depth(span),
+                })
+                .collect(),
+        )
+    }
 }
 
 /// A relation to check: the later draw following the earlier one, whose field is drawn afresh.
@@ -247,7 +262,7 @@ async fn holds<T>(
             _ => return false,
         }
     }
-    counted >= redraws.div_ceil(2)
+    enough(counted, redraws)
 }
 
 /// The choices of `shrunk` with `pair`'s earlier draw drawn afresh from `seed`, or as its simplest
@@ -348,3 +363,6 @@ fn raws<T>(domain: &impl Showing<T>, choices: &[Choice]) -> Option<Raws> {
     let value = caught(|| Source::replay(&Choices::from(choices.to_vec())).draw(domain)).ok()?;
     Some(Raws(domain.showing(&value).raws().to_vec()))
 }
+
+#[cfg(test)]
+mod tests;

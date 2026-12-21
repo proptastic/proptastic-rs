@@ -22,12 +22,19 @@ fn failure<T: crate::report::Shows>(
         .unwrap_err()
 }
 
-/// The counterexample line of `failure`, after its two spaces.
+/// The counterexample line of `failure`, after its two spaces, or the line under it where it's
+/// stacked.
 fn counterexample(failure: &str) -> &str {
-    failure
-        .lines()
-        .find_map(|line| line.split_once("counterexample: ").map(|(_, value)| value))
-        .unwrap_or_else(|| panic!("no counterexample in {failure}"))
+    let mut lines = failure.lines();
+    while let Some(line) = lines.next() {
+        if let Some((_, value)) = line.split_once("counterexample: ") {
+            return value;
+        }
+        if line.ends_with("counterexample:") {
+            return lines.next().unwrap_or_default().trim();
+        }
+    }
+    panic!("no counterexample in {failure}")
 }
 
 /// The pin line of `failure`.
@@ -182,4 +189,44 @@ fn a_part_is_left_out_beside_a_draw_that_didn_t_matter() {
     });
     assert_eq!(counterexample(&said), "a = [0], b = [_, 10]", "{said}");
     assert!(said.contains("fails for any: a\n"), "{said}");
+}
+
+#[test]
+fn at_most_four_relations_are_checked() {
+    // Three equal pairs: b = a holds, then c, d, e and f are each checked against those before
+    // them, and the fourth check, d against b, is the last; e = d... is never checked.
+    let bit = || integers::<i32>().at_least(0).at_most(1);
+    let six = (bit(), bit(), bit(), bit(), bit(), bit()).into_domain();
+    let names = ["a", "b", "c", "d", "e", "f"].map(Some);
+    let fails = |&(a, b, c, d, e, f): &(i32, i32, i32, i32, i32, i32)| a == b && c == d && e == f;
+    let said = failure(six, &names, &[], fails);
+    assert_eq!(
+        counterexample(&said),
+        "a = 0, b = a, c = 0, d = 0, e = 0, f = 0",
+        "{said}"
+    );
+}
+
+#[test]
+fn a_relation_that_fails_another_way_is_not_said() {
+    // Equal draws fail one way below 1000 and another from there, which a redraw reaches.
+    let wide = || integers::<i32>().at_least(0).at_most(2000);
+    let equal = |&(a, b): &(i32, i32)| {
+        assert!(a != b || a < 1000, "another bug");
+        a == b
+    };
+    let said = failure((wide(), wide()).into_domain(), &AB, &[], equal);
+    assert_eq!(counterexample(&said), "a = 0, b = 0", "{said}");
+}
+
+#[test]
+fn a_set_s_element_is_kept_where_the_rest_are_in_place() {
+    // {0, 1} shows as such whatever its second element, but a set's elements aren't parts.
+    let said = failure(
+        sets(integers::<u8>()),
+        &[],
+        &[],
+        |xs: &std::collections::HashSet<u8>| xs.len() >= 2 && xs.contains(&0),
+    );
+    assert!(!counterexample(&said).contains('_'), "{said}");
 }

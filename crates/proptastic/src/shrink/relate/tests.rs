@@ -97,7 +97,7 @@ fn draws_a_choice_apart_are_lowered_together() {
     // by twos keeps it.
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_add(1);
     let start = ints_text((37, 38));
-    assert_eq!(related_from(&ints(), &start, &fails, 100).0, (0, 1));
+    assert_eq!(related_from(&ints(), &start, &fails, 100), ((0, 1), 10, 2));
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_add(1) && a >= 20;
     let (value, runs, _) = related_from(&ints(), &start, &fails, 100);
     assert_eq!(value, (20, 21));
@@ -108,14 +108,20 @@ fn draws_a_choice_apart_are_lowered_together() {
 fn draws_lowered_by_ones_where_twos_pass() {
     // Lowered by twos from 5 and 6 the pair passes, by one it fails.
     let fails = |&(a, b): &(u8, u8)| b == a + 1 && a % 2 == 1;
-    assert_eq!(related_from(&bytes(), "5/255 6/255", &fails, 100).0, (1, 2));
+    assert_eq!(
+        related_from(&bytes(), "5/255 6/255", &fails, 100),
+        ((1, 2), 6, 1)
+    );
 }
 
 #[test]
 fn the_lower_is_set_to_its_simplest_where_lowering_both_can_t_reach_it() {
     // Lowered together, 1 and 3 keep their distance; 0 and 1, from the simplest, fail too.
     let fails = |&(a, b): &(u8, u8)| (a, b) == (1, 3) || (a, b) == (0, 1);
-    assert_eq!(related_from(&bytes(), "1/255 3/255", &fails, 100).0, (0, 1));
+    assert_eq!(
+        related_from(&bytes(), "1/255 3/255", &fails, 100),
+        ((0, 1), 7, 1)
+    );
 }
 
 #[test]
@@ -199,5 +205,29 @@ fn the_higher_is_zeroed_where_the_lower_is_at_its_simplest() {
     // b = 0 is already simplest, so a = 0 and b one or two choices above it, -1.
     let fails = |&(a, b): &(i32, i32)| b == a.wrapping_sub(1);
     let start = ints_text((1, 0));
-    assert_eq!(related_from(&ints(), &start, &fails, 100).0, (0, -1));
+    assert_eq!(related_from(&ints(), &start, &fails, 100), ((0, -1), 5, 1));
+}
+
+#[test]
+fn the_lower_is_zeroed_where_only_some_of_its_choices_are_simplest() {
+    // a = (3, 0) and b = (3, 1): a is lower, and not at its simplest, so it's zeroed, (0, 0), and
+    // b one above it, where zeroing b would find nothing.
+    let pairs = (
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+    )
+        .into_domain();
+    let fails = |&((a, x), (b, y)): &((u8, u8), (u8, u8))| a == b && y == x + 1;
+    assert_eq!(
+        related_from(&pairs, "3/255 0/255 3/255 1/255", &fails, 100),
+        (((0, 0), (0, 1)), 5, 1)
+    );
+}
+
+#[test]
+fn bringing_many_draws_together_stops_when_its_budget_is_spent() {
+    let three = (integers::<u8>(), integers::<u8>(), integers::<u8>()).into_domain();
+    let fails = |&(a, b, c): &(u8, u8, u8)| b == a + 1 && c == b + 1;
+    let (_, runs, _) = related_from(&three, "100/255 101/255 102/255", &fails, 2);
+    assert_eq!(runs, 2);
 }
