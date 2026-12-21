@@ -576,7 +576,7 @@
     { "id": 28, "rule": "In source, a type is named so the pin line compiles where the test's own names are in scope, as the edition's `literals` binding (E6) says (Java: a nested type from its top-level type, `Trade.Side.BUY`)." },
     { "id": 29, "rule": "Each `check` records its property in the run's manifest once its pinned examples pass, before it replays a saved counterexample or the corpus or makes a try, one JSON line per property with the `manifest` fields in order, so a tool can tell properties from plain tests. A property whose pinned example fails writes none, as that run ends there. A mutant's run (`PROPTASTIC_EVENTS=false`) writes none (amended 6 Dec 2026, decision 124; was: as it starts)." },
     { "id": 16, "rule": "A rerun line selects exactly one test, as typed: quoted, and a regex filter anchored (Swift: `--filter 'Suite/test\\('`). Each edition's tests run the printed command once." },
-    { "id": 17, "rule": "Every edition escapes control, format and bidi characters itself, in values and pin lines in the language's own escape, so a pin line still compiles (U+202E is Java `\\u202e`, Rust and Swift `\\u{202e}`), and in events in JSON's (`\\u202e`). A language's default printing isn't trusted. Which characters, as which Unicode version assigns them, is `escaping` (decision 101)." },
+    { "id": 17, "rule": "Every edition escapes control, format and bidi characters itself, in values and pin lines in the language's own escape, so a pin line still compiles (U+202E is Java `\\u202e`, Rust and Swift `\\u{202e}`), and in events in JSON's (`\\u202e`). A language's default printing isn't trusted. Which characters, as which Unicode version assigns them, is `escaping` (decision 101). A line feed, a tab and a carriage return take the short escape every one of these languages and JSON share, `\\n`, `\\t` and `\\r`, in values, pin lines and events alike (21 Dec 2026, a wording fix: every edition already wrote them so; found by the reference-model spike). The `\\u` form can't stand for them in Java, which turns `\\u000a` and `\\u000d` into line breaks before it reads a literal, so `'\\u000a'` wouldn't compile. They are `escaping.short`." },
     { "id": 18, "rule": "Flaky: a failing input is replayed once before shrinking. If it passes, the report says `counterexample:` with a `! flaky:` line, and doesn't shrink." },
     { "id": 19, "rule": "A failing pinned example: `<test> failed on example N of M (via \"…\")`, then `counterexample: …`, and no pin line." },
     { "id": 20, "rule": "A value with no source form: `pin it: .seed(0x…)  // no source form for this input`. A domain can give its values one with `.writtenAs(…)` (decision 95)." },
@@ -787,6 +787,11 @@
       {"point": "D800", "escaped": true, "why": "a lone surrogate, where a language's strings can hold one"},
       {"point": "0378", "escaped": true, "why": "unassigned in Unicode 16.0"},
       {"point": "FFFE", "escaped": true, "why": "a noncharacter, unassigned"}
+    ],
+    "short": [
+      {"point": "000A", "escape": "\\n", "why": "a line feed: Java reads \\u000a as a line break before the literal"},
+      {"point": "0009", "escape": "\\t", "why": "a tab"},
+      {"point": "000D", "escape": "\\r", "why": "a carriage return: Java reads \\u000d as a line break before the literal"}
     ]
   },
   "internet": {
