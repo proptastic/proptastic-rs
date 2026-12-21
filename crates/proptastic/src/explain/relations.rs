@@ -110,7 +110,8 @@ pub(crate) async fn related<T>(
         return said;
     };
     let mut checked = 0;
-    for (later, _) in fields.iter().enumerate().skip(1) {
+    // Each draw against those before it: none before the first.
+    for (later, _) in fields.iter().enumerate() {
         for (earlier, &field) in fields.iter().enumerate().take(later) {
             let Some(relation) = draws.relation(earlier, later) else {
                 continue;
