@@ -127,6 +127,16 @@ impl Spans {
             .collect()
     }
 
+    /// Whether `span` is `outer` or inside it.
+    pub(crate) fn holds(&self, outer: usize, span: usize) -> bool {
+        std::iter::successors(Some(span), |&inner| self.parent(inner)).any(|each| each == outer)
+    }
+
+    /// How many spans `span` is inside.
+    pub(crate) fn depth(&self, span: usize) -> usize {
+        std::iter::successors(self.parent(span), |&outer| self.parent(outer)).count()
+    }
+
     /// The innermost span labelled one of `kinds` that holds the choice at `at`.
     pub(crate) fn innermost(&self, at: usize, kinds: &[Label]) -> Option<usize> {
         (0..self.len()).rev().find(|&span| {
@@ -197,6 +207,16 @@ impl Recorder {
                 break;
             }
         }
+    }
+
+    /// How many spans the span opened next would be inside: those open now.
+    pub(crate) fn open_depth(&self) -> usize {
+        std::iter::successors(self.innermost, |&open| self.spans[open].parent).count()
+    }
+
+    /// Whether `span` has ended.
+    pub(crate) fn closed(&self, span: usize) -> bool {
+        self.spans[span].to.is_some()
     }
 
     /// The spans so far, each still open ending at `end`.

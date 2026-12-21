@@ -84,8 +84,13 @@ fn a_failure_shrinks_past_what_its_answers_print_to_the_smallest() {
         ),
         "{failed}"
     );
+    // Any three numbers fail, each and all at once, so none is shown (decision 192).
     assert!(
-        failed.contains("shrunk counterexample: [0, 0, 0]\n"),
+        failed.contains("shrunk counterexample: [_, _, _]\n"),
+        "{failed}"
+    );
+    assert!(
+        failed.contains("pin it: .example(vec![0_u16, 0_u16, 0_u16])\n"),
         "{failed}"
     );
     let _ = std::fs::remove_dir_all(&dir);
