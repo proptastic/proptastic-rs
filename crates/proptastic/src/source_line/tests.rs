@@ -65,6 +65,101 @@ fn a_call_chained_on_the_next_lines_is_part_of_the_statement() {
 }
 
 #[test]
+fn a_chain_split_over_lines_is_read_from_its_first() {
+    // rustfmt's shape: the panic names `expect`, on the chain's last line.
+    let lines = [
+        "        let total = price",
+        "            .checked_add(fee)",
+        "            .expect(\"overflow\");",
+        "        next();",
+    ];
+    assert_eq!(
+        at(&lines, 3, 14),
+        Some("price.checked_add(fee).expect(\"overflow\")".into())
+    );
+    // A chain on one line, after a `let`, starts at its receiver.
+    let one = ["    let total = price.checked_add(fee).expect(\"overflow\");"];
+    assert_eq!(
+        at(&one, 1, 40),
+        Some("price.checked_add(fee).expect(\"overflow\")".into())
+    );
+    // In a closure, at the closure's body.
+    let closure = ["    .check(|xs| xs.iter().max().unwrap());"];
+    assert_eq!(at(&closure, 1, 33), Some("xs.iter().max().unwrap()".into()));
+    // Paths, `?`, a macro's brackets and nested arguments are part of the receiver.
+    let paths = ["    let n = std::env::var(\"N\")?.parse::<u8>().ok().unwrap();"];
+    assert_eq!(
+        at(&paths, 1, 52),
+        Some("std::env::var(\"N\")?.parse::<u8>().ok().unwrap()".into())
+    );
+    let macros = ["    vec![f(g(1), 2)].first().unwrap();"];
+    assert_eq!(
+        at(&macros, 1, 30),
+        Some("vec![f(g(1), 2)].first().unwrap()".into())
+    );
+}
+
+#[test]
+fn a_call_not_chained_on_anything_starts_where_it_is() {
+    let lines = ["        assert!(ok);", "        .unwrap();"];
+    // A line before that ends a statement isn't a receiver.
+    assert_eq!(at(&lines, 2, 10), Some("unwrap()".into()));
+    // An unmatched bracket before the dot stops the reading back.
+    assert_eq!(at(&["    x).unwrap();"], 1, 8), Some("unwrap()".into()));
+    // A macro's braces are a receiver's brackets too.
+    let braces = ["    vec!{1, 2}.first().unwrap();"];
+    assert_eq!(
+        at(&braces, 1, 24),
+        Some("vec!{1, 2}.first().unwrap()".into())
+    );
+    // A receiver at the very start of the lines read is read whole.
+    assert_eq!(
+        at(&["price", "    .expect(\"overflow\");"], 2, 6),
+        Some("price.expect(\"overflow\")".into())
+    );
+    // At the start of the file, or a chain longer than the most lines, it stops there.
+    assert_eq!(at(&[".unwrap();"], 1, 2), Some("unwrap()".into()));
+    let mut long = vec!["start"];
+    long.extend(std::iter::repeat_n("    .step()", MOST + 2));
+    let last = long.len();
+    let said = at(&long, last, 6).unwrap();
+    assert!(said.starts_with("step().step()"), "{said}");
+    assert!(!said.contains("start"), "{said}");
+}
+
+/// Where a method marked `#[track_caller]` is called from, as a panic in it names it.
+trait Located {
+    #[track_caller]
+    fn located(&self) -> &'static std::panic::Location<'static> {
+        std::panic::Location::caller()
+    }
+}
+
+impl<T> Located for T {}
+
+#[test]
+fn a_panic_in_a_chain_rustfmt_splits_shows_the_whole_chain() {
+    let fee = Some(1_u8);
+    let place = fee
+        .map(|fee| fee.checked_add(1).unwrap_or_default())
+        .filter(|fee| *fee > 0)
+        .located();
+    let at = Place {
+        file: place.file().into(),
+        line: place.line(),
+        column: place.column(),
+    };
+    let shown = of(&at, 200).unwrap();
+    assert_eq!(
+        shown,
+        format!(
+            "↳ fee.map(|fee| fee.checked_add(1).unwrap_or_default()).filter(|fee| *fee > 0).located()   tests.rs:{}",
+            place.line()
+        )
+    );
+}
+
+#[test]
 fn brackets_in_strings_characters_and_comments_close_nothing() {
     assert_eq!(depth(r#"assert!(s == ")", "{}", ')');"#), 0);
     assert_eq!(depth(r"f('\'', '(')"), 0);
