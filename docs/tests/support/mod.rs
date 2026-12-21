@@ -503,7 +503,7 @@ fn run_alone(test: &str, seed: &str, under: &[(&str, &str)]) -> String {
 }
 
 /// [`run_alone`], with more of libtest's arguments.
-fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str]) -> String {
+pub fn run_alone_with(test: &str, seed: &str, under: &[(&str, &str)], more: &[&str]) -> String {
     run_alone_both(test, seed, under, more).0
 }
 

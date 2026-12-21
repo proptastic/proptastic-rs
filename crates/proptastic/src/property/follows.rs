@@ -65,6 +65,17 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// `ok` (decision 179). With `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails,
     /// naming how to build it, as any other model that can't start does.
     ///
+    /// # Examples
+    ///
+    /// A model starts a process, which a doctest doesn't, so these are integration tests that run
+    /// in CI: [`follows_a_command.rs`] follows a model in any language, [`command`](crate::command),
+    /// and [`follows_a_lean_model.rs`] one in Lean, [`lean`](crate::lean). Steps that follow a
+    /// spec's state graph, `.follows(spec)` with [`spec`](crate::spec), start none, so their
+    /// example runs as a doctest.
+    ///
+    /// [`follows_a_command.rs`]: https://github.com/proptastic/proptastic-rs/blob/main/docs/tests/follows_a_command.rs
+    /// [`follows_a_lean_model.rs`]: https://github.com/proptastic/proptastic-rs/blob/main/docs/tests/follows_a_lean_model.rs
+    ///
     /// # Panics
     ///
     /// When a try's answer isn't the model's, with the shrunk input; when the outcomes the model

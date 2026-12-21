@@ -52,6 +52,12 @@ enum Program {
 /// # let _ = model;
 /// ```
 ///
+/// A model starts a process, which a doctest doesn't, so the property that follows one is an
+/// integration test: [`follows_a_command.rs`] follows a model of the leap-year rule, a binary of
+/// its package's, `command([env!("CARGO_BIN_EXE_leap-model")])`, and runs in CI.
+///
+/// [`follows_a_command.rs`]: https://github.com/proptastic/proptastic-rs/blob/main/docs/tests/follows_a_command.rs
+///
 /// # Panics
 ///
 /// With no executable to run: an empty list.
@@ -89,6 +95,12 @@ pub fn command<S: Into<String>>(command: impl IntoIterator<Item = S>) -> Model {
 /// let by_path = lean(("models/lean", "trading-desk"));
 /// # let _ = (by_name, by_path);
 /// ```
+///
+/// A model starts a process, which a doctest doesn't, so the property that follows one is an
+/// integration test: [`follows_a_lean_model.rs`] follows `lean("Counter")`, which Lake built, and
+/// runs in CI, where Lean is installed.
+///
+/// [`follows_a_lean_model.rs`]: https://github.com/proptastic/proptastic-rs/blob/main/docs/tests/follows_a_lean_model.rs
 pub fn lean(model: impl LeanModel) -> Model {
     model.model()
 }

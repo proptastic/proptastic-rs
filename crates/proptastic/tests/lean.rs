@@ -12,6 +12,7 @@
     reason = "a helper here asserts as the tests it serves do: a step that fails fails the test"
 )]
 
+use std::fs::File;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,12 +49,27 @@ fn lake_installed() -> bool {
 }
 
 /// Where models go for these tests, `models` in a directory of their own, with `tests/lean` copied
-/// to `models/lean` and built there, once for every test: none when Lean isn't installed.
-fn models() -> Option<&'static Path> {
-    static BUILT: OnceLock<Option<PathBuf>> = OnceLock::new();
-    BUILT
-        .get_or_init(|| lake_installed().then(built))
-        .as_deref()
+/// to `models/lean` and built there, once for every test in a process: none when Lean isn't
+/// installed. With it, a lock on a file beside the directory, which the test holds for as long as
+/// it uses the models. Each process builds them afresh in the same directory, and mutastic runs
+/// each test in a process of its own, so without the lock one process removed and rebuilt the
+/// models while another's test ran what Lake had built there: the test failed, then passed when
+/// run again alone. The lock holds across processes, as between a process's own tests.
+#[expect(
+    clippy::incompatible_msrv,
+    reason = "`File::lock` is Rust 1.89's; the tests build on the pinned toolchain, and only the \
+              library is held to 1.85"
+)]
+fn models() -> Option<(File, &'static Path)> {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    if !lake_installed() {
+        return None;
+    }
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::create_dir_all(tmp).unwrap();
+    let lock = File::create(tmp.join("lean-models.lock")).unwrap();
+    lock.lock().unwrap();
+    Some((lock, BUILT.get_or_init(built)))
 }
 
 fn built() -> PathBuf {
