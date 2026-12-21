@@ -498,4 +498,98 @@ mod tests {
         let field = Form::field("let a1 = ", Form::call("open(", vec![], ")"));
         assert_eq!(field.followed_by(" // x").flat(), "let a1 = open() // x");
     }
+
+    /// `Order { id: 1, quantity: 15, note: "" }`, its quantity `quantity`.
+    fn order(quantity: &str) -> Form {
+        Form::fields(
+            "Order",
+            vec![
+                Form::field("id: ", Form::text("1")),
+                Form::field("quantity: ", Form::text(quantity)),
+                Form::field("note: ", Form::text("\"\"")),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_difference_is_found_at_the_innermost_part_that_holds_it() {
+        let three = vec_of(vec![Form::text("0"), Form::text("1"), Form::text("2")]);
+        assert_eq!(three.differs(&three), None);
+        let middle = vec_of(vec![Form::text("0"), Form::text("9"), Form::text("2")]);
+        assert_eq!(three.differs(&middle), Some(vec![1]));
+        let both = vec_of(vec![Form::text("9"), Form::text("9"), Form::text("2")]);
+        assert_eq!(three.differs(&both), Some(vec![]));
+        let longer = vec_of(vec![
+            Form::text("0"),
+            Form::text("1"),
+            Form::text("2"),
+            Form::text("3"),
+        ]);
+        assert_eq!(three.differs(&longer), Some(vec![]));
+        let other_brackets = Form::call(
+            "(",
+            vec![Form::text("0"), Form::text("1"), Form::text("2")],
+            ")",
+        );
+        assert_eq!(three.differs(&other_brackets), Some(vec![]));
+        assert_eq!(three.differs(&Form::text("0")), Some(vec![]));
+        // A field's value is its only item, so the way goes through it.
+        assert_eq!(order("15").differs(&order("16")), Some(vec![1, 0]));
+        let renamed = Form::fields(
+            "Order",
+            vec![
+                Form::field("id: ", Form::text("1")),
+                Form::field("count: ", Form::text("15")),
+                Form::field("note: ", Form::text("\"\"")),
+            ],
+        );
+        assert_eq!(order("15").differs(&renamed), Some(vec![1]));
+        let most = |raw: &str| Form::whole("u32::MAX".into(), raw.into());
+        assert_eq!(most("4294967295").differs(&most("4294967295")), None);
+        assert_eq!(
+            most("4294967295").differs(&most("4294967294")),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn only_an_item_in_brackets_or_a_field_in_them_can_be_left_out() {
+        let nested = vec_of(vec![Form::text("0"), order("15")]);
+        assert_eq!(nested.elidable(&[0]), Some(vec![0]));
+        assert_eq!(nested.elidable(&[1, 1]), Some(vec![1, 1]));
+        // A field's value is left out as its field.
+        assert_eq!(nested.elidable(&[1, 1, 0]), Some(vec![1, 1]));
+        assert_eq!(nested.elidable(&[]), None);
+        assert_eq!(nested.elidable(&[2]), None);
+        assert_eq!(nested.elidable(&[0, 0]), None);
+        // A field not in brackets, as a map's entry alone, isn't an item.
+        let entry = Form::entry(Form::text("1"), Form::text("2"));
+        assert_eq!(entry.elidable(&[0]), None);
+        assert_eq!(
+            nested.part(&[1, 1, 0]).map(Form::flat),
+            Some("15".to_string())
+        );
+        assert_eq!(nested.part(&[1, 1, 1]), None);
+        assert_eq!(nested.part(&[0, 0]), None);
+    }
+
+    #[test]
+    fn parts_left_out_read_as_a_pattern() {
+        let nested = vec_of(vec![Form::text("0"), order("15"), Form::text("2")]);
+        assert_eq!(nested.elided(&[]).flat(), nested.flat());
+        assert_eq!(
+            nested.elided(&[vec![0], vec![1, 0], vec![1, 2]]).flat(),
+            "vec![_, Order { quantity: 15, .. }, 2]"
+        );
+        assert_eq!(
+            nested.elided(&[vec![2]]).flat(),
+            "vec![0, Order { id: 1, quantity: 15, note: \"\" }, _]"
+        );
+        let held = Form::field("order: ", order("15"));
+        assert_eq!(
+            held.elided(&[vec![0, 1]]).flat(),
+            "order: Order { id: 1, note: \"\", .. }"
+        );
+        assert_eq!(Form::text("7").elided(&[vec![0]]).flat(), "7");
+    }
 }

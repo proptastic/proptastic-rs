@@ -286,4 +286,3 @@ fn raws<T>(domain: &impl Showing<T>, choices: &[Choice]) -> Option<Vec<String>> 
     let value = caught(|| Source::replay(&Choices::from(choices.to_vec())).draw(domain)).ok()?;
     Some(domain.showing(&value).raws().to_vec())
 }
-

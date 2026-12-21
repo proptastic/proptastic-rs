@@ -430,11 +430,6 @@ impl Shown {
             .map(|(place, text)| Drawn {
                 name: self.name(place).map(String::from),
                 text: text.clone(),
-                general: self
-                    .general
-                    .get(place)
-                    .and_then(Option::as_ref)
-                    .map(|general| whole::raw(|| general.flat())),
             })
             .collect()
     }

@@ -1,0 +1,161 @@
+//! What the explain phase says of a shrunk counterexample beyond decision 60's draws: a part of a
+//! value that didn't matter left out (decision 192), and a draw said by an earlier one it follows
+//! (decision 193). The pin line keeps every value.
+
+use super::settings;
+use crate::{Domain, IntoDomain, for_all, integers, lists, sets, strings};
+
+/// What a property over `domain`, its draws named `names`, seeded `seed`, fails with where
+/// `fails` says, under the variables `variables`.
+fn failure<T: std::fmt::Debug + Clone + 'static>(
+    domain: impl Domain<T> + 'static,
+    names: &[Option<&'static str>],
+    variables: &[(&str, &str)],
+    fails: impl Fn(&T) -> bool,
+) -> String {
+    for_all(domain)
+        .draw_names(names)
+        .seed(0x5eed)
+        .run(settings(variables), |value| {
+            assert!(!fails(&value), "failed")
+        })
+        .unwrap_err()
+}
+
+/// The counterexample line of `failure`, after its two spaces.
+fn counterexample(failure: &str) -> &str {
+    failure
+        .lines()
+        .find_map(|line| line.strip_prefix("  counterexample: "))
+        .unwrap_or_else(|| panic!("no counterexample in {failure}"))
+}
+
+/// The pin line of `failure`.
+fn pin(failure: &str) -> &str {
+    failure
+        .lines()
+        .find(|line| line.contains(".example("))
+        .unwrap_or_else(|| panic!("no pin in {failure}"))
+        .trim()
+}
+
+const AB: [Option<&str>; 2] = [Some("a"), Some("b")];
+
+fn pair() -> impl Domain<(i32, i32)> {
+    (integers::<i32>(), integers::<i32>()).into_domain()
+}
+
+const OFF: [(&str, &str); 1] = [("PROPTASTIC_REDRAWS", "0")];
+
+#[test]
+fn an_equal_draw_is_said_by_the_earlier() {
+    let equal = |&(a, b): &(i32, i32)| a == b;
+    let said = failure(pair(), &AB, &[], equal);
+    assert_eq!(counterexample(&said), "a = 0, b = a", "{said}");
+    assert!(
+        pin(&said).contains("/* a */ 0_i32, /* b */ 0_i32"),
+        "{said}"
+    );
+    let plain = failure(pair(), &AB, &OFF, equal);
+    assert_eq!(counterexample(&plain), "a = 0, b = 0", "{plain}");
+    assert_eq!(pin(&plain), pin(&said));
+}
+
+#[test]
+fn a_draw_one_more_one_less_or_negated_is_said_by_the_earlier() {
+    let next = failure(pair(), &AB, &[], |&(a, b)| b == a.wrapping_add(1));
+    assert_eq!(counterexample(&next), "a = 0, b = a + 1", "{next}");
+    let previous = failure(pair(), &AB, &[], |&(a, b)| b == a.wrapping_sub(1));
+    assert_eq!(counterexample(&previous), "a = 0, b = a - 1", "{previous}");
+    let negated = failure(pair(), &AB, &[], |&(a, b)| a != 0 && b == a.wrapping_neg());
+    assert_eq!(counterexample(&negated), "a = 1, b = -a", "{negated}");
+}
+
+#[test]
+fn a_relation_that_holds_only_for_some_values_is_not_said() {
+    let big = |&(a, b): &(i32, i32)| a == b && a >= 1000;
+    let said = failure(pair(), &AB, &[], big);
+    assert_eq!(counterexample(&said), "a = 1000, b = 1000", "{said}");
+}
+
+#[test]
+fn draws_without_names_or_of_other_types_are_not_related() {
+    let equal = |&(a, b): &(i32, i32)| a == b;
+    let unnamed = failure(pair(), &[], &[], equal);
+    assert_eq!(counterexample(&unnamed), "0, 0", "{unnamed}");
+    let one_named = failure(pair(), &[Some("a"), None], &[], equal);
+    assert_eq!(counterexample(&one_named), "a = 0, 0", "{one_named}");
+    let mixed = (integers::<i32>(), integers::<i64>()).into_domain();
+    let other = failure(mixed, &AB, &[], |&(a, b)| i64::from(a) == b);
+    assert_eq!(counterexample(&other), "a = 0, b = 0", "{other}");
+}
+
+#[test]
+fn text_is_related_only_when_equal() {
+    let texts = (strings(), strings()).into_domain();
+    let equal = failure(texts, &AB, &[], |(a, b): &(String, String)| a == b);
+    assert_eq!(counterexample(&equal), "a = \"\", b = a", "{equal}");
+}
+
+#[test]
+fn a_draw_is_said_by_the_first_earlier_one_it_follows() {
+    let three = (integers::<i32>(), integers::<i32>(), integers::<i32>()).into_domain();
+    let names = [Some("a"), Some("b"), Some("c")];
+    let fails = |&(a, b, c): &(i32, i32, i32)| c == a.wrapping_add(1) && b == 7;
+    let said = failure(three, &names, &[], fails);
+    assert_eq!(counterexample(&said), "a = 0, b = 7, c = a + 1", "{said}");
+}
+
+#[test]
+fn a_draw_that_didn_t_matter_is_not_related() {
+    let three = (integers::<i32>(), integers::<i32>(), integers::<i32>()).into_domain();
+    let names = [Some("a"), Some("b"), Some("c")];
+    let said = failure(three, &names, &[], |&(a, _, _)| a == 0);
+    assert_eq!(counterexample(&said), "a = 0, b = 0, c = 0", "{said}");
+    assert!(said.contains("fails for any: b, c\n"), "{said}");
+}
+
+#[test]
+fn elements_that_didn_t_matter_are_left_out() {
+    let last = |xs: &Vec<u8>| xs.len() >= 3 && xs[2] == 0;
+    let said = failure(lists(integers::<u8>()), &[], &[], last);
+    assert_eq!(counterexample(&said), "[_, _, 0]", "{said}");
+    assert!(pin(&said).contains("vec![0_u8, 0_u8, 0_u8]"), "{said}");
+    let plain = failure(lists(integers::<u8>()), &[], &OFF, last);
+    assert_eq!(counterexample(&plain), "[0, 0, 0]", "{plain}");
+}
+
+#[test]
+fn an_element_that_matters_is_kept() {
+    let has_ten = |xs: &Vec<u8>| xs.len() >= 2 && xs[1] >= 10;
+    let said = failure(lists(integers::<u8>()), &[], &[], has_ten);
+    assert_eq!(counterexample(&said), "[_, 10]", "{said}");
+}
+
+#[test]
+fn a_tuple_s_field_that_didn_t_matter_is_left_out() {
+    let inner = (integers::<u8>(), integers::<u8>()).into_domain();
+    let said = failure(lists(inner), &[], &[], |xs: &Vec<(u8, u8)>| {
+        xs.first().is_some_and(|&(_, b)| b >= 6)
+    });
+    assert_eq!(counterexample(&said), "[(_, 6)]", "{said}");
+}
+
+#[test]
+fn parts_that_only_don_t_matter_one_at_a_time_are_kept() {
+    // Either element may be anything, but not both: one of them has to be 0.
+    let one_zero = |xs: &Vec<u8>| xs.len() == 2 && (xs[0] == 0 || xs[1] == 0);
+    let said = failure(lists(integers::<u8>()), &[], &[], one_zero);
+    assert_eq!(counterexample(&said), "[0, 0]", "{said}");
+}
+
+#[test]
+fn a_set_s_elements_are_not_left_out() {
+    let said = failure(
+        sets(integers::<u8>()),
+        &[],
+        &[],
+        |xs: &std::collections::HashSet<u8>| xs.len() >= 2,
+    );
+    assert!(!counterexample(&said).contains('_'), "{said}");
+}

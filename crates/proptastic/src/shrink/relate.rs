@@ -180,3 +180,6 @@ fn raised(low: &[Choice], above: u64) -> Option<Vec<Choice>> {
         .filter(|&value| value <= last.bound)?;
     Some(raised)
 }
+
+#[cfg(test)]
+mod tests;
