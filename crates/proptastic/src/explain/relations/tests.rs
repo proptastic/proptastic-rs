@@ -195,3 +195,21 @@ fn what_a_later_draw_is_to_be_follows_the_earlier_where_it_can() {
             .is_none()
     );
 }
+
+#[test]
+fn draws_that_don_t_draw_have_no_fields() {
+    use crate::report::{ByValue, Through};
+    use crate::{Domain, IntoDomain, integers};
+    let high = || {
+        integers::<u8>().map(|n: u8| {
+            assert!(n > 200, "not drawn");
+            n
+        })
+    };
+    let two = (high(), high()).into_domain();
+    let choices = Choices::parse("0/255 0/255").unwrap();
+    assert!(fields(&Through::<_, ByValue>::new(&two), choices.choices(), 2).is_none());
+    let choices = Choices::parse("255/255 255/255").unwrap();
+    let drawn = fields(&Through::<_, ByValue>::new(&two), choices.choices(), 2);
+    assert_eq!(drawn.map(|fields| fields.len()), Some(2));
+}

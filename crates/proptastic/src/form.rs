@@ -186,8 +186,22 @@ impl Form {
                 }
                 vec![(value.as_ref(), two.as_ref())]
             }
-            (Node::Items { items, .. }, Node::Items { items: others, .. })
-                if self.same_brackets(other) && items.len() == others.len() =>
+            // Brackets of the same kind, `vec![` and `]`, around as many items.
+            (
+                Node::Items {
+                    open,
+                    close,
+                    spaced,
+                    items,
+                },
+                Node::Items {
+                    open: other_open,
+                    close: other_close,
+                    spaced: other_spaced,
+                    items: others,
+                },
+            ) if (open, close, spaced) == (other_open, other_close, other_spaced)
+                && items.len() == others.len() =>
             {
                 items.iter().zip(others).collect()
             }
@@ -202,27 +216,6 @@ impl Form {
             return Some(Vec::new());
         }
         Some([vec![place], inner].concat())
-    }
-
-    /// Whether this and `other` are brackets of the same kind, `vec![` and `]`, around items.
-    fn same_brackets(&self, other: &Form) -> bool {
-        match (&self.0, &other.0) {
-            (
-                Node::Items {
-                    open,
-                    close,
-                    spaced,
-                    ..
-                },
-                Node::Items {
-                    open: other_open,
-                    close: other_close,
-                    spaced: other_spaced,
-                    ..
-                },
-            ) => open == other_open && close == other_close && spaced == other_spaced,
-            _ => false,
-        }
     }
 
     /// The part `way` leads to, item by item, as [`differs`](Self::differs) says a way.
@@ -397,6 +390,30 @@ mod tests {
         let entry = Form::call("{", vec![Form::entry(most, Form::text("1"))], "}");
         assert_eq!(entry.render(0, 0, 40), "{u32::MAX: 1}");
         assert_eq!(whole::raw(|| entry.flat()), "{4294967295: 1}");
+    }
+
+    #[test]
+    fn values_differ_where_one_item_does_or_whole_where_their_brackets_do() {
+        let one = |text: &str| Form::text(text);
+        let list = vec_of(vec![one("1"), one("2")]);
+        assert_eq!(
+            list.differs(&vec_of(vec![one("1"), one("3")])),
+            Some(vec![1])
+        );
+        assert_eq!(list.differs(&list.clone()), None);
+        // Other brackets, or another count of items, differ whole.
+        for other in [
+            Form::call("vec![", vec![one("1"), one("2")], ")"),
+            Form::call("[", vec![one("1"), one("2")], "]"),
+            Form::fields("vec!", vec![one("1"), one("2")]),
+            vec_of(vec![one("1")]),
+        ] {
+            assert_eq!(list.differs(&other), Some(Vec::new()), "{}", other.flat());
+        }
+        // The same brackets, one spaced.
+        let order = Form::fields("Order", vec![one("1")]);
+        let unspaced = Form::call("Order {", vec![one("1")], "}");
+        assert_eq!(order.differs(&unspaced), Some(Vec::new()));
     }
 
     #[test]

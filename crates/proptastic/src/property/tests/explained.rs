@@ -231,3 +231,41 @@ fn a_set_s_element_is_kept_where_the_rest_are_in_place() {
     );
     assert!(!counterexample(&said).contains('_'), "{said}");
 }
+
+#[test]
+fn a_relation_that_holds_only_for_some_earlier_values_is_not_said() {
+    // Equal draws fail only below 5: a second try, a drawn afresh, passes.
+    let wide = || integers::<i32>().at_least(0).at_most(2000);
+    let low_and_equal = |&(a, b): &(i32, i32)| a == b && a < 5;
+    for redraws in ["1", "20"] {
+        let variables = [("PROPTASTIC_REDRAWS", redraws)];
+        let said = failure(
+            (wide(), wide()).into_domain(),
+            &AB,
+            &variables,
+            low_and_equal,
+        );
+        assert_eq!(counterexample(&said), "a = 0, b = 0", "{said}");
+    }
+}
+
+#[test]
+fn a_draw_is_said_only_by_one_before_it() {
+    // c = b, never b = c.
+    let small = || integers::<i32>().at_least(0).at_most(3);
+    let three = (small(), small(), small()).into_domain();
+    let names = [Some("a"), Some("b"), Some("c")];
+    let said = failure(three, &names, &[], |&(_, b, c): &(i32, i32, i32)| b == c);
+    assert_eq!(counterexample(&said), "a = 0, b = 0, c = b", "{said}");
+}
+
+#[test]
+fn a_string_s_characters_are_never_parts() {
+    // Sixteen characters that don't matter, before a list's element that doesn't: were they
+    // parts, they would fill the sixteen checked, and the element would be shown.
+    let draws = (strings(), lists(integers::<i32>())).into_domain();
+    let names = [Some("s"), Some("xs")];
+    let fails = |(s, xs): &(String, Vec<i32>)| s.chars().count() >= 16 && xs.len() == 1;
+    let said = failure(draws, &names, &[], fails);
+    assert!(counterexample(&said).ends_with(", xs = [_]"), "{said}");
+}
