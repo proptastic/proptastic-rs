@@ -5,4 +5,4 @@
   [33m! more tries settle it, .tries(…), and so does drawing it more often: weighted(…), .edges(…),[0m
     [33maverage_size(…), or a share asked for that the tries clear[0m
   [33m! PROPTASTIC_INCOMPLETE=fail fails the property on it, as for CI[0m
-[1mincomplete[0m [32mpassed[0m 6,400 tries · [2mthis draws 2 values:[0m [36m.exhaustively()[0m [2mchecks them all[0m
+[1mincomplete[0m [32mpassed[0m 6,400 tries · [2mthis draws 2 ways:[0m [36m.exhaustively()[0m [2mchecks them all[0m

@@ -256,7 +256,7 @@ fn an_order_inconsistent_with_equals_warns_on_stderr() {
 fn slow_drawing_warns_on_stderr() {
     let dir = scratch("slow");
     let (stdout, stderr) = printed("counted::slow", &dir, &[]);
-    let hint = "slow passed 20 tries · this draws 10 values: .exhaustively() checks them all\n";
+    let hint = "slow passed 20 tries · this draws 10 ways: .exhaustively() checks them all\n";
     assert_eq!(stdout, hint);
     assert!(
         stderr.starts_with("proptastic: slow drew slowly (seed 0x5eed)\n"),

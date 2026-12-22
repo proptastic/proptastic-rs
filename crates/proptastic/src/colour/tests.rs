@@ -454,39 +454,39 @@ fn a_step_s_own_failure_is_red_on_the_word() {
 #[test]
 fn a_pass_over_few_values_names_the_word_that_checks_them_all() {
     assert_eq!(
-        paint("few passed 1,000 tries · this draws 40 values: .exhaustively() checks them all"),
+        paint("few passed 1,000 tries · this draws 40 ways: .exhaustively() checks them all"),
         format!(
             "{} {} 1,000 tries · {} {} {}",
             bold("few"),
             green("passed"),
-            dim("this draws 40 values:"),
+            dim("this draws 40 ways:"),
             cyan(".exhaustively()"),
             dim("checks them all")
         )
     );
     assert_eq!(
-        paint("p passed 1 try · this draws 1 value: .exhaustively() checks them all"),
+        paint("p passed 1 try · this draws 1 way: .exhaustively() checks them all"),
         format!(
             "{} {} 1 try · {} {} {}",
             bold("p"),
             green("passed"),
-            dim("this draws 1 value:"),
+            dim("this draws 1 way:"),
             cyan(".exhaustively()"),
             dim("checks them all")
         )
     );
     for line in [
-        "p passed many tries · this draws 4 values: .exhaustively() checks them all",
-        "p passed 1x tries · this draws 4 values: .exhaustively() checks them all",
-        "p passed ,5 tries · this draws 4 values: .exhaustively() checks them all",
-        "p passed 4 runs · this draws 4 values: .exhaustively() checks them all",
-        "p passed 4 tries · this draws x values: .exhaustively() checks them all",
+        "p passed many tries · this draws 4 ways: .exhaustively() checks them all",
+        "p passed 1x tries · this draws 4 ways: .exhaustively() checks them all",
+        "p passed ,5 tries · this draws 4 ways: .exhaustively() checks them all",
+        "p passed 4 runs · this draws 4 ways: .exhaustively() checks them all",
+        "p passed 4 tries · this draws x ways: .exhaustively() checks them all",
         "p passed 4 tries · this draws 4 cards: .exhaustively() checks them all",
-        "p passed 4 tries · this draws 4 values .exhaustively() checks them all",
-        "p passed 4 tries · these draw 4 values: .exhaustively() checks them all",
-        "p passed 4 tries this draws 4 values: .exhaustively() checks them all",
-        "p passed 4 tries · this draws 4 values: .exhaustively() checks some",
-        " passed 4 tries · this draws 4 values: .exhaustively() checks them all",
+        "p passed 4 tries · this draws 4 ways .exhaustively() checks them all",
+        "p passed 4 tries · these draw 4 ways: .exhaustively() checks them all",
+        "p passed 4 tries this draws 4 ways: .exhaustively() checks them all",
+        "p passed 4 tries · this draws 4 ways: .exhaustively() checks some",
+        " passed 4 tries · this draws 4 ways: .exhaustively() checks them all",
         "p passed every value, all 4 · 2 discarded",
     ] {
         assert_eq!(paint(line), line, "{line}");

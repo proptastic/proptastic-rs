@@ -569,6 +569,20 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
     }
 }
 
+/// A byte or one of its ends is 256 values drawn 258 ways: the hint counts the ways, each a try
+/// `.exhaustively()` runs, so it never says there are more values than there are (decision 196).
+#[test]
+fn the_hint_counts_the_ways_the_draws_go_not_their_values() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[]).unwrap());
+    let byte_or_an_end = crate::one_of((integers::<u8>(), crate::elements([0u8, 255])));
+    assert_eq!(
+        run.pass_line(&made(300, 0, None), &byte_or_an_end)
+            .as_deref(),
+        Some("p passed 300 tries · this draws 258 ways: .exhaustively() checks them all")
+    );
+}
+
 /// [`made`]'s tries, of `limit`, when the budget ran out first.
 fn ran_out(tried: u32, limit: u32, every: Option<Vec<Choices>>) -> crate::run::Tries {
     let mut tries = made(tried, 0, every);
@@ -590,13 +604,13 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
     assert_eq!(run.pass_line(&made(0, 0, None), &one), None);
     assert_eq!(
         run.pass_line(&made(1, 0, None), &one).as_deref(),
-        Some("p passed 1 try · this draws 1 value: .exhaustively() checks them all")
+        Some("p passed 1 try · this draws 1 way: .exhaustively() checks them all")
     );
     let digits = integers::<u8>().at_most(9);
     assert_eq!(run.pass_line(&made(9, 0, None), &digits), None);
     assert_eq!(
         run.pass_line(&made(10, 0, None), &digits).as_deref(),
-        Some("p passed 10 tries · this draws 10 values: .exhaustively() checks them all")
+        Some("p passed 10 tries · this draws 10 ways: .exhaustively() checks them all")
     );
     // A stateful test's runs are never hinted to run exhaustively, as Java's aren't.
     let stateful = run_of(&settings(&dir, &[]).unwrap()).stateful(true);

@@ -68,13 +68,15 @@ pub(crate) fn passed(property: &str, ran: u64, discarded: u64) -> String {
     )
 }
 
-/// `fee_test passed 100 tries · this draws 40 values: .exhaustively() checks them all`: the hint a
-/// random pass gives when its draws have no more values than it tried.
-pub(crate) fn hint(property: &str, tried: u64, values: u64) -> String {
+/// `fee_test passed 100 tries · this draws 40 ways: .exhaustively() checks them all`: the hint a
+/// random pass gives when its draws have no more ways to go than it tried. A way is a sequence of
+/// choices, one try of `.exhaustively()`, and two can draw one value, so it never says values
+/// (decision 196).
+pub(crate) fn hint(property: &str, tried: u64, ways: u64) -> String {
     format!(
         "{property} passed {} · this draws {}: .exhaustively() checks them all",
         crate::run::counted(tried, "try", "tries"),
-        crate::run::counted(values, "value", "values"),
+        crate::run::counted(ways, "way", "ways"),
     )
 }
 
