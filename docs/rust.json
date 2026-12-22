@@ -178,7 +178,7 @@
     "errors/bounds": "proptastic: integers::<i32>().at_least(10).at_most(1) has no values, because 10 is above 1.\nSwap the bounds, or drop one:\n  integers::<i32>().at_least(1).at_most(10)\n",
     "errors/regex": "proptastic: matching() can't draw a lookaround, (?!, at 0 in (?!word)[a-z]{4}\n",
     "errors/threads": "proptastic: .threads(n) takes 1 to 8 threads: 16\n",
-    "every-value-passes/fee": "a_fee_is_never_more_than_a_lot_each passed every value, all 40\n",
+    "every-value-passes/fee": "a_fee_is_never_more_than_a_lot_each passed all 40 ways it draws\n",
     "every-value-passes/hint": "a_fee_is_never_more_than_a_lot passed 100 tries · this draws 20 ways: .exhaustively() checks them all\n",
     "every-value/too-many": "proptastic: a_fee_is_never_more_than_a_lot_for_any_count: .exhaustively() runs every value, but its draws have more than 100,000: bound them, or draw them at random\n",
     "every-value/waived": "↳ assert!(lots > 2 || fee(Side::Buy, lots, true) == 0)   every_value.rs:43\nassertion failed: lots > 2 || fee(Side::Buy, lots, true) == 0\n\nan_urgent_buy_of_up_to_two_lots_is_free failed after 2 tries (seed 0x5eed)\n  shrunk counterexample: lots = 2\n                 pin it: .example(2_u32)\n              failed at: docs/tests/every_value.rs:43:23\n                  rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test every_value -- --exact an_urgent_buy_of_up_to_two_lots_is_free\n                  saved: target/proptastic/events/docs__every_value_an_urgent_buy_of_up_to_two_lots_is_free-623828bd.json\n",

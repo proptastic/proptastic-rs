@@ -54,18 +54,21 @@ fn next(drawn: &[Choice]) -> Option<Vec<Choice>> {
     Some(next)
 }
 
-/// `sides_agree passed every value, all 24 · 2 discarded`: what a pass of every value checked,
-/// the discarded ones those a filter or an assumption rejected.
+/// `sides_agree passed all 24 ways it draws · 2 discarded`: what a pass of every value checked,
+/// the discarded ones those a filter or an assumption rejected. It counts ways, as the hint does,
+/// since two can draw one value (decision 198).
 pub(crate) fn passed(property: &str, ran: u64, discarded: u64) -> String {
     let discarded = if discarded == 0 {
         String::new()
     } else {
         format!(" · {} discarded", grouped(discarded))
     };
-    format!(
-        "{property} passed every value, all {}{discarded}",
-        grouped(ran)
-    )
+    let ways = if ran == 1 {
+        "the 1 way it draws".to_owned()
+    } else {
+        format!("all {} ways it draws", grouped(ran))
+    };
+    format!("{property} passed {ways}{discarded}")
 }
 
 /// `fee_test passed 100 tries · this draws 40 ways: .exhaustively() checks them all`: the hint a

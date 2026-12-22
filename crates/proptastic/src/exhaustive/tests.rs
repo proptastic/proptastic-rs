@@ -97,11 +97,12 @@ fn a_rejected_or_failing_draw_is_still_a_sequence() {
 }
 
 #[test]
-fn a_pass_of_every_value_says_so_and_what_it_discarded() {
-    assert_eq!(passed("sides", 1, 0), "sides passed every value, all 1");
+fn a_pass_of_every_value_counts_the_ways_and_what_it_discarded() {
+    assert_eq!(passed("sides", 1, 0), "sides passed the 1 way it draws");
+    assert_eq!(passed("sides", 2, 0), "sides passed all 2 ways it draws");
     assert_eq!(
         passed("sides", 24_000, 2_000),
-        "sides passed every value, all 24,000 · 2,000 discarded"
+        "sides passed all 24,000 ways it draws · 2,000 discarded"
     );
 }
 
