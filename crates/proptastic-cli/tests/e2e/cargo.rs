@@ -925,11 +925,16 @@ fn copy(from: &Path, to: &Path) {
         if entry.file_type().unwrap().is_dir() {
             copy(&entry.path(), &target);
         } else {
-            std::fs::copy(entry.path(), &target).unwrap();
-            let copied = std::fs::File::options().write(true).open(&target).unwrap();
-            copied.set_modified(std::time::SystemTime::now()).unwrap();
+            copy_file(&entry.path(), &target);
         }
     }
+}
+
+/// `from` copied to `to`, modified now, as [`copy`] says why.
+fn copy_file(from: &Path, to: &Path) {
+    std::fs::copy(from, to).unwrap();
+    let copied = std::fs::File::options().write(true).open(to).unwrap();
+    copied.set_modified(std::time::SystemTime::now()).unwrap();
 }
 
 /// A copy made again in place of one a case edited runs its own sources, not the edit's build.
@@ -1043,7 +1048,7 @@ fn pin_saved(name: &str, test: &str, property: &str) -> (PathBuf, String) {
     let dir = copied(name);
     let pins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pins");
     let file = format!("{test}.rs");
-    std::fs::copy(pins.join(&file), dir.join("bank/tests").join(&file)).unwrap();
+    copy_file(&pins.join(&file), &dir.join("bank/tests").join(&file));
     answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 1);
     let listed = answered(&proptastic(&dir, &["example"], &[]), 0);
     let line = listed
