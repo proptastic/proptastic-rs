@@ -109,10 +109,10 @@ fn a_pass_of_every_value_says_so_and_what_it_discarded() {
 fn a_random_pass_over_few_values_says_how_to_check_them_all() {
     assert_eq!(
         hint("fees", 100, 40),
-        "fees passed 100 tries · this draws 40 values: .exhaustively() checks them all"
+        "fees passed 100 tries · this draws 40 ways: .exhaustively() checks them all"
     );
     assert_eq!(
         hint("fees", 1, 1),
-        "fees passed 1 try · this draws 1 value: .exhaustively() checks them all"
+        "fees passed 1 try · this draws 1 way: .exhaustively() checks them all"
     );
 }

@@ -1,4 +1,4 @@
-[1mthis_century[0m [32mpassed[0m 1,000 tries · [2mthis draws 99 values:[0m [36m.exhaustively()[0m [2mchecks them all[0m
+[1mthis_century[0m [32mpassed[0m 1,000 tries · [2mthis draws 99 ways:[0m [36m.exhaustively()[0m [2mchecks them all[0m
 followed model Calendar.is_leap 1.0.0 on 1,000 tries (command) · outcomes leap 234 · common 766
   [2mhow sure:[0m 0 of 1,000 tries failed, so under [1m0.3%[0m of inputs drawn this way fail it (95% confidence)
        [2mwhy:[0m [36mhttps://docs.proptastic.io/concepts/how-sure-is-a-pass/[0m

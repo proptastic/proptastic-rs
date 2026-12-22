@@ -136,16 +136,15 @@ fn seed_at_end(line: &str) -> Option<usize> {
     hex.then_some(start)
 }
 
-/// `few passed 100 tries · this draws 40 values: .exhaustively() checks them all`: a pass whose
-/// draws have no more values than its tries, and the word that runs them all.
+/// `few passed 100 tries · this draws 40 ways: .exhaustively() checks them all`: a pass whose
+/// draws have no more ways to go than its tries, and the word that runs them all.
 fn exhaustible(line: &str) -> Option<Vec<Part>> {
     let (name, rest) = line.split_once(' ')?;
     let tries = rest.strip_prefix("passed ")?;
     let (counted, hint) = tries.split_once(" · ")?;
     let drawn = hint.strip_suffix(" .exhaustively() checks them all")?;
-    let values = drawn.strip_prefix("this draws ")?.strip_suffix(':')?;
-    if name.is_empty() || !is_count(counted, "try", "tries") || !is_count(values, "value", "values")
-    {
+    let ways = drawn.strip_prefix("this draws ")?.strip_suffix(':')?;
+    if name.is_empty() || !is_count(counted, "try", "tries") || !is_count(ways, "way", "ways") {
         return None;
     }
     let passed = offset(line, rest);
