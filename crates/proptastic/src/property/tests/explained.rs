@@ -335,3 +335,51 @@ fn a_part_whose_redraws_change_different_items_is_kept_alone() {
     );
     assert_eq!(counterexample(&said), "pair = (0, _)", "{said}");
 }
+
+/// Five waits of 0 to 100 ms and a count of retries.
+fn waits_and_retries() -> impl Domain<(Vec<u32>, u32)> {
+    (
+        lists(integers::<u32>().at_most(100)).of_size(5),
+        integers::<u32>().at_most(1_000),
+    )
+        .into_domain()
+}
+
+#[test]
+fn a_draw_that_fails_from_a_threshold_up_mattered() {
+    // Five waits that must add up to less than 9 ms shrink to [0, 0, 0, 0, 9], and hardly a fresh
+    // five adds up to less, so fresh draws alone said the waits didn't matter. Five 0s pass, and
+    // are tried first (decision 197): they mattered, and their parts are checked instead.
+    let said = failure(
+        waits_and_retries(),
+        &[Some("waits"), Some("retries")],
+        &[],
+        |(waits, _): &(Vec<u32>, u32)| waits.iter().sum::<u32>() >= 9,
+    );
+    assert_eq!(
+        counterexample(&said),
+        "waits = [_, _, _, _, 9], retries = 0",
+        "{said}"
+    );
+    // stacked, as the pin line passes the width
+    assert!(said.contains("  fails for any:\n    retries\n"), "{said}");
+}
+
+#[test]
+fn the_simplest_value_is_a_try_more() {
+    // With one fresh try, a draw that fails at its simplest value and passes at its fresh one
+    // mattered: the simplest value's try comes before the fresh ones, not in place of one.
+    let digits = (
+        integers::<u32>().at_most(1_000),
+        integers::<u32>().at_most(1_000),
+    )
+        .into_domain();
+    let said = failure(
+        digits,
+        &[Some("low"), Some("high")],
+        &[("PROPTASTIC_REDRAWS", "1")],
+        |&(low, high): &(u32, u32)| low >= 1 && high == 0,
+    );
+    assert_eq!(counterexample(&said), "low = 1, high = 0", "{said}");
+    assert!(!said.contains("fails for any"), "{said}");
+}

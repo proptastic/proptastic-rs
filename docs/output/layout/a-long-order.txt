@@ -3,9 +3,7 @@
 
 a_long_order_stays_under_a_million failed after 1 try (seed 0x5eed)
   shrunk counterexample:
-    prices = [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 550000]
-  fails for any:
-    prices
+    prices = [_, _, _, _, _, _, _, _, _, 550000]
   pin it:
     .example(vec![
         50000_u32,
