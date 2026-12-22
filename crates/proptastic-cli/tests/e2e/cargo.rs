@@ -21,7 +21,7 @@ fn fixture() -> PathBuf {
 
 /// The fixture's target directory, kept between runs so the library builds once.
 fn target() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("cargo-bank")
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("cargo-fixtures")
 }
 
 /// Whether a variable is the outer build's alone: its flags, from a coverage or a mutation run,
@@ -168,9 +168,9 @@ const TRANSFER: &str = "bank::transfers a_transfer_keeps_the_total";
 const RECEIPT: &str = "teller::bin/teller tests::a_receipt_shows_the_amount";
 
 /// The fixture, held for one case until it's dropped, its files and corpus from a run before
-/// gone, so the next run is its first. The cases share the fixture's target directory, so they
-/// take turns under a lock on a file there, which holds across processes too, as mutastic runs
-/// each test in a process of its own.
+/// gone, and every copy a case before left, so the next run is its first. The cases share the
+/// fixture's target directory, so they take turns under a lock on a file there, which holds across
+/// processes too, as mutastic runs each test in a process of its own.
 fn afresh() -> std::fs::File {
     std::fs::create_dir_all(target()).unwrap();
     let lock = std::fs::File::create(target().join("fixture.lock")).unwrap();
@@ -178,7 +178,16 @@ fn afresh() -> std::fs::File {
     std::fs::remove_dir_all(target().join("proptastic")).ok();
     std::fs::remove_dir_all(coverage_target().join("proptastic")).ok();
     std::fs::remove_dir_all(target().join("corpus")).ok();
+    std::fs::remove_dir_all(copies()).ok();
     lock
+}
+
+/// Where a case's copies of a fixture go. Cargo takes a copy's build for another copy of the same
+/// package while the files it was built from are still there, as the copies share a target
+/// directory. A case removes its own, but one that fails or is stopped can't, as a mutation run's
+/// do, so [`afresh`] removes them all before the next.
+fn copies() -> PathBuf {
+    target().join("copies")
 }
 
 /// A target directory of its own inside the fixture's, as cargo-llvm-cov builds in
@@ -879,7 +888,7 @@ fn layouts_copied(name: &str) -> PathBuf {
 /// copy, so the tests never write in the directory they run in, where a mutation run's workers
 /// side by side would see each other's writes.
 fn copied_from(from: &Path, packages: &[&str], name: &str) -> PathBuf {
-    let dir = target().join(name);
+    let dir = copies().join(name);
     std::fs::remove_dir_all(&dir).ok();
     copy(from, &dir);
     let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../proptastic");
@@ -938,6 +947,25 @@ fn a_copy_made_again_runs_its_own_sources() {
     let dir = copied("made-again");
     answered(&proptastic(&dir, &["run", "--format=concise"], &[]), 0);
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// A case that fails or is stopped leaves its copy behind, as a mutation run's do. The next case's
+/// copy runs its own sources, not the build of the one left.
+#[test]
+fn a_copy_runs_its_own_sources_after_a_case_that_left_one() {
+    {
+        let _held = afresh();
+        let left = copied("left-behind");
+        answered(&proptastic(&left, &["run", "--format=concise"], &[]), 0);
+    }
+    let _held = afresh();
+    let copy = Removed(copied("made-after"));
+    let lib = copy.0.join("bank/src/lib.rs");
+    let broken = std::fs::read_to_string(&lib)
+        .unwrap()
+        .replace("amount / 100", "amount + 1");
+    std::fs::write(&lib, broken).unwrap();
+    answered(&proptastic(&copy.0, &["run", "--format=concise"], &[]), 1);
 }
 
 /// The id of the counterexample the run saved, as `example` lists it.
