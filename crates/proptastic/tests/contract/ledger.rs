@@ -721,11 +721,11 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     // Decision 197: each draw's simplest value is tried before it's drawn afresh.
     (
-        "R63",
+        "C10",
         "src/property/tests/explained.rs#a_draw_that_fails_from_a_threshold_up_mattered",
     ),
     (
-        "R63",
+        "C10",
         "src/property/tests/explained.rs#the_simplest_value_is_a_try_more",
     ),
 ];
