@@ -195,6 +195,49 @@ fn it_shows_each_propertys_inputs_the_stale_and_the_orphans_with_their_cause() {
     );
 }
 
+/// `--skip` and `--only` leave a property's inputs out of what's shown and what's merged; those of
+/// a property nothing here knows are copied in, as they may be another branch's.
+#[test]
+fn a_property_left_out_is_neither_shown_nor_merged() {
+    let dir = project("skip");
+    kept_as_run(&dir);
+    let shown = stdout(&proptastic(&dir, &["corpus", "--skip=november*"], &[]));
+    assert!(shown.contains("followsTheLeapYearRule"), "{shown}");
+    assert!(!shown.contains("novemberHas30Days"), "{shown}");
+    let ci = dir.join("ci-corpus");
+    kept(&ci, NOVEMBER, "1234/2999", &today());
+    kept(&ci, LEAP, "3/2999", &today());
+    kept(&ci, "calendar.Elsewhere#holds()", "1/2999", &today());
+    let before = names(&dir, NOVEMBER);
+    let args = ["corpus", "--merge=ci-corpus", "--skip=november*"];
+    let merged = proptastic(&dir, &args, &[]);
+    assert!(
+        stdout(&merged).starts_with("merged 2 new inputs from ci-corpus"),
+        "{}",
+        stdout(&merged)
+    );
+    assert_eq!(names(&dir, NOVEMBER), before);
+    assert_eq!(names(&dir, LEAP).len(), 1);
+    let none = proptastic(&dir, &["corpus", "--only=nothingLikeIt*"], &[]);
+    assert_eq!(none.status.code(), Some(2));
+    assert!(stderr(&none).starts_with("proptastic: no property matches nothingLikeIt*"));
+}
+
+#[test]
+fn a_corpus_shared_with_a_property_left_out_is_merged() {
+    let dir = project("shared");
+    let manifest = dir.join("build/proptastic/properties.json");
+    let shared = std::fs::read_to_string(&manifest).unwrap().replace(
+        &format!("\"key\":\"{NOVEMBER}\""),
+        &format!("\"key\":\"{LEAP}\""),
+    );
+    std::fs::write(&manifest, shared).unwrap();
+    kept(&dir.join("ci-corpus"), LEAP, "3/2999", &today());
+    let args = ["corpus", "--merge=ci-corpus", "--only=novemberHas30Days"];
+    let merged = stdout(&proptastic(&dir, &args, &[]));
+    assert!(merged.starts_with("merged 1 new input"), "{merged}");
+}
+
 #[test]
 fn merge_copies_in_what_isnt_kept_by_name() {
     let dir = project("merge");

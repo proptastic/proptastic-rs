@@ -171,7 +171,7 @@ fn asked_settings(line: &Line) -> Value {
     if line.flag("no-shrink") {
         asked.insert("noShrink".to_string(), json!(true));
     }
-    for (option, key) in [("only", "only"), ("at", "at")] {
+    for (option, key) in [("only", "only"), ("at", "at"), ("skip", "skip")] {
         let values = line.values(option);
         if !values.is_empty() {
             asked.insert(key.to_string(), json!(values));

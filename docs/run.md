@@ -347,7 +347,7 @@ go to the build as they are: `proptastic run -- --offline`.
 ## A property added later
 
 Once the manifest exists, a run runs only the properties it names, so a property written after it
-wouldn't run. So when `proptastic run` is given no `--only` or `--at`, it also runs, whole, each
+wouldn't run. So when `proptastic run` is given no `--only`, `--at` or `--skip`, it also runs, whole, each
 test class whose source calls `forAll` and has changed since its module's manifest was written:
 under the task of a property it has, or, on Gradle, the task its source set is named for
 (`src/docsTest` runs under `docsTest`). Whatever properties they add are registered, and the
@@ -389,10 +389,32 @@ gone or renamed.
 - `--only=sortKeepsSize` runs one property: by its id as the manifest has it,
   `SortTest#sortKeepsSize()`; by the name a failure prints, `SortTest#sortKeepsSize`; or by its
   method's name, when only one property has it.
+- `--only='*RoundTrip*'` runs every property with an id or a name the pattern matches. `*` is any
+  run of characters, or none, and it's the only wildcard: a `.`, `(`, `$` or `::` is itself.
 - `--at=src/test/java/SortTest.java:19` runs the property whose `forAll` is on that line.
+- `--skip='*Slow*'` leaves properties out, named or matched as `--only` takes them, whatever
+  `--only` and `--at` choose. With `--skip` alone, every other property runs.
 
-Both can be given more than once. A name or line that matches nothing is an error, with the close
-name or the lines that have a `forAll`: it never runs nothing and calls that a pass.
+Quote a pattern, as a shell reads `*` itself: zsh stops at one that matches no file.
+
+| To choose | Java | Rust | Swift |
+| --- | --- | --- | --- |
+| A package, crate or test target | `'codec.*'` | `'codec *'` | `'CodecTests.*'` |
+| A class, a module or a suite | `'HeaderTest#*'` | `'header::tests::*'` | `'HeaderTests/*'` |
+| A naming convention | `'*RoundTrip*'` | `'*round_trip*'` | `'*roundTrip*'` |
+
+In Rust, `'codec *'` is the unit tests of the crate `codec`, `'codec::*'` the files under its `tests/`
+or a module called `codec`, and `'codec*'` both.
+
+- **A pattern matches a whole name**, so `RoundTrip*` is a name that starts with `RoundTrip`, and
+  `*RoundTrip*` one with it anywhere. Upper and lower case differ.
+- **A property called exactly what you typed wins**, even where its display name has a `*`.
+- **Each can be given more than once**, and a property chosen twice runs once.
+- **A name, pattern, line or `--skip` that matches nothing is an error**, with the close name, a
+  wider pattern or the lines that have a `forAll`; so is a `--skip` that leaves nothing. It never
+  runs nothing and calls that a pass.
+- **A property written since the last run without them isn't run**, even one the pattern would
+  match: run `proptastic run` alone first, to register it.
 
 In a Gradle build of several modules, each module's test task runs only its own properties,
 under the task that ran each one, by the project's path as Gradle says it. A first run asks Gradle

@@ -251,6 +251,28 @@ fn a_later_run_chooses_each_property_by_its_anchored_filter() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// SwiftPM is given each property a pattern matches by its own anchored filter: the library and
+/// its host never see the pattern.
+#[test]
+fn a_pattern_reaches_swiftpm_as_each_propertys_anchored_filter() {
+    let dir = package("patterns");
+    stand_in(&dir, &["run"], Some("first"), &FAILING);
+    let only = ["run", "--only=LedgerTests.*", "--skip=*keeps*"];
+    let chosen = stand_in(&dir, &only, Some("first"), &FAILING);
+    assert_eq!(chosen.status.code(), Some(1), "{}", text(&chosen.stderr));
+    assert_eq!(
+        lines(dir.join("swift-args.txt")),
+        [
+            "test",
+            "--filter",
+            r"LedgerTests.Balances/sharesAreFair\(",
+            "--filter",
+            "LedgerTests.LedgerCase/testTotalOfOne$"
+        ]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_try_that_crashed_its_test_is_replayed_by_running_that_test_once_more() {
     let dir = package("crashed");

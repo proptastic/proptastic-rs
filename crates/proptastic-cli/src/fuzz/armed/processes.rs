@@ -20,6 +20,7 @@ use super::Guided;
 use crate::fuzz::binaries::{self, Target};
 use crate::fuzz::guided::{self, Job, Met, Shared};
 use crate::fuzz::live::{Live, Now};
+use crate::fuzz::opening::{Search, searching as searching_said};
 use crate::fuzz::seeds::Stream;
 use crate::fuzz::turns::{self, Time, Went};
 use crate::fuzz::{Plan, Searched, rounds};
@@ -114,6 +115,11 @@ pub(in crate::fuzz) fn searching(
     let workers = plan.workers.min(targets.len()).max(1);
     let covered = Covered::new(Shared::of(plan, searched, workers));
     let slots = slots(plan, targets, workers, timing);
+    let opening = Opening {
+        plan,
+        workers,
+        count: targets.len(),
+    };
     let mut said = false;
     std::thread::scope(|scope| {
         let handles: Vec<_> = slots
@@ -121,14 +127,14 @@ pub(in crate::fuzz) fn searching(
             .map(|slot| scope.spawn(|| run_slot(slot, &covered, talk)))
             .collect();
         while handles.iter().any(|handle| !handle.is_finished()) {
-            said = said || first_line(&covered, &mut live, plan, workers, talk);
+            said = said || first_line(&covered, &mut live, &opening, talk);
             live.show(&guided::totals(&covered.shared));
             std::thread::sleep(timing.poll);
         }
     });
     live.clear();
     if !said {
-        first_line(&covered, &mut live, plan, workers, talk);
+        first_line(&covered, &mut live, &opening, talk);
     }
     let mut searched = take(&covered.shared.searched);
     searched.elapsed = live.elapsed();
@@ -140,14 +146,17 @@ pub(in crate::fuzz) fn searching(
     }
 }
 
-/// Says the first line once a binary has started its search: whether it was said.
-fn first_line(
-    covered: &Covered,
-    live: &mut Live,
-    plan: &Plan<'_>,
+/// What the first two lines say of the search: its plan, its workers, and how many properties have
+/// a test binary to be searched in.
+struct Opening<'a> {
+    plan: &'a Plan<'a>,
     workers: usize,
-    talk: &Talk,
-) -> bool {
+    count: usize,
+}
+
+/// Says the first line, and what's searched, once a binary has started its search: whether it was
+/// said.
+fn first_line(covered: &Covered, live: &mut Live, opening: &Opening<'_>, talk: &Talk) -> bool {
     if !covered.started.load(Ordering::Relaxed) {
         return false;
     }
@@ -157,7 +166,13 @@ fn first_line(
             .searched
             .lock()
             .is_ok_and(|searched| searched.whole_binaries);
+        let Opening {
+            plan,
+            workers,
+            count,
+        } = *opening;
         live.say(&said_first(plan, workers, whole_binaries));
+        live.say(&searching_said(plan, count, Search::Guided(workers)));
     }
     true
 }

@@ -24,6 +24,7 @@ use proptastic_hosts::process::{self, Output, Ran, Variable};
 use proptastic_hosts::{Host as _, Invocation, Module};
 
 use super::live::{Live, Now};
+use super::opening::{self, Search};
 use super::rounds::{self, Heard};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
@@ -71,6 +72,8 @@ pub fn search(
     let streams = matches!(asked.said.format, "agent" | "jsonl");
     if !streams {
         let _ = writeln!(std::io::stderr(), "fuzz: {note}{}", plan.seed_said());
+        let searching = opening::searching(plan, plan.chosen.len(), Search::Rounds);
+        let _ = writeln!(std::io::stderr(), "{searching}");
     }
     let mut searched = Searched {
         notes: vec![note],

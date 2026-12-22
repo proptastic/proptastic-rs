@@ -409,3 +409,223 @@ fn a_nested_or_named_property_is_named_from_its_outermost_class_its_innermost_or
         "SortTest$WhenSorting#keepsSizeNamed"
     );
 }
+
+/// A property of each edition, its name in its own shape: Java's with a parameter and a nested
+/// class, Rust's with a space and `::`, Swift's ending `()`.
+fn every_edition() -> Vec<Known> {
+    let mut nested = property("codec.TextTest$WhenLong", "decodesRoundTrip", None);
+    nested.id = "codec.TextTest$WhenLong#decodesRoundTrip(java.util.List)".into();
+    nested.display_name = Some("a * survives a round trip".into());
+    let mut swift = property("CodecTests.TextTests", "roundTrip()", None);
+    swift.id = "CodecTests.TextTests/roundTrip()".into();
+    vec![
+        (
+            module(":"),
+            property("codec.HeaderTest", "readsRoundTrip", None),
+        ),
+        (module(":"), nested),
+        rust("codec", "text::tests::round_trip"),
+        rust("codec::slow", "round_trip_slowly"),
+        (module(""), swift),
+    ]
+}
+
+/// The ids `line` chooses among `known`, or what it says.
+fn selects(known: &[Known], line: &str) -> Result<Vec<String>, String> {
+    let args: Vec<String> = line.split('|').map(str::to_string).collect();
+    let Ok(crate::line::Asked::Command(read)) = crate::line::read(&args) else {
+        panic!("{line} isn't a command");
+    };
+    selected(known, &read, &args)
+        .map(|chosen| ids(&chosen))
+        .map_err(|failure| failure.message)
+}
+
+#[test]
+fn a_star_is_any_run_of_characters_and_nothing_else_is_special() {
+    for (pattern, name) in [
+        ("*", ""),
+        ("*", "a b"),
+        ("a*", "a"),
+        ("*a", "a"),
+        ("a*c", "ac"),
+        ("a*c", "abcbc"),
+        ("*b*b*", "abcb"),
+        ("**", "x"),
+        ("*.Text$*(*)", "codec.Text$Inner#a(int)"),
+        ("é*", "é::à"),
+        ("keeps", "keeps"),
+    ] {
+        assert!(matches(pattern, name), "{pattern} {name}");
+    }
+    for (pattern, name) in [
+        ("a*", "ba"),
+        ("*a", "ab"),
+        ("ab*b", "ab"),
+        ("a*b*c", "acb"),
+        ("*b*b*", "abc"),
+        ("a.c*", "abc"),
+        ("a?*", "ab"),
+        ("[ab]*", "a"),
+        ("A*", "ab"),
+        ("keeps", "keeps it"),
+    ] {
+        assert!(!matches(pattern, name), "{pattern} {name}");
+    }
+}
+
+#[test]
+fn a_pattern_chooses_every_property_it_matches_in_each_editions_names() {
+    let known = every_edition();
+    let by = |pattern: &str| selects(&known, &format!("run|--only={pattern}")).unwrap();
+    let header = "codec.HeaderTest#readsRoundTrip()";
+    let nested = "codec.TextTest$WhenLong#decodesRoundTrip(java.util.List)";
+    let text = "codec text::tests::round_trip";
+    let slow = "codec::slow round_trip_slowly";
+    let swift = "CodecTests.TextTests/roundTrip()";
+    assert_eq!(by("*RoundTrip*"), [header, nested]);
+    assert_eq!(by("codec.*"), [header, nested]);
+    assert_eq!(by("*(java.util.List)"), [nested]);
+    assert_eq!(by("TextTest$*"), [nested]);
+    assert_eq!(by("a * survives*"), [nested]);
+    assert_eq!(by("codec *"), [text]);
+    assert_eq!(by("text::*"), [text]);
+    assert_eq!(by("codec::*"), [slow]);
+    assert_eq!(by("round_trip*"), [text, slow]);
+    assert_eq!(by("CodecTests.*"), [swift]);
+    assert_eq!(by("*roundTrip()"), [swift]);
+    assert_eq!(by("*").len(), 5);
+    // Named and matched too, it's chosen once, in the order asked.
+    let both = selects(
+        &known,
+        "run|--only=roundTrip()|--only=*Trip*|--only=codec.*",
+    );
+    assert_eq!(both.unwrap(), [swift, header, nested]);
+}
+
+#[test]
+fn a_name_that_is_exactly_one_wins_over_the_pattern_it_would_be() {
+    let mut starred = property("codec.StarTest", "stars", None);
+    starred.display_name = Some("a * b".into());
+    let known = vec![
+        (module(":"), property("codec.StarTest", "a and b", None)),
+        (module(":"), starred.clone()),
+        (module(":"), property("codec.StarTest", "sums", None)),
+    ];
+    let by = |name: &str| selects(&known, &format!("run|--only={name}"));
+    assert_eq!(by("a * b").unwrap(), ["codec.StarTest#stars()"]);
+    assert_eq!(by("a *").unwrap().len(), 2);
+    // Two are called just that, so it's their name, which several have, and no pattern.
+    let mut twin = starred;
+    twin.property.id = "codec.OtherTest#stars()".into();
+    let known = [known, vec![(module(":"), twin)]].concat();
+    let several = selects(&known, "run|--only=a * b").unwrap_err();
+    assert!(
+        several.starts_with("a * b is the name of 2 properties: "),
+        "{several}"
+    );
+}
+
+#[test]
+fn a_pattern_that_matches_nothing_is_an_error_with_a_wider_one_or_the_properties() {
+    let known = known();
+    assert_eq!(
+        selects(&known, "fuzz|--for=30m|--only=Keeps*").unwrap_err(),
+        "no property matches Keeps*, which has to match a whole name. *Keeps* matches 2:\n  \
+         proptastic fuzz --for=30m --only='*Keeps*'"
+    );
+    let listed = "The properties proptastic knows here: com.example.SortTest#sortKeepsSize(), \
+                  com.example.SortTest#sortIsOrdered(), com.example.BankTest#sortKeepsSize() and \
+                  com.example.Outer$Inner#balances().";
+    for option in ["only", "skip"] {
+        assert_eq!(
+            selects(&known, &format!("run|--{option}=*Parser*")).unwrap_err(),
+            format!("no property matches *Parser*. {listed}")
+        );
+    }
+}
+
+#[test]
+fn skip_takes_the_same_forms_and_wins_over_only_and_at() {
+    let known = known();
+    let ids = |line: &str| selects(&known, line).unwrap();
+    let ordered = "com.example.SortTest#sortIsOrdered()";
+    let bank = "com.example.BankTest#sortKeepsSize()";
+    let inner = "com.example.Outer$Inner#balances()";
+    assert_eq!(ids("run|--skip=*SortTest*"), [bank, inner]);
+    assert_eq!(ids("run|--skip=balances|--skip=*Keeps*"), [ordered]);
+    assert_eq!(ids("run|--only=*sort*|--skip=*Keeps*"), [ordered]);
+    assert_eq!(
+        ids("run|--at=SortTest.java:44|--only=balances|--skip=Inner#balances"),
+        [ordered]
+    );
+    // One that's a property, though none of those chosen, changes nothing.
+    assert_eq!(ids("run|--only=balances|--skip=*Keeps*"), [inner]);
+    let several = selects(&known, "run|--skip=sortKeepsSize").unwrap_err();
+    assert!(
+        several.ends_with(
+            "Name one by its id:\n  proptastic run --skip='com.example.SortTest#sortKeepsSize()'"
+        ),
+        "{several}"
+    );
+    let close = selects(&known, "run|--skip=sortIsOrderd").unwrap_err();
+    assert!(
+        close.ends_with("\n  proptastic run --skip=sortIsOrdered"),
+        "{close}"
+    );
+}
+
+#[test]
+fn a_skip_that_leaves_nothing_says_so_and_the_line_without_it() {
+    let known = known();
+    let said = |line: &str| selects(&known, line).unwrap_err();
+    assert_eq!(
+        said("fuzz|--for=30m|--only=*Keeps*|--skip=*sort*"),
+        "--skip leaves out every property --only chose, so there's none left: \
+         com.example.SortTest#sortKeepsSize() and com.example.BankTest#sortKeepsSize(). Without \
+         it:\n  proptastic fuzz --for=30m --only='*Keeps*'"
+    );
+    let at = said("run|--at|SortTest.java:44|--skip|*|--only=balances");
+    assert!(
+        at.starts_with("--skip leaves out every property --only and --at chose, "),
+        "{at}"
+    );
+    assert!(
+        at.ends_with("\n  proptastic run --at SortTest.java:44 --only=balances"),
+        "{at}"
+    );
+    let every = said("run|--skip=*");
+    assert!(
+        every.starts_with("--skip leaves out every property here, "),
+        "{every}"
+    );
+    assert!(
+        every.ends_with(". Without it:\n  proptastic run"),
+        "{every}"
+    );
+}
+
+#[test]
+fn before_a_first_run_a_pattern_or_a_skip_waits_for_it() {
+    let said = selects(&[], "run|--skip=*Slow*|--only|*Trip*|--seed=0x1").unwrap_err();
+    assert!(
+        said.starts_with("there's no property *Trip* yet: "),
+        "{said}"
+    );
+    assert!(said.ends_with("\n  proptastic run --seed=0x1"), "{said}");
+    let skip = selects(&[], "run|--skip=*Slow*").unwrap_err();
+    assert!(
+        skip.starts_with("there's no property *Slow* yet: "),
+        "{skip}"
+    );
+}
+
+#[test]
+fn explain_takes_a_name_and_never_a_pattern() {
+    let error = chosen_in(&known(), &["*Keeps*"], &[], &args("explain"), None).unwrap_err();
+    assert!(
+        error.message.starts_with("there's no property *Keeps*. "),
+        "{}",
+        error.message
+    );
+}

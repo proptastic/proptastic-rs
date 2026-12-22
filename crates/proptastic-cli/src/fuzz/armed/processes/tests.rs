@@ -106,6 +106,7 @@ fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
     let targets: Vec<Target<'_>> = properties.iter().map(|p| target(&module, p)).collect();
     let plan = Plan {
         chosen: Vec::new(),
+        known: 0,
         budget: Some(Duration::from_secs(4)),
         tries: Some(9),
         workers: 2,

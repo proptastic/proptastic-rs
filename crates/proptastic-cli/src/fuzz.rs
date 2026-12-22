@@ -15,7 +15,8 @@
 //!   builds them once, plainly, and each round runs each property in a process of its own, with
 //!   its share of the round, and the first line says why it isn't coverage-guided.
 //!
-//! Every search's seed comes from `--seed`, or one drawn at random, which the first line and the
+//! A second line says how many of the properties it searches, and what ends each one's search
+//! ([`opening`]). Every search's seed comes from `--seed`, or one drawn at random, which the first line and the
 //! summary say ([`seeds`]); with `--tries` and one worker, the same seed searches the same way on
 //! the same build. Whichever it ran, it stops when `--for` runs out, once `--tries` has searched
 //! each property, or on Ctrl-C, and never says a property passed: `searched 31m · 2.1M tries ·
@@ -52,6 +53,7 @@ pub mod binaries;
 pub mod guided;
 pub mod jars;
 pub mod live;
+mod opening;
 pub mod rounds;
 pub mod seeds;
 pub mod swift;
@@ -86,6 +88,8 @@ pub struct Asked<'a> {
 /// What to search, for how long, and how.
 pub struct Plan<'a> {
     pub chosen: Vec<&'a Known>,
+    /// How many properties it was chosen from: every one the manifests have here.
+    pub known: usize,
     /// `--for`; `None` searches until stopped.
     pub budget: Option<Duration>,
     /// `--tries`: a property's search stops after this many.
@@ -262,7 +266,7 @@ fn searched_on(
 /// The plan `asked`'s line makes of `known`.
 fn plan<'a>(asked: &Asked<'_>, known: &'a [Known], host: &dyn Host) -> Result<Plan<'a>, Failure> {
     let line = asked.line;
-    let chosen = select::chosen(known, &line.values("only"), &line.values("at"), asked.args)?;
+    let chosen = select::selected(known, line, asked.args)?;
     let budget = line.value("for").map(duration);
     let tries = line
         .value("tries")
@@ -293,6 +297,7 @@ fn plan<'a>(asked: &Asked<'_>, known: &'a [Known], host: &dyn Host) -> Result<Pl
         records: said.is_none_or(|said| said.trim().is_empty()),
         before: Before::of(&chosen, host, asked),
         chosen,
+        known: known.len(),
         budget,
         tries,
         workers,
@@ -737,7 +742,9 @@ fn summary(searched: &Searched, plan: &Plan<'_>, report: &Report, asked: &Asked<
 /// it, as given, the host `--host` chose among them.
 fn again(plan: &Plan<'_>, asked: &Asked<'_>) -> String {
     let mut words = vec![format!("proptastic fuzz --seed={:#x}", plan.seed)];
-    for name in ["host", "tries", "for", "workers", "only", "at", "cover"] {
+    for name in [
+        "host", "tries", "for", "workers", "only", "at", "skip", "cover",
+    ] {
         words.extend(
             asked
                 .line

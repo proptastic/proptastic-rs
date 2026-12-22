@@ -376,6 +376,51 @@ fn a_property_named_that_didnt_run_beside_one_that_did_blames_the_filter() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The build is asked for each property a pattern matches by its exact name, never for the pattern;
+/// `--skip` takes some away; and a property it leaves out isn't run by its class run whole.
+#[test]
+fn a_pattern_and_a_skip_reach_the_build_as_each_propertys_exact_name() {
+    let dir = project("patterns");
+    let manifest =
+        std::fs::read_to_string(fixtures().join("quickstart/passes/properties.json")).unwrap();
+    let line = manifest.lines().nth(1).unwrap();
+    let other = line.replace("sortKeepsSize", "sortIsOrdered");
+    let two = manifest.replace(line, &format!("{line},\n{other}"));
+    let files = dir.join("build/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    let ran = |choice: &[&str], exit: i32| {
+        std::fs::write(files.join("properties.json"), &two).unwrap();
+        std::fs::remove_file(dir.join("host-args.txt")).ok();
+        let args = [&["run"], choice].concat();
+        let said = proptastic(&dir, &args, Some("quickstart/passes"), &[]);
+        assert_eq!(said.status.code(), Some(exit), "{}", text(&said.stderr));
+        text(&said.stderr)
+    };
+    let tests = |names: &[&str]| -> Vec<String> {
+        let chosen = names.iter().flat_map(|name| ["--tests", name]);
+        ["test", "--rerun"]
+            .into_iter()
+            .chain(chosen)
+            .map(String::from)
+            .collect()
+    };
+    let host = || lines(dir.join("host-args.txt"));
+    ran(&["--only=SortTest#*"], 0);
+    let both = ["SortTest.sortKeepsSize", "SortTest.sortIsOrdered"];
+    assert_eq!(host(), tests(&both));
+    ran(&["--only=SortTest#*", "--skip=*Ordered*"], 0);
+    assert_eq!(host(), tests(&both[..1]));
+    ran(&["--skip=sortIsOrdered"], 0);
+    assert_eq!(host(), tests(&both[..1]));
+    let nothing = ran(&["--skip=*"], 2);
+    assert!(
+        nothing.starts_with("proptastic: --skip leaves out every property here, "),
+        "{nothing}"
+    );
+    assert!(!dir.join("host-args.txt").exists(), "nothing ran");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn settings_reach_the_build_as_variables() {
     let dir = project("settings");

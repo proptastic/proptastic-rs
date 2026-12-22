@@ -21,7 +21,7 @@ proptastic run --replay
 proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
 
@@ -34,10 +34,11 @@ Search for a counterexample for as long as you allow, the corpus first: coverage
 ```sh
 proptastic fuzz --for=30m
 proptastic fuzz --for=2h --only=sortKeepsSize
+proptastic fuzz --for=30m --only='*RoundTrip*' --skip='*Slow*'
 proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
 **Exit status:** 0 when the search ended and found nothing; 1 for a new counterexample, whatever else it met; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when it found nothing new, but a property already fails, on a pinned example, its saved counterexample or an input in its corpus, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C and nothing new found.
 
@@ -84,7 +85,7 @@ proptastic corpus
 proptastic corpus --merge=ci-corpus
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--prune`](#--prune), [`--merge=DIR`](#--merge), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--prune`](#--prune), [`--merge=DIR`](#--merge), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
 
@@ -92,12 +93,12 @@ proptastic corpus --merge=ci-corpus
 
 ### `--only`
 
-`--only=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Only this property, by its id as the manifest has it, or by a name when exactly one property has it: from its outermost class or module, its innermost one's, its method's alone, or the name its test framework shows.
+`--only=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Only this property, by its id as the manifest has it, or by a name when exactly one property has it: from its outermost class or module, its innermost one's, its method's alone, or the name its test framework shows. A * matches any characters, '*RoundTrip*', and chooses every property with an id or a name it matches; quote it, as a shell reads * itself.
 
 ```sh
-proptastic corpus --only=SortTest#sortKeepsSize
-proptastic fuzz --only=SortTest#sortKeepsSize
-proptastic run --only=SortTest#sortKeepsSize
+proptastic corpus --only='*RoundTrip*'
+proptastic fuzz --only='*RoundTrip*'
+proptastic run --only='*RoundTrip*'
 ```
 
 ### `--at`
@@ -108,6 +109,16 @@ proptastic run --only=SortTest#sortKeepsSize
 proptastic explain --at=src/test/java/shop/SortTest.java:31
 proptastic fuzz --at=src/test/java/shop/SortTest.java:31
 proptastic run --at=src/test/java/shop/SortTest.java:31
+```
+
+### `--skip`
+
+`--skip=PROPERTY`, for [`corpus`](#corpus), [`fuzz`](#fuzz), [`run`](#run). Leave this property out, named or matched as --only takes it, whatever --only and --at choose.
+
+```sh
+proptastic corpus --skip='*Slow*'
+proptastic fuzz --skip='*Slow*'
+proptastic run --skip='*Slow*'
 ```
 
 ### `--edition`

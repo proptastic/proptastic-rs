@@ -60,6 +60,10 @@ merged 3 new inputs from ci-corpus into 3 properties' corpora; 1 was kept alread
 the corpus is a cache; a fuzz run rebuilds it
 ```
 
+`--only` and `--skip` choose whose inputs it copies, by name or by a quoted pattern
+([Choosing properties](run.md#choosing-properties)): `--merge=ci-corpus --only='*Calendar*'` leaves
+every other property's behind. They choose whose it shows and prunes too.
+
 ## Pruning
 
 `--prune` drops the orphans; runs the properties with stale entries once, with

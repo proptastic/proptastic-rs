@@ -1,9 +1,12 @@
 //! Which properties a run runs: every one the manifests have, or those `--only` and `--at` name,
-//! each by its exact id in its host's form (decision 50). `--only` also takes its name from its
+//! but those `--skip` does, each by its exact id in its host's form (decision 50). `--only` also takes its name from its
 //! outermost class, module or suite, `NestedTest$Inner#keepsSize` or `tests::inner::keeps_size`, a
 //! Rust test's path, its innermost one's alone, `Inner#keepsSize`, the method's or function's name
 //! alone, or the name its framework shows (decision 180), when exactly one property has it; `--at`
-//! takes the line its `forAll` is on. A name or line that matches nothing is an error with the one close name or the
+//! takes the line its `forAll` is on. Where no property is called what `--only` or `--skip` gives,
+//! a `*` in it is any run of characters, none too, and it chooses every property with an id or a
+//! name it matches whole ([`matches`]): no other character is special, as names hold `.`, `(`, `$`
+//! and `::` (decision 200). A name, a pattern or a line that matches nothing is an error with the one close name or the
 //! lines that have one, never a run of nothing that passes.
 //!
 //! In a Rust workspace, whose manifest has each `for_all` by its path from the workspace's root,
@@ -17,6 +20,7 @@ use proptastic_hosts::{Module, quoted};
 use tastic_output::similar;
 
 use crate::failure::{Code, Failure};
+use crate::line::Line;
 use crate::names;
 
 /// A property the manifests have, and the module whose manifest it's in.
@@ -55,15 +59,100 @@ impl std::ops::DerefMut for Named {
     }
 }
 
-/// The properties `only` and `at` name among `known`, in the order they're named, each once;
-/// every one of `known` when neither names any. `args` is the line as typed, to write it again.
+/// The properties `line` chooses among `known`: those its `--only` and `--at` name, or every one,
+/// but those its `--skip` names. `args` is the line as typed, to write it again.
+pub fn selected<'a>(
+    known: &'a [Known],
+    line: &Line,
+    args: &[String],
+) -> Result<Vec<&'a Known>, Failure> {
+    let chosen = chosen(known, &line.values("only"), &line.values("at"), args)?;
+    unskipped(known, chosen, &line.values("skip"), args)
+}
+
+/// Whether `line` chooses among the properties at all, by `--only`, `--at` or `--skip`.
+pub fn chooses(line: &Line) -> bool {
+    ["only", "at", "skip"]
+        .iter()
+        .any(|option| !line.values(option).is_empty())
+}
+
+/// The properties `only` and `at` name among `known`, in the order they're named, each once, a
+/// pattern's in the manifests' order; every one of `known` when neither names any.
 pub fn chosen<'a>(
     known: &'a [Known],
     only: &[&str],
     at: &[&str],
     args: &[String],
 ) -> Result<Vec<&'a Known>, Failure> {
-    chosen_in(known, only, at, args, None)
+    if known.is_empty() || (only.is_empty() && at.is_empty()) {
+        return chosen_in(known, only, at, args, None);
+    }
+    let mut chosen = Vec::new();
+    for name in only {
+        add(&mut chosen, named_or_matching(known, name, args)?);
+    }
+    for line in at {
+        add(&mut chosen, at_line(known, line, args, None)?);
+    }
+    Ok(chosen)
+}
+
+/// Adds each of `found` that `chosen` hasn't yet.
+fn add<'a>(chosen: &mut Vec<&'a Known>, found: Vec<&'a Known>) {
+    for known in found {
+        if !chosen.iter().any(|had| std::ptr::eq(*had, known)) {
+            chosen.push(known);
+        }
+    }
+}
+
+/// `chosen` of `known`, without those `skip` names, which wins over what chose them: an error when
+/// one of `skip` names nothing, or when nothing is left.
+fn unskipped<'a>(
+    known: &'a [Known],
+    chosen: Vec<&'a Known>,
+    skip: &[&str],
+    args: &[String],
+) -> Result<Vec<&'a Known>, Failure> {
+    if skip.is_empty() {
+        return Ok(chosen);
+    }
+    if known.is_empty() {
+        return Err(none_registered(skip, &[], args));
+    }
+    let mut skipped = Vec::new();
+    for name in skip {
+        add(&mut skipped, named_or_matching(known, name, args)?);
+    }
+    let left: Vec<&Known> = chosen
+        .iter()
+        .copied()
+        .filter(|known| !skipped.iter().any(|skip| std::ptr::eq(*skip, *known)))
+        .collect();
+    if left.is_empty() {
+        return Err(all_skipped(&chosen, args));
+    }
+    Ok(left)
+}
+
+/// `--skip` leaves out every property `chosen`: which, by what, and the line again without it.
+fn all_skipped(chosen: &[&Known], args: &[String]) -> Failure {
+    let given: Vec<&str> = ["--only", "--at"]
+        .into_iter()
+        .filter(|option| args.iter().any(|arg| is_option(arg, option)))
+        .collect();
+    let chose = if given.is_empty() {
+        "here".to_string()
+    } else {
+        format!("{} chose", given.join(" and "))
+    };
+    Code::UnknownProperty.with(format!(
+        "--skip leaves out every property {chose}, so there's none left: {}. Without it:\n  \
+         proptastic {}",
+        listed(chosen.iter().map(|(_, p)| p.id.as_str())),
+        without(args, &["--skip"])
+    ))
 }
 
 /// A Rust workspace, as `--at` reads its paths: the manifest's are from `root`, and a person types
@@ -89,8 +178,9 @@ impl Rooted<'_> {
     }
 }
 
-/// [`chosen`], in the Rust workspace `rooted` names, if any: its `--at` paths read from where
-/// they were typed, and its errors in its words.
+/// The properties `only` and `at` name among `known`, as `explain` takes them: `only` by name
+/// alone, never a pattern, and in the Rust workspace `rooted` names, if any, `at`'s paths read
+/// from where they were typed, and its errors in its words.
 pub fn chosen_in<'a>(
     known: &'a [Known],
     only: &[&str],
@@ -106,18 +196,10 @@ pub fn chosen_in<'a>(
     }
     let mut chosen: Vec<&Known> = Vec::new();
     for name in only {
-        for found in named(known, name, args)? {
-            if !chosen.iter().any(|had| std::ptr::eq(*had, found)) {
-                chosen.push(found);
-            }
-        }
+        add(&mut chosen, named(known, name, args)?);
     }
     for line in at {
-        for found in at_line(known, line, args, rooted)? {
-            if !chosen.iter().any(|had| std::ptr::eq(*had, found)) {
-                chosen.push(found);
-            }
-        }
+        add(&mut chosen, at_line(known, line, args, rooted)?);
     }
     Ok(chosen)
 }
@@ -154,14 +236,83 @@ fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a 
     if !exact.is_empty() {
         return Ok(exact);
     }
-    let called: Vec<&Known> = known
-        .iter()
-        .filter(|(_, p)| names(p).iter().any(|each| each == name))
-        .collect();
+    let called = called(known, name);
     match called.as_slice() {
         [] => Err(unknown(known, name, args)),
         [one] => Ok(vec![*one]),
         several => Err(several_called(several, name, args)),
+    }
+}
+
+/// The properties one of whose [`names`] is `name`.
+fn called<'a>(known: &'a [Known], name: &str) -> Vec<&'a Known> {
+    known
+        .iter()
+        .filter(|(_, p)| names(p).iter().any(|each| each == name))
+        .collect()
+}
+
+/// The properties `typed` names, or, when no property is called that and it has a `*`, those it
+/// matches: a display name may have a `*` of its own, so the exact name is tried first.
+fn named_or_matching<'a>(
+    known: &'a [Known],
+    typed: &str,
+    args: &[String],
+) -> Result<Vec<&'a Known>, Failure> {
+    let exact = known.iter().any(|(_, p)| p.id == typed) || !called(known, typed).is_empty();
+    if exact || !typed.contains('*') {
+        return named(known, typed, args);
+    }
+    let matching = matching(known, typed);
+    if matching.is_empty() {
+        return Err(unmatched(known, typed, args));
+    }
+    Ok(matching)
+}
+
+/// The properties `pattern` matches, by id or by one of their [`names`].
+fn matching<'a>(known: &'a [Known], pattern: &str) -> Vec<&'a Known> {
+    known
+        .iter()
+        .filter(|(_, p)| {
+            matches(pattern, &p.id) || names(p).iter().any(|name| matches(pattern, name))
+        })
+        .collect()
+}
+
+/// Whether `pattern` is the whole of `name`, each `*` in it any run of characters, none too, and
+/// every other character itself.
+fn matches(pattern: &str, name: &str) -> bool {
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return pattern == name;
+    };
+    let Some(mut left) = name.strip_prefix(start) else {
+        return false;
+    };
+    let (middle, end) = rest.rsplit_once('*').unwrap_or(("", rest));
+    for part in middle.split('*') {
+        let Some(at) = left.find(part) else {
+            return false;
+        };
+        left = &left[at + part.len()..];
+    }
+    left.ends_with(end)
+}
+
+/// `pattern` matches no property: the line again with a `*` at each end, when that matches some, as
+/// a pattern is a whole name's; else the ids.
+fn unmatched(known: &[Known], pattern: &str, args: &[String]) -> Failure {
+    let wider = format!("*{}*", pattern.trim_matches('*'));
+    let wide = matching(known, &wider).len();
+    match again(args, pattern, &wider).filter(|_| wide > 0) {
+        Some(line) => Code::UnknownProperty.with(format!(
+            "no property matches {pattern}, which has to match a whole name. {wider} matches \
+             {wide}:\n{line}"
+        )),
+        None => Code::UnknownProperty.with(format!(
+            "no property matches {pattern}. The properties proptastic knows here: {}.",
+            listed(known.iter().map(|(_, p)| p.id.as_str()))
+        )),
     }
 }
 
@@ -300,24 +451,35 @@ fn place(typed: &str) -> (String, u32) {
     (path.replace('\\', "/"), line.parse().unwrap_or(0))
 }
 
-/// `--only` or `--at` before any manifest: proptastic learns the properties on a first run.
+/// `--only`, `--at` or `--skip` before any manifest: proptastic learns the properties on a first
+/// run.
 fn none_registered(only: &[&str], at: &[&str], args: &[String]) -> Failure {
     let named = only.first().or(at.first()).copied().unwrap_or_default();
-    let mut bare: Vec<String> = Vec::new();
-    let mut skip = false;
-    for arg in args {
-        let option = arg.starts_with("--only") || arg.starts_with("--at");
-        if skip || option {
-            skip = option && !arg.contains('=');
-            continue;
-        }
-        bare.push(word(arg));
-    }
     Code::UnknownProperty.with(format!(
         "there's no property {named} yet: proptastic learns which tests are properties on a \
          first run, which runs every test. To run them all, and register them:\n  proptastic {}",
-        bare.join(" ")
+        without(args, &["--only", "--at", "--skip"])
     ))
+}
+
+/// The line `args` again, without `options`, each of which takes a value: `--only=X` or `--only X`.
+fn without(args: &[String], options: &[&str]) -> String {
+    let mut words: Vec<String> = Vec::new();
+    let mut value = false;
+    for arg in args {
+        let option = options.iter().any(|option| is_option(arg, option));
+        if !value && !option {
+            words.push(word(arg));
+        }
+        value = option && !arg.contains('=');
+    }
+    words.join(" ")
+}
+
+/// Whether `arg` is `option`, alone or with its value after an `=`.
+fn is_option(arg: &str, option: &str) -> bool {
+    arg.strip_prefix(option)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
 }
 
 /// The line `args` again, the word `typed` given as `instead`, either a word of its own or after

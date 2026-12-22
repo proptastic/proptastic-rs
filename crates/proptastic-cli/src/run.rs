@@ -3,7 +3,7 @@
 //!
 //! 1. The manifests say which tests are properties. Before there's one, the first run runs every
 //!    test and registers the properties it finds; after, a run runs only the properties, or those
-//!    `--only` and `--at` choose, each by its exact id.
+//!    `--only`, `--at` and `--skip` choose, each by its exact id.
 //! 2. Each setting goes to the tests as its `PROPTASTIC_*` variable, with `PROPTASTIC_COMMANDS`
 //!    set to `proptastic`, so a failure's rerun line is this CLI's (decision 63). Every other
 //!    `PROPTASTIC_*` already set passes through.
@@ -233,9 +233,7 @@ fn hosted(
     let variables = variables(line)?;
     let asked_reports = reports::asked(line)?;
     let known = owned(host, known(&host.registered())?);
-    let only = line.values("only");
-    let at = line.values("at");
-    let chosen = select::chosen(&known, &only, &at, args)?;
+    let chosen = select::selected(&known, line, args)?;
     let first = known.is_empty();
     let began = std::time::Instant::now();
     let began_at = SystemTime::now();
@@ -244,7 +242,7 @@ fn hosted(
     let planned = Planned {
         known: &known,
         chosen: &chosen,
-        bare: only.is_empty() && at.is_empty(),
+        bare: !select::chooses(line),
         variables: &variables,
     };
     let Some((shown, ran, unmade)) = ran(host, &planned, asked)? else {
@@ -288,8 +286,8 @@ fn hosted(
     answered(&found, &after, &ran, report, *asked)
 }
 
-/// What a run is to run: the properties the manifests have, those chosen, whether neither `--only`
-/// nor `--at` chose them, and the variables the build runs with.
+/// What a run is to run: the properties the manifests have, those chosen, whether none of
+/// `--only`, `--at` and `--skip` chose them, and the variables the build runs with.
 struct Planned<'a> {
     known: &'a [Known],
     chosen: &'a [&'a Known],
@@ -456,7 +454,7 @@ fn couldnt_run(shown: &str, error: &std::io::Error) -> Failure {
 }
 
 /// The command that runs `chosen` among `known` on `host`: every test on a first run, before any
-/// manifest; else the properties chosen, and on a `bare` run, with no `--only` or `--at`, the
+/// manifest; else the properties chosen, and on a `bare` run, with no `--only`, `--at` or `--skip`, the
 /// classes changed since, whole.
 fn invocation(
     host: &dyn Host,

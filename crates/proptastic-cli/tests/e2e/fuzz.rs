@@ -231,7 +231,7 @@ fn a_guided_search_finds_the_magic_bytes_and_says_what_to_run() {
     assert_eq!(
         stderr(&found),
         "fuzz: coverage-guided, counting branches in codec/: 1 worker, proptastic-fuzz 0.1.0 on \
-         JDK 25 · seed 0x5eed\n"
+         JDK 25 · seed 0x5eed\nfuzz: searching 1 of 2 properties, for 20s\n"
     );
     // Its one search's seed is the first of worker 0's stream, and a worker that doesn't say it
     // takes the tries isn't sent them.
@@ -361,7 +361,7 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
     assert_eq!(
         stderr(&rounds),
         "fuzz: host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24 · \
-         seed 0x5eed\n"
+         seed 0x5eed\nfuzz: searching 1 of 2 properties, up to 1.5s\n"
     );
     // One round, its seed the first of worker 0's stream.
     let round = lines(dir.join("host-env.txt"));
@@ -463,7 +463,7 @@ fn a_worker_it_cant_fetch_from_maven_central_runs_host_rounds_and_says_why() {
         format!(
             "fuzz: host rounds, not coverage-guided: proptastic-agent 1.0.0 isn't in {}, and \
              fetching it from Maven Central failed: curl: (6) Could not resolve host: \
-             repo1.maven.org · seed 0x5eed\n",
+             repo1.maven.org · seed 0x5eed\nfuzz: searching 1 of 2 properties, up to 1s\n",
             dir.join("home/.m2/repository").display()
         )
     );
@@ -493,7 +493,7 @@ fn a_worker_whose_checksum_isnt_the_pinned_one_is_refused() {
     assert!(
         stderr(&other).ends_with(
             ", not c84e0958da1179ae3eaf80f2d4278011a188d18773a87c228aea32f9ce4b0dcf · seed \
-                 0x5eed\n"
+                 0x5eed\nfuzz: searching 1 of 2 properties, up to 1s\n"
         ),
         "{}",
         stderr(&other)
@@ -786,7 +786,7 @@ fn a_seed_fixes_each_searchs_seed_and_a_worker_that_says_so_takes_the_tries() {
         ],
         &[("FAKE_WORKER", "searched")],
     );
-    let first = regex::Regex::new(r" · seed (?<seed>0x[0-9a-f]+)\n$").unwrap();
+    let first = regex::Regex::new(r"^fuzz: .* · seed (?<seed>0x[0-9a-f]+)\n").unwrap();
     let said = stderr(&drawn);
     let seed = &first.captures(&said).unwrap()["seed"];
     assert!(

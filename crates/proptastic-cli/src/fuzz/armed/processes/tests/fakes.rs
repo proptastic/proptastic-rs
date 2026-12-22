@@ -101,6 +101,7 @@ fn second_finds(count: &Path) -> String {
 fn plan(workers: usize, budget: Option<Duration>) -> Plan<'static> {
     Plan {
         chosen: Vec::new(),
+        known: 0,
         budget,
         tries: None,
         workers,

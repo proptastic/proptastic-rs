@@ -35,6 +35,7 @@ use proptastic_hosts::{Host, Module};
 
 use super::already::{Already, Before};
 use super::live::{Live, Now};
+use super::opening::{self, Search};
 use super::seeds::Stream;
 use super::turns::{self, Time, Went};
 use super::{Asked, Plan, Searched};
@@ -395,7 +396,7 @@ pub fn search(plan: &Plan<'_>, ready: Ready, asked: &Asked<'_>) -> Result<Search
     Ok(searched)
 }
 
-/// The first line: that the search is coverage-guided, where, and on what.
+/// The first line, that the search is coverage-guided, where, and on what; then what it searches.
 fn say_first_line(plan: &Plan<'_>, ready: &Ready, workers: usize, asked: &Asked<'_>) {
     if matches!(asked.said.format, "agent" | "jsonl") {
         return;
@@ -408,6 +409,8 @@ fn say_first_line(plan: &Plan<'_>, ready: &Ready, workers: usize, asked: &Asked<
         ready.groups[0].on,
         plan.seed_said()
     );
+    let searching = opening::searching(plan, plan.chosen.len(), Search::Guided(workers));
+    let _ = writeln!(std::io::stderr(), "{searching}");
 }
 
 /// One property to search: its manifest id, its test, and which group's worker runs it.

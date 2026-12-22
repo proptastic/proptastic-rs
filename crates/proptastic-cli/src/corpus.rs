@@ -13,6 +13,7 @@
 //! It ends with `the corpus is a cache; a fuzz run rebuilds it`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use proptastic_files::corpus::{self, Entry, Kept};
@@ -64,8 +65,7 @@ pub fn corpus(asked: &Asked<'_>) -> Result<Answer, Failure> {
             dir_word(asked.words)
         )));
     }
-    let only = asked.line.values("only");
-    let chosen = select::chosen(&known, &only, &[], asked.args)?;
+    let chosen = select::selected(&known, asked.line, asked.args)?;
     let mut held = Held::read(&known, &chosen, host.as_ref(), asked.environment)?;
     if let Some(dir) = asked.line.value("merge") {
         return merge(dir, &held, asked);
@@ -92,6 +92,8 @@ struct Held<'a> {
     orphans: Vec<Kept>,
     /// Each corpus root read, in order.
     roots: Vec<PathBuf>,
+    /// The names of the directories of the properties not chosen, which a merge leaves out.
+    unchosen: Vec<OsString>,
 }
 
 impl<'a> Held<'a> {
@@ -125,10 +127,22 @@ impl<'a> Held<'a> {
                 kept.push((*known, root, empty(dir)));
             }
         }
+        let unchosen = known
+            .iter()
+            .filter_map(|(_, p)| Some(corpus::dir(Path::new(""), &p.key).file_name()?.into()))
+            // Every one chosen is kept above; two modules' properties can share a directory's name,
+            // and one chosen is enough.
+            .filter(|name: &OsString| {
+                !kept
+                    .iter()
+                    .any(|(_, _, k)| k.dir.file_name() == Some(name.as_os_str()))
+            })
+            .collect();
         Ok(Held {
             kept,
             orphans,
             roots,
+            unchosen,
         })
     }
 }
@@ -396,7 +410,8 @@ fn shown_path(path: &Path, here: &Path) -> String {
 }
 
 /// Copies another corpus's entries in: each into the directory of the property with its key, or
-/// as it's named under the project's corpus; an entry already kept, by its name, is left.
+/// as it's named under the project's corpus; an entry already kept, by its name, is left, and so
+/// are those of a property `--only` or `--skip` leaves out.
 fn merge(dir: &str, held: &Held<'_>, asked: &Asked<'_>) -> Result<Answer, Failure> {
     let from = asked.environment.cwd.join(dir);
     if !from.is_dir() {
@@ -415,6 +430,13 @@ fn merge(dir: &str, held: &Held<'_>, asked: &Asked<'_>) -> Result<Answer, Failur
     let (mut added, mut had, mut into) = (0usize, 0usize, BTreeSet::new());
     for kept in &theirs {
         let name = kept.dir.file_name().map(PathBuf::from).unwrap_or_default();
+        if held
+            .unchosen
+            .iter()
+            .any(|unchosen| name.as_os_str() == unchosen)
+        {
+            continue;
+        }
         let target = held
             .kept
             .iter()

@@ -1855,6 +1855,48 @@ fn under_tries_alone_rounds_of_the_test_binaries_are_one_round_untimed_from_the_
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A pattern chooses each property it matches, by an id with a space in it, `--skip` takes some
+/// away, and what's searched is said; a choice of nothing searches nothing.
+#[test]
+fn fuzz_searches_what_a_pattern_matches_but_what_skip_does() {
+    let (dir, path) = fuzzed("fuzz-patterns");
+    let env = [("PATH", path.as_str()), ("FAKE_TEST", "pass")];
+    let fuzz = |choice: &[&str], exit: i32| {
+        let args = [&["fuzz", "--seed=0x5eed", "--tries=7"], choice].concat();
+        let fuzz = proptastic(&dir, &args, &env);
+        answered(&fuzz, exit);
+        let searched: Vec<String> = tested(&dir).iter().map(|line| line[1].clone()).collect();
+        std::fs::remove_file(dir.join("tested.txt")).ok();
+        (searched, text(&fuzz.stderr))
+    };
+    let (both, said) = fuzz(&["--only=bank::transfers *"], 0);
+    assert_eq!(both, ["keeps --exact", "adds --exact"]);
+    holds(&said, "\nfuzz: searching 2 of 4 properties, 7 tries each\n");
+    let (one, said) = fuzz(&["--only=bank::transfers *", "--skip=*keep*"], 0);
+    assert_eq!(one, ["adds --exact"]);
+    holds(&said, "\nfuzz: searching 1 of 4 properties, 7 tries\n");
+    let asked = &report_in(&dir)["asked"];
+    assert_eq!(asked["only"], serde_json::json!(["bank::transfers *"]));
+    assert_eq!(asked["skip"], serde_json::json!(["*keep*"]));
+
+    let (none, said) = fuzz(&["--only=*Parser*"], 2);
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(
+        said,
+        "proptastic: no property matches *Parser*. The properties proptastic knows here: \
+         bank::transfers keeps, bank::transfers adds, bank::ledger balances and vault.\n"
+    );
+    let (none, said) = fuzz(&["--only=bank::transfers *", "--skip=bank::*"], 2);
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(
+        said,
+        "proptastic: --skip leaves out every property --only chose, so there's none left: \
+         bank::transfers keeps and bank::transfers adds. Without it:\n  proptastic fuzz \
+         --seed=0x5eed --tries=7 --only='bank::transfers *'\n"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_test_binary_that_fails_with_no_property_failing_is_the_hosts_failure() {
     let (dir, path) = fuzzed("fuzz-fail");
@@ -2003,7 +2045,7 @@ fn fuzz_arms_each_property_in_a_test_binary_built_with_coverage_counters() {
             "proptastic: building cargo test --no-run --no-fail-fast \
              --message-format=json-render-diagnostics -p bank --test transfers --test ledger \
              --target-dir {target}\nfuzz: coverage-guided, counting branches in bank's test binary: 2 workers, each a test \
-             binary built with coverage counters\n"
+             binary built with coverage counters\nfuzz: searching 2 of 4 properties, 1s each\n"
         )
     );
     // The build that failed to link is built again with the probes' rlib handed to the linker.

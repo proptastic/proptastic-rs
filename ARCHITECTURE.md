@@ -68,7 +68,8 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   `run-failed` event;
 - `run.rs` runs a Gradle, Maven, cargo, SwiftPM or Xcode build's properties, the same way on each: the first run
   runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
-  by `--only` and `--at`, and on a host that builds its tests apart, as cargo does, the build comes
+  by `--only`, `--at` and `--skip`, turning each `*` pattern into exact ids, so a host never sees one
+  (decision 200), and on a host that builds its tests apart, as cargo does, the build comes
   first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
   variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
   that started since the CLI started the build, never from the build's output: `summary.rs`'s
@@ -143,7 +144,8 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   ended early left goes to the rest. The library adds each find to the corpus, as the search sets
   `PROPTASTIC_CORPUS_RECORD=true` unless the environment has it. `fuzz/already.rs` tells a find from a
   failure the property already had, by the library's event and by what its corpus held before the
-  search, so the corpus alone is enough on a fresh machine. `fuzz/live.rs` draws the live line or the heartbeat.
+  search, so the corpus alone is enough on a fresh machine. `fuzz/opening.rs` says how many
+  properties it chose and what ends each one's search, and `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 
