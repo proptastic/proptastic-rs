@@ -136,7 +136,7 @@ proptastic run --host=cargo
 
 ### `--profile`
 
-`--profile=PROFILE`, for [`run`](#run). Sets PROPTASTIC_PROFILE: how hard to search, pr when CI is set and local otherwise. One of `local`, `pr`, `nightly`.
+`--profile=PROFILE`, for [`run`](#run). Sets PROPTASTIC_PROFILE: how hard to search, local when not given. One of `local`, `pr`, `nightly`.
 
 ```sh
 proptastic run --profile=nightly
@@ -306,7 +306,7 @@ proptastic fuzz --for=30m --progress=counter
 - `NO_COLOR`: No colour, unless --color says otherwise.
 - `FORCE_COLOR`: Colour where auto wouldn't.
 - `TERM`: dumb means no colour and no live block.
-- `CI`: Makes pr the default profile; example refuses to pin or accept.
+- `CI`: A model that can't start fails the run; example refuses to pin or accept.
 - `PROPTASTIC_TERM_PROGRESS`: Whether fuzz shows its progress in the terminal's tab, true or false, over what the terminal says of itself.
 
 ## Exit codes
