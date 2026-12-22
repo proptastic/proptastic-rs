@@ -173,12 +173,108 @@ fn a_bug_rounds_miss_is_found_by_the_search_the_counters_guide() {
     assert!(
         text(&before.stderr).contains(
             "proptastic: a_header_never_breaks_the_reader failed before its search began, on a \
-             pinned example or its saved counterexample: "
+             pinned example, its saved counterexample or an input in its corpus: "
         ),
         "{}",
         text(&before.stderr)
     );
+    a_nightly_goes_on_past_a_known_failure_until_its_fixed(&project, &id);
     the_same_seed_searches_the_same_way(&project);
+}
+
+/// Everything proptastic saved in the build folder deleted, but the build itself: what a fresh
+/// machine has is the corpus and `.proptastic/fuzz`, which CI restores.
+fn on_a_fresh_machine() {
+    for entry in std::fs::read_dir(files()).into_iter().flatten().flatten() {
+        if entry.file_name() != "fuzz" {
+            std::fs::remove_dir_all(entry.path())
+                .or_else(|_| std::fs::remove_file(entry.path()))
+                .ok();
+        }
+    }
+}
+
+/// The names of the corpus's entries, every property's.
+fn corpus_entries() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(target().join("corpus"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|property| std::fs::read_dir(property.path()).into_iter().flatten())
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "property.txt")
+        .collect();
+    names.sort();
+    names
+}
+
+/// A nightly search of 5,000 tries, too few to find the bug afresh: its answer.
+fn nightly(project: &Path, env: &[(&str, &str)]) -> Output {
+    let args = ["fuzz", "--seed=0x1", "--tries=5000", "--workers=1"];
+    proptastic(project, &args, env)
+}
+
+/// The loop CI plays, each night on a fresh machine: the find `id` is in the corpus, so `run` fails
+/// on it, in a test binary cargo runs before another, and still registers every property; the
+/// search says it's known and searches the rest; and once the bug is fixed, the property is
+/// searched again with nothing deleted, its entry still there and passing.
+fn a_nightly_goes_on_past_a_known_failure_until_its_fixed(project: &Path, id: &str) {
+    let recorded = corpus_entries();
+    assert_eq!(recorded.len(), 1, "the find is in the corpus");
+    let later = "use proptastic::{for_all, integers};\n\n#[test]\nfn a_byte_is_itself() {\n    \
+                 for_all(integers::<u8>()).check(|byte| assert_eq!(byte, byte));\n}\n";
+    std::fs::write(project.join("tests/later.rs"), later).unwrap();
+    on_a_fresh_machine();
+    let run = proptastic(project, &["run", "--format=concise"], &[]);
+    let said = answered(&run, 1);
+    assert!(said.contains(id), "{said}");
+    let manifest = std::fs::read_to_string(files().join("properties.json")).unwrap();
+    for property in ["breaks_the_reader", "read_the_same_twice", "a_byte_is"] {
+        assert!(manifest.contains(property), "{property}: {manifest}");
+    }
+    std::fs::remove_dir_all(files().join("counterexamples")).unwrap();
+    let known = nightly(project, &[]);
+    let said = answered(&known, 3);
+    assert!(
+        said.contains(
+            " ! a_header_never_breaks_the_reader already fails, so fuzz didn't search it: attempt \
+             to divide by zero. To see it: proptastic run --only='magic::header \
+             a_header_never_breaks_the_reader'\n"
+        ),
+        "{said}"
+    );
+    assert!(
+        last_line(&said).ends_with(" · nothing new found · 1 property already failing"),
+        "{said}"
+    );
+    let report = std::fs::read_to_string(files().join("report/report.json")).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+    let tries = report["fuzz"]["tries"].as_u64().unwrap();
+    assert!(tries > 10_000, "the other two were searched: {tries}");
+    assert_eq!(report["fuzz"]["found"], serde_json::json!([]));
+    assert_eq!(
+        report["fuzz"]["alreadyFailing"],
+        serde_json::json!(["magic::header a_header_never_breaks_the_reader"])
+    );
+
+    let library = project.join("src/lib.rs");
+    let broken = std::fs::read_to_string(&library).unwrap();
+    let fixed = broken.replace(
+        "Some(1_000 / std::hint::black_box(count))",
+        "1_000_u32.checked_div(std::hint::black_box(count))",
+    );
+    assert_ne!(fixed, broken);
+    std::fs::write(&library, fixed).unwrap();
+    let searched = answered(&nightly(project, &[]), 0);
+    assert!(
+        last_line(&searched).ends_with(" · nothing found"),
+        "{searched}"
+    );
+    assert_eq!(corpus_entries(), recorded, "kept, and passing");
+
+    std::fs::write(&library, broken).unwrap();
+    std::fs::remove_file(project.join("tests/later.rs")).unwrap();
 }
 
 /// What a search from `seed`, of 200,000 tries or 30 seconds at most, one worker, says on stdout,
@@ -274,8 +370,16 @@ fn rounds_miss_it(project: &Path) {
 /// The search guided by the counters finds the bug, shrinks it and says so: the counterexample's
 /// id.
 fn the_search_finds_it(project: &Path) -> String {
-    // It finds the bug in about 2 seconds: 30 is a bound, not a budget the search needs.
-    let guided = proptastic(project, &["fuzz", "--for=30s", "--workers=2"], &[]);
+    // It finds the bug in about 2 seconds and 15,000 tries: 30 seconds is a bound, not a budget the
+    // search needs, and the tries end the other property's search, which goes on past the find.
+    let args = [
+        "fuzz",
+        "--for=30s",
+        "--tries=100000",
+        "--workers=2",
+        "--seed=0x5eed",
+    ];
+    let guided = proptastic(project, &args, &[]);
     let said = answered(&guided, 1);
     let found = regex::Regex::new(
         r"^searched [0-9.]+s · [0-9.,]+K? tries · [0-9,]+ of [0-9,]+ branches in magic · seed 0x[0-9a-f]+ · found (?<id>c[0-9a-f]{8})$",

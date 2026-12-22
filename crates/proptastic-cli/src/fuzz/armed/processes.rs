@@ -18,10 +18,11 @@ use proptastic_hosts::process::{self, Ran, Variable};
 
 use super::Guided;
 use crate::fuzz::binaries::{self, Target};
-use crate::fuzz::guided::{self, Job, Shared};
+use crate::fuzz::guided::{self, Job, Met, Shared};
 use crate::fuzz::live::{Live, Now};
 use crate::fuzz::seeds::Stream;
-use crate::fuzz::{Plan, Searched};
+use crate::fuzz::turns::{self, Time, Went};
+use crate::fuzz::{Plan, Searched, rounds};
 use crate::select;
 use crashed::Killed;
 
@@ -61,31 +62,43 @@ struct Covered {
 }
 
 impl Covered {
-    fn new(searched: Searched, workers: usize) -> Covered {
+    fn new(shared: Shared) -> Covered {
         Covered {
-            shared: Shared {
-                searched: Mutex::new(searched),
-                now: Mutex::new(vec![Now::default(); workers]),
-                stop: AtomicBool::new(false),
-            },
+            shared,
             started: AtomicBool::new(false),
             not_ready: Mutex::new(None),
         }
     }
 }
 
-/// One worker's share of the search: the targets it searches in turn, how long and how far each
-/// search goes, whether each is searched once, its searches' seeds, and how long it waits on a
-/// binary.
+/// One worker's share of the search: the targets it searches in turn, the time it has for them,
+/// how far each search goes, whether a find goes into the corpus, its searches' seeds, and how
+/// long it waits on a binary.
 struct Slot<'a> {
     index: usize,
     jobs: Vec<(Job, &'a Target<'a>)>,
-    /// Each search's time; none when `--tries` alone limits it.
-    share: Option<Duration>,
+    time: Time,
     tries: Option<u64>,
-    once: bool,
+    records: bool,
     seeds: Mutex<Stream>,
     timing: Timing,
+}
+
+impl Slot<'_> {
+    /// The variables `target`'s next search runs with, for its `share`: with a find recorded in
+    /// the corpus, unless the environment says whether to.
+    fn variables(&self, target: &Target<'_>, share: Option<Duration>) -> Vec<Variable> {
+        let seed = self
+            .seeds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .next_seed();
+        let mut variables = variables(target, share, self.tries, seed);
+        if self.records {
+            variables.push(rounds::recorded());
+        }
+        variables
+    }
 }
 
 /// Searches each of `targets` in a process of its own, `--workers` at once, showing how it goes on
@@ -99,7 +112,7 @@ pub(in crate::fuzz) fn searching(
     (mut live, timing): (Live, Timing),
 ) -> Guided {
     let workers = plan.workers.min(targets.len()).max(1);
-    let covered = Covered::new(searched, workers);
+    let covered = Covered::new(Shared::of(plan, searched, workers));
     let slots = slots(plan, targets, workers, timing);
     let mut said = false;
     std::thread::scope(|scope| {
@@ -120,7 +133,9 @@ pub(in crate::fuzz) fn searching(
     let mut searched = take(&covered.shared.searched);
     searched.elapsed = live.elapsed();
     match take(&covered.not_ready) {
-        Some(why) if searched.found.is_none() && searched.before.is_none() => Guided::Rounds(why),
+        Some(why) if searched.found.is_empty() && searched.already.is_empty() => {
+            Guided::Rounds(why)
+        }
         _ => Guided::Searched(Box::new(searched)),
     }
 }
@@ -168,8 +183,8 @@ fn take<T: Default>(held: &Mutex<T>) -> T {
     std::mem::take(&mut *held.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-/// `targets` dealt to `workers` slots in turn, each with its share of `--for` and its stream of
-/// seeds.
+/// `targets` dealt to `workers` slots in turn, each with the whole of `--for` for its own and its
+/// stream of seeds.
 fn slots<'a>(
     plan: &Plan<'_>,
     targets: &'a [Target<'a>],
@@ -187,10 +202,10 @@ fn slots<'a>(
                 .collect();
             Slot {
                 index,
-                share: plan.each(jobs.len()),
+                time: Time::of(plan),
                 jobs,
                 tries: plan.tries,
-                once: plan.once(),
+                records: plan.records,
                 seeds: Mutex::new(Stream::of(plan.seed, index)),
                 timing,
             }
@@ -213,39 +228,27 @@ fn job(target: &Target<'_>, at: usize) -> Job {
     }
 }
 
-/// Each of the slot's targets searched in turn: once, for its share of `--for` or for `--tries`,
-/// or a minute at a time round and round until stopped. A target that can't be searched is
-/// searched no more.
+/// Each of the slot's targets searched in turn ([`turns`]).
 fn run_slot(slot: &Slot<'_>, covered: &Covered, talk: &Talk) {
-    let mut left: Vec<&(Job, &Target<'_>)> = slot.jobs.iter().collect();
-    let rounds = if slot.once { 1 } else { usize::MAX };
-    for _ in 0..rounds {
-        left.retain(|(job, target)| {
-            !guided::stopping(&covered.shared) && searched_one(job, target, slot, covered, talk)
-        });
-        if left.is_empty() {
-            return;
-        }
-    }
+    turns::turns(
+        &slot.jobs,
+        slot.time,
+        &covered.shared,
+        |(job, target), share| searched_one((job, target), slot, share, covered, talk),
+    );
 }
 
-/// One search of `target`, in a process of its own, read to its end: whether to search it again.
+/// One search of `target` for its `share`, in a process of its own, read to its end: how it went.
 fn searched_one(
-    job: &Job,
-    target: &Target<'_>,
+    (job, target): (&Job, &Target<'_>),
     slot: &Slot<'_>,
+    share: Option<Duration>,
     covered: &Covered,
     talk: &Talk,
-) -> bool {
-    let share = slot.share;
+) -> Went {
     let invocation = armed(target);
     let shown = binaries::shown(&invocation, &talk.cwd);
-    let seed = slot
-        .seeds
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .next_seed();
-    let variables = variables(target, share, slot.tries, seed);
+    let variables = slot.variables(target, share);
     let began = SystemTime::now();
     let mut running = match Running::start(&invocation, &variables) {
         Ok(running) => running,
@@ -255,7 +258,7 @@ fn searched_one(
                 job.name
             );
             guided::note(&covered.shared, said);
-            return false;
+            return Went::Over;
         }
     };
     let searching = Now {
@@ -277,21 +280,18 @@ fn searched_one(
         });
     guided::set_now(&covered.shared, slot.index, Now::default());
     if found {
-        return false;
+        return Went::Over;
     }
     match heard {
-        Heard::Answered => true,
+        Heard::Answered(went) => return went,
         Heard::NotReady(why) => not_ready(covered, job, why),
         Heard::Overran => {
             let said = binaries::overran_note(target, share.unwrap_or_default(), &talk.dir);
             guided::note(&covered.shared, said);
-            false
         }
-        Heard::Ended { started } => {
-            ended(covered, target, ran, started, shown);
-            false
-        }
+        Heard::Ended { started } => ended(covered, target, ran, started, shown),
     }
+    Went::Over
 }
 
 /// What `slot`'s binary last said of its search: its last progress.
@@ -312,8 +312,8 @@ struct Crash<'a> {
 }
 
 /// Whether `crash` was a try that crashed the binary, replayed and reported by the library as the
-/// search's find (S18): its counterexample found, the tries up to it counted, and what killed the
-/// binary said. `replay` runs the binary once more for the property alone, unarmed, while
+/// search's find (S18), or as a failure the property already had: the tries up to it counted, and,
+/// for a find, what killed the binary said. `replay` runs the binary once more for the property alone, unarmed, while
 /// `slot`'s live line says so; not once the search is stopping, as when another find ended it.
 fn found_crash(
     crash: &Crash<'_>,
@@ -346,20 +346,20 @@ fn found_crash(
         searched.reached = searched.reached.max(Some(reached));
         searched.loaded = searched.loaded.max(Some(loaded));
     }
-    let said = crashed::said(&crash.job.name, crash.killed, tries, &replayed);
-    searched.notes.push(said);
-    searched
-        .found
-        .get_or_insert((crash.job.id.clone(), replayed.id));
-    covered.shared.stop.store(true, Ordering::Relaxed);
+    let met = covered.shared.found(crash.job, replayed.id.clone());
+    if matches!(met, Met::Found(..)) {
+        let said = crashed::said(&crash.job.name, crash.killed, tries, &replayed);
+        searched.notes.push(said);
+    }
+    covered.shared.met(&mut searched, met);
     true
 }
 
 /// How a test binary's search went.
 #[derive(Debug, PartialEq, Eq)]
 enum Heard {
-    /// It said how its search ended.
-    Answered,
+    /// It said how its search ended, which went so.
+    Answered(Went),
     /// It said it can't search, and why.
     NotReady(String),
     /// It ran past its share, or didn't end once told to stop.
@@ -423,13 +423,13 @@ fn answer(fields: &[&str], job: &Job, slot: &Slot<'_>, covered: &Covered) -> Opt
             None
         }
         "NOT-READY" => Some(Heard::NotReady(fields[1..].join(" "))),
-        _ => guided::answered(fields, job, slot.index, &covered.shared).map(|_| Heard::Answered),
+        _ => guided::answered(fields, job, slot.index, &covered.shared).map(Heard::Answered),
     }
 }
 
 /// A binary said `NOT-READY`: before any search started, every search ends and fuzz runs rounds;
 /// after, this property is said and searched no more.
-fn not_ready(covered: &Covered, job: &Job, why: String) -> bool {
+fn not_ready(covered: &Covered, job: &Job, why: String) {
     if covered.started.load(Ordering::Relaxed) {
         let said = format!("{} wasn't searched: {why}", job.name);
         guided::note(&covered.shared, said);
@@ -441,7 +441,6 @@ fn not_ready(covered: &Covered, job: &Job, why: String) -> bool {
         said.get_or_insert(why);
         covered.shared.stop.store(true, Ordering::Relaxed);
     }
-    false
 }
 
 /// A test binary ended without saying how its search ended: stopped by Ctrl-C, a property it

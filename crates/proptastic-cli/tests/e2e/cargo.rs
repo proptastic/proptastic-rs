@@ -1692,8 +1692,8 @@ const FUZZED: &str = r#"{"schema":"proptastic.manifest/v1","edition":"rust","pro
 /// `bank::transfers` that records how it was run, and does as `FAKE_TEST` says for `keeps`: `pass`
 /// writes the event of a pass with 250 tries, for `adds` too, `fail` fails with no event, `hang`
 /// sleeps, `interrupt` sends proptastic a Ctrl-C, `passed-interrupt` passes, writing its event,
-/// and sends one as it ends, and `failed` fails, writing the event of a counterexample. Otherwise
-/// it passes, with no event.
+/// and sends one as it ends, and `failed` fails, writing the event of a counterexample, `adds`
+/// passing. Otherwise it passes, with no event.
 ///
 /// Armed, with `PROPTASTIC_FUZZ` set, it answers as `FAKE_ARMED` says instead: `searched` searches
 /// each property it's armed for, 250 tries, 9 of 40 branches; for `keeps`, `not-ready` says it has
@@ -1745,6 +1745,7 @@ fn fuzzed(name: &str) -> (PathBuf, String) {
          keeps:hang) exec /bin/sleep 60 ;;\n  \
          keeps:interrupt) kill -INT $PPID; exec /bin/sleep 30 ;;\n  \
          keeps:failed) /bin/cp \"$here/failed.json\" '{keeps}'; exit 101 ;;\n  \
+         adds:failed) /bin/cp \"$here/passed.json\" '{adds}' ;;\n  \
          keeps:passed-interrupt) /bin/cp \"$here/passed.json\" '{keeps}'; kill -INT $PPID ;;\n\
          esac\nexit 0\n",
         dir = dir.display(),
@@ -1943,7 +1944,7 @@ fn wrapped(dir: &Path) -> Vec<String> {
 const PROBES_MADE: &str = r#"{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"proptastic_probes"},"filenames":["/p/libproptastic_probes-2.rlib"]}"#;
 
 /// Each of the stand-in's properties ran armed alone in its package's directory, as cargo runs a
-/// test, with a share of a second, a seed and proptastic's directory.
+/// test, with a share of a second, a seed and proptastic's directory, its find to be recorded.
 fn each_armed_as_cargo_runs_a_test(dir: &Path) {
     let mut tested = tested(dir);
     tested.sort();
@@ -1957,7 +1958,7 @@ fn each_armed_as_cargo_runs_a_test(dir: &Path) {
             "bank",
             &bank,
             "bank::transfers",
-            "",
+            "true",
             "",
             "1000",
             &armed,
@@ -2121,9 +2122,15 @@ fn what_an_armed_test_binary_finds_fails_on_or_never_says_is_said() {
     );
     let before = armed("before", 3);
     holds(
-        &text(&before.stderr),
-        "proptastic: keeps failed before its search began, on a pinned example or its saved \
-         counterexample: keeps failed before its search: no\n",
+        &text(&before.stdout),
+        "! keeps already fails, so fuzz didn't search it: no. To see it: proptastic run \
+         --only='bank::transfers keeps'\n",
+    );
+    assert!(
+        last_line(&text(&before.stdout))
+            .ends_with(" · nothing new found · 1 property already failing"),
+        "{}",
+        text(&before.stdout)
     );
     let failed = armed("fail", 3);
     let binary = dir.join("bin/transfers-0123").display().to_string();
@@ -2277,15 +2284,30 @@ fn a_streamed_armed_search_says_nothing_else_and_searches_the_one_chosen() {
 }
 
 #[test]
-fn a_counterexample_a_round_finds_ends_the_search_there() {
+fn a_counterexample_a_round_finds_ends_the_search_there_unless_it_has_an_end_of_its_own() {
     let (dir, path) = fuzzed("fuzz-found");
     let env = [("PATH", path.as_str()), ("FAKE_TEST", "failed")];
-    let found = proptastic(&dir, &["fuzz", "--for=5s", "--format=concise"], &env);
-    let said = answered(&found, 1);
-    assert!(last_line(&said).contains(" · found "), "{said}");
+    let ran = |args: &[&str]| -> Vec<String> {
+        std::fs::remove_file(dir.join("tested.txt")).ok();
+        let found = proptastic(&dir, args, &env);
+        let said = answered(&found, 1);
+        assert!(last_line(&said).contains(" · found "), "{said}");
+        tested(&dir).iter().map(|line| line[1].clone()).collect()
+    };
     // `keeps` failed first, so no other test binary ran, nor another round.
-    let paths: Vec<String> = tested(&dir).iter().map(|line| line[1].clone()).collect();
-    assert_eq!(paths, ["keeps --exact"]);
+    assert_eq!(ran(&["fuzz", "--format=concise"]), ["keeps --exact"]);
+    // With --for, `adds` goes on alone, round after round.
+    let paths = ran(&["fuzz", "--for=1s", "--format=concise"]);
+    assert_eq!(
+        paths[..3],
+        ["keeps --exact", "adds --exact", "adds --exact"]
+    );
+    assert!(
+        paths[1..].iter().all(|path| path == "adds --exact"),
+        "{paths:?}"
+    );
+    let counted = ran(&["fuzz", "--tries=7", "--format=concise"]);
+    assert_eq!(counted, ["keeps --exact", "adds --exact"]);
     std::fs::remove_dir_all(dir).ok();
 }
 

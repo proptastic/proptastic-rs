@@ -2,8 +2,26 @@
 
 A run tries each property a hundred times or so, at random. Some bugs need an input with a shape
 random tries almost never draw: a header whose first four bytes are a magic number, the third of
-five nested options set. `proptastic fuzz` searches for as long as you give it, the corpus first,
-and stops at the first counterexample.
+five nested options set. `proptastic fuzz` searches for as long as you give it, the corpus first.
+
+- **A find ends its own property's search, and the others go on.** With `--for` or `--tries`, one
+  bug doesn't cost you the rest of the night: what the property left of its time goes to the others.
+  With neither, you're watching, so the first find ends the search.
+- **A find goes into the corpus**, `.proptastic/corpus/`, which every `proptastic run` replays, so
+  the property fails there too until the bug is fixed. `PROPTASTIC_CORPUS_RECORD=false` keeps finds
+  out of it.
+- **A property that already fails isn't searched.** Its pinned example, saved counterexample or an
+  input in its corpus fails first; `fuzz` says so and searches the others. Once it's fixed, it's
+  searched again, with nothing to delete: the input stays in the corpus, and passes.
+
+The exit says which it was:
+
+| Exit | What happened |
+| --- | --- |
+| 0 | It searched, and found nothing |
+| 1 | It found a new counterexample, whatever else it met |
+| 3 | It found nothing new, but a property already fails, or an input hung |
+| 130 | Ctrl-C stopped it, with nothing new found |
 
 When it can start its worker, the search is coverage-guided: the worker runs on the tests' own
 class path and JVM, with proptastic's agent counting the branches the code under test reaches in
@@ -55,6 +73,65 @@ proptastic fuzz --seed=0x5eed --for=20s --only=anyBytesReadAsAHeaderOrNone
 searched 1.0s · 3,112 tries · seed 0x5eed · found c657fb13a
 ```
 
+## More than one
+
+Here both properties of a build have a bug. Each find has its card, in the order the properties are
+in, and the last line counts them. `report.json` lists them under `fuzz.found`, and `--format=jsonl`
+has each one's event. The real reader has one bug, so the short header's find here is made from the
+other's, to show two.
+
+```sh
+proptastic fuzz --seed=0x5eed --for=20s
+```
+
+<!-- output: two-finds -->
+```text
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTest#aShortHeaderIsNone  counterexample cb01dface
+    aShortHeaderIsNone failed after 271 tries of a search (seed 0xcd66f10181a3a6e4)
+      shrunk counterexample: bytes = HexFormat.of().parseHex("cafebabe")
+                     pin it: .example(HexFormat.of().parseHex("cafebabe"))
+                      rerun: proptastic run --only='codec.HeaderTest#aShortHeaderIsNone()' --seed=0xcd66f10181a3a6e4
+
+ Next: proptastic example cb01dface · or propose: proptastic example cb01dface --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --for=20s
+
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTest#anyBytesReadAsAHeaderOrNone  counterexample c657fb13a
+    anyBytesReadAsAHeaderOrNone failed after 3,112 tries of a search (seed 0xcd66f10181a3a6e4)
+      shrunk counterexample: bytes = HexFormat.of().parseHex("cafebabe0000")
+                     pin it: .example(HexFormat.of().parseHex("cafebabe0000"))
+                      rerun: proptastic run --only='codec.HeaderTest#anyBytesReadAsAHeaderOrNone()' --seed=0xcd66f10181a3a6e4
+
+ Next: proptastic example c657fb13a · or propose: proptastic example c657fb13a --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --for=20s
+
+ Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
+
+searched 1.0s · 3,383 tries · seed 0x5eed · found 2 counterexamples
+```
+
+## One that already fails
+
+Here the short header's property fails on an input it already had. The other property is still
+searched, and the exit is 3, or 1 when that search finds something. `report.json` lists the property
+under `fuzz.alreadyFailing`.
+
+```sh
+proptastic fuzz --seed=0x5eed --for=4s
+```
+
+<!-- output: known -->
+```text
+ ! HeaderTest#aShortHeaderIsNone already fails, so fuzz didn't search it: / by zero. To see it: proptastic run --only='codec.HeaderTest#aShortHeaderIsNone()'
+ Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
+
+searched 1.0s · 30,327 tries · 11 of 43 branches in codec · seed 0x5eed · nothing new found · 1 property already failing
+```
+
+When every property chosen already fails there's nothing to search, so `fuzz` says that instead, and
+how to see each.
+
 ## Nothing found
 
 ```sh
@@ -78,20 +155,21 @@ limit. `--tries` alone searches each property once, for that many tries, and the
 proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 ```
 
-What can still change it: the branches a search reaches move with the machine, the compiler and
-any commit of your code or proptastic's, and what a search keeps is what it changes next. Each
-search writes `.proptastic/fuzz/`, so a second starts from what the first kept; time limits cut a
-search wherever it is; and with more than one worker, a counterexample one finds stops the others
-wherever they are. On a Cargo workspace a search is guided only by the branches it counts, never
-proptastic's own code nor core's checks of an address, which branch on where the process's memory
-falls; where the test binary's symbols can't be read, as on Windows, every branch guides it, so
-there a path or a setting of another length can move it too. A find's `Next:` line says how to
+What can still change it: the branches a search reaches move with the machine, the compiler and any
+commit of your code or proptastic's, and what a search keeps is what it changes next. Each search
+writes `.proptastic/fuzz/`, so a second starts from what the first kept; time limits cut a search
+wherever it is; and with neither `--for` nor `--tries`, a counterexample one worker finds stops the
+others wherever they are. On a Cargo workspace a search is guided only by the branches it counts,
+never proptastic's own code nor core's checks of an address, which branch on where the process's
+memory falls; where the test binary's symbols can't be read, as on Windows, every branch guides it,
+so there a path or a setting of another length can move it too. A find's `Next:` line says how to
 search the same way again, once it's fixed.
 
 ## Stopping it
 
-Without `--for`, it searches until you stop it. The first Ctrl-C tells the worker to stop, and
-`fuzz` says what it searched and exits 130; the corpus is kept. A second Ctrl-C ends it at once.
+Without `--for` or `--tries`, it searches until its first find, or until you stop it. The first
+Ctrl-C tells the worker to stop, and `fuzz` says what it searched and exits 130; the corpus is kept.
+A second Ctrl-C ends it at once.
 
 ```sh
 proptastic fuzz --seed=0x5eed --only=aShortHeaderIsNone

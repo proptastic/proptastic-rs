@@ -2,20 +2,23 @@
 //! build runs the properties in rounds, as `run` runs them: each round about a minute, its
 //! `PROPTASTIC_SEED` the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES` past any
 //! round's reach, each property's `PROPTASTIC_BUDGET` its share of the round, and
-//! `PROPTASTIC_CORPUS_RECORD=true`. With `--tries` and no `--for` it's one round of that many
-//! tries, untimed, so the count decides. After each
-//! round it reads the events the round wrote: a counterexample ends the search. It isn't
-//! coverage-guided, and says so on its first line, and why.
+//! `PROPTASTIC_CORPUS_RECORD=true`, unless the environment says whether to. With `--tries` and no
+//! `--for` it's one round of that many tries, untimed, so the count decides; a build that stops at
+//! its first failing module, as Gradle's and Maven's do, runs the rest in another. After each
+//! round it reads the events the round wrote: a property that failed is in no round after it, and
+//! the others' shares grow. It isn't coverage-guided, and says so on its first line, and why.
 
 use std::io::Write as _;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::select::Named;
+use crate::select::{Known, Named};
 use proptastic_files::events::{self, Event};
+use proptastic_files::manifest::Property;
 use proptastic_files::time;
 use proptastic_hosts::process::{self, Output, Variable};
 use proptastic_hosts::{Host, Module};
 
+use super::already::Already;
 use super::live::{Live, Now};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
@@ -44,7 +47,10 @@ pub fn search(
     let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
     let began = Instant::now();
     let mut seeds = Stream::of(plan.seed, 0);
-    while let Some(round) = next_round(plan, began.elapsed(), Duration::from_secs(1)) {
+    let mut left = plan.chosen.clone();
+    while !left.is_empty()
+        && let Some(round) = next_round(plan, began.elapsed(), Duration::from_secs(1))
+    {
         let searching = match round {
             Some(round) => format!("a round of {}", super::live::elapsed(round)),
             None => "a round".to_string(),
@@ -54,9 +60,12 @@ pub fn search(
             searching,
             ..Now::default()
         });
-        let seed = seeds.next_seed();
-        let over = one_round(plan, host, asked, (round, seed), &mut searched)?;
-        if over || tastic_terminal::stopping() || counted_once(plan) {
+        let round = Round {
+            time: round,
+            seed: seeds.next_seed(),
+        };
+        let over = one_round(plan, (host, asked), round, &mut left, &mut searched)?;
+        if over || tastic_terminal::stopping() {
             break;
         }
     }
@@ -89,52 +98,100 @@ pub(super) fn next_round(
     Some(Some(left.min(super::SLICE)))
 }
 
-/// One round of `round`'s time, if it has one, from `seed`: whether the search is over, by a
-/// counterexample, a failure before it, or a build that failed.
+/// A round: its time, if it has one, and its seed.
+#[derive(Debug, Clone, Copy)]
+struct Round {
+    time: Option<Duration>,
+    seed: u64,
+}
+
+/// One `round` of the properties `left`, which leaves in it those to search in the next: whether
+/// the search is over, by a find where the others don't go on past one, a build that failed by
+/// itself, or, under `--tries` alone, each having been searched.
 fn one_round(
     plan: &Plan<'_>,
-    host: &dyn Host,
-    asked: &Asked<'_>,
-    (round, seed): (Option<Duration>, u64),
+    (host, asked): (&dyn Host, &Asked<'_>),
+    round: Round,
+    left: &mut Vec<&Known>,
     searched: &mut Searched,
 ) -> Result<bool, Failure> {
-    let pairs: Vec<_> = plan
-        .chosen
-        .iter()
-        .map(|(module, property)| (module, &property.property))
-        .collect();
-    let invocation = host.only(&pairs, &[], &[]);
+    let invocation = host.only(&pairs(left), &[], &[]);
     searched.ran = invocation.shown(&asked.environment.cwd);
     let began = SystemTime::now();
     let start = time::Instant::from_system(began)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
-    let share = round.map(|round| round / u32::try_from(plan.chosen.len().max(1)).unwrap_or(1));
-    let round_variables = variables(plan.tries, share, seed);
+    let share = round
+        .time
+        .map(|time| time / u32::try_from(left.len().max(1)).unwrap_or(1));
+    let round_variables = variables(plan, share, round.seed);
     let ran = process::run(&invocation, &round_variables, Output::Kept)
         .map_err(|error| Code::Other.with(format!("couldn't run {}: {error}", searched.ran)))?;
-    let mut any = false;
-    for (module, property) in &plan.chosen {
-        match heard(module, property, start, searched) {
-            Heard::Passed => any = true,
-            Heard::Over => return Ok(true),
-            Heard::Silent => {}
-        }
-    }
-    if !any && !ran.passed() && !tastic_terminal::stopping() {
+    let mut went = Went::default();
+    went.hear(plan, left, start, searched);
+    // A crash ends the process, so the tests after it said nothing.
+    if !went.silent.is_empty() && !ran.passed() && !tastic_terminal::stopping() {
         let replay = Replay {
             began,
             start,
             variables: unarmed(round_variables),
         };
-        if !crash_found(plan, host, asked, &replay, searched) {
+        let crashed = crash_found(plan, (host, asked), &replay, &went.silent, searched);
+        if crashed.is_empty() && went.passed.is_empty() && went.failed == 0 {
             searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
+            return Ok(true);
         }
+        went.failed += crashed.len();
+        went.silent.retain(|known| !crashed.contains(&known.1.id));
+    }
+    if !searched.found.is_empty() && !plan.goes_on() {
         return Ok(true);
     }
+    if counted_once(plan) {
+        // Those a failure kept from running are searched in a round of their own.
+        *left = went.silent;
+        return Ok(went.failed == 0);
+    }
+    *left = went.passed.into_iter().chain(went.silent).collect();
     Ok(false)
 }
 
-/// When a round's process ended with no property heard: when it began, by the clock and as the
+/// The properties `known`, as a host runs only them.
+fn pairs<'a>(known: &[&'a Known]) -> Vec<(&'a Module, &'a Property)> {
+    known
+        .iter()
+        .map(|(module, property)| (module, &property.property))
+        .collect()
+}
+
+/// How a round went for each of its properties: those that passed, how many failed, and those
+/// that said nothing.
+#[derive(Default)]
+struct Went<'a> {
+    passed: Vec<&'a Known>,
+    failed: usize,
+    silent: Vec<&'a Known>,
+}
+
+impl<'a> Went<'a> {
+    /// Adds what each of `ran` said since `start`.
+    fn hear(
+        &mut self,
+        plan: &Plan<'_>,
+        ran: &[&'a Known],
+        start: time::Instant,
+        searched: &mut Searched,
+    ) {
+        for known in ran {
+            match heard(plan, (&known.0, &known.1), start, searched) {
+                Heard::Passed => self.passed.push(known),
+                Heard::Failed => self.failed += 1,
+                Heard::Silent => self.silent.push(known),
+            }
+        }
+    }
+}
+
+/// When a round's process ended with a property not heard: when it began, by the clock and as the
 /// events stamp it, and the variables a crash's replay runs with.
 struct Replay {
     began: SystemTime,
@@ -142,45 +199,55 @@ struct Replay {
     variables: Vec<Variable>,
 }
 
-/// Whether a try of a chosen property crashed the round's process (S10, S18), as a trap ends a
-/// Swift test's, and the library reported it as the search's find once the tests it crashed were
-/// run again with `replay`'s variables: it sees the crash its running file marked, replays the try
-/// in child processes, shrinks it there and saves it. Says so in `searched`'s notes.
+/// The `silent` properties a try of which crashed the round's process (S10, S18), as a trap ends a
+/// Swift test's, and that the library reported as failures once the tests it crashed were run
+/// again with `replay`'s variables: it sees the crash its running file marked, replays the try in
+/// child processes, shrinks it there and saves it. Says so of each find in `searched`'s notes.
 fn crash_found(
     plan: &Plan<'_>,
-    host: &dyn Host,
-    asked: &Asked<'_>,
+    (host, asked): (&dyn Host, &Asked<'_>),
     replay: &Replay,
+    silent: &[&Known],
     searched: &mut Searched,
-) -> bool {
+) -> Vec<String> {
     let places = host.crashed(replay.began);
-    let crashed: Vec<_> = plan
-        .chosen
+    let crashed: Vec<&Known> = silent
         .iter()
+        .copied()
         .filter(|(_, property)| place(property).is_some_and(|at| places.contains(&at)))
-        .map(|(module, property)| (module, &property.property))
         .collect();
     if crashed.is_empty() {
-        return false;
+        return Vec::new();
     }
-    let invocation = host.only(&crashed, &[], &[]);
+    let invocation = host.only(&pairs(&crashed), &[], &[]);
     let shown = invocation.shown(&asked.environment.cwd);
-    let ran = process::run(&invocation, &replay.variables, Output::Kept);
-    ran.is_ok() && reported(plan, replay.start, &shown, searched)
+    if process::run(&invocation, &replay.variables, Output::Kept).is_err() {
+        return Vec::new();
+    }
+    crashed
+        .into_iter()
+        .filter(|known| reported(plan, known, replay.start, &shown, searched))
+        .map(|(_, property)| property.id.clone())
+        .collect()
 }
 
-/// Whether a chosen property of `plan` reported a failure since `start`, as the library does once
-/// it has replayed a crash, run by `shown`: noted in `searched`.
-fn reported(plan: &Plan<'_>, start: time::Instant, shown: &str, searched: &mut Searched) -> bool {
-    for (module, property) in &plan.chosen {
-        if heard(module, property, start, searched) == Heard::Over {
-            searched
-                .notes
-                .push(crash_said(&names::shown(property), shown));
-            return true;
-        }
+/// Whether `known` reported a failure since `start`, as the library does once it has replayed a
+/// crash, run by `shown`: noted in `searched` when it's a find.
+fn reported(
+    plan: &Plan<'_>,
+    known: &Known,
+    start: time::Instant,
+    shown: &str,
+    searched: &mut Searched,
+) -> bool {
+    let finds = searched.found.len();
+    let failed = heard(plan, (&known.0, &known.1), start, searched) == Heard::Failed;
+    if searched.found.len() > finds {
+        searched
+            .notes
+            .push(crash_said(&names::shown(&known.1), shown));
     }
-    false
+    failed
 }
 
 /// Where `property` is, as a running file names it: `path:line`.
@@ -216,19 +283,19 @@ fn unarmed(variables: Vec<Variable>) -> Vec<Variable> {
 /// What a round left of one property.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Heard {
-    /// It passed: the search goes on.
+    /// It passed: its search goes on.
     Passed,
-    /// It failed: on a counterexample the search found, or before the search began.
-    Over,
+    /// It failed, on a counterexample the search found or on one it already had: its search ends.
+    Failed,
     /// It wrote no event since the round began.
     Silent,
 }
 
 /// What `property`, of `module`, said since `start`, its tries counted in `searched`, and what it
-/// found or failed on before the search there.
+/// found there, or already failed on.
 pub(super) fn heard(
-    module: &Module,
-    property: &Named,
+    plan: &Plan<'_>,
+    (module, property): (&Module, &Named),
     start: time::Instant,
     searched: &mut Searched,
 ) -> Heard {
@@ -241,25 +308,30 @@ pub(super) fn heard(
             searched.tries += passed.tries;
             Heard::Passed
         }
-        Some(Event::Failed(failed)) if failed.example.is_some() || failed.tries == Some(0) => {
-            let said = failed.assertion.clone().unwrap_or_default();
-            searched.before = Some((names::shown(property), said));
-            Heard::Over
-        }
         Some(Event::Failed(failed)) => {
             searched.tries += failed.tries.unwrap_or(0);
-            searched.found = Some((property.id.clone(), failed.id.clone()));
-            Heard::Over
+            if plan.before.had(&property.id, &failed) {
+                searched.already.push(Already {
+                    id: property.id.clone(),
+                    name: names::shown(property),
+                    said: failed.assertion.unwrap_or_default(),
+                });
+            } else {
+                searched.found.push((property.id.clone(), failed.id));
+            }
+            Heard::Failed
         }
         _ => Heard::Silent,
     }
 }
 
-/// A round's variables: its `seed`, the tries, each property's budget when it has one, and the
-/// corpus recorded.
-pub(super) fn variables(tries: Option<u64>, share: Option<Duration>, seed: u64) -> Vec<Variable> {
+/// A round of `plan`'s variables: its `seed`, the tries, each property's budget when it has one,
+/// and the corpus recorded, unless the environment says whether to.
+pub(super) fn variables(plan: &Plan<'_>, share: Option<Duration>, seed: u64) -> Vec<Variable> {
     let set = |name: &str, value: String| Variable::Set(name.to_string(), value);
-    let tries = tries.map_or_else(|| UNLIMITED.to_string(), |tries| tries.to_string());
+    let tries = plan
+        .tries
+        .map_or_else(|| UNLIMITED.to_string(), |tries| tries.to_string());
     let budget = match share {
         Some(share) => set(
             "PROPTASTIC_BUDGET",
@@ -267,20 +339,28 @@ pub(super) fn variables(tries: Option<u64>, share: Option<Duration>, seed: u64) 
         ),
         None => Variable::Removed("PROPTASTIC_BUDGET".to_string()),
     };
-    vec![
+    let mut variables = vec![
         set("PROPTASTIC_COMMANDS", "proptastic".to_string()),
         Variable::Removed("PROPTASTIC_EVENTS".to_string()),
         set("PROPTASTIC_SEED", format!("{seed:#x}")),
         set("PROPTASTIC_TRIES", tries),
         budget,
-        set("PROPTASTIC_CORPUS_RECORD", "true".to_string()),
-    ]
+    ];
+    if plan.records {
+        variables.push(recorded());
+    }
+    variables
+}
+
+/// The variable that has the library add what fails to its property's corpus.
+pub(super) fn recorded() -> Variable {
+    Variable::Set("PROPTASTIC_CORPUS_RECORD".to_string(), "true".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptastic_files::manifest::{Profile, Property, Seeded};
+    use proptastic_files::manifest::{Profile, Seeded};
     use std::path::PathBuf;
 
     fn property() -> Named {
@@ -318,6 +398,8 @@ mod tests {
             workers: 1,
             seed: 0x5eed,
             cover: String::new(),
+            records: true,
+            before: Default::default(),
             live: crate::fuzz::live::Style::None,
             tab: false,
         }
@@ -347,7 +429,7 @@ mod tests {
 
     #[test]
     fn a_rounds_variables_carry_its_seed_and_a_budget_only_when_timed() {
-        let timed = variables(None, Some(Duration::from_secs(2)), 0x5eed);
+        let timed = variables(&plan(None, None), Some(Duration::from_secs(2)), 0x5eed);
         let set = |variables: &[Variable], name: &str| {
             variables.iter().find_map(|variable| match variable {
                 Variable::Set(set, value) if set == name => Some(value.clone()),
@@ -357,7 +439,13 @@ mod tests {
         assert_eq!(set(&timed, "PROPTASTIC_SEED").as_deref(), Some("0x5eed"));
         assert_eq!(set(&timed, "PROPTASTIC_BUDGET").as_deref(), Some("2000ms"));
         assert_eq!(set(&timed, "PROPTASTIC_TRIES").as_deref(), Some(UNLIMITED));
-        let counted = variables(Some(50), None, 1);
+        assert!(timed.contains(&recorded()));
+        let counted = Plan {
+            records: false,
+            ..plan(None, Some(50))
+        };
+        let counted = variables(&counted, None, 1);
+        assert_eq!(set(&counted, "PROPTASTIC_CORPUS_RECORD"), None);
         assert_eq!(set(&counted, "PROPTASTIC_TRIES").as_deref(), Some("50"));
         assert!(counted.contains(&Variable::Removed("PROPTASTIC_BUDGET".to_string())));
     }
@@ -375,7 +463,11 @@ mod tests {
 
     #[test]
     fn a_crash_replay_runs_the_librarys_tries_and_says_what_it_ran() {
-        let replayed = unarmed(variables(Some(50), Some(Duration::from_secs(2)), 0x5eed));
+        let replayed = unarmed(variables(
+            &plan(None, Some(50)),
+            Some(Duration::from_secs(2)),
+            0x5eed,
+        ));
         let removed = |name: &str| Variable::Removed(name.to_string());
         assert!(replayed.contains(&removed("PROPTASTIC_TRIES")));
         assert!(replayed.contains(&removed("PROPTASTIC_BUDGET")));
@@ -396,34 +488,46 @@ mod tests {
             files: dir.clone(),
             path: String::new(),
         };
-        let property = property();
-        let file: PathBuf = events::file(&dir, &property.id);
+        let known = (module, property());
+        let id = &known.1.id;
+        let file: PathBuf = events::file(&dir, id);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let start = time::Instant::parse("2026-01-01T00:00:00.000Z").unwrap();
         let heard_of = |event: &str| {
             std::fs::write(&file, event).unwrap();
             let mut searched = Searched::default();
-            let heard = heard(&module, &property, start, &mut searched);
+            let heard = heard(
+                &plan(None, None),
+                (&known.0, &known.1),
+                start,
+                &mut searched,
+            );
             (heard, searched)
         };
         let late = "2999-01-01T00:00:00.000Z";
         let (silent, _) = heard_of(&failed("2025-01-01T00:00:00.000Z", r#","tries":3"#));
         assert_eq!(silent, Heard::Silent);
         let (over, searched) = heard_of(&failed(late, r#","tries":3,"id":"c0123abcd""#));
-        assert_eq!(over, Heard::Over);
+        assert_eq!(over, Heard::Failed);
         assert_eq!(searched.tries, 3);
         assert_eq!(
             searched.found,
-            Some((property.id.clone(), Some("c0123abcd".to_string())))
+            [(id.clone(), Some("c0123abcd".to_string()))]
         );
-        for before in [r#","tries":3,"example":1"#, r#","tries":0"#] {
+        for before in [
+            r#","tries":3,"example":1"#,
+            r#","tries":0"#,
+            r#","tries":3,"fromCorpus":true"#,
+        ] {
             let (over, searched) = heard_of(&failed(late, before));
-            assert_eq!(over, Heard::Over);
-            assert_eq!(searched.found, None);
-            assert_eq!(
-                searched.before,
-                Some(("keeps".to_string(), "no".to_string()))
-            );
+            assert_eq!(over, Heard::Failed);
+            assert_eq!(searched.found, []);
+            let already = Already {
+                id: id.clone(),
+                name: "keeps".to_string(),
+                said: "no".to_string(),
+            };
+            assert_eq!(searched.already, [already]);
         }
         std::fs::remove_dir_all(dir).ok();
     }

@@ -29,6 +29,7 @@ impl Run {
     ) -> Result<u32, String> {
         let dir = fuzz::dir(&armed.root, &self.identity.id);
         let mut seeds: Vec<Choices> = fuzz::read(&dir).unwrap_or_default();
+        let before = seeds.len() as u64;
         seeds.extend(entries.iter().map(|entry| entry.choices.clone()));
         let each = async |source: &mut Source, watch: &dyn Fn(bool)| {
             checked(source, domain, check, watch).await
@@ -51,12 +52,13 @@ impl Run {
         // A search that finds inside its first second has said no `PROGRESS`, and `FOUND` carries
         // no branches, so it says how far it got before it shrinks: fuzz's summary counts them.
         armed.progress(&progress);
+        let from_corpus = known(entries, before, progress.tries, &choices);
         let found = Found {
             choices,
             seed: armed.seed,
             tries: progress.tries,
             discarded: 0,
-            from_corpus: false,
+            from_corpus,
             corpus: true,
             saved: false,
             failure,
@@ -70,4 +72,15 @@ impl Run {
         armed.found(&id, progress.tries);
         Err(message)
     }
+}
+
+/// Whether the search's failing input is one of the corpus's `entries`, so `fuzz` says a failure
+/// it recorded before isn't new: the one the try numbered `tries` ran, the entries coming right
+/// after the `before` inputs the last search kept; or one of the same `choices`, kept there too.
+fn known(entries: &[Entry], before: u64, tries: u64, choices: &Choices) -> bool {
+    let last = before + entries.len() as u64;
+    (before + 1..=last).contains(&tries)
+        || entries
+            .iter()
+            .any(|entry| entry.choices.choices() == choices.choices())
 }

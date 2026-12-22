@@ -650,6 +650,66 @@ fn the_corpus_runs_in_a_search_after_what_the_last_search_kept() {
     assert_eq!(second[0], [9]);
 }
 
+/// The corpus's entries of the only property that has one under `corpus`.
+fn entries(corpus: &Path) -> Vec<proptastic_files::corpus::Entry> {
+    let kept = std::fs::read_dir(corpus).unwrap().next().unwrap().unwrap();
+    proptastic_files::corpus::read_kept(&kept.path())
+        .unwrap()
+        .entries
+}
+
+/// Whether the failure's event under `dir` says a corpus entry failed; and its counterexample's id.
+fn failed_event(dir: &Path) -> (Option<bool>, Option<String>) {
+    match events::read(&dir.join("out"), &id()).unwrap() {
+        Some(events::Event::Failed(failed)) => (failed.from_corpus, failed.id),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The nightly loop on a fresh machine, which has the corpus and what the last search kept, and no
+/// saved counterexample: a find is recorded, the next search says it came from the corpus, and
+/// once the bug is fixed the property is searched as any other, its entry kept, and passing.
+#[test]
+fn a_find_goes_into_the_corpus_and_the_next_search_says_its_from_there_until_its_fixed() {
+    let dir = scratch();
+    let corpus = dir.join("corpus");
+    let variables = [
+        ("PROPTASTIC_FUZZ", id()),
+        ("PROPTASTIC_FUZZ_SEED", "0x5eed".to_string()),
+        ("PROPTASTIC_TRIES", "200000".to_string()),
+        ("PROPTASTIC_CORPUS", corpus.display().to_string()),
+        ("PROPTASTIC_CORPUS_RECORD", "true".to_string()),
+    ];
+    let fresh = || std::fs::remove_dir_all(dir.join("out/counterexamples")).unwrap();
+    let search = || {
+        for_all(lists(integers::<u8>())).ran_armed(
+            Ok(settings(&dir, &borrowed(&variables))),
+            fake::arming,
+            |bytes| read_header(&bytes),
+        )
+    };
+    search().unwrap_err();
+    let (from_corpus, first) = failed_event(&dir);
+    assert_eq!(from_corpus, Some(false), "a new find");
+    let recorded = entries(&corpus);
+    assert_eq!(recorded.len(), 1);
+    fresh();
+    search().unwrap_err();
+    assert_eq!(failed_event(&dir), (Some(true), first));
+    fresh();
+    let mut fixed = borrowed(&variables);
+    fixed[2].1 = "30";
+    let mut seen = 0;
+    let ended = for_all(lists(integers::<u8>())).ran_armed(
+        Ok(settings(&dir, &fixed)),
+        fake::arming,
+        |bytes| seen += u32::from(bytes == MAGIC),
+    );
+    assert_eq!(ended, Ok(0), "searched, and nothing found");
+    assert!(seen >= 1, "its entry ran, and passed");
+    assert_eq!(entries(&corpus), recorded);
+}
+
 #[test]
 fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is() {
     let read = |variables: &[(&str, &str)]| {

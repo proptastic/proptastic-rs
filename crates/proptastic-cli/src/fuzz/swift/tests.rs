@@ -60,6 +60,8 @@ fn each_property_runs_alone_in_the_test_binary_covering_the_plans_modules() {
         workers: 1,
         seed: 0x5eed,
         cover: "LedgerTests,Ledger".to_string(),
+        records: true,
+        before: Default::default(),
         live: live::Style::None,
         tab: false,
     };

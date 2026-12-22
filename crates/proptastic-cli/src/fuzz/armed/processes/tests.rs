@@ -110,6 +110,8 @@ fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
         workers: 2,
         seed: 0x5eed,
         cover: String::new(),
+        records: true,
+        before: Default::default(),
         live: crate::fuzz::live::Style::None,
         tab: false,
     };
@@ -119,8 +121,9 @@ fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
         .map(|slot| slot.jobs.iter().map(|(job, _)| job.test.as_str()).collect())
         .collect();
     assert_eq!(tests, [vec!["a", "c"], vec!["b"]]);
-    assert_eq!(slots[0].share, Some(Duration::from_secs(2)));
-    assert_eq!(slots[1].share, Some(Duration::from_secs(4)));
+    let share = |slot: &Slot<'_>| slot.time.share(slot.jobs.len());
+    assert_eq!(share(&slots[0]), Some(Duration::from_secs(2)));
+    assert_eq!(share(&slots[1]), Some(Duration::from_secs(4)));
     assert_eq!((slots[1].index, slots[1].tries), (1, Some(9)));
     let (last, _) = &slots[0].jobs[1];
     assert_eq!(
@@ -132,7 +135,7 @@ fn the_targets_are_dealt_to_the_workers_in_turn_each_with_its_share() {
 }
 
 fn covered(workers: usize) -> Covered {
-    Covered::new(Searched::default(), workers)
+    Covered::new(Shared::new(Searched::default(), workers, false))
 }
 
 #[test]
@@ -143,17 +146,17 @@ fn not_ready_before_any_search_ends_them_all_and_after_one_is_said() {
     let slot = Slot {
         index: 0,
         jobs: Vec::new(),
-        share: None,
+        time: Time::Endless,
         tries: None,
-        once: false,
+        records: true,
         seeds: Mutex::new(Stream::of(1, 0)),
         timing: QUICK,
     };
     let first = covered(1);
     let said = answer(&["NOT-READY", "no", "counters"], &job, &slot, &first);
     assert!(matches!(said, Some(Heard::NotReady(why)) if why == "no counters"));
-    assert!(!not_ready(&first, &job, "no counters".into()));
-    assert!(!not_ready(&first, &job, "again".into()));
+    not_ready(&first, &job, "no counters".into());
+    not_ready(&first, &job, "again".into());
     assert_eq!(take(&first.not_ready).as_deref(), Some("no counters"));
     assert!(first.shared.stop.load(Ordering::Relaxed));
 
@@ -161,7 +164,7 @@ fn not_ready_before_any_search_ends_them_all_and_after_one_is_said() {
     let started = ["STARTED", "bank::transfers keeps", "40"];
     assert!(answer(&started, &job, &slot, &later).is_none());
     assert!(later.started.load(Ordering::Relaxed));
-    assert!(!not_ready(&later, &job, "no counters".into()));
+    not_ready(&later, &job, "no counters".into());
     assert_eq!(take(&later.not_ready), None);
     let notes = take(&later.shared.searched).notes;
     assert_eq!(notes, ["keeps wasn't searched: no counters"]);
@@ -169,7 +172,7 @@ fn not_ready_before_any_search_ends_them_all_and_after_one_is_said() {
     assert!(answer(&progress, &job, &slot, &later).is_none());
     let searched = ["SEARCHED", "5", "4", "1", "2", "40"];
     let answered = answer(&searched, &job, &slot, &later);
-    assert!(matches!(answered, Some(Heard::Answered)));
+    assert!(matches!(answered, Some(Heard::Answered(Went::ToItsEnd))));
 }
 
 #[test]
@@ -301,7 +304,7 @@ fn no_crash_is_reported_when_the_replay_couldnt_run_or_reported_nothing() {
 fn only_a_binary_that_ended_in_the_middle_of_its_search_is_replayed() {
     assert!(Heard::Ended { started: true }.ended_mid_search());
     assert!(!Heard::Ended { started: false }.ended_mid_search());
-    assert!(!Heard::Answered.ended_mid_search());
+    assert!(!Heard::Answered(Went::Over).ended_mid_search());
     assert!(!Heard::Overran.ended_mid_search());
 }
 
@@ -359,7 +362,7 @@ fn the_live_line_says_a_crash_is_being_replayed_from_where_the_search_got() {
         None
     });
     assert!(!found);
-    assert_eq!(searched.found, None);
+    assert_eq!(searched.found, []);
     assert!(!covered.shared.stop.load(Ordering::Relaxed));
 }
 
@@ -380,7 +383,7 @@ fn a_replayed_crash_is_found_on_the_try_it_says_else_the_last_progress() {
     let said = found_on(progressed(5), Some(9));
     assert_eq!(said.tries, 9);
     assert_eq!((said.reached, said.loaded), (Some(2), Some(40)));
-    let found = Some(("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into())));
+    let found = [("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into()))];
     assert_eq!(said.found, found);
     assert!(said.notes[0].starts_with("keeps crashed its test binary with SIGILL on try 9 "));
     let progress = found_on(progressed(5), None);
