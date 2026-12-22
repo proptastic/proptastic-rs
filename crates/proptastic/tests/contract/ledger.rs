@@ -295,6 +295,10 @@ pub const HELD: &[(&str, &str)] = &[
         "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
+        "C10",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
+    ),
+    (
         "E1",
         "src/settings/tests.rs#the_settings_read_the_contracts_variables",
     ),
@@ -714,5 +718,14 @@ pub const HELD: &[(&str, &str)] = &[
     (
         "R57",
         "src/steps/tests/tries.rs#the_default_finds_the_race_that_a_hundred_tries_miss",
+    ),
+    // Decision 197: each draw's simplest value is tried before it's drawn afresh.
+    (
+        "R63",
+        "src/property/tests/explained.rs#a_draw_that_fails_from_a_threshold_up_mattered",
+    ),
+    (
+        "R63",
+        "src/property/tests/explained.rs#the_simplest_value_is_a_try_more",
     ),
 ];

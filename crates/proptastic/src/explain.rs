@@ -1,9 +1,9 @@
 //! Which of a shrunk counterexample's draws mattered, the explain phase (decision 60). Each draw in
-//! turn is drawn afresh, `PROPTASTIC_REDRAWS` times, 20 unless it says, from a stream of its own
-//! keyed on the run's seed, the others held at the choices shrinking left them; a draw for which
-//! every counted try still fails as the same bug didn't matter, and the failure says so: `fails
-//! for any: value 2 of 3`. A try a filter or an assumption rejects isn't counted, and fewer than half
-//! counted say nothing.
+//! turn is drawn as its simplest value (decision 197), then afresh, `PROPTASTIC_REDRAWS` times, 20
+//! unless it says, from a stream of its own keyed on the run's seed, the others held at the choices
+//! shrinking left them; a draw for which every counted try still fails as the same bug didn't
+//! matter, and the failure says so: `fails for any: value 2 of 3`. A try a filter or an assumption
+//! rejects isn't counted, and fewer than half counted say nothing.
 
 use proptastic_files::choices::Choices;
 
@@ -56,7 +56,8 @@ pub(crate) struct Checked<'a, D, C> {
 }
 
 /// The places of the draws that fail whatever their value, the others held at `shrunk`'s, each
-/// drawn afresh `redraws` times from a stream keyed on `seed`; none when that's never.
+/// drawn as its simplest value, then afresh `redraws` times from a stream keyed on `seed`; none
+/// when that's never.
 pub(crate) async fn free<T>(
     property: Checked<'_, impl Domain<T>, impl Checker<T>>,
     shrunk: &Choices,
@@ -99,8 +100,8 @@ fn segments<T>(domain: &impl Domain<T>, shrunk: &Choices) -> Vec<Choices> {
         .collect()
 }
 
-/// Whether the property fails as its bug with the draw at `place` drawn afresh `redraws` times,
-/// at least half of those tries counted.
+/// Whether the property fails as its bug with the draw at `place` drawn as its simplest value, then
+/// afresh `redraws` times, at least half of `redraws` counted.
 async fn always_fails<T>(
     property: &mut Checked<'_, impl Domain<T>, impl Checker<T>>,
     segments: &[Choices],
@@ -109,15 +110,20 @@ async fn always_fails<T>(
     redraws: u32,
 ) -> bool {
     let mut counted = 0;
-    for _ in 0..redraws {
+    // The draw's simplest value first, which shrinking passed by where it could (decision 197),
+    // then fresh ones.
+    for at in 0..redraws.saturating_add(1) {
+        let seed = seed_at(at, &mut stream);
         let sources = segments
             .iter()
             .enumerate()
             .map(|(each, held)| {
-                if each == place {
-                    Source::random(stream.next())
-                } else {
+                if each != place {
                     Source::replay(held)
+                } else if let Some(seed) = seed {
+                    Source::random(seed)
+                } else {
+                    Source::replay(&Choices::from(Vec::new()))
                 }
             })
             .collect();

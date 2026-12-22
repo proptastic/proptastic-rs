@@ -10,7 +10,7 @@ use proptastic::{booleans, doubles, floats, for_all, integers, lists, strings};
 use regex::Regex;
 
 /// Each scenario's id, and its property's test here.
-pub const SCENARIOS: [(&str, &str); 9] = [
+pub const SCENARIOS: [(&str, &str); 10] = [
     ("C1", "conformance::c1"),
     ("C2", "conformance::c2"),
     ("C3", "conformance::c3"),
@@ -20,6 +20,7 @@ pub const SCENARIOS: [(&str, &str); 9] = [
     ("C7", "conformance::c7"),
     ("C8", "conformance::c8"),
     ("C9", "conformance::c9"),
+    ("C10", "conformance::c10"),
 ];
 
 /// The masks this edition applies, in the contract's order: a new one fails until it's here.
@@ -107,6 +108,17 @@ fn c9() {
         .example(vec![2.441_406_2e-4_f32, 1e-5, 1.4e-45, 1.677_721_6e7])
         .seed(1)
         .check(|numbers| assert!(numbers.is_empty(), "the list isn't empty"));
+}
+
+#[test]
+#[ignore = "a conformance scenario, run by the contract test in a child process"]
+fn c10() {
+    for_all(lists(integers::<i32>().at_least(0).at_most(100)).of_size(5))
+        .seed(1)
+        .check(|waits| {
+            let total: i32 = waits.iter().sum();
+            assert!(total < 9, "the waits add up to {total}");
+        });
 }
 
 /// The report the scenario `test` prints when it fails alone in a child process, its files in
