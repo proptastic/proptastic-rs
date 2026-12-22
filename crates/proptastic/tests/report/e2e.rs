@@ -306,7 +306,7 @@ fn a_share_of_every_value_is_too_rare_with_no_bound() {
 }
 
 #[test]
-fn a_pass_of_every_value_says_so_and_what_it_discarded() {
+fn a_pass_of_every_value_counts_the_ways_and_what_it_discarded() {
     printed_golden("explored::every_value_passes", "every_value_passes", &[]);
 }
 

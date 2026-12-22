@@ -1,1 +1,1 @@
-a_fee_is_never_more_than_a_lot_each passed every value, all 40
+a_fee_is_never_more_than_a_lot_each passed all 40 ways it draws

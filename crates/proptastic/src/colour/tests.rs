@@ -487,7 +487,7 @@ fn a_pass_over_few_values_names_the_word_that_checks_them_all() {
         "p passed 4 tries this draws 4 ways: .exhaustively() checks them all",
         "p passed 4 tries · this draws 4 ways: .exhaustively() checks some",
         " passed 4 tries · this draws 4 ways: .exhaustively() checks them all",
-        "p passed every value, all 4 · 2 discarded",
+        "p passed all 4 ways it draws · 2 discarded",
     ] {
         assert_eq!(paint(line), line, "{line}");
     }

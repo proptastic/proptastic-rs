@@ -598,7 +598,7 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
     let every = Some(Vec::new());
     assert_eq!(
         run.pass_line(&made(3, 1, every), &booleans()).as_deref(),
-        Some("p passed every value, all 3 · 1 discarded")
+        Some("p passed all 3 ways it draws · 1 discarded")
     );
     let one = integers::<u8>().at_most(0);
     assert_eq!(run.pass_line(&made(0, 0, None), &one), None);
