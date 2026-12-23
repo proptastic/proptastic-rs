@@ -41,6 +41,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         statistics: false,
         certainty: 1e-9,
         incomplete_fails: false,
+        names_numbers: true,
         color: Color::Auto,
         colours: false,
         explain: false,
@@ -99,7 +100,7 @@ fn a_blank_setting_counts_as_not_set() {
 }
 
 /// Every setting set, and the width.
-const EVERY: [(&str, &str); 27] = [
+const EVERY: [(&str, &str); 28] = [
     ("PROPTASTIC_SEED", "0x5eed"),
     ("PROPTASTIC_TRIES", "7"),
     ("PROPTASTIC_SHRINK", "false"),
@@ -119,6 +120,7 @@ const EVERY: [(&str, &str); 27] = [
     ("PROPTASTIC_CERTAINTY", "0.001"),
     ("PROPTASTIC_INCOMPLETE", "fail"),
     ("PROPTASTIC_COLOR", "never"),
+    ("PROPTASTIC_NUMBERS", "decimal"),
     ("PROPTASTIC_EXPLAIN", "true"),
     ("PROPTASTIC_AGENT", "1"),
     ("PROPTASTIC_COMMANDS", "proptastic"),
@@ -159,6 +161,7 @@ fn every_setting_is_read_from_its_variable() {
         statistics: true,
         certainty: 0.001,
         incomplete_fails: true,
+        names_numbers: false,
         color: Color::Never,
         colours: false,
         explain: true,
@@ -554,6 +557,17 @@ fn the_certainty_is_a_chance_above_0_and_at_most_0_05() {
             )
         );
     }
+}
+
+#[test]
+fn numbers_are_named_or_in_decimal() {
+    assert!(set(&[("PROPTASTIC_NUMBERS", "named")]).names_numbers);
+    assert!(!set(&[("PROPTASTIC_NUMBERS", "decimal")]).names_numbers);
+    assert_eq!(
+        error(&[("PROPTASTIC_NUMBERS", "hex")]),
+        "proptastic: PROPTASTIC_NUMBERS is hex, and takes named or decimal: how a failure writes \
+         a whole number at its type's bound or near a power of two"
+    );
 }
 
 #[test]

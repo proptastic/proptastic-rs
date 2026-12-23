@@ -22,6 +22,7 @@ use crate::rerun;
 use crate::run::{Example, Run, Seeding};
 use crate::search::armed::Armed;
 use crate::settings::{Refused, Settings, TRIES_BY_DEFAULT};
+use crate::source_form::whole;
 use crate::{Domain, IntoDomain, SourceForm};
 
 mod follows;
@@ -642,6 +643,7 @@ impl<T, D: Domain<T>> Chain<T, D> {
 
     /// The run of this property under `settings`, once it knows who it is.
     fn started(&self, settings: &Settings) -> Result<Run, String> {
+        whole::names_numbers(settings.names_numbers);
         let seen = Seen::here();
         let identity = self.identity(&seen)?;
         // A seed the chain fixes wins over the rerun line's, so there's none.

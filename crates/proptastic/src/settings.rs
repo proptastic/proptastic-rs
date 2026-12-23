@@ -101,6 +101,9 @@ pub(crate) struct Settings {
     /// Whether a `require` share still unsure at the cap fails the property:
     /// `PROPTASTIC_INCOMPLETE=fail`.
     pub incomplete_fails: bool,
+    /// Whether a whole number at its type's bound or near a power of two is written by name or in
+    /// hex, rather than in decimal as any other: `PROPTASTIC_NUMBERS` (decision 206).
+    pub names_numbers: bool,
     pub color: Color,
     /// Whether what proptastic prints is painted, as `color` and the place say.
     pub colours: bool,
@@ -186,6 +189,7 @@ impl Settings {
                     INCOMPLETE,
                 )?
                 .unwrap_or(false),
+            names_numbers: said.names_numbers()?,
             color,
             colours: crate::colour::on(color, lookup, reading, terminal),
             explain: said.on("PROPTASTIC_EXPLAIN"),
@@ -215,6 +219,8 @@ impl Settings {
 const REDRAWS: &str = "how many times each value is drawn afresh, or 0 for none";
 const FUZZ_KEEP: &str = "the most inputs a search keeps for a property, or 0 for none";
 const INCOMPLETE: &str = "what a property does with a share require can't tell";
+const NUMBERS: &str =
+    "how a failure writes a whole number at its type's bound or near a power of two";
 const REKEY: &str = "whether stale corpus entries that still decode are written again";
 
 /// The environment as a lookup, read as the settings take their values.
@@ -290,6 +296,12 @@ impl Said<'_> {
         ];
         let profile = self.one_of("PROPTASTIC_PROFILE", &words, "how much a run spends")?;
         Ok(profile.unwrap_or(Profile::Local))
+    }
+
+    fn names_numbers(&self) -> Result<bool, String> {
+        let words = [("named", true), ("decimal", false)];
+        let named = self.one_of("PROPTASTIC_NUMBERS", &words, NUMBERS)?;
+        Ok(named.unwrap_or(true))
     }
 
     fn color(&self) -> Result<Color, String> {

@@ -67,6 +67,22 @@ fn columns_sets_the_width() {
 }
 
 #[test]
+fn asked_for_decimal_a_number_at_its_bound_is_in_decimal() {
+    let dir = scratch("narrow_in_decimal");
+    let said = failed("cases::narrow", &dir, &[("PROPTASTIC_NUMBERS", "decimal")]);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        said.contains("shrunk counterexample: 1, 4294967295\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains("pin it: .example((1_u32, 4294967295_u32))\n"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_pinned_example_says_which_failed_and_pins_nothing() {
     golden("cases::pinned_example", &[]);
 }
