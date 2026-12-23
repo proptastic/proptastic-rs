@@ -24,6 +24,7 @@
       "options": [
         "--only",
         "--at",
+        "--skip",
         "--edition",
         "--host",
         "--profile",
@@ -53,12 +54,16 @@
           "commandLine": "proptastic fuzz --for=2h --only=sortKeepsSize"
         },
         {
+          "commandLine": "proptastic fuzz --for=30m --only='*RoundTrip*' --skip='*Slow*'"
+        },
+        {
           "commandLine": "proptastic fuzz --seed=0x5eed --tries=100000 --workers=1"
         }
       ],
       "options": [
         "--only",
         "--at",
+        "--skip",
         "--edition",
         "--host",
         "--seed",
@@ -148,6 +153,7 @@
       ],
       "options": [
         "--only",
+        "--skip",
         "--edition",
         "--host",
         "--prune",
@@ -165,7 +171,7 @@
       "group": "Which properties",
       "value": "PROPERTY",
       "choices": [],
-      "help": "Only this property, by its id as the manifest has it, or by a name when exactly one property has it: from its outermost class or module, its innermost one's, its method's alone, or the name its test framework shows",
+      "help": "Only this property, by its id as the manifest has it, or by a name when exactly one property has it: from its outermost class or module, its innermost one's, its method's alone, or the name its test framework shows. A * matches any characters, '*RoundTrip*', and chooses every property with an id or a name it matches; quote it, as a shell reads * itself",
       "commands": [
         "corpus",
         "fuzz",
@@ -174,13 +180,13 @@
       "environment": "",
       "examples": {
         "corpus": {
-          "commandLine": "proptastic corpus --only=SortTest#sortKeepsSize"
+          "commandLine": "proptastic corpus --only='*RoundTrip*'"
         },
         "fuzz": {
-          "commandLine": "proptastic fuzz --only=SortTest#sortKeepsSize"
+          "commandLine": "proptastic fuzz --only='*RoundTrip*'"
         },
         "run": {
-          "commandLine": "proptastic run --only=SortTest#sortKeepsSize"
+          "commandLine": "proptastic run --only='*RoundTrip*'"
         }
       }
     },
@@ -207,6 +213,32 @@
         },
         "run": {
           "commandLine": "proptastic run --at=src/test/java/shop/SortTest.java:31"
+        }
+      }
+    },
+    {
+      "name": "--skip",
+      "synopsis": "--skip=PROPERTY",
+      "kind": "repeated",
+      "group": "Which properties",
+      "value": "PROPERTY",
+      "choices": [],
+      "help": "Leave this property out, named or matched as --only takes it, whatever --only and --at choose",
+      "commands": [
+        "corpus",
+        "fuzz",
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "corpus": {
+          "commandLine": "proptastic corpus --skip='*Slow*'"
+        },
+        "fuzz": {
+          "commandLine": "proptastic fuzz --skip='*Slow*'"
+        },
+        "run": {
+          "commandLine": "proptastic run --skip='*Slow*'"
         }
       }
     },

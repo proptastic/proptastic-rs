@@ -33,6 +33,34 @@ fresh seed each, and its first line says it isn't coverage-guided, and why.
 
 It never says a property passed: a search that finds nothing says what it searched.
 
+## Choosing what to search
+
+A search shares its time among the properties, so fewer of them go deeper. `--only` and `--skip`
+choose by name or by a pattern, where `*` is any run of characters
+([Choosing properties](run.md#choosing-properties) has every form). Quote a pattern, as a shell reads
+`*` itself.
+
+```sh
+proptastic fuzz --for=30m --only='*RoundTrip*' --skip='*Slow*'
+```
+
+`fuzz` starts by saying which search it runs, then what it chose, so you can see that a pattern
+matched what you meant:
+
+| It says | When |
+| --- | --- |
+| `searching 6 of 214 properties, 5m each` | `--for=30m`, with one worker |
+| `searching 6 of 214 properties, 15m to 30m each` | `--for=30m --workers=4`: each worker has the 30 minutes for its own properties, and some have one more than others |
+| `searching 6 of 214 properties, up to 5m each` | `--for=30m` in rounds, whose builds take some of the time |
+| `searching 6 of 214 properties, 10,000 tries each` | `--tries=10000` |
+| `searching 6 of 214 properties, 10,000 tries or 5m each, whichever ends first` | Both |
+| `searching 6 of 214 properties, in turn, until the first counterexample or Ctrl-C` | Neither |
+
+The time is what each property starts with: one that ends early leaves the rest of its share to the
+others.
+
+It searches only properties a run has registered, so run `proptastic run` once after adding one.
+
 On a Cargo workspace there's no worker: the test binary searches. `fuzz` has cargo build the test
 targets that hold the properties with coverage counters, on stable, in a target directory of its
 own, `target/proptastic/fuzz`, with proptastic as the build's `RUSTC_WORKSPACE_WRAPPER` adding them

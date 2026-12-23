@@ -88,6 +88,7 @@ const COMMANDS: &[Command] = &[
         examples: &[
             "proptastic fuzz --for=30m",
             "proptastic fuzz --for=2h --only=sortKeepsSize",
+            "proptastic fuzz --for=30m --only='*RoundTrip*' --skip='*Slow*'",
             "proptastic fuzz --seed=0x5eed --tries=100000 --workers=1",
         ],
     },
@@ -155,10 +156,12 @@ const OPTIONS: &[CliOption] = &[
         choices: &[],
         help: "Only this property, by its id as the manifest has it, or by a name when exactly \
                one property has it: from its outermost class or module, its innermost one's, its \
-               method's alone, or the name its test framework shows",
+               method's alone, or the name its test framework shows. A * matches any characters, \
+               '*RoundTrip*', and chooses every property with an id or a name it matches; quote \
+               it, as a shell reads * itself",
         commands: &["run", "fuzz", "corpus"],
         environment: "",
-        example: "--only=SortTest#sortKeepsSize",
+        example: "--only='*RoundTrip*'",
     },
     CliOption {
         name: "at",
@@ -170,6 +173,18 @@ const OPTIONS: &[CliOption] = &[
         commands: &["run", "fuzz", "explain"],
         environment: "",
         example: "--at=src/test/java/shop/SortTest.java:31",
+    },
+    CliOption {
+        name: "skip",
+        value: "PROPERTY",
+        kind: Kind::Repeated,
+        group: "Which properties",
+        choices: &[],
+        help: "Leave this property out, named or matched as --only takes it, whatever --only and \
+               --at choose",
+        commands: &["run", "fuzz", "corpus"],
+        environment: "",
+        example: "--skip='*Slow*'",
     },
     CliOption {
         name: "edition",

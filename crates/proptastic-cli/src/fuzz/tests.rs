@@ -21,6 +21,7 @@ fn cover_is_written_as_the_agent_takes_it() {
 fn what_was_searched_is_said_never_a_pass() {
     let plan = Plan {
         chosen: Vec::new(),
+        known: 0,
         budget: None,
         tries: None,
         workers: 1,
@@ -56,6 +57,7 @@ fn what_was_searched_is_said_never_a_pass() {
 fn branches_counted_in_the_whole_test_binary_say_so() {
     let plan = Plan {
         chosen: Vec::new(),
+        known: 0,
         budget: None,
         tries: None,
         workers: 1,
@@ -129,6 +131,7 @@ fn on_rust_the_crates_counted_are_the_workspaces_but_proptastics_own() {
 fn the_others_go_on_past_a_find_under_for_or_tries_and_stop_at_it_without() {
     let plan = |budget: Option<Duration>, tries: Option<u64>| Plan {
         chosen: Vec::new(),
+        known: 0,
         budget,
         tries,
         workers: 1,
@@ -198,6 +201,7 @@ fn the_summary_counts_the_finds_and_never_calls_a_known_failure_one() {
     assert_eq!(found_said(&came_to(0, 1)), "nothing new found");
     let plan = Plan {
         chosen: Vec::new(),
+        known: 0,
         budget: None,
         tries: None,
         workers: 1,

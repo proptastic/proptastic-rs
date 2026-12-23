@@ -55,6 +55,7 @@ fn each_property_runs_alone_in_the_test_binary_covering_the_plans_modules() {
     let known = known();
     let plan = Plan {
         chosen: known.iter().take(2).collect(),
+        known: 0,
         budget: None,
         tries: None,
         workers: 1,

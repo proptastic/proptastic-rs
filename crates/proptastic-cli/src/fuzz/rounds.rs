@@ -21,6 +21,7 @@ use proptastic_hosts::{Host, Module};
 
 use super::already::Already;
 use super::live::{Live, Now};
+use super::opening::{self, Search};
 use super::seeds::Stream;
 use super::{Asked, Plan, Searched};
 use crate::failure::{Code, Failure};
@@ -40,6 +41,8 @@ pub fn search(
     let note = format!("host rounds{}{why}", super::NOT_GUIDED);
     if !matches!(asked.said.format, "agent" | "jsonl") {
         let _ = writeln!(std::io::stderr(), "fuzz: {note}{}", plan.seed_said());
+        let searching = opening::searching(plan, plan.chosen.len(), Search::Rounds);
+        let _ = writeln!(std::io::stderr(), "{searching}");
     }
     let mut searched = Searched {
         notes: vec![note],
@@ -395,6 +398,7 @@ mod tests {
     fn plan(budget: Option<Duration>, tries: Option<u64>) -> Plan<'static> {
         Plan {
             chosen: Vec::new(),
+            known: 0,
             budget,
             tries,
             workers: 1,
