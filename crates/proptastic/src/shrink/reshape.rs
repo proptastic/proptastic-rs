@@ -56,10 +56,12 @@ fn shapes(start: &Branches) -> impl Iterator<Item = Branches> {
         .flat_map(|shape| changed(&shape))
 }
 
-/// `shape` as it is, then each branch's flag turned, then each branch replaced by one inside it.
+/// `shape` as it is, then each branch's flag turned, each branch replaced by one inside it, and
+/// each branch's number lowered.
 fn changed(shape: &Branches) -> Vec<Branches> {
     let branches = TOP + 1..shape.len();
     let turned = branches.clone().flat_map(|branch| turned(shape, branch));
+    let lowered = branches.clone().filter_map(|branch| lowered(shape, branch));
     let replaced = branches.flat_map(|outer| {
         let inside = shape.inside(outer).into_iter();
         inside.map(move |inner| shape.replaced(outer, inner))
@@ -67,7 +69,16 @@ fn changed(shape: &Branches) -> Vec<Branches> {
     std::iter::once(shape.clone())
         .chain(turned)
         .chain(replaced)
+        .chain(lowered)
         .collect()
+}
+
+/// `shape` with the first number of `branch` one lower: a key the failure looks for and the branch
+/// that has it go down together, each lowered alone passing.
+fn lowered(shape: &Branches, branch: usize) -> Option<Branches> {
+    let at = shape.numbers(branch).into_iter().next()?;
+    let value = shape.own(branch)[at].value.checked_sub(1)?;
+    Some(shape.with(branch, at, value))
 }
 
 /// `shape` with the first flag of `branch` turned: raised, it's tried again with the first number
