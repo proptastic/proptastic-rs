@@ -313,3 +313,32 @@ fn each_turn_comes_500_runs_after_the_last() {
     assert_eq!(ends(511), ((120, 119, 16), 511, 23));
     assert_eq!(ends(2000), ((86, 87, 16), 2000, 90));
 }
+
+/// From [1] and [2], lists all 0 are empty, so the element alone is zeroed: [0] and [1].
+#[test]
+fn a_lists_element_is_set_to_its_simplest() {
+    let pair = (lists(integers::<i32>()), lists(integers::<i32>())).into_domain();
+    let fails = |(xs, ys): &(Vec<i32>, Vec<i32>)| match (xs.as_slice(), ys.as_slice()) {
+        ([x], [y]) => *y == x.wrapping_add(1),
+        _ => false,
+    };
+    let start = "1/1 1/4294967295 0/1 1/1 3/4294967295 0/1";
+    assert_eq!(
+        related_from(&pair, start, &fails, 100),
+        ((vec![0], vec![1]), 8, 1)
+    );
+}
+
+/// From (4, 4) and (4, 5) all four numbers must drop at once: a record's are, to (0, 0).
+#[test]
+fn a_records_choices_are_all_set_to_their_simplest() {
+    let record = || (integers::<u8>(), integers::<u8>()).into_domain();
+    let pairs = (record(), record()).into_domain();
+    let fails = |&((a, x), (b, y)): &((u8, u8), (u8, u8))| {
+        a == x && b == x && u16::from(y) == u16::from(x) + 1
+    };
+    assert_eq!(
+        related_from(&pairs, "4/255 4/255 4/255 5/255", &fails, 100),
+        (((0, 0), (0, 1)), 7, 1)
+    );
+}

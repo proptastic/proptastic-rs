@@ -64,27 +64,10 @@ impl<T: Test> Shrinker<'_, T> {
             || self.zeroed_and_raised(&alike).await
     }
 
-    /// The lower of two draws, its choices all 0, and the higher equal to it, then one or two
-    /// above it at the choice where they differed: where lowering both together can't reach the
-    /// least pair, as a number's choices step between its signs, `a = 1, b = 2` to `a = 0, b = 1`.
+    /// Each pair [`Alike::at_simplest`] gives, until one is kept.
     async fn zeroed_and_raised(&mut self, alike: &Alike) -> bool {
-        let (low, high) = (alike.low_at, alike.high);
-        let zeroed: Vec<Choice> = alike
-            .low
-            .iter()
-            .map(|choice| Choice {
-                value: 0,
-                ..*choice
-            })
-            .collect();
-        for &above in RAISES {
-            let Some(raised) = raised(&zeroed, alike.at, above) else {
-                continue;
-            };
-            if self
-                .try_segments(&[(low, zeroed.clone()), (high, raised)])
-                .await
-            {
+        for both in alike.at_simplest() {
+            if self.try_segments(&both).await {
                 return true;
             }
         }
@@ -92,7 +75,7 @@ impl<T: Test> Shrinker<'_, T> {
     }
 
     /// The best with each run of choices from `from` up to `to` replaced by its segment, as long.
-    async fn try_segments(&mut self, segments: &[((usize, usize), Vec<Choice>)]) -> bool {
+    async fn try_segments(&mut self, segments: &[Segment]) -> bool {
         let mut candidate = self.current.choices.clone();
         for ((from, to), segment) in segments {
             candidate.splice(*from..*to, segment.iter().copied());
@@ -147,6 +130,9 @@ fn draw_count(current: &Typed) -> usize {
     draws(current).len()
 }
 
+/// A draw's choices to write in, and where: from its first to the place past its last.
+type Segment = ((usize, usize), Vec<Choice>);
+
 /// Two draws drawn alike, the same number of choices under the same bounds, but not the same:
 /// where each is, and which is the lower.
 struct Alike {
@@ -189,6 +175,26 @@ impl Alike {
             high,
             at,
         })
+    }
+
+    /// The lower draw, its choices all 0, else only the one where the two differ, as a list all 0
+    /// is empty; and the higher equal to it, then one or two above it at that choice: where
+    /// lowering both together can't reach the least pair, as a number's choices step between its
+    /// signs, `a = 1, b = 2` to `a = 0, b = 1`.
+    fn at_simplest(&self) -> Vec<[Segment; 2]> {
+        let mut simplest = self.low.clone();
+        for choice in &mut simplest {
+            choice.value = 0;
+        }
+        let mut there = self.low.clone();
+        there[self.at].value = 0;
+        let mut pairs = Vec::new();
+        for zeroed in [simplest, there] {
+            for raised in RAISES.iter().filter_map(|&up| raised(&zeroed, self.at, up)) {
+                pairs.push([(self.low_at, zeroed.clone()), (self.high, raised)]);
+            }
+        }
+        pairs
     }
 
     /// The lower draw's choices, its last `above` higher, if that's within its bound and below
