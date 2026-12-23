@@ -1,7 +1,13 @@
 //! What a benchmark's program is, and the properties the tasks break, from "How to Specify It!".
 
+use proptastic_files::choices::Choices;
+
+use super::benchmark::{Benchmark, Task};
+use super::draw::Way;
+use super::search::Trees;
 use super::tree::{Input, Tree};
-use super::{bst, rbt};
+use super::{bst, draw, rbt, search};
+use crate::Domain;
 
 /// A program under test: its tasks, its operations with a bug planted, none where the bug leaves
 /// a tree an operation has no case for, which fails, and its trees drawn.
@@ -42,33 +48,55 @@ pub(super) const RBT: Program = Program {
     coloured: true,
 };
 
-/// A bug, a property it breaks, and the smallest failure the paper prints, if it found one.
-#[derive(Debug)]
-pub(super) struct Task {
-    pub property: &'static str,
-    pub bug: &'static str,
-    pub printed: Option<Input>,
-}
+impl Benchmark for Program {
+    type Input = Input;
+    type Way = Way;
+    type Known = Trees;
+    const EVERYDAY: usize = 4;
 
-impl Program {
-    pub(super) fn tasks(&self) -> Vec<Task> {
-        self.tasks.lines().map(Task::read).collect()
+    fn name(&self) -> &'static str {
+        self.name
     }
 
-    /// The smallest failures of `task` that we found, where the paper has none.
-    pub(super) fn ours(&self, task: &Task) -> Vec<Input> {
-        let all = self.ours.lines().map(Task::read);
+    fn tasks(&self) -> Vec<Task<Input>> {
+        let lines = self.tasks.lines();
+        lines.map(|line| Task::read(line, Input::read)).collect()
+    }
+
+    fn inputs(&'static self, way: Way, task: &Task<Input>) -> Box<dyn Domain<Input>> {
+        draw::inputs(self, way, task.shape())
+    }
+
+    fn choices_of(&'static self, way: Way, _: &Task<Input>, input: &Input) -> Option<Choices> {
+        draw::choices_of(self, way, input)
+    }
+
+    fn valid(&self, input: &Input) -> bool {
+        input.trees.iter().all(self.valid)
+    }
+
+    fn holds(&self, task: &Task<Input>, input: &Input) -> bool {
+        self.judged(task, input).unwrap_or(false)
+    }
+
+    fn size(&self, input: &Input) -> usize {
+        search::size(input)
+    }
+
+    fn smallest(&self, task: &Task<Input>, most: usize, trees: &mut Trees) -> Option<Vec<Input>> {
+        search::smallest(self, task, most, trees)
+    }
+
+    fn ours(&self, task: &Task<Input>) -> Vec<Input> {
+        let all = self.ours.lines().map(|line| Task::read(line, Input::read));
         all.filter(|one| (one.property, one.bug) == (task.property, task.bug))
             .filter_map(|one| one.printed)
             .collect()
     }
+}
 
-    /// Whether the property holds of `input`, whose trees are valid.
-    pub(super) fn holds(&self, task: &Task, input: &Input) -> bool {
-        self.judged(task, input).unwrap_or(false)
-    }
-
-    fn judged(&self, task: &Task, input: &Input) -> Option<bool> {
+impl Program {
+    fn judged(&self, task: &Task<Input>, input: &Input) -> Option<bool> {
         let bug = task.bug;
         let insert = |k: i32, v: i32, t: &Tree| (self.insert)(bug, (k, v), t);
         let delete = |k: i32, t: &Tree| (self.delete)(bug, k, t);
@@ -144,18 +172,7 @@ fn merged(one: &Tree, other: &Tree) -> Vec<(i32, i32)> {
     entries
 }
 
-impl Task {
-    fn read(line: &'static str) -> Self {
-        let mut words = line.splitn(3, ' ');
-        let mut word = || words.next().unwrap();
-        let (property, bug, printed) = (word(), word(), word());
-        Self {
-            property,
-            bug,
-            printed: (printed != "-").then(|| Input::read(printed)),
-        }
-    }
-
+impl Task<Input> {
     /// How many trees and numbers the property is given.
     pub(super) fn shape(&self) -> (usize, usize) {
         match self.property {

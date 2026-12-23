@@ -1,13 +1,14 @@
-//! The search tree half of "Evaluating Shrinking" (arXiv 2608.09935): how far from the smallest
-//! failure shrinking ends, for each property and planted bug of its binary search trees and
-//! red-black trees, their trees drawn three ways. The programs, the bugs and the properties are
+//! "Evaluating Shrinking" (arXiv 2608.09935): how far from the smallest failure shrinking ends, for
+//! each property and planted bug of its binary search trees and red-black trees, drawn three ways,
+//! and its simply typed lambda calculus, drawn two. The programs, the bugs and the properties are
 //! written here from "How to Specify It!", textbooks and the paper's printed answers alone.
 //!
 //! `PROPTASTIC_CHALLENGE_SEEDS=20` shrinks a failure from that many seeds for each task, and
-//! prints a line for each, tab-separated: the program, the way its trees are drawn, the property, the
+//! prints a line for each, tab-separated: the program, the way its inputs are drawn, the property, the
 //! bug, the seed, then what [`line`] says; and for a miss a second line, `Further`, with the least
 //! change to its choices that would have taken it on, and the choices after it.
 
+mod benchmark;
 mod bst;
 mod distance;
 mod draw;
@@ -15,19 +16,23 @@ mod moves;
 mod program;
 mod rbt;
 mod search;
+mod stlc;
 mod tree;
+mod typed;
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::fmt::Display;
 
 use proptastic_files::choices::Choices;
 
+use self::benchmark::{Benchmark, Task};
 use self::distance::distance;
-use self::draw::{Way, choices_of, inputs, read_as, replayed, shortlex};
+use self::draw::{Way, read_as, replayed, shortlex};
 use self::moves::{Closer, closer};
-use self::program::{BST, Program, RBT, Task};
-use self::search::{Trees, size, smallest};
-use self::tree::Input;
+use self::program::{BST, RBT};
+use self::search::Trees;
+use self::stlc::Stlc;
 use super::challenge::measuring;
 use crate::attempt::{Failure, Outcome};
 use crate::checker::{Synchronous, now};
@@ -38,30 +43,33 @@ use crate::source::SplitMix64;
 use crate::{Source, assume};
 
 /// One failure found and shrunk.
-struct Ended {
-    before: Input,
-    after: Input,
+struct Ended<I> {
+    before: I,
+    after: I,
     choices: Choices,
     /// How many times shrinking ran the property.
     runs: u32,
 }
 
-/// How many tries look for a failure, measuring and every day: a red-black tree drawn by its type
-/// is seldom valid.
+/// How many tries look for a failure, measuring: a red-black tree drawn by its type is seldom valid.
 const TRIES: u32 = 100_000;
-const EVERYDAY_TRIES: u32 = 2_000;
 
 /// How many seeds have to find nothing before a task's other seeds aren't tried.
 const HOPELESS: u64 = 3;
 
 /// The first failure of `task` from `seed`, and what it shrank to: found and shrunk as a run
 /// does, but with its choices kept.
-fn ended(program: &'static Program, task: &Task, way: Way, seed: u64) -> Option<Ended> {
-    let domain = inputs(program, way, task.shape());
+fn ended<B: Benchmark>(
+    program: &'static B,
+    task: &Task<B::Input>,
+    way: B::Way,
+    seed: u64,
+) -> Option<Ended<B::Input>> {
+    let domain = program.inputs(way, task);
     let runs = Cell::new(0);
-    let mut check = Synchronous(|input: Input| {
+    let mut check = Synchronous(|input: B::Input| {
         runs.set(runs.get() + 1);
-        assume(input.trees.iter().all(program.valid));
+        assume(program.valid(&input));
         if program.holds(task, &input) {
             Ok(())
         } else {
@@ -73,7 +81,7 @@ fn ended(program: &'static Program, task: &Task, way: Way, seed: u64) -> Option<
         &format!("{} {}", task.property, task.bug),
     ));
     // Judged without a panic, unlike a run's tries, as most trees drawn by type aren't valid.
-    let tries = measuring().map_or(EVERYDAY_TRIES, |_| TRIES);
+    let tries = measuring().map_or(B::EVERYDAY_TRIES, |_| TRIES);
     let choices = (0..tries).find_map(|_| {
         let mut source = Source::random(stream.next());
         fails(program, task, &source.draw(&*domain)).then(|| source.choices())
@@ -136,18 +144,23 @@ enum Verdict {
     Drawing,
 }
 
-fn scored(program: &'static Program, way: Way, ended: &Ended, smallest: &[Input]) -> Score {
-    let nearest = |input: &Input| {
+fn scored<B: Benchmark>(
+    program: &'static B,
+    (task, way): (&Task<B::Input>, B::Way),
+    ended: &Ended<B::Input>,
+    smallest: &[B::Input],
+) -> Score {
+    let nearest = |input: &B::Input| {
         smallest
             .iter()
             .map(|one| distance(input, one))
             .min()
             .unwrap()
     };
-    let both = |far: &dyn Fn(&Input) -> usize| (far(&ended.before), far(&ended.after));
+    let both = |far: &dyn Fn(&B::Input) -> usize| (far(&ended.before), far(&ended.after));
     let drawn = smallest
         .iter()
-        .filter_map(|input| choices_of(program, way, input));
+        .filter_map(|input| program.choices_of(way, task, input));
     let simplest = drawn.min_by(shortlex);
     let is_simpler = |choices: &Choices| shortlex(choices, &ended.choices).is_lt();
     let verdict = match () {
@@ -164,8 +177,13 @@ fn scored(program: &'static Program, way: Way, ended: &Ended, smallest: &[Input]
 }
 
 /// What would have taken a shrink that stopped at `ended`'s choices further.
-fn next_move(program: &'static Program, task: &Task, way: Way, ended: &Ended) -> Closer {
-    let domain = inputs(program, way, task.shape());
+fn next_move<B: Benchmark>(
+    program: &'static B,
+    task: &Task<B::Input>,
+    way: B::Way,
+    ended: &Ended<B::Input>,
+) -> Closer {
+    let domain = program.inputs(way, task);
     let values: Vec<u64> = ended
         .choices
         .choices()
@@ -180,26 +198,28 @@ fn next_move(program: &'static Program, task: &Task, way: Way, ended: &Ended) ->
     })
 }
 
-/// Whether the property fails on `input`, whose trees must be valid to be given to it.
-fn fails(program: &Program, task: &Task, input: &Input) -> bool {
-    input.trees.iter().all(program.valid) && !program.holds(task, input)
+/// Whether the property fails on `input`, which must be valid to be given to it.
+fn fails<B: Benchmark>(program: &B, task: &Task<B::Input>, input: &B::Input) -> bool {
+    program.valid(input) && !program.holds(task, input)
 }
 
 /// The smallest failures of `task`, the printed one first; none where neither the paper nor we
 /// know one that fails.
-fn answers(program: &Program, task: &Task, trees: &mut Trees) -> Vec<Input> {
+fn answers<B: Benchmark>(
+    program: &B,
+    task: &Task<B::Input>,
+    known: &mut B::Known,
+) -> Vec<B::Input> {
     let Some(printed) = &task.printed else {
         return program.ours(task);
     };
-    let mut all = smallest(program, task, size(printed), trees).unwrap_or_default();
+    let most = program.size(printed);
+    let mut all = program.smallest(task, most, known).unwrap_or_default();
     if let Some(at) = all.iter().position(|input| input == printed) {
         all.swap(0, at);
     }
     all
 }
-
-/// Every how many tasks the everyday run shrinks one, from one seed, to stay quick.
-const EVERYDAY: usize = 4;
 
 /// Which of the tasks to measure, the first and how many on the next: every one, or, with
 /// `PROPTASTIC_CHALLENGE_PART=2/4`, the second of each four, so four processes share them.
@@ -211,22 +231,22 @@ fn part() -> (usize, usize) {
     (first.parse::<usize>().unwrap() - 1, of.parse().unwrap())
 }
 
-/// Shrinks `program`'s tasks, their trees drawn by `way`. Where a person asks to measure, every
+/// Shrinks `program`'s tasks, their inputs drawn by `way`. Where a person asks to measure, every
 /// one from as many seeds, each printed; else a few, `least` of which must end at a smallest
 /// failure, as they do today.
-fn measure(program: &'static Program, way: Way, least: usize) {
-    let mut trees = Trees::default();
+fn measure<B: Benchmark>(program: &'static B, way: B::Way, least: usize) {
+    let mut known = B::Known::default();
     if let Some(seeds) = measuring() {
         let (first, step) = part();
         for task in program.tasks().iter().skip(first).step_by(step) {
-            let smallest = answers(program, task, &mut trees);
+            let smallest = answers(program, task, &mut known);
             printed((program, way), task, seeds, &smallest);
         }
         return;
     }
     let tasks = program.tasks();
-    let reached = tasks.iter().step_by(EVERYDAY).filter(|task| {
-        let smallest = answers(program, task, &mut trees);
+    let reached = tasks.iter().step_by(B::EVERYDAY).filter(|task| {
+        let smallest = answers(program, task, &mut known);
         ended(program, task, way, 1).is_some_and(|ended| smallest.contains(&ended.after))
     });
     let reached = reached.count();
@@ -237,7 +257,12 @@ fn measure(program: &'static Program, way: Way, least: usize) {
 }
 
 /// Prints a line for each seed's shrink of `task`.
-fn printed((program, way): (&'static Program, Way), task: &Task, seeds: u64, smallest: &[Input]) {
+fn printed<B: Benchmark>(
+    (program, way): (&'static B, B::Way),
+    task: &Task<B::Input>,
+    seeds: u64,
+    smallest: &[B::Input],
+) {
     let mut unsolved = 0;
     // What would have taken each end further, the same however it was reached.
     let mut further = HashMap::new();
@@ -247,14 +272,16 @@ fn printed((program, way): (&'static Program, Way), task: &Task, seeds: u64, sma
         }
         let place = format!(
             "{}\t{way:?}\t{}\t{}\t{seed}",
-            program.name, task.property, task.bug
+            program.name(),
+            task.property,
+            task.bug
         );
         let Some(ended) = ended(program, task, way, seed) else {
             unsolved += 1;
             println!("{place}\tUnsolved");
             continue;
         };
-        let score = (!smallest.is_empty()).then(|| scored(program, way, &ended, smallest));
+        let score = (!smallest.is_empty()).then(|| scored(program, (task, way), &ended, smallest));
         println!("{place}\t{}", line(&ended, score.as_ref()));
         if score.is_some_and(|score| score.verdict != Verdict::Smallest) {
             let known = further.entry(ended.after.clone());
@@ -268,7 +295,7 @@ fn printed((program, way): (&'static Program, Way), task: &Task, seeds: u64, sma
 /// What a measured task says: the verdict, how far from the printed answer before and after, how
 /// far from the nearest smallest before and after, the runs, the input before and after, and the
 /// choices it ended at, then the simplest that draw a smallest failure.
-fn line(ended: &Ended, score: Option<&Score>) -> String {
+fn line<I: Display>(ended: &Ended<I>, score: Option<&Score>) -> String {
     let Ended {
         before,
         after,
@@ -321,8 +348,22 @@ fn red_black_trees_built_by_inserts_shrink() {
     measure(&RBT, Way::Built, 6);
 }
 
+#[test]
+fn lambda_terms_of_any_shape_shrink() {
+    measure(&Stlc, typed::Way::Any, 9);
+}
+
+#[test]
+fn well_typed_lambda_terms_shrink() {
+    measure(&Stlc, typed::Way::Valid, 7);
+}
+
 /// Whether the bug planted is the paper's: the printed answer fails, and nothing smaller does.
-fn matches(program: &Program, task: &Task, trees: &mut Trees) -> Result<(), String> {
+fn matches<B: Benchmark>(
+    program: &B,
+    task: &Task<B::Input>,
+    known: &mut B::Known,
+) -> Result<(), String> {
     let Some(printed) = &task.printed else {
         return Ok(());
     };
@@ -330,9 +371,9 @@ fn matches(program: &Program, task: &Task, trees: &mut Trees) -> Result<(), Stri
     if program.holds(task, printed) {
         return Err(format!("{name} passes"));
     }
-    let most = size(printed);
-    let smallest = smallest(program, task, most, trees).unwrap();
-    if size(&smallest[0]) < most {
+    let most = program.size(printed);
+    let smallest = program.smallest(task, most, known).unwrap();
+    if program.size(&smallest[0]) < most {
         return Err(format!("{name} isn't the smallest: {}", smallest[0]));
     }
     Ok(())
@@ -388,12 +429,15 @@ fn the_answers_we_found_fail_and_nothing_smaller_does() {
         let ours = RBT.ours(task);
         assert!(ours.iter().all(|input| !RBT.holds(task, input)), "{task:?}");
         assert!(
-            ours.iter().all(|input| input.trees.iter().all(RBT.valid)),
+            ours.iter().all(|input| Benchmark::valid(&RBT, input)),
             "{task:?}"
         );
-        let least = ours.first().map_or(usize::MAX, size);
-        assert!(ours.iter().all(|input| size(input) == least), "{task:?}");
-        let mut found = smallest(&RBT, task, most, &mut trees).unwrap_or_default();
+        let least = ours.first().map_or(usize::MAX, |input| RBT.size(input));
+        assert!(
+            ours.iter().all(|input| RBT.size(input) == least),
+            "{task:?}"
+        );
+        let mut found = RBT.smallest(task, most, &mut trees).unwrap_or_default();
         assert_eq!(found.is_empty(), least > most, "{task:?}: {found:?}");
         found.retain(|input| !ours.contains(input));
         assert_eq!(found, [], "{task:?}");
@@ -405,19 +449,58 @@ fn the_answers_we_found_fail_and_nothing_smaller_does() {
     assert_eq!(unknown, ["DeleteValid miscolor_join_1"]);
 }
 
-/// Every program with no bug planted keeps every property its tasks name, so a failure is its
-/// bug's.
+/// Whether `program` keeps every property its tasks name with no bug planted, on every input up to
+/// `most` in size, so a failure is its bug's.
+fn is_sound<B: Benchmark>(program: &B, most: usize) -> bool {
+    let mut known = B::Known::default();
+    program.tasks().into_iter().all(|task| {
+        let sound = Task {
+            bug: "",
+            printed: None,
+            ..task
+        };
+        program.smallest(&sound, most, &mut known).is_none()
+    })
+}
+
 #[test]
 fn the_programs_with_no_bug_never_fail() {
-    for program in [&BST, &RBT] {
-        let mut trees = Trees::default();
-        for task in program.tasks() {
-            let sound = Task {
-                bug: "",
-                printed: None,
-                ..task
-            };
-            assert_eq!(smallest(program, &sound, 5, &mut trees), None, "{sound:?}");
+    assert!(is_sound(&BST, 5));
+    assert!(is_sound(&RBT, 5));
+    assert!(is_sound(&Stlc, 8));
+}
+
+#[test]
+fn the_lambda_calculus_s_bugs_are_the_paper_s() {
+    let mut known = Default::default();
+    let tasks = Stlc.tasks();
+    assert_eq!(tasks.len(), 20);
+    let differ: Vec<String> = tasks
+        .iter()
+        .filter_map(|task| matches(&Stlc, task, &mut known).err())
+        .collect();
+    assert_eq!(differ, Vec::<String>::new());
+}
+
+#[test]
+fn a_well_typed_draw_always_has_a_type() {
+    let domain = typed::terms(typed::Way::Valid);
+    for seed in 0..1_000 {
+        let term = Source::random(seed).draw(&*domain);
+        assert!(Stlc.valid(&term), "{term}");
+    }
+}
+
+/// So a miss is the shrinker's or the order of the choices, not a failure that can't be drawn.
+#[test]
+fn the_lambda_calculus_s_answers_can_be_drawn_both_ways() {
+    for task in Stlc.tasks() {
+        let printed = task.printed.as_ref().unwrap();
+        for way in [typed::Way::Any, typed::Way::Valid] {
+            assert!(
+                Stlc.choices_of(way, &task, printed).is_some(),
+                "{way:?} {task:?}"
+            );
         }
     }
 }

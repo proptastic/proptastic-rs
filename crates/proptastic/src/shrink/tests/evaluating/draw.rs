@@ -310,7 +310,7 @@ fn orders(entries: &[(i32, i32)]) -> Vec<Vec<(i32, i32)>> {
 }
 
 /// What `choices` draw, with the choices it read; none where the domain rejects them.
-pub(super) fn replayed(domain: &impl Domain<Input>, choices: &Choices) -> Option<(Input, Choices)> {
+pub(super) fn replayed<T>(domain: &impl Domain<T>, choices: &Choices) -> Option<(T, Choices)> {
     let mut source = Source::replay(choices);
     let value = caught(|| source.draw(domain)).ok()?;
     Some((value, source.choices()))

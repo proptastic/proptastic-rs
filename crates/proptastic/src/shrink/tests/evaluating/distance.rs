@@ -4,29 +4,46 @@
 use super::tree::{Colour, Input, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Label {
+pub(super) enum Label {
     Input,
     Node,
     Empty,
     Colour(Colour),
     Number(i32),
+    /// A term's or a type's constructor.
+    Word(&'static str),
+}
+
+/// What has a tree of labels to compare.
+pub(super) trait Labels {
+    /// Adds its labels to `all`.
+    fn label(&self, all: &mut Labelled);
 }
 
 /// A labelled tree as its labels, children before parents, and for each the place of the first
 /// leaf under it.
 #[derive(Default)]
-struct Labelled {
+pub(super) struct Labelled {
     labels: Vec<Label>,
     first_leaf: Vec<usize>,
 }
 
 impl Labelled {
-    fn of(input: &Input) -> Self {
+    fn of(input: &impl Labels) -> Self {
         let mut all = Self::default();
-        input.trees.iter().for_each(|tree| all.tree(tree));
-        input.ints.iter().for_each(|&n| all.leaf(Label::Number(n)));
-        all.parent(0, Label::Input);
+        input.label(&mut all);
         all
+    }
+
+    /// Adds the constructor `word`, over what `parts` adds.
+    pub(super) fn word(&mut self, word: &'static str, parts: impl FnOnce(&mut Self)) {
+        let from = self.labels.len();
+        parts(self);
+        self.parent(from, Label::Word(word));
+    }
+
+    pub(super) fn number(&mut self, n: i32) {
+        self.leaf(Label::Number(n));
     }
 
     fn tree(&mut self, tree: &Tree) {
@@ -61,8 +78,16 @@ impl Labelled {
     }
 }
 
+impl Labels for Input {
+    fn label(&self, all: &mut Labelled) {
+        self.trees.iter().for_each(|tree| all.tree(tree));
+        self.ints.iter().for_each(|&n| all.number(n));
+        all.parent(0, Label::Input);
+    }
+}
+
 /// The tree edit distance between `one` and `other`.
-pub(super) fn distance(one: &Input, other: &Input) -> usize {
+pub(super) fn distance<I: Labels>(one: &I, other: &I) -> usize {
     let (a, b) = (Labelled::of(one), Labelled::of(other));
     let mut trees = vec![vec![0; b.labels.len()]; a.labels.len()];
     for &i in &a.key_roots() {

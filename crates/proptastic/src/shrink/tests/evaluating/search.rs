@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::program::{Program, Task};
+use super::benchmark::{Benchmark, Task};
+use super::program::Program;
 use super::tree::{Colour, Input, Tree, coloured};
 
 /// The numbers in order of size: 0, 1, -1, 2, -2.
@@ -172,7 +173,7 @@ fn filled(
 /// Every failure of the smallest size up to `most` that has any.
 pub(super) fn smallest(
     program: &Program,
-    task: &Task,
+    task: &Task<Input>,
     most: usize,
     trees: &mut Trees,
 ) -> Option<Vec<Input>> {
