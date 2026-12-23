@@ -169,9 +169,9 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
 pub(crate) async fn shrink_relating(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker::new(start, test, budget);
     let mut next = RELATED_EVERY;
-    while !shrinker.spent() && shrinker.round().await {
+    while shrinker.round().await {
         if shrinker.runs >= next {
-            while !shrinker.spent() && shrinker.relate_draws().await {}
+            while shrinker.relate_draws().await {}
             next = shrinker.runs + RELATED_EVERY;
         }
     }
@@ -216,7 +216,7 @@ impl<'t, T: Test> Shrinker<'t, T> {
 impl<T: Test> Shrinker<'_, T> {
     /// Round after round, until one makes no progress or the budget is spent.
     async fn run(&mut self) {
-        while !self.spent() && self.round().await {}
+        while self.round().await {}
     }
 
     /// A round of every pass, then, where none made progress, the dearer ones: whether any did.

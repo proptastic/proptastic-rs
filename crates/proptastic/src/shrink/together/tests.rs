@@ -79,10 +79,40 @@ fn neighbouring_runs_swap_where_that_puts_the_smaller_first() {
     };
     let ends = |start: &str| from(&three, start, 100, &sorted);
     // One number past the two before it, and the last two alone.
-    assert_eq!(ends("5/255 9/255 2/255").0, (2, 5, 9));
-    assert_eq!(ends("2/255 9/255 5/255").0, (2, 5, 9));
-    let (least, _, steps) = ends("2/255 5/255 9/255");
-    assert_eq!((least, steps), ((2, 5, 9), 0));
+    assert_eq!(ends("5/255 9/255 2/255"), ((2, 5, 9), 13, 1));
+    assert_eq!(ends("2/255 9/255 5/255"), ((2, 5, 9), 5, 1));
+    assert_eq!(ends("2/255 5/255 9/255"), ((2, 5, 9), 7, 0));
+}
+
+#[test]
+fn numbers_under_unlike_bounds_stay_apart() {
+    // As a date's day and its zone do: neither an amount nor a place is traded.
+    let unlike = (integers::<u8>(), integers::<u16>()).into_domain();
+    let sum = |&(a, b): &(u8, u16)| u16::from(a) + b == 100;
+    assert_eq!(
+        from(&unlike, "60/255 40/65535", 100, &sum),
+        ((60, 40), 0, 0)
+    );
+}
+
+#[test]
+fn the_first_step_ends_the_moves() {
+    let three = (integers::<u8>(), integers::<u8>(), integers::<u8>()).into_domain();
+    let sum = |&(a, b, c): &(u8, u8, u8)| u16::from(a) + u16::from(b) + u16::from(c) == 100;
+    assert_eq!(
+        from(&three, "10/255 40/255 50/255", 100, &sum),
+        ((0, 50, 50), 1, 1)
+    );
+}
+
+#[test]
+fn an_element_alone_is_not_deleted_with_nothing_to_lower() {
+    // Every pass before these tried that: its four runs are swaps.
+    let zeros = |list: &Vec<u8>| *list == [0, 0];
+    assert_eq!(
+        from(&numbers(), &list(&[0, 0]), 100, &zeros),
+        (vec![0, 0], 4, 0)
+    );
 }
 
 #[test]

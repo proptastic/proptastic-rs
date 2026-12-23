@@ -4,67 +4,56 @@
 //! as where only their sum matters; and two neighbouring runs of choices swapped, as a tree's
 //! branches are. Changing either place alone passes, so every other pass stops short of these.
 
-use std::iter::once;
-
 use proptastic_files::choices::Choice;
 
 use super::{LONGEST, Shrinker, Shrunk, Test, without};
 use crate::spans::Label;
 use crate::typed::Typed;
 
-/// The most runs these moves take before they give up, as a long input has very many pairs.
-const MOST_RUNS: u32 = 400;
+/// The most runs these moves take before they give up, and the most candidates one of them looks
+/// at, as a long input has very many pairs.
+const MOST_RUNS: u16 = 400;
 
 /// The first simpler failure from `start`, which fails, that changing two places at once gives,
 /// or `start`, within `budget` runs of `test`.
 pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
-    let mut shrinker = Shrinker::new(start, test, budget.min(MOST_RUNS));
-    let _ = shrinker.delete_and_lower().await
-        || shrinker.move_to_next().await
-        || shrinker.swap_neighbours().await;
+    let mut shrinker = Shrinker::new(start, test, budget.min(MOST_RUNS.into()));
+    if !shrinker.delete_and_lower().await && !shrinker.move_to_next().await {
+        shrinker.swap_neighbours().await;
+    }
     shrinker.shrunk()
 }
 
 impl<T: Test> Shrinker<'_, T> {
+    /// The first of `candidates` that fails and is simpler: whether one was.
+    async fn first(&mut self, candidates: impl Iterator<Item = Vec<Choice>>) -> bool {
+        for candidate in candidates.take(MOST_RUNS.into()) {
+            if self.try_it(candidate).await {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Each element deleted, with the numbers left lowered.
     async fn delete_and_lower(&mut self) -> bool {
-        for span in 0..self.current.spans.len() {
-            if self.current.spans.label(span) == Label::Element && self.delete_lowering(span).await
-            {
-                return true;
-            }
-        }
-        false
+        let best = self.current.clone();
+        let spans = &best.spans;
+        let elements = (0..spans.len()).filter(|&span| spans.label(span) == Label::Element);
+        let left =
+            elements.map(|span| without(&best.choices, spans.from(span), spans.length(span)));
+        self.first(left.flat_map(lowered_by_one)).await
     }
 
-    /// The element `span` deleted, with every number left lowered by one, then with one of them.
-    async fn delete_lowering(&mut self, span: usize) -> bool {
-        if self.spent() {
-            return false;
-        }
-        let spans = &self.current.spans;
-        let left = without(&self.current.choices, spans.from(span), spans.length(span));
-        let numbers: Vec<usize> = (0..left.len())
-            .filter(|&at| left[at].bound > 1 && left[at].value > 0)
-            .collect();
-        // With none to lower, it's a deletion alone, which a pass has tried.
-        if numbers.is_empty() {
-            return false;
-        }
-        for places in once(&numbers[..]).chain(numbers.chunks(1)) {
-            if self.try_it(lowered(&left, places)).await {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// An amount taken off each number and added to the next, by twos, which keep a
-    /// number's sign, then by ones.
+    /// An amount taken off each number and added to the next, where they're drawn under one
+    /// bound, so mean alike: by twos, which keep a number's sign, then by ones.
     async fn move_to_next(&mut self) -> bool {
         let numbers: Vec<usize> = (0..self.len()).filter(|&at| self.bound(at) > 1).collect();
         for pair in numbers.windows(2) {
             let (first, next) = (pair[0], pair[1]);
+            if self.bound(first) != self.bound(next) {
+                continue;
+            }
             if self.move_between(first, next, 2).await || self.move_between(first, next, 1).await {
                 return true;
             }
@@ -91,26 +80,30 @@ impl<T: Test> Shrinker<'_, T> {
         moved(self, 0).await || self.halve(most, moved).await
     }
 
-    /// Each two runs of choices, one right after the other, swapped where that puts the smaller
-    /// first.
-    async fn swap_neighbours(&mut self) -> bool {
-        for (from, middle, to) in neighbours(self.len()) {
-            if self.spent() {
-                return false;
-            }
-            let now = &self.current.choices;
+    /// Each two neighbouring runs of choices swapped, where they start under one bound, as two
+    /// draws of one kind do, and that puts the smaller first. A date's day and its zone don't
+    /// mean alike.
+    async fn swap_neighbours(&mut self) {
+        let now = self.current.choices.clone();
+        let alike = neighbours(now.len()).filter(|at| now[at.0].bound == now[at.1].bound);
+        let swapped = alike.filter_map(|(from, middle, to)| {
             let mut swapped = now[from..to].to_vec();
             swapped.rotate_left(middle - from);
-            if !lower(&swapped, &now[from..to]) {
-                continue;
-            }
-            let candidate = [&now[..from], &swapped, &now[to..]].concat();
-            if self.try_it(candidate).await {
-                return true;
-            }
-        }
-        false
+            lower(&swapped, &now[from..to]).then(|| [&now[..from], &swapped, &now[to..]].concat())
+        });
+        self.first(swapped).await;
     }
+}
+
+/// Every number in `left` lowered by one, then one of them; nothing where there's none, as a pass
+/// has tried a deletion alone.
+fn lowered_by_one(left: Vec<Choice>) -> impl Iterator<Item = Vec<Choice>> {
+    let numbers: Vec<usize> = (0..left.len())
+        .filter(|&at| left[at].bound > 1 && left[at].value > 0)
+        .collect();
+    let all = (!numbers.is_empty()).then(|| lowered(&left, &numbers));
+    all.into_iter()
+        .chain(numbers.into_iter().map(move |at| lowered(&left, &[at])))
 }
 
 /// Where each two neighbouring runs of up to [`LONGEST`] of `count` choices are: where the first
