@@ -152,9 +152,12 @@ fn deleted_and(
 /// Whether the first choice `left` changes of `choices` was `0/0`, which nothing but an edge
 /// changes: a draw that found none. An edge takes fewer choices, but reads no simpler.
 fn finds_an_edge(left: &[Choice], choices: &[Choice]) -> bool {
-    let mut both = left.iter().zip(choices);
-    both.find(|(new, old)| new.value != old.value)
-        .is_some_and(|(_, old)| old.bound == 0)
+    let same = left
+        .iter()
+        .zip(choices)
+        .take_while(|(new, old)| new.value == old.value);
+    // `left` is the shorter, so they differ within `choices`.
+    choices[same.count()].bound == 0
 }
 
 /// How far a number is lowered, and a later choice raised, in one step.
