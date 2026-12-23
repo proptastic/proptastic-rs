@@ -3,9 +3,9 @@
 //! `PROPTASTIC_SEED` the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES` past any
 //! round's reach, each property's `PROPTASTIC_BUDGET` its share of the round, and
 //! `PROPTASTIC_CORPUS_RECORD=true`, unless the environment says whether to. With `--tries` and no
-//! `--for` it's one round of that many tries, untimed, so the count decides; a build that stops at
-//! its first failing module, as Gradle's and Maven's do, runs the rest in another. After each
-//! round it reads the events the round wrote: a property that failed is in no round after it, and
+//! `--for` it's one round of that many tries, untimed, so the count decides; what a failure kept
+//! from running, as Maven leaves out the modules that depend on one that failed, runs in another.
+//! After each round it reads the events the round wrote: a property that failed is in no round after it, and
 //! the others' shares grow. It isn't coverage-guided, and says so on its first line, and why.
 
 use std::io::Write as _;

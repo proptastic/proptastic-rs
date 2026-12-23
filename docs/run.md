@@ -187,6 +187,10 @@ How it selects them, checked on Surefire 3.5's JUnit Platform provider:
   `verify` too, and nothing skips it alone (`skipTests` skips Failsafe as well), so when only
   Failsafe's properties are chosen, `-Dtest='!*'` runs none of the unit tests.
 
+In a build of several modules, Maven is told `--fail-at-end`, so the modules after one that fails
+still run. A module that depends on the one that failed doesn't, as Maven never builds it: fix the
+failure, or run that module alone, `proptastic run <its directory>`.
+
 Surefire runs only classes named as tests, `*Test`, `Test*`, `*Tests` and `*TestCase`, unless the
 pom includes others, so a `*Properties` class doesn't run by default. When a class calls `forAll`,
 no run has registered it, and no `<include>` takes it, `run` says so beside its summary, with the
@@ -363,7 +367,7 @@ sources. Captured after adding `holdsAgain` to `SortTest` and a new `NewProperti
  ✓ SortTest#holdsAgain      100 tries · seed 0x55285bacf9393c52
 
  Properties  ✓ 5 passed (5)
-        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds --tests core.NewProperties --tests core.SortTest
+        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds --tests core.NewProperties --tests core.SortTest --continue
     Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
 registered 2 new properties: core.NewProperties#added(), core.SortTest#holdsAgain()
@@ -420,7 +424,8 @@ In a Gradle build of several modules, each module's test task runs only its own 
 under the task that ran each one, by the project's path as Gradle says it. A first run asks Gradle
 for the build's projects and their test tasks, and runs every test task, so a property under
 `docsTest` is registered too; later runs ask again only for a build of several modules, where a
-project's directory needn't be its path. Captured on a build whose `:app` is in
+project's directory needn't be its path. Where several test tasks run, Gradle is told `--continue`,
+so a failure in one module leaves none of the others unrun. Captured on a build whose `:app` is in
 `applications/app` and whose `:core` has a `docsTest` task:
 
 <!-- output: gradle-multi -->
@@ -430,7 +435,7 @@ project's directory needn't be its path. Captured on a build whose `:app` is in
  ✓ SortTest#holds           100 tries · seed 0x6523936d5df12694
 
  Properties  ✓ 3 passed (3)
-        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds
+        Ran  ./gradlew :app:test --rerun --tests app.AppTest.appHolds :core:docsTest --rerun --tests core.DocsProperties.docsHold :core:test --rerun --tests core.SortTest.holds --continue
     Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 ```
 

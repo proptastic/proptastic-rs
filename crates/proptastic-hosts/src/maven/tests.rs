@@ -104,6 +104,48 @@ fn the_first_run_is_test_or_verify_with_failsafe() {
 }
 
 #[test]
+fn several_modules_run_on_past_one_that_fails() {
+    let dir = tree(&[
+        ("pom.xml", "<project/>"),
+        ("mvnw", ""),
+        ("core/pom.xml", "<project/>"),
+        ("app/pom.xml", "<project/>"),
+    ]);
+    let maven = Maven::at(&dir, None, None).unwrap();
+    assert_eq!(
+        maven.everything(&["-o".to_string()]).args,
+        ["test", "--fail-at-end", "-o"]
+    );
+    // From a module with none below it, only its own tests run.
+    let inside = Maven::at(&dir.join("core"), None, None).unwrap();
+    assert_eq!(inside.everything(&[]).args, ["test"]);
+    let (core, app) = (
+        maven.module(&dir.join("core")),
+        maven.module(&dir.join("app")),
+    );
+    let sorts = property("com.example.SortTest", "sorts");
+    let whole = |module: &Module| Whole {
+        module: module.clone(),
+        class: "com.example.NewTest".into(),
+        task: None,
+    };
+    let goes_on = |run: Invocation| run.args.contains(&"--fail-at-end".to_string());
+    assert!(!goes_on(maven.only(&[(&core, &sorts)], &[], &[])));
+    assert!(!goes_on(maven.only(
+        &[(&core, &sorts)],
+        &[whole(&core)],
+        &[]
+    )));
+    assert!(goes_on(maven.only(
+        &[(&core, &sorts), (&app, &sorts)],
+        &[],
+        &[]
+    )));
+    assert!(goes_on(maven.only(&[(&core, &sorts)], &[whole(&app)], &[])));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn chosen_properties_join_methods_by_plus_and_classes_by_commas() {
     let dir = tree(&[("pom.xml", "<project/>"), ("mvnw", "")]);
     let maven = Maven::at(&dir, None, None).unwrap();
