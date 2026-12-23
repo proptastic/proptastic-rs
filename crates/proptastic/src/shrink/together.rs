@@ -4,7 +4,9 @@
 //! as where only their sum matters; and two neighbouring runs of choices swapped, as a tree's
 //! branches are. Changing either place alone passes, so every other pass stops short of these.
 //! Last, a number lowered while a later choice, under any bound, is raised (decision 203), as where
-//! a tree's key can go to its simplest only if another takes its place.
+//! a tree's key can go to its simplest only if another takes its place; and a run of choices deleted
+//! while one after it moves by one (decision 204), as a term's variable counts one binder fewer once
+//! the binder goes.
 
 use proptastic_files::choices::Choice;
 
@@ -22,9 +24,10 @@ pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) ->
     let mut shrinker = Shrinker::new(start, test, budget.min(MOST_RUNS.into()));
     let progress = shrinker.delete_and_lower().await
         || shrinker.move_to_next().await
-        || shrinker.swap_neighbours().await;
+        || shrinker.swap_neighbours().await
+        || shrinker.lower_and_raise().await;
     if !progress {
-        shrinker.lower_and_raise().await;
+        shrinker.delete_and_move().await;
     }
     shrinker.shrunk()
 }
@@ -100,13 +103,61 @@ impl<T: Test> Shrinker<'_, T> {
     }
 
     /// Each number that isn't 0 lowered, with each choice after it raised, within its bound.
-    async fn lower_and_raise(&mut self) {
+    async fn lower_and_raise(&mut self) -> bool {
         let now = self.current.choices.clone();
         let traded = TRADES
             .iter()
             .flat_map(|trade| (0..now.len()).flat_map(|at| trade.each(&now, at)));
-        self.first(traded).await;
+        self.first(traded).await
     }
+
+    /// Each run of up to [`LONGEST`] choices deleted, the longest first, with one choice after it
+    /// one lower; then each with one after it one higher.
+    async fn delete_and_move(&mut self) {
+        let now = self.current.choices.clone();
+        let lower = |one: Choice| {
+            let value = one.value.checked_sub(1)?;
+            Some(Choice { value, ..one })
+        };
+        // Past its bound too, which what was deleted may have held down: a draw holds it to its own.
+        let higher = |one: Choice| {
+            let value = one.value.checked_add(1)?;
+            let bound = one.bound.max(value);
+            Some(Choice { value, bound })
+        };
+        if !self.first(deleted_and(&now, lower)).await {
+            self.first(deleted_and(&now, higher)).await;
+        }
+    }
+}
+
+/// `choices` less each run of up to [`LONGEST`], the longest first, with each choice after it in
+/// turn as `moved` makes it, where it does.
+fn deleted_and(
+    choices: &[Choice],
+    moved: impl Fn(Choice) -> Option<Choice>,
+) -> impl Iterator<Item = Vec<Choice>> {
+    let count = choices.len();
+    let runs = (1..=LONGEST.min(count))
+        .rev()
+        .flat_map(move |length| (0..=count - length).map(move |from| (from, length)));
+    runs.flat_map(move |(from, length)| (from + length..count).map(move |at| (from, length, at)))
+        .filter_map(move |(from, length, at)| {
+            let mut left = without(choices, from, length);
+            left[at - length] = moved(choices[at])?;
+            (!finds_an_edge(&left, choices)).then_some(left)
+        })
+}
+
+/// Whether the first choice `left` changes of `choices` was `0/0`, which nothing but an edge
+/// changes: a draw that found none. An edge takes fewer choices, but reads no simpler.
+fn finds_an_edge(left: &[Choice], choices: &[Choice]) -> bool {
+    let same = left
+        .iter()
+        .zip(choices)
+        .take_while(|(new, old)| new.value == old.value);
+    // `left` is the shorter, so they differ within `choices`.
+    choices[same.count()].bound == 0
 }
 
 /// How far a number is lowered, and a later choice raised, in one step.

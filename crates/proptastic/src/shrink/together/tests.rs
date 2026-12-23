@@ -1,7 +1,7 @@
 use proptastic_files::choices::Choices;
 
 use super::*;
-use crate::{Domain, IntoDomain, Source, integers, lists};
+use crate::{Domain, IntoDomain, Source, integers, lists, numerals};
 
 /// What `together` takes the choices `start` to, as a property drawing `domain` draws them, each
 /// candidate failing where `fails` says: the value it ends at, its runs and its steps.
@@ -81,8 +81,8 @@ fn neighbouring_runs_swap_where_that_puts_the_smaller_first() {
     // One number past the two before it, and the last two alone.
     assert_eq!(ends("5/255 9/255 2/255"), ((2, 5, 9), 13, 1));
     assert_eq!(ends("2/255 9/255 5/255"), ((2, 5, 9), 5, 1));
-    // Nothing to swap: its last seven runs lower one and raise another.
-    assert_eq!(ends("2/255 5/255 9/255"), ((2, 5, 9), 14, 0));
+    // Nothing to swap: its last fifteen runs trade one for one, or delete one and move another.
+    assert_eq!(ends("2/255 5/255 9/255"), ((2, 5, 9), 22, 0));
 }
 
 /// A byte and a number up to 999, as [`from`] takes them from `start`, failing at `start`, and
@@ -111,17 +111,72 @@ fn a_number_is_lowered_as_a_later_one_is_raised() {
     assert_eq!(to((7, 3), (6, 5)), ((6, 5), 3, 1));
     assert_eq!(to((2, 3), (1, 5)), ((1, 5), 3, 1));
     // One lower than 1 is 0, which goes with one more alone, and nothing is lower than 0.
-    assert_eq!(to((1, 3), (0, 5)), ((1, 3), 1, 0));
-    assert_eq!(to((0, 3), (0, 4)), ((0, 3), 0, 0));
+    assert_eq!(to((1, 3), (0, 5)), ((1, 3), 3, 0));
+    assert_eq!(to((0, 3), (0, 4)), ((0, 3), 2, 0));
 }
 
 #[test]
 fn a_choice_is_raised_no_further_than_its_bound() {
     // One from its bound: by one, never by two.
     let to = |start, other| unlike(start, move |pair| pair == other);
-    assert_eq!(to((7, 998), (9, 9)), ((7, 998), 2, 0));
-    assert_eq!(to((7, 999), (9, 9)), ((7, 999), 0, 0));
+    assert_eq!(to((7, 998), (9, 9)), ((7, 998), 4, 0));
+    assert_eq!(to((7, 999), (9, 9)), ((7, 999), 2, 0));
     assert_eq!(to((7, 997), (6, 999)), ((6, 999), 3, 1));
+}
+
+/// A run of choices goes as one after it moves by one, down before up.
+#[test]
+fn a_run_goes_as_a_choice_after_it_moves_by_one() {
+    // The first number deleted, the next is the first, and the last is drawn at its simplest.
+    let to = |start, other| unlike(start, move |pair| pair == other);
+    assert_eq!(to((50, 40), (39, 0)), ((39, 0), 4, 1));
+    assert_eq!(to((50, 40), (41, 0)), ((41, 0), 5, 1));
+    // An element with its flag, where the number left goes up.
+    let up = |list: &Vec<u8>| *list == [5, 7] || *list == [8];
+    let (value, _, steps) = from(&numbers(), &list(&[5, 7]), 400, &up);
+    assert_eq!((value, steps), (vec![8], 1));
+}
+
+#[test]
+fn the_longest_run_goes_first() {
+    let five = lists(integers::<u8>().at_least(1)).of_size(5);
+    let start = "8/254 1/254 2/254 3/254 4/254";
+    // Four numbers go as the last goes up, or one as the next does: the four go.
+    let fails = |list: &Vec<u8>| {
+        [[9, 2, 3, 4, 5], [6, 1, 1, 1, 1], [3, 3, 4, 5, 1]]
+            .contains(&[list[0], list[1], list[2], list[3], list[4]])
+    };
+    let (value, _, steps) = from(&five.into_domain(), start, 400, &fails);
+    assert_eq!((value, steps), (vec![6, 1, 1, 1, 1], 1));
+}
+
+#[test]
+fn a_choice_after_a_deleted_run_may_pass_its_old_bound() {
+    // Its bound was 255, and is 999 once the number before it goes.
+    let pair = (integers::<u16>().at_most(999), integers::<u8>()).into_domain();
+    let fails = |&pair: &(u16, u8)| pair == (300, 255) || pair == (256, 0);
+    let (value, _, steps) = from(&pair, "300/999 255/255", 100, &fails);
+    assert_eq!((value, steps), ((256, 0), 1));
+}
+
+#[test]
+fn no_edge_is_drawn_where_a_choice_is_deleted() {
+    // Any text fails, and "-" takes fewer choices than "0", as it's an edge.
+    let any = from(&numerals(), "0 0 0", 400, &|_| true);
+    assert_eq!((any.0.as_str(), any.2), ("0", 0));
+}
+
+#[test]
+fn a_choice_after_a_deleted_run_never_wraps() {
+    // The largest choice, the least number, has none higher, and 0 none lower.
+    let pair = (integers::<i64>(), integers::<i64>()).into_domain();
+    let max = u64::MAX;
+    let runs = |start: &str| {
+        let drawn = from(&pair, start, 100, &|_| true).0;
+        from(&pair, start, 100, &move |pair| *pair == drawn).1
+    };
+    assert_eq!(runs(&format!("0/{max} {max}/{max}")), 1);
+    assert_eq!(runs(&format!("0/{max} 0/{max}")), 1);
 }
 
 #[test]
@@ -163,11 +218,11 @@ fn a_move_looks_at_no_more_than_400_candidates() {
 
 #[test]
 fn an_element_alone_is_not_deleted_with_nothing_to_lower() {
-    // Every pass before these tried that: its four runs are swaps.
+    // Every pass before these tried that: its first four runs are swaps.
     let zeros = |list: &Vec<u8>| *list == [0, 0];
     assert_eq!(
         from(&numbers(), &list(&[0, 0]), 100, &zeros),
-        (vec![0, 0], 4, 0)
+        (vec![0, 0], 24, 0)
     );
 }
 
