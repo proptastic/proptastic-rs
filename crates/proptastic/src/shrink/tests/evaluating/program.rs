@@ -71,7 +71,7 @@ impl Benchmark for Program {
         draw::choices_of(self, way, input)
     }
 
-    fn valid(&self, input: &Input) -> bool {
+    fn valid(&self, _: &Task<Input>, input: &Input) -> bool {
         input.trees.iter().all(self.valid)
     }
 

@@ -1,6 +1,6 @@
 //! "Evaluating Shrinking" (arXiv 2608.09935): how far from the smallest failure shrinking ends, for
 //! each property and planted bug of its binary search trees and red-black trees, drawn three ways,
-//! and its simply typed lambda calculus, drawn two. The programs, the bugs and the properties are
+//! and its simply typed lambda calculus and System F with subtyping, drawn two. The programs, the bugs and the properties are
 //! written here from "How to Specify It!", textbooks and the paper's printed answers alone.
 //!
 //! `PROPTASTIC_CHALLENGE_SEEDS=20` shrinks a failure from that many seeds for each task, and
@@ -12,6 +12,8 @@ mod benchmark;
 mod bst;
 mod distance;
 mod draw;
+mod fsub;
+mod fsub_drawn;
 mod moves;
 mod program;
 mod rbt;
@@ -29,6 +31,7 @@ use proptastic_files::choices::Choices;
 use self::benchmark::{Benchmark, Task};
 use self::distance::distance;
 use self::draw::{Way, read_as, replayed, shortlex};
+use self::fsub::Fsub;
 use self::moves::{Closer, closer};
 use self::program::{BST, RBT};
 use self::search::Trees;
@@ -69,7 +72,7 @@ fn ended<B: Benchmark>(
     let runs = Cell::new(0);
     let mut check = Synchronous(|input: B::Input| {
         runs.set(runs.get() + 1);
-        assume(program.valid(&input));
+        assume(program.valid(task, &input));
         if program.holds(task, &input) {
             Ok(())
         } else {
@@ -200,7 +203,7 @@ fn next_move<B: Benchmark>(
 
 /// Whether the property fails on `input`, which must be valid to be given to it.
 fn fails<B: Benchmark>(program: &B, task: &Task<B::Input>, input: &B::Input) -> bool {
-    program.valid(input) && !program.holds(task, input)
+    program.valid(task, input) && !program.holds(task, input)
 }
 
 /// The smallest failures of `task`, the printed one first; none where neither the paper nor we
@@ -210,8 +213,9 @@ fn answers<B: Benchmark>(
     task: &Task<B::Input>,
     known: &mut B::Known,
 ) -> Vec<B::Input> {
-    let Some(printed) = &task.printed else {
-        return program.ours(task);
+    let ours = program.ours(task);
+    let Some(printed) = task.printed.as_ref().filter(|_| ours.is_empty()) else {
+        return ours;
     };
     let most = program.size(printed);
     let mut all = program.smallest(task, most, known).unwrap_or_default();
@@ -358,6 +362,20 @@ fn well_typed_lambda_terms_shrink() {
     measure(&Stlc, typed::Way::Valid, 7);
 }
 
+/// Only measured, as hardly any term drawn by type has a type: a hundred thousand tries seldom
+/// find a failure, so every day it would shrink nothing.
+#[test]
+fn system_f_terms_of_any_shape_shrink() {
+    if measuring().is_some() {
+        measure(&Fsub, typed::Way::Any, 0);
+    }
+}
+
+#[test]
+fn well_typed_system_f_terms_shrink() {
+    measure(&Fsub, typed::Way::Valid, 5);
+}
+
 /// Whether the bug planted is the paper's: the printed answer fails, and nothing smaller does.
 fn matches<B: Benchmark>(
     program: &B,
@@ -429,7 +447,7 @@ fn the_answers_we_found_fail_and_nothing_smaller_does() {
         let ours = RBT.ours(task);
         assert!(ours.iter().all(|input| !RBT.holds(task, input)), "{task:?}");
         assert!(
-            ours.iter().all(|input| Benchmark::valid(&RBT, input)),
+            ours.iter().all(|input| Benchmark::valid(&RBT, task, input)),
             "{task:?}"
         );
         let least = ours.first().map_or(usize::MAX, |input| RBT.size(input));
@@ -468,6 +486,7 @@ fn the_programs_with_no_bug_never_fail() {
     assert!(is_sound(&BST, 5));
     assert!(is_sound(&RBT, 5));
     assert!(is_sound(&Stlc, 8));
+    assert!(is_sound(&Fsub, 6));
 }
 
 #[test]
@@ -487,7 +506,7 @@ fn a_well_typed_draw_always_has_a_type() {
     let domain = typed::terms(typed::Way::Valid);
     for seed in 0..1_000 {
         let term = Source::random(seed).draw(&*domain);
-        assert!(Stlc.valid(&term), "{term}");
+        assert!(term.type_in(&mut vec![]).is_some(), "{term}");
     }
 }
 
@@ -503,4 +522,55 @@ fn the_lambda_calculus_s_answers_can_be_drawn_both_ways() {
             );
         }
     }
+}
+
+/// How large the terms are that are looked through for a failure smaller than the paper's, or one
+/// tied with it that we don't list, every day and measuring: there are 8 million of size 10, the
+/// largest answers', which took a search outside this suite.
+const EVERYDAY_TERM: usize = 6;
+const MEASURED_TERM: usize = 9;
+
+#[test]
+fn system_f_s_bugs_are_the_paper_s() {
+    let most = measuring().map_or(EVERYDAY_TERM, |_| MEASURED_TERM);
+    let mut known = Default::default();
+    let tasks = Fsub.tasks();
+    assert_eq!(tasks.len(), 36);
+    for task in &tasks {
+        let tied = Fsub.ours(task);
+        assert_eq!(tied.first(), task.printed.as_ref());
+        assert!(tied.iter().all(|term| fails(&Fsub, task, term)), "{task:?}");
+        let least = Fsub.size(&tied[0]);
+        assert!(tied.iter().all(|term| Fsub.size(term) == least), "{task:?}");
+        let found = Fsub.smallest(task, most, &mut known).unwrap_or_default();
+        assert_eq!(found.is_empty(), least > most, "{task:?}: {found:?}");
+        assert!(found.iter().all(|term| tied.contains(term)), "{found:?}");
+        assert!(found.is_empty() || found.len() == tied.len(), "{task:?}");
+    }
+}
+
+#[test]
+fn a_well_typed_draw_of_system_f_always_has_a_type() {
+    let domain = fsub_drawn::terms(typed::Way::Valid);
+    for seed in 0..1_000 {
+        let term = Source::random(seed).draw(&*domain);
+        let ty = fsub::Around::nothing("").type_of(&term);
+        assert!(ty.is_some(), "{term}");
+    }
+}
+
+/// Two bugs' answers are six levels deep, where a type that holds itself is drawn five.
+#[test]
+fn all_but_two_of_system_f_s_answers_can_be_drawn_both_ways() {
+    let can_t = |way| {
+        let mut tasks = Fsub.tasks();
+        tasks.retain(|task| {
+            let printed = task.printed.as_ref().unwrap();
+            Fsub.choices_of(way, task, printed).is_none()
+        });
+        tasks.iter().map(|task| task.bug).collect::<Vec<_>>()
+    };
+    let deep = ["tsubst_all_no_tshift", "subst_typ_tabs_no_shift"];
+    assert_eq!(can_t(typed::Way::Any), [deep, deep].concat());
+    assert_eq!(can_t(typed::Way::Valid), [""; 0]);
 }

@@ -42,7 +42,7 @@ pub(super) trait Benchmark: 'static {
     ) -> Option<Choices>;
 
     /// The property's precondition.
-    fn valid(&self, input: &Self::Input) -> bool;
+    fn valid(&self, task: &Task<Self::Input>, input: &Self::Input) -> bool;
 
     /// Whether the property holds of `input`, which is valid.
     fn holds(&self, task: &Task<Self::Input>, input: &Self::Input) -> bool;
@@ -57,7 +57,8 @@ pub(super) trait Benchmark: 'static {
         known: &mut Self::Known,
     ) -> Option<Vec<Self::Input>>;
 
-    /// The smallest failures we found of a task the paper prints none for.
+    /// The smallest failures of a task, as we found them before: where the paper prints none, or
+    /// where a search for those tied with the printed one, which is first, takes too long.
     fn ours(&self, _task: &Task<Self::Input>) -> Vec<Self::Input> {
         vec![]
     }

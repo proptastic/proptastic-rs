@@ -205,7 +205,7 @@ impl Benchmark for Stlc {
         typed::choices_of(way, term)
     }
 
-    fn valid(&self, term: &Term) -> bool {
+    fn valid(&self, _: &Task<Term>, term: &Term) -> bool {
         term.type_in(&mut vec![]).is_some()
     }
 
@@ -232,7 +232,7 @@ impl Benchmark for Stlc {
     fn smallest(&self, task: &Task<Term>, most: usize, known: &mut Terms) -> Option<Vec<Term>> {
         (0..=most).find_map(|size| {
             let mut failures = known.of(0, size).to_vec();
-            failures.retain(|term| self.valid(term) && !self.holds(task, term));
+            failures.retain(|term| self.valid(task, term) && !self.holds(task, term));
             (!failures.is_empty()).then_some(failures)
         })
     }
