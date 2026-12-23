@@ -219,6 +219,23 @@ fn gradle_says_the_paths_and_a_first_run_runs_every_test_task() {
 }
 
 #[test]
+fn a_build_of_one_project_runs_on_past_a_task_only_where_it_has_another() {
+    let dir = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
+    let mut gradle = Gradle::at(&dir, None, None).unwrap();
+    assert_eq!(gradle.everything(&[]).args, vec!["test", "--rerun"]);
+    gradle.projects = Some(vec![Project {
+        path: ":".into(),
+        dir: gradle.scope.clone(),
+        tests: vec!["docsTest".into(), "test".into()],
+    }]);
+    assert_eq!(
+        gradle.everything(&[]).args,
+        vec!["test", "--rerun", "docsTest", "--rerun", "--continue"]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 #[cfg(unix)]
 fn a_build_that_cant_say_its_projects_keeps_its_directories_paths() {
     let dir = tree(&[
