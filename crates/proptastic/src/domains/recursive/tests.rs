@@ -68,6 +68,14 @@ fn every_depth_up_to_four_is_drawn_and_none_below() {
 }
 
 #[test]
+fn a_value_goes_on_less_often_the_deeper_it_is() {
+    let depths: Vec<usize> = drawn(&sums(), 4_000).iter().map(Expr::depth).collect();
+    // Three in four hold others at the top; of the 4,000, one in four is a leaf.
+    let leaves = depths.iter().filter(|&&depth| depth == 0).count();
+    assert!((900..1_100).contains(&leaves), "{leaves}");
+}
+
+#[test]
 fn a_list_of_branches_stays_small() {
     // How many leaves a list of lists, and so on, has.
     let leaves = recursive(integers::<i32>().map(|_| 1), |inner| {

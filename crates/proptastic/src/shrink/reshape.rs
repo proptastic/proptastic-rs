@@ -101,3 +101,6 @@ fn turned(shape: &Branches, branch: usize) -> Vec<Branches> {
     });
     std::iter::once(turned).chain(roomier).collect()
 }
+
+#[cfg(test)]
+mod tests;

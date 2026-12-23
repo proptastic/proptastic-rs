@@ -507,3 +507,21 @@ fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     assert_eq!(source.choices().text(), "1/1 255/255 0/1");
     assert!(source.flag(1.0));
 }
+
+/// The bounds a wide draw up to `bound` asks each limb of a replay by, which has `limbs`.
+fn asked(bound: &[u64], limbs: &[u64]) -> Vec<u64> {
+    let (mut asked, mut limbs) = (vec![], limbs.iter());
+    let next = |most| {
+        asked.push(most);
+        *limbs.next().unwrap()
+    };
+    wide::replayed(bound, next);
+    asked
+}
+
+#[test]
+fn a_limb_is_held_to_the_bound_s_while_those_before_it_are_the_bound_s() {
+    assert_eq!(asked(&[3, 9, 7], &[3, 9, 1]), [3, 9, 7]);
+    assert_eq!(asked(&[3, 9, 7], &[2, 9, 1]), [3, u64::MAX, u64::MAX]);
+    assert_eq!(asked(&[3, 9, 7], &[3, 8, 1]), [3, 9, u64::MAX]);
+}

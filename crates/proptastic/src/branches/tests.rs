@@ -6,7 +6,7 @@ fn choice(value: u64, bound: u64) -> Choice {
 }
 
 /// A height, then a branch holding a flag, a key and two branches, the second with one inside it.
-fn tree() -> Branches {
+pub(crate) fn tree() -> Branches {
     let mut recorder = Recorder::default();
     let draw = recorder.open(Label::Draw, 0);
     let top = recorder.open(Label::Branch, 1);
