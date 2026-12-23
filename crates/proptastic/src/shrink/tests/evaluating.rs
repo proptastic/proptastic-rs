@@ -30,7 +30,8 @@ use proptastic_files::choices::Choices;
 
 use self::benchmark::{Benchmark, Task};
 use self::distance::distance;
-use self::draw::{Way, read_as, replayed, shortlex};
+use self::draw::Way;
+pub(super) use self::draw::{read_as, replayed, shortlex};
 use self::fsub::Fsub;
 use self::moves::{Closer, closer};
 use self::program::{BST, RBT};
@@ -108,7 +109,7 @@ fn ended<B: Benchmark>(
     })
 }
 
-fn found_by(choices: Choices, failure: Failure, seed: u64) -> Found {
+pub(super) fn found_by(choices: Choices, failure: Failure, seed: u64) -> Found {
     Found {
         choices,
         seed,
