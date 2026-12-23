@@ -1157,6 +1157,24 @@ fn a_find_the_corpus_had_before_the_search_isnt_new() {
         "{}",
         stdout(&known)
     );
+    // Beside a new find, only the new one has a card.
+    let files = two_finds(&dir);
+    let env = [
+        ("FAKE_WORKER", "found"),
+        ("FAKE_FILES", files.to_str().unwrap()),
+    ];
+    let one = stdout(&proptastic(&dir, &args, &env));
+    assert!(
+        steady(&one).ends_with(" · found cb01dface · 1 property already failing\n"),
+        "{one}"
+    );
+    assert_eq!(one.matches(" Found ").count(), 1, "{one}");
+    assert!(!one.contains("counterexample c657fb13a"), "{one}");
+    // Each failure's event is said once, whichever it was.
+    let args = [&args[..], &["--format=jsonl"]].concat();
+    let events = stdout(&proptastic(&dir, &args, &env));
+    let failures = events.matches("\"reason\":\"property-failed\"").count();
+    assert_eq!(failures, 2, "{events}");
     std::fs::remove_dir_all(corpus).unwrap();
     let new = proptastic(
         &dir,
