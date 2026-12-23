@@ -49,6 +49,7 @@ mod merge;
 mod relate;
 mod sort;
 mod sparse;
+mod together;
 mod wide;
 
 use std::collections::HashSet;
@@ -135,26 +136,46 @@ pub(crate) struct Shrunk {
     pub runs: u32,
 }
 
+impl Shrunk {
+    /// This, found after `runs` runs and `steps` steps before it.
+    pub(crate) fn after(self, runs: u32, steps: u32) -> Self {
+        Self {
+            runs: runs + self.runs,
+            steps: steps + self.steps,
+            ..self
+        }
+    }
+}
+
 pub(crate) use relate::related;
+pub(crate) use together::together;
+
+/// How many runs go by between rounds of passes before the property's draws are brought together,
+/// though the passes aren't stuck: two draws that must stay one apart go down a step at a time, a
+/// round each, and spent the whole budget on the way, where bringing them together takes some 20.
+const RELATED_EVERY: u32 = 500;
 
 /// The smallest failing choices found from `start`, which fail the property, within `budget`
 /// runs of `test`.
+#[cfg(test)]
 pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
-    let mut shrinker = Shrinker {
-        test,
-        budget,
-        current: start,
-        tried: HashSet::new(),
-        nested: false,
-        runs: 0,
-        steps: 0,
-    };
+    let mut shrinker = Shrinker::new(start, test, budget);
     shrinker.run().await;
-    Shrunk {
-        choices: shrinker.current,
-        steps: shrinker.steps,
-        runs: shrinker.runs,
+    shrinker.shrunk()
+}
+
+/// [`shrink`], the property's draws brought together (decision 193) after the round in which each
+/// [`RELATED_EVERY`] runs have gone by.
+pub(crate) async fn shrink_relating(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
+    let mut shrinker = Shrinker::new(start, test, budget);
+    let mut next = RELATED_EVERY;
+    while !shrinker.spent() && shrinker.round().await {
+        if shrinker.runs >= next {
+            while !shrinker.spent() && shrinker.relate_draws().await {}
+            next = shrinker.runs + RELATED_EVERY;
+        }
     }
+    shrinker.shrunk()
 }
 
 /// One shrink: the test, the budget, the best so far, and what it has cost.
@@ -170,43 +191,68 @@ struct Shrinker<'t, T> {
     steps: u32,
 }
 
-impl<T: Test> Shrinker<'_, T> {
-    /// Every pass, round after round, until a round makes no progress or the budget is spent.
-    async fn run(&mut self) {
-        let mut progress = true;
-        while progress && !self.spent() {
-            // Every pass runs each round, whether or not one before it made progress.
-            progress = self.delete_spans().await;
-            progress |= self.delete_long_spans().await;
-            // Before the passes that cost runs for each item, so there are fewest of them.
-            progress |= self.gather_each().await;
-            progress |= self.zero_spans().await;
-            progress |= self.zero_long_spans().await;
-            progress |= self.sort_items().await;
-            progress |= self.lower_each().await;
-            progress |= self.fill_later().await;
-            progress |= self.swap_closer().await;
-            progress |= self.everyday_each().await;
-            // The dearest passes, and rarely needed: only once the others are stuck.
-            if !progress {
-                progress = self.lower_together().await;
-            }
-            if !progress {
-                progress = self.lower_filtered_each().await;
-                progress |= self.divide_each().await;
-                progress |= self.scan_each_up().await;
-                progress |= self.step_each_down().await;
-                progress |= self.lower_wide_each().await;
-                progress |= self.merge_elements().await;
-                progress |= self.lower_sizes().await;
-            }
-            if !progress {
-                progress = self.plainer().await;
-            }
-            if !progress {
-                progress = self.among_edges().await;
-            }
+impl<'t, T: Test> Shrinker<'t, T> {
+    fn new(start: Typed, test: &'t mut T, budget: u32) -> Self {
+        Self {
+            test,
+            budget,
+            current: start,
+            tried: HashSet::new(),
+            nested: false,
+            runs: 0,
+            steps: 0,
         }
+    }
+
+    fn shrunk(self) -> Shrunk {
+        Shrunk {
+            choices: self.current,
+            steps: self.steps,
+            runs: self.runs,
+        }
+    }
+}
+
+impl<T: Test> Shrinker<'_, T> {
+    /// Round after round, until one makes no progress or the budget is spent.
+    async fn run(&mut self) {
+        while !self.spent() && self.round().await {}
+    }
+
+    /// A round of every pass, then, where none made progress, the dearer ones: whether any did.
+    async fn round(&mut self) -> bool {
+        // Every pass runs each round, whether or not one before it made progress.
+        let mut progress = self.delete_spans().await;
+        progress |= self.delete_long_spans().await;
+        // Before the passes that cost runs for each item, so there are fewest of them.
+        progress |= self.gather_each().await;
+        progress |= self.zero_spans().await;
+        progress |= self.zero_long_spans().await;
+        progress |= self.sort_items().await;
+        progress |= self.lower_each().await;
+        progress |= self.fill_later().await;
+        progress |= self.swap_closer().await;
+        progress |= self.everyday_each().await;
+        // The dearest passes, and rarely needed: only once the others are stuck.
+        if !progress {
+            progress = self.lower_together().await;
+        }
+        if !progress {
+            progress = self.lower_filtered_each().await;
+            progress |= self.divide_each().await;
+            progress |= self.scan_each_up().await;
+            progress |= self.step_each_down().await;
+            progress |= self.lower_wide_each().await;
+            progress |= self.merge_elements().await;
+            progress |= self.lower_sizes().await;
+        }
+        if !progress {
+            progress = self.plainer().await;
+        }
+        if !progress {
+            progress = self.among_edges().await;
+        }
+        progress
     }
 
     fn spent(&self) -> bool {

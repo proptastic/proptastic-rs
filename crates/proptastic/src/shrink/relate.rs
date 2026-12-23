@@ -7,7 +7,6 @@
 //! preferred only among inputs no larger than the one shrinking found.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
 
 use proptastic_files::choices::Choice;
 
@@ -28,26 +27,14 @@ const STEPS: &[u64] = &[2, 1];
 /// The best from `start`, which fails, with the property's draws brought together, within
 /// `budget` runs of `test`: what [`crate::shrinking`] runs once a shrink is stuck.
 pub(crate) async fn related(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
-    let mut shrinker = Shrinker {
-        test,
-        budget,
-        current: start,
-        tried: HashSet::new(),
-        nested: true,
-        runs: 0,
-        steps: 0,
-    };
+    let mut shrinker = Shrinker::new(start, test, budget);
     while !shrinker.spent() && shrinker.relate_draws().await {}
-    Shrunk {
-        choices: shrinker.current,
-        steps: shrinker.steps,
-        runs: shrinker.runs,
-    }
+    shrinker.shrunk()
 }
 
 impl<T: Test> Shrinker<'_, T> {
     /// Brings each two of the property's draws together, as [`related`] says.
-    async fn relate_draws(&mut self) -> bool {
+    pub(super) async fn relate_draws(&mut self) -> bool {
         let mut progress = false;
         let count = draw_count(&self.current);
         let pairs = (1..count).flat_map(|later| (0..later).map(move |earlier| (earlier, later)));

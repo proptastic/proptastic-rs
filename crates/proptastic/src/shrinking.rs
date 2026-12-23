@@ -9,7 +9,7 @@ use crate::checker::{Checker, within};
 use crate::found::Found;
 use crate::health::{self, AGAIN};
 use crate::run::tried;
-use crate::shrink::{BUDGET, Ran, Seeing, Shrunk, related, shrink};
+use crate::shrink::{BUDGET, Ran, Seeing, Shrunk, related, shrink_relating, together};
 use crate::source_form::written::Writing;
 use crate::typed::Typed;
 use crate::{Domain, Source};
@@ -86,28 +86,25 @@ pub(crate) async fn shrunk<T>(
 }
 
 /// The smallest failing choices from `start` within the budget: shrunk, then, while bringing the
-/// property's draws together makes them smaller still (decision 193), shrunk again from there.
+/// property's draws together (decision 193), or changing two places at once (decision 202), makes
+/// them smaller still, shrunk again from there.
 async fn shrunk_related(start: Typed, test: &mut impl crate::shrink::Test) -> Shrunk {
-    let mut result = shrink(start, test, BUDGET).await;
-    while result.runs < BUDGET {
-        let together = related(result.choices, test, left(result.runs)).await;
-        let runs = result.runs + together.runs;
-        let steps = result.steps + together.steps;
-        if together.steps == 0 {
-            return Shrunk {
-                runs,
-                steps,
-                ..together
-            };
+    let mut result = shrink_relating(start, test, BUDGET).await;
+    loop {
+        let steps = result.steps;
+        let next = related(result.choices, test, left(result.runs)).await;
+        result = next.after(result.runs, steps);
+        if result.steps == steps {
+            let next = together(result.choices, test, left(result.runs)).await;
+            result = next.after(result.runs, steps);
         }
-        let again = shrink(together.choices, test, left(runs)).await;
-        result = Shrunk {
-            runs: runs + again.runs,
-            steps: steps + again.steps,
-            ..again
-        };
+        // Once the budget is spent, neither tries anything, so neither takes a step.
+        if result.steps == steps {
+            return result;
+        }
+        let next = shrink_relating(result.choices, test, left(result.runs)).await;
+        result = next.after(result.runs, result.steps);
     }
-    result
 }
 
 /// The runs left of the budget once `runs` have been made.
