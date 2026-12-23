@@ -27,8 +27,8 @@
 # 2.6 GB build (20 Dec 2026). Actions are pinned to a commit: a tag can be moved.
 name: Mutants
 
-# The whole runs are nightly and by hand, not on each push to main: in shares, one is about 16 jobs
-# and 8 runner-hours, and a push's merge queue entry has already held its changed lines.
+# The whole runs are nightly and by hand, not on each push to main: in shares, one is about 40 jobs
+# and 19 runner-hours, and a push's merge queue entry has already held its changed lines.
 on:
   pull_request:
   # The merge queue: each pull request merged with main and those ahead of it, before it lands.
@@ -222,39 +222,41 @@ jobs:
           path: target/mutastic/
           key: mutastic-${{ matrix.crate }}/${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
-  # One share of a crate whose whole run is longer than a job may take: on 7 Dec 2026, proptastic's
-  # 6,932 mutants needed about 3 hours of a runner, and proptastic-cli's 2,281 well over one; each
-  # was cut at 60 minutes on every run. Each mutant is dealt to one share by its id, so the shares
-  # come out about the same size; each still builds the crate and runs every test once for
-  # coverage, about 10 minutes, before its mutants. Measured on 7 Dec 2026, proptastic's 8 shares
-  # took 21 to 36 minutes each, and proptastic-cli's 5 took 42 to 56, as its tests then made
-  # mutastic run its mutants one at a time; it has 6. Add a share when one nears 45 minutes;
-  # never raise the limit.
-  share:
+  # The shares below, one entry a job: how many each crate has, and nowhere else.
+  shares:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shares: ${{ steps.shares.outputs.shares }}
+    steps:
+      - id: shares
+        run: |
+          jq -nc '{"proptastic": 28, "proptastic-cli": 6} | to_entries
+            | map(.key as $crate | .value as $shares
+              | range(1; $shares + 1) | {crate: $crate, share: ., shares: $shares})
+            | "shares=\(.)"' -r >> "$GITHUB_OUTPUT"
+
+  # One share of a crate whose whole run is longer than a job may take. Each mutant is dealt to one
+  # share by its id, so the shares come out about the same size; each still builds the crate and
+  # runs every test once for coverage, about 7 minutes for proptastic, before its mutants. Measured
+  # on 22 Dec 2026: proptastic's 8,700 mutants need about 12 hours of a runner, and each of its 8
+  # shares was cut at 60 minutes, every night since the 17th at least, so the joined run never
+  # judged the crate; in 28 each takes about 35. proptastic-cli's 6 took 30 to 37. Add shares when
+  # one nears 45 minutes; never raise the limit.
+  share:
+    needs: shares
     name: share (${{ matrix.crate }} ${{ matrix.share }}/${{ matrix.shares }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # At most 4 shares at once: all 14 took every job the organisation may run at once, and pull
+      # At most 4 shares at once: more took every job the organisation may run at once, and pull
       # requests' checks queued behind them for half an hour, as the whole runs on each push did
-      # before (#114). Four at a time, the shares take about an hour and a half, which a nightly
-      # run can spare.
+      # before (#114). Four at a time, the shares take about 5 hours, which a nightly run can spare.
       max-parallel: 4
       matrix:
-        crate: [proptastic, proptastic-cli]
-        share: [1, 2, 3, 4, 5, 6, 7, 8]
-        include:
-          - crate: proptastic
-            shares: 8
-          - crate: proptastic-cli
-            shares: 6
-        exclude:
-          - crate: proptastic-cli
-            share: 7
-          - crate: proptastic-cli
-            share: 8
+        include: ${{ fromJSON(needs.shares.outputs.shares) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: toolchain
