@@ -93,8 +93,8 @@ pub trait SourceForm: Debug {
     }
 
     /// The value as a plain kind of value, which a TLA+ spec's `last` compares a step's argument
-    /// with: a whole number, text, a boolean, a list or a set, or an enum's unit variant as the
-    /// text of its name; none when its kind isn't one of these, as a float's or a struct's, and a
+    /// with: a whole number, text, a boolean, a list, a set or a map, or an enum's unit variant as
+    /// the text of its name; none when its kind isn't one of these, as a float's or a struct's, and a
     /// spec then never matches it.
     #[doc(hidden)]
     fn plain(&self) -> Option<Plain> {
@@ -128,11 +128,22 @@ pub enum Plain {
     List(Vec<Plain>),
     /// A set, in any order.
     Set(Vec<Plain>),
+    /// A map's entries, in any order: a TLA+ function or a record, by its keys' text.
+    Map(Vec<(Plain, Plain)>),
 }
 
 /// Each of `items` as a plain value, none when one has no plain kind.
 fn plains<'a, T: SourceForm + 'a>(items: impl Iterator<Item = &'a T>) -> Option<Vec<Plain>> {
     items.map(SourceForm::plain).collect()
+}
+
+/// Each of `entries` as plain values, none when a key or a value has no plain kind.
+fn plain_entries<'a, K: SourceForm + 'a, V: SourceForm + 'a>(
+    entries: impl Iterator<Item = (&'a K, &'a V)>,
+) -> Option<Vec<(Plain, Plain)>> {
+    entries
+        .map(|(key, value)| Some((key.plain()?, value.plain()?)))
+        .collect()
 }
 
 /// Adds `shape` to `shapes` unless it's there, so each type is named once, where it first appears.
@@ -409,6 +420,10 @@ impl<K: SourceForm, V: SourceForm> SourceForm for BTreeMap<K, V> {
         Form::call("{", self.iter().map(shown_entry).collect(), "}")
     }
 
+    fn plain(&self) -> Option<Plain> {
+        plain_entries(self.iter()).map(Plain::Map)
+    }
+
     fn unnamed(&self, shapes: &mut Vec<String>) {
         for (key, value) in self {
             key.unnamed(shapes);
@@ -447,6 +462,10 @@ impl<K: SourceForm, V: SourceForm, S> SourceForm for HashMap<K, V, S> {
             "HashMap",
             entry_sources(entries_in_order(self).into_iter())?,
         )
+    }
+
+    fn plain(&self) -> Option<Plain> {
+        plain_entries(self.iter()).map(Plain::Map)
     }
 
     fn shown(&self) -> Form {
