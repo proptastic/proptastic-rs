@@ -5,7 +5,7 @@ use proptastic_files::choices::Choices;
 
 use super::draw::{read_as, replayed};
 use super::stlc::{Term, Type};
-use crate::{Arbitrary, Domain, Source, any, domain, integers};
+use crate::{Arbitrary, Domain, Source, any, domain, integers, recursive_from};
 
 /// How a property's term is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,18 +63,23 @@ pub(super) fn terms(way: Way) -> Box<dyn Domain<Term>> {
     match way {
         Way::Any => Box::new(any::<AnyTerm>().map(Term::from)),
         Way::Valid => Box::new(domain(|source: &mut Source| {
-            let ty = valid_type(source, TYPE_LEVELS);
-            valid_term(source, &mut vec![], &ty, LEVELS)
+            let ty = source.draw(valid_type());
+            source.draw(valid_term(ty))
         })),
     }
 }
 
-fn valid_type(source: &mut Source, levels: u32) -> Type {
-    if levels == 0 || !source.flag(TYPE_GROWS) {
-        return Type::Bool;
-    }
-    let from = valid_type(source, levels - 1);
-    Type::fun(from, valid_type(source, levels - 1))
+/// A type, each branch told how many levels are left.
+fn valid_type() -> impl Domain<Type> {
+    recursive_from(TYPE_LEVELS, |levels, inner| {
+        domain(move |source: &mut Source| {
+            if levels == 0 || !source.flag(TYPE_GROWS) {
+                return Type::Bool;
+            }
+            let from = source.draw(inner(levels - 1));
+            Type::fun(from, source.draw(inner(levels - 1)))
+        })
+    })
 }
 
 /// What a term's top may be.
@@ -101,26 +106,32 @@ fn tops(around: &[Type], ty: &Type, levels: u32) -> Vec<Top> {
     vars.chain(made).chain(more).collect()
 }
 
-fn valid_term(source: &mut Source, around: &mut Vec<Type>, ty: &Type, levels: u32) -> Term {
-    let mut tops = tops(around, ty, levels);
-    let at = source.draw(integers::<usize>().at_most(tops.len() - 1));
-    match (tops.swap_remove(at), ty) {
-        (Top::Var(n), _) => Term::Var(n),
-        (Top::Bool(b), _) => Term::Bool(b),
-        (Top::Abs, Type::Fun(from, to)) => {
-            around.push((**from).clone());
-            let body = valid_term(source, around, to, levels);
-            around.pop();
-            Term::abs((**from).clone(), body)
-        }
-        (Top::Abs, Type::Bool) => unreachable!("an abstraction is a function"),
-        (Top::App, _) => {
-            let from = valid_type(source, TYPE_LEVELS);
-            let function = Type::fun(from.clone(), ty.clone());
-            let function = valid_term(source, around, &function, levels - 1);
-            Term::app(function, valid_term(source, around, &from, levels - 1))
-        }
-    }
+/// A term of type `ty`, each branch told the binders' types around it, the type to have, and how
+/// many levels are left.
+fn valid_term(ty: Type) -> impl Domain<Term> {
+    recursive_from((vec![], ty, LEVELS), |(around, ty, levels), inner| {
+        domain(move |source: &mut Source| {
+            let mut tops = tops(&around, &ty, levels);
+            let at = source.draw(integers::<usize>().at_most(tops.len() - 1));
+            match (tops.swap_remove(at), &ty) {
+                (Top::Var(n), _) => Term::Var(n),
+                (Top::Bool(b), _) => Term::Bool(b),
+                (Top::Abs, Type::Fun(from, to)) => {
+                    let within = [&around[..], &[(**from).clone()]].concat();
+                    let body = source.draw(inner((within, (**to).clone(), levels)));
+                    Term::abs((**from).clone(), body)
+                }
+                (Top::Abs, Type::Bool) => unreachable!("an abstraction is a function"),
+                (Top::App, _) => {
+                    let from = source.draw(valid_type());
+                    let function = Type::fun(from.clone(), ty.clone());
+                    let function = source.draw(inner((around.clone(), function, levels - 1)));
+                    let argument = source.draw(inner((around.clone(), from, levels - 1)));
+                    Term::app(function, argument)
+                }
+            }
+        })
+    })
 }
 
 /// The choices that draw `term` by `way`, if any do: there's one run of them at most.

@@ -1,0 +1,20 @@
+↳ assert_eq!(parse(&print(&expr)), expr)   recursive.rs:59
+assertion `left == right` failed
+  left: Minus(Minus(Num(0), Num(0)), Num(0))
+ right: Minus(Num(0), Minus(Num(0), Num(0)))
+
+what_is_printed_reads_back failed after 3 tries (seed 0x5eed)
+  shrunk counterexample:
+    expr = Expr::Minus(Expr::Num(0), Expr::Minus(Expr::Num(0), Expr::Num(0)))
+    // Expr::Minus(Box<Expr>, Box<Expr>), Expr::Num(u32)
+  pin it:
+    .example(Expr::Minus(
+        Box::new(Expr::Num(0_u32)),
+        Box::new(Expr::Minus(Box::new(Expr::Num(0_u32)), Box::new(Expr::Num(0_u32)))),
+    ))
+  failed at:
+    docs/tests/recursive.rs:59:9
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test recursive -- --exact what_is_printed_reads_back
+  saved:
+    target/proptastic/events/docs__recursive_what_is_printed_reads_back-fe135ed1.json

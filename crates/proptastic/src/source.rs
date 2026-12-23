@@ -11,6 +11,7 @@ use std::rc::Rc;
 use proptastic_files::choices::{Choice, Choices};
 
 use crate::attempt::caught;
+use crate::branches::{self, Branches};
 use crate::domains::Whole;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
@@ -23,6 +24,8 @@ enum Origin {
     Random(SplitMix64),
     /// Read back from choices a try drew, each clamped to the bound it's drawn under now, then 0.
     Replay { choices: Vec<Choice>, next: usize },
+    /// Read back by the branches a try drew, each branch's draws from its own choices.
+    Branches(branches::Replay),
 }
 
 /// The choices one try draws, each kept with its bound. It is also the handle a domain draws
@@ -134,6 +137,15 @@ impl Source {
                 choices: choices.to_vec(),
                 next: 0,
             })
+        }
+    }
+
+    /// A tree of branches read back, keeping each draw's span as [`spanned`](Self::spanned) does:
+    /// a candidate the shrinker made by changing the tree's shape.
+    pub(crate) fn branched(tree: &Branches) -> Self {
+        Self {
+            spans: Some(Recorder::default()),
+            ..Self::from(Origin::Branches(branches::Replay::new(tree.clone())))
         }
     }
 
@@ -330,6 +342,9 @@ impl Source {
         let depth = spans.open_depth();
         let span = spans.open(label, from);
         self.hole_at(span, label, from, depth);
+        if let (Label::Branch, Origin::Branches(tree)) = (label, &mut self.origin) {
+            tree.opened(span);
+        }
         Some(span)
     }
 
@@ -338,6 +353,9 @@ impl Source {
         let at = self.mark();
         if let (Some(spans), Some(span)) = (self.spans.as_mut(), span) {
             spans.close(span, at);
+            if let Origin::Branches(tree) = &mut self.origin {
+                tree.closed(|span| spans.closed(span));
+            }
         }
         self.hole_closed();
     }
@@ -499,6 +517,7 @@ impl Source {
         let value = match &mut self.origin {
             Origin::Random(random) => leaning(random, bound),
             Origin::Replay { choices, next } => replayed(choices, next, bound),
+            Origin::Branches(tree) => tree.next(bound),
         };
         self.record(value, bound)
     }
@@ -510,6 +529,7 @@ impl Source {
         let value = match &mut self.origin {
             Origin::Random(random) => random.up_to(bound),
             Origin::Replay { choices, next } => replayed(choices, next, bound),
+            Origin::Branches(tree) => tree.next(bound),
         };
         self.record(value, bound)
     }
@@ -526,6 +546,7 @@ impl Source {
                 }
             }
             Origin::Replay { choices, next } => replayed(choices, next, bound),
+            Origin::Branches(tree) => tree.next(bound),
         };
         self.record(value, bound)
     }
@@ -542,6 +563,7 @@ impl Source {
                 edge.unwrap_or_else(|| leaning(random, bound))
             }
             Origin::Replay { choices, next } => replayed(choices, next, bound),
+            Origin::Branches(tree) => tree.next(bound),
         };
         self.record(value, bound)
     }
@@ -592,6 +614,7 @@ impl Source {
                 .iter()
                 .map(|_| replayed(choices, next, u64::MAX))
                 .collect(),
+            Origin::Branches(tree) => wide::replayed(bound, |most| tree.next(most)),
         };
         let mut on_bound = true;
         let mut limbs = Vec::with_capacity(bound.len());
@@ -612,6 +635,7 @@ impl Source {
         let value = match &mut self.origin {
             Origin::Random(random) => u64::from(random.unit() < p),
             Origin::Replay { choices, next } => replayed(choices, next, 1),
+            Origin::Branches(tree) => tree.next(1),
         };
         self.record(value, 1) == 1
     }
@@ -624,6 +648,7 @@ impl Source {
         let value = match &mut self.origin {
             Origin::Random(random) => u64::from(random.unit() < p),
             Origin::Replay { choices, next } => replayed(choices, next, 1),
+            Origin::Branches(tree) => tree.next(1),
         };
         self.record(value, value) == 1
     }

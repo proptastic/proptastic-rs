@@ -6,7 +6,7 @@ use proptastic_files::choices::Choices;
 use super::draw::{read_as, replayed};
 use super::fsub::{Around, Term, Terms, Type, tshift, tsubst};
 use super::typed::Way;
-use crate::{Arbitrary, Domain, Source, any, domain, integers};
+use crate::{Arbitrary, Domain, Source, any, domain, integers, recursive_from};
 
 /// The types as a person has them, whose `Arbitrary` draws the terms.
 #[derive(Debug, Arbitrary)]
@@ -67,7 +67,7 @@ pub(super) fn terms(way: Way) -> Box<dyn Domain<Term>> {
         Way::Valid => Box::new(domain(|source: &mut Source| {
             let around = Around::nothing("");
             let ty = wanted_type(source, &around);
-            valid_term(source, &around, &ty, LEVELS)
+            source.draw(valid_term(around, ty))
         })),
     }
 }
@@ -99,26 +99,31 @@ fn type_tops(binders: i32, levels: u32) -> Vec<TypeTop> {
     ends.chain(more.into_iter().flatten()).collect()
 }
 
-/// A type whose variables are all among the `binders` around it.
-fn valid_type(source: &mut Source, binders: i32, levels: u32) -> Type {
-    match pick(source, type_tops(binders, levels)) {
-        TypeTop::Top => Type::Top,
-        TypeTop::Var(n) => Type::Var(n),
-        TypeTop::Arr => {
-            let from = valid_type(source, binders, levels - 1);
-            Type::arr(from, valid_type(source, binders, levels - 1))
-        }
-        TypeTop::All => {
-            let bound = valid_type(source, binders, levels - 1);
-            Type::all(bound, valid_type(source, binders + 1, levels - 1))
-        }
-    }
+/// A type whose variables are all among the `binders` around it, each branch told how many there are
+/// and how many levels are left.
+fn valid_type(binders: usize) -> impl Domain<Type> {
+    recursive_from((binders as i32, TYPE_LEVELS), |(binders, levels), inner| {
+        domain(
+            move |source: &mut Source| match pick(source, type_tops(binders, levels)) {
+                TypeTop::Top => Type::Top,
+                TypeTop::Var(n) => Type::Var(n),
+                TypeTop::Arr => {
+                    let from = source.draw(inner((binders, levels - 1)));
+                    Type::arr(from, source.draw(inner((binders, levels - 1))))
+                }
+                TypeTop::All => {
+                    let bound = source.draw(inner((binders, levels - 1)));
+                    Type::all(bound, source.draw(inner((binders + 1, levels - 1))))
+                }
+            },
+        )
+    })
 }
 
 /// A type to ask for a term of: the widest in place of one that no term has, as nothing makes a
 /// term of a type variable's type but another variable.
 fn wanted_type(source: &mut Source, around: &Around<'_>) -> Type {
-    let ty = valid_type(source, around.bounds.len() as i32, TYPE_LEVELS);
+    let ty = source.draw(valid_type(around.bounds.len()));
     if has_term(around, &ty) { ty } else { Type::Top }
 }
 
@@ -167,43 +172,53 @@ fn tops(around: &Around<'_>, ty: &Type, levels: u32) -> Vec<Top> {
     tops
 }
 
-/// A term of a type below `ty`, which has one.
-fn valid_term(source: &mut Source, around: &Around<'_>, ty: &Type, levels: u32) -> Term {
-    let tops = tops(around, ty, levels);
-    let binders = around.bounds.len() as i32;
-    match (pick(source, tops), ty) {
-        (Top::Var(n), _) => Term::Var(n),
-        (Top::Abs, Type::Arr(from, to)) => {
-            let body = valid_term(source, &around.with_var(from), to, levels);
-            Term::abs((**from).clone(), body)
-        }
-        (Top::Abs, _) => {
-            let from = valid_type(source, binders, TYPE_LEVELS);
-            let below = levels.saturating_sub(1);
-            let body = valid_term(source, &around.with_var(&from), &Type::Top, below);
-            Term::abs(from, body)
-        }
-        (Top::TAbs, Type::All(bound, to)) => {
-            let body = valid_term(source, &around.with_bound(bound), to, levels);
-            Term::tabs((**bound).clone(), body)
-        }
-        (Top::TAbs, _) => {
-            let bound = valid_type(source, binders, TYPE_LEVELS);
-            let within = around.with_bound(&bound);
-            Term::tabs(bound, valid_term(source, &within, &Type::Top, levels - 1))
-        }
-        (Top::App, _) => {
-            let from = wanted_type(source, around);
-            let function = Type::arr(from.clone(), ty.clone());
-            let function = valid_term(source, around, &function, levels - 1);
-            Term::app(function, valid_term(source, around, &from, levels - 1))
-        }
-        (Top::TApp, _) => {
-            let argument = valid_type(source, binders, TYPE_LEVELS);
-            let function = pick(source, functions(around, &argument, ty));
-            Term::tapp(valid_term(source, around, &function, levels - 1), argument)
-        }
-    }
+/// A term of a type below `ty`, which has one, each branch told the binders around it, the type to
+/// be below, and how many levels are left.
+fn valid_term(around: Around<'static>, ty: Type) -> impl Domain<Term> {
+    recursive_from((around, ty, LEVELS), |(around, ty, levels), inner| {
+        domain(move |source: &mut Source| {
+            let term = |around: Around<'static>, ty: &Type, levels: u32, source: &mut Source| {
+                source.draw(inner((around, ty.clone(), levels)))
+            };
+            let types = || valid_type(around.bounds.len());
+            match (pick(source, tops(&around, &ty, levels)), &ty) {
+                (Top::Var(n), _) => Term::Var(n),
+                (Top::Abs, Type::Arr(from, to)) => {
+                    let body = term(around.with_var(from), to, levels, source);
+                    Term::abs((**from).clone(), body)
+                }
+                (Top::Abs, _) => {
+                    let from = source.draw(types());
+                    let below = levels.saturating_sub(1);
+                    let body = term(around.with_var(&from), &Type::Top, below, source);
+                    Term::abs(from, body)
+                }
+                (Top::TAbs, Type::All(bound, to)) => {
+                    let body = term(around.with_bound(bound), to, levels, source);
+                    Term::tabs((**bound).clone(), body)
+                }
+                (Top::TAbs, _) => {
+                    let bound = source.draw(types());
+                    let within = around.with_bound(&bound);
+                    Term::tabs(bound, term(within, &Type::Top, levels - 1, source))
+                }
+                (Top::App, _) => {
+                    let from = wanted_type(source, &around);
+                    let function = Type::arr(from.clone(), ty.clone());
+                    let function = term(around.clone(), &function, levels - 1, source);
+                    Term::app(function, term(around.clone(), &from, levels - 1, source))
+                }
+                (Top::TApp, _) => {
+                    let argument = source.draw(types());
+                    let function = pick(source, functions(&around, &argument, &ty));
+                    Term::tapp(
+                        term(around.clone(), &function, levels - 1, source),
+                        argument,
+                    )
+                }
+            }
+        })
+    })
 }
 
 /// The types of a function that gives `ty` when applied to the type `argument`: its bound the

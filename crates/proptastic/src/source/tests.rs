@@ -336,6 +336,34 @@ fn a_draw_for_a_check_keeps_its_span_as_any_draw_does() {
 }
 
 #[test]
+fn a_recursive_value_s_branches_are_the_contract_s_spans() {
+    use crate::{domain_of, integers, recursive, recursive_from};
+    let sums = recursive(integers::<i32>(), |inner| {
+        domain_of((inner.clone(), inner), |(one, two): (i32, i32)| {
+            one.wrapping_add(two)
+        })
+    });
+    assert_eq!(
+        spanned(sums, "1/1 0/1 1/4294967295 0/1 3/4294967295"),
+        (
+            "draw[0,5){branch[0,5){record[1,5){field[1,3){branch[1,3)} field[3,5){branch[3,5)}}}}"
+                .into(),
+            5
+        )
+    );
+    let told = recursive_from(1, |left, inner| {
+        crate::domain(move |source| match left {
+            0 => source.draw(integers::<i32>()),
+            _ => source.draw(inner(left - 1)),
+        })
+    });
+    assert_eq!(
+        spanned(told, "7/4294967295"),
+        ("draw[0,1){branch[0,1){branch[0,1)}}".into(), 1)
+    );
+}
+
+#[test]
 fn a_random_try_and_a_plain_replay_keep_no_spans() {
     let list = crate::lists(crate::booleans());
     let mut random = Source::random(3);
@@ -478,4 +506,22 @@ fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     assert!(!source.flag(1.0));
     assert_eq!(source.choices().text(), "1/1 255/255 0/1");
     assert!(source.flag(1.0));
+}
+
+/// The bounds a wide draw up to `bound` asks each limb of a replay by, which has `limbs`.
+fn asked(bound: &[u64], limbs: &[u64]) -> Vec<u64> {
+    let (mut asked, mut limbs) = (vec![], limbs.iter());
+    let next = |most| {
+        asked.push(most);
+        *limbs.next().unwrap()
+    };
+    wide::replayed(bound, next);
+    asked
+}
+
+#[test]
+fn a_limb_is_held_to_the_bound_s_while_those_before_it_are_the_bound_s() {
+    assert_eq!(asked(&[3, 9, 7], &[3, 9, 1]), [3, 9, 7]);
+    assert_eq!(asked(&[3, 9, 7], &[2, 9, 1]), [3, u64::MAX, u64::MAX]);
+    assert_eq!(asked(&[3, 9, 7], &[3, 8, 1]), [3, 9, u64::MAX]);
 }

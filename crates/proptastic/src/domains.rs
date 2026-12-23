@@ -29,6 +29,7 @@ mod numerals;
 #[cfg(feature = "jiff")]
 mod offsets;
 mod picks;
+mod recursive;
 mod sizes;
 pub(crate) mod stamps;
 mod strings;
@@ -64,6 +65,7 @@ pub use numerals::{Numerals, numerals};
 #[cfg(feature = "jiff")]
 pub use offsets::{Offset, Offsets, offsets};
 pub use picks::{Booleans, Elements, OneOf, Weighted, booleans, elements, one_of, weighted};
+pub use recursive::{Recursive, recursive, recursive_from};
 pub use sizes::{Bound, Size, at_least, at_most, greater_than, less_than};
 pub use strings::{Alphabets, Matching, Strings, strings};
 pub(crate) use strings::{BOUND as CHARACTER_BOUND, Characters, EVERYDAY, char_at};
