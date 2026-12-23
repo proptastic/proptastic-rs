@@ -137,3 +137,67 @@ fn the_line_pinned_is_found_and_taken_out_exactly() {
     let pinned = insert(no_trailing, 4, ".example(1)", "c1").unwrap();
     assert!(!pinned.text.ends_with('\n'));
 }
+
+const VIA: &str = "    .example(1).via(\"proptastic: c1\")";
+
+/// Where `forAll(` on line `at` of `lines` is now.
+fn now(lines: &[&str], at: usize) -> usize {
+    now_at(&lines.join("\n"), at, |line| line.contains("forAll("))
+}
+
+#[test]
+fn a_line_is_found_below_the_pins_put_in_above_it() {
+    let pinned = [
+        "forAll(a)",
+        VIA,
+        "    .check(f)",
+        "",
+        "forAll(b)",
+        "    .check(g)",
+    ];
+    assert_eq!(now(&pinned, 4), 5);
+    // Still there, or run again since: its line is right.
+    assert_eq!(now(&pinned, 5), 5);
+    assert_eq!(now(&pinned, 1), 1);
+    // A pin that broke a chain kept on one line added two lines.
+    let broken = ["forAll(a)", VIA, "    .check(f)", "", "forAll(b)"];
+    assert_eq!(now(&broken, 3), 5);
+    // A pin on two lines, and one more for the chain it may have broken.
+    let long = [
+        "forAll(a)",
+        "    .example(1)",
+        "    .via(\"proptastic: c1\")",
+        "    .check(f)",
+        "",
+        "",
+        "forAll(b)",
+    ];
+    assert_eq!(now(&long, 4), 7);
+    assert_eq!(now(&long, 3), 3, "further than its pins can have moved it");
+}
+
+#[test]
+fn a_line_moved_any_other_way_isnt_looked_for() {
+    let moved = [
+        "forAll(a)",
+        "    .check(f)",
+        "// new",
+        "",
+        "forAll(b)",
+        "    .check(g)",
+    ];
+    assert_eq!(now(&moved, 4), 4);
+    // A pin below it didn't move it, nor did an example a person wrote.
+    let below = ["// new", "forAll(a)", VIA, "    .check(f)"];
+    assert_eq!(now(&below, 1), 1);
+    let by_hand = [
+        "forAll(a)",
+        "    .example(1).via(\"a ticket\")",
+        "",
+        "forAll(b)",
+    ];
+    assert_eq!(now(&by_hand, 3), 3);
+    // No such line, or past the file's end.
+    assert_eq!(now(&moved, 0), 0);
+    assert_eq!(now(&moved, 9), 9);
+}

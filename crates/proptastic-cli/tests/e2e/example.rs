@@ -288,6 +288,63 @@ fn a_chain_or_a_line_it_cant_edit_is_refused_with_the_line_to_paste() {
     assert_eq!(source_or_none(&file), None);
 }
 
+/// The manifest has each `forAll`'s line as its last run found it, and a pin put in above moves
+/// the ones below down before they run again.
+#[test]
+fn a_chain_below_one_just_pinned_is_found_where_the_pin_moved_it() {
+    let dir = project("below");
+    let file = dir.join("src/test/java/calendar/CalendarTest.java");
+    let first = "integers().atLeast(1).atMost(12), integers().atLeast(1).atMost(3_000))\n";
+    let pinned_above = source(&dir).replace(
+        first,
+        &format!("{first}        .example(2, 1).via(\"proptastic: c00000001\")\n"),
+    );
+    assert_ne!(pinned_above, source(&dir));
+    let proposed = proptastic(&dir, &["example", ID, "--propose", "--reason=r"], &[]);
+    assert_eq!(proposed.status.code(), Some(0), "{}", stderr(&proposed));
+    std::fs::write(&file, &pinned_above).unwrap();
+    // The proposal's line moved, but its code didn't change, so a prune keeps it.
+    let pruned = proptastic(&dir, &["example", "--prune"], &[]);
+    assert!(
+        stdout(&pruned).contains("and 0 proposals"),
+        "{}",
+        stdout(&pruned)
+    );
+    let accepted = proptastic(&dir, &["example", ID, "--accept"], &[]);
+    assert_eq!(accepted.status.code(), Some(0), "{}", stderr(&accepted));
+    assert!(stdout(&accepted).contains("CalendarTest.java:31, CalendarTest#novemberHas30Days"));
+    let expected = pinned_above.replace(
+        "    forAll(integers().atLeast(1).atMost(3_000))\n        .check(year",
+        &format!("    forAll(integers().atLeast(1).atMost(3_000))\n{PINNED}        .check(year"),
+    );
+    assert_ne!(expected, pinned_above);
+    assert_eq!(source(&dir), expected);
+}
+
+/// A counterexample proposed below a pin is proposed on the line its chain is on now, and pinned
+/// with no proposal it's found there too.
+#[test]
+fn a_counterexample_below_a_pin_is_proposed_and_pinned_on_its_line_now() {
+    let dir = project("below-saved");
+    let file = dir.join("src/test/java/calendar/CalendarTest.java");
+    let moved = source(&dir).replace(
+        "        .follows(",
+        "        .example(4).via(\"proptastic: c00000001\")\n        .follows(",
+    );
+    std::fs::write(&file, &moved).unwrap();
+    let proposed = proptastic(&dir, &["example", ID, "--propose", "--reason=r"], &[]);
+    assert_eq!(proposed.status.code(), Some(0), "{}", stderr(&proposed));
+    let yaml = proposals(&dir).unwrap();
+    assert!(
+        yaml.contains("    at: 'calendar/CalendarTest.java:30'\n"),
+        "{yaml}"
+    );
+    assert!(yaml.contains("    code: 'forAll(integers().atLeast(1).atMost(3_000))'\n"));
+    let pinned = proptastic(&dir, &["example", ID], &[]);
+    assert_eq!(pinned.status.code(), Some(0), "{}", stderr(&pinned));
+    assert!(source(&dir).contains(&format!("3_000))\n{PINNED}        .check(year")));
+}
+
 fn source_or_none(file: &Path) -> Option<String> {
     std::fs::read_to_string(file).ok()
 }
