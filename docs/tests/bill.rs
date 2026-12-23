@@ -2,13 +2,12 @@
 //! what it prints, in a terminal's colours, from `docs/rust.json`, as proptastic's docs do.
 
 use docs::bill::split;
-use proptastic::{for_all, integers};
+use proptastic::for_all;
 
 // snippet: bill-example
 #[test]
 fn a_bill_of_1000_splits_between_four() {
     let shares = split(1000, 4);
-
     assert_eq!(shares, [250, 250, 250, 250]);
 }
 // end snippet
@@ -19,13 +18,12 @@ fn a_bill_of_1000_splits_between_four() {
 #[proptastic::property]
 fn splitting_a_bill_keeps_every_cent() {
     // which inputs: any bill, between any 1 to 12 people
-    let bills = integers::<u64>().at_most(100_000);
-    let people = integers::<u32>().at_least(1).at_most(12);
+    let bills = 0..=100_000_u64;
+    let people = 1..=12_u32;
     for_all((bills, people)).check(|(total_in_cents, people)| {
         // split it, then add up what everyone paid
         let shares = split(total_in_cents, people);
         let paid: u64 = shares.iter().sum();
-
         // the rule: together they paid the whole bill
         assert_eq!(paid, total_in_cents);
     });
@@ -40,15 +38,14 @@ mod pinned {
     #[test]
     #[proptastic::property]
     fn splitting_a_bill_keeps_every_cent() {
-        let bills = integers::<u64>().at_most(100_000);
-        let people = integers::<u32>().at_least(1).at_most(12);
+        let bills = 0..=100_000_u64;
+        let people = 1..=12_u32;
         // snippet: bill-pinned
         for_all((bills, people))
             .example((1_u64, 2_u32))
             .check(|(total_in_cents, people)| {
                 let shares = split(total_in_cents, people);
                 let paid: u64 = shares.iter().sum();
-
                 assert_eq!(paid, total_in_cents);
             });
         // end snippet
