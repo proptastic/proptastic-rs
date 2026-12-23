@@ -527,6 +527,18 @@ fn a_name_that_is_exactly_one_wins_over_the_pattern_it_would_be() {
 }
 
 #[test]
+fn an_id_with_a_star_of_its_own_is_that_property_and_no_pattern() {
+    // A Kotlin test's name may hold a `*`.
+    let known = vec![
+        (module(":"), property("codec.StarTest", "a * b", None)),
+        (module(":"), property("codec.StarTest", "a and b", None)),
+    ];
+    let by = |id: &str| selects(&known, &format!("run|--only={id}")).unwrap();
+    assert_eq!(by("codec.StarTest#a * b()"), ["codec.StarTest#a * b()"]);
+    assert_eq!(by("codec.StarTest#a *").len(), 2);
+}
+
+#[test]
 fn a_pattern_that_matches_nothing_is_an_error_with_a_wider_one_or_the_properties() {
     let known = known();
     assert_eq!(
