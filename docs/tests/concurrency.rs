@@ -1,7 +1,9 @@
 //! "Concurrency": an account whose withdrawal checks, lets go of its lock, then takes, raced on
 //! two threads, and its fix.
 
-use docs::shared_account::{Account, HeldAccount, SharedAccount};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use docs::shared_account::{Account, HeldAccount, SharedAccount, TrustingAccount};
 use proptastic::sync::Mutex;
 use proptastic::{
     Domain, SharedSteps, for_all, integers, lock, record, shared_steps, step, thread,
@@ -96,6 +98,55 @@ fn the_fix_keeps_the_books() {
 }
 // end snippet
 
+// snippet: concurrency-model
+/// What an account should do, for one thread at a time. It's atomic only so
+/// that `&self` can change it.
+struct PlainAccount(AtomicI64);
+
+impl Account for PlainAccount {
+    fn deposit(&self, amount: i64) {
+        self.0.fetch_add(amount, Ordering::Relaxed);
+    }
+
+    fn withdraw(&self, amount: i64) -> bool {
+        if self.balance() < amount {
+            return false;
+        }
+        self.0.fetch_sub(amount, Ordering::Relaxed);
+        true
+    }
+
+    fn balance(&self) -> i64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// The account, or its model.
+type Opened = Box<dyn Account + Send + Sync>;
+// end snippet
+
+#[ignore = "fails on purpose: its page shows the failure"]
+// snippet: concurrency-follows
+#[test]
+fn withdrawals_at_once_follow_a_plain_account() {
+    let open = |lock| Box::new(TrustingAccount::new(100, lock)) as Opened;
+    for_all(an_account(open))
+        .threads(2)
+        .follows(|| Box::new(PlainAccount(100.into())));
+}
+// end snippet
+
+#[ignore = "the page shows what it prints, run by its test"]
+// snippet: concurrency-follows-fixed
+#[test]
+fn the_fix_follows_a_plain_account() {
+    let open = |lock| Box::new(HeldAccount::new(100, lock)) as Opened;
+    for_all(an_account(open))
+        .threads(2)
+        .follows(|| Box::new(PlainAccount(100.into())));
+}
+// end snippet
+
 mod support;
 
 #[test]
@@ -113,6 +164,7 @@ fn the_failures_are_the_pages() {
             failing("at-once", "withdrawals_at_once_keep_the_books"),
             failing("first", "withdrawals_from_an_empty_account_keep_the_books"),
             failing("pinned", "withdrawals_at_once_keep_the_books_pinned"),
+            failing("follows", "withdrawals_at_once_follow_a_plain_account"),
         ],
     );
 }
@@ -121,11 +173,19 @@ fn the_failures_are_the_pages() {
 fn the_pass_is_the_pages() {
     support::passes(
         "concurrency-passes",
-        &[support::Passing {
-            name: "fixed",
-            test: "the_fix_keeps_the_books",
-            seed: "0x90",
-            under: &[],
-        }],
+        &[
+            support::Passing {
+                name: "fixed",
+                test: "the_fix_keeps_the_books",
+                seed: "0x90",
+                under: &[],
+            },
+            support::Passing {
+                name: "follows",
+                test: "the_fix_follows_a_plain_account",
+                seed: "0x90",
+                under: &[],
+            },
+        ],
     );
 }

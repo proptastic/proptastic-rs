@@ -1,0 +1,23 @@
+no order of the steps, one at a time on the model, gives what they saw
+  they saw:       first: withdraw(1) → true, withdraw(100) → true
+  on the model:   withdraw(1) → true, then withdraw(100) → false
+  not a race: one at a time, the code gives these answers too, and the model doesn't
+
+withdrawals_at_once_follow_a_plain_account failed after 2 tries (seed 0x90)
+  shrunk steps:
+    first
+    1. withdraw(1)
+    2. withdraw(100)
+  pin it:
+    .example([
+        proptastic::first([
+            proptastic::step("withdraw", 1_i64),
+            proptastic::step("withdraw", 100_i64),
+        ]),
+        proptastic::thread([]),
+        proptastic::thread([]),
+    ])
+  rerun:
+    PROPTASTIC_SEED=0x90 cargo test -p docs --test concurrency -- --exact withdrawals_at_once_follow_a_plain_account
+  saved:
+    target/proptastic/events/docs__concurrency_withdrawals_at_once_follow_a_plain_account-a0ea0874.json

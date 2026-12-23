@@ -78,6 +78,21 @@ impl Account for SharedAccount {
     }
 }
 
+/// An account in a box, so a test can open one kind or another.
+impl<A: Account + ?Sized> Account for Box<A> {
+    fn deposit(&self, amount: i64) {
+        (**self).deposit(amount);
+    }
+
+    fn withdraw(&self, amount: i64) -> bool {
+        (**self).withdraw(amount)
+    }
+
+    fn balance(&self) -> i64 {
+        (**self).balance()
+    }
+}
+
 /// The fix: a withdrawal holds the lock from the check to the take.
 #[derive(Debug)]
 pub struct HeldAccount {
@@ -106,6 +121,42 @@ impl Account for HeldAccount {
         if self.balance.load(Ordering::SeqCst) < amount {
             return false;
         }
+        self.balance.fetch_sub(amount, Ordering::SeqCst);
+        true
+    }
+    // end snippet
+
+    fn balance(&self) -> i64 {
+        let _held = self.lock.lock();
+        self.balance.load(Ordering::SeqCst)
+    }
+}
+
+/// An account that never checks: a withdrawal is always paid.
+#[derive(Debug)]
+pub struct TrustingAccount {
+    lock: Mutex<()>,
+    balance: AtomicI64,
+}
+
+impl TrustingAccount {
+    pub fn new(balance: i64, lock: Mutex<()>) -> Self {
+        Self {
+            lock,
+            balance: AtomicI64::new(balance),
+        }
+    }
+}
+
+impl Account for TrustingAccount {
+    fn deposit(&self, amount: i64) {
+        let _held = self.lock.lock();
+        self.balance.fetch_add(amount, Ordering::SeqCst);
+    }
+
+    // snippet: concurrency-trusting
+    fn withdraw(&self, amount: i64) -> bool {
+        let _held = self.lock.lock();
         self.balance.fetch_sub(amount, Ordering::SeqCst);
         true
     }
