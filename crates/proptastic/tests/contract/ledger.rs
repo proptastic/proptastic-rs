@@ -81,6 +81,11 @@ pub const OWN: &[(&str, Option<&str>, &str)] = &[
         "`Form::call`, a literal a hand-written `SourceForm` writes",
     ),
     (
+        "follows_async",
+        Some("R38"),
+        "`.tasks(n).follows_async(model)`, the async counterpart of `.follows(model)`, as `check_async` is of `check` (decision 209)",
+    ),
+    (
         "characters",
         Some("E27"),
         "`Alphabets::characters`, what `.from(…)` takes",
