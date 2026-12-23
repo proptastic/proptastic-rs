@@ -26,6 +26,8 @@ fn what_was_searched_is_said_never_a_pass() {
         workers: 1,
         seed: 0x5eed,
         cover: "com/example/,org/x/".to_string(),
+        records: true,
+        before: Default::default(),
         live: live::Style::None,
         tab: false,
     };
@@ -41,7 +43,7 @@ fn what_was_searched_is_said_never_a_pass() {
         "searched 31m · 2.1M tries · 1,204 of 3,977 branches in com/example, org/x · seed 0x5eed · \
          nothing found"
     );
-    searched.found = Some(("A#b()".into(), None));
+    searched.found = vec![("A#b()".into(), None)];
     searched.loaded = Some(0);
     searched.tries = 1;
     assert_eq!(
@@ -59,6 +61,8 @@ fn branches_counted_in_the_whole_test_binary_say_so() {
         workers: 1,
         seed: 0x5eed,
         cover: "codec".to_string(),
+        records: true,
+        before: Default::default(),
         live: live::Style::None,
         tab: false,
     };
@@ -122,7 +126,7 @@ fn on_rust_the_crates_counted_are_the_workspaces_but_proptastics_own() {
 }
 
 #[test]
-fn each_property_is_searched_once_under_for_or_tries_and_round_after_round_without() {
+fn the_others_go_on_past_a_find_under_for_or_tries_and_stop_at_it_without() {
     let plan = |budget: Option<Duration>, tries: Option<u64>| Plan {
         chosen: Vec::new(),
         budget,
@@ -130,17 +134,104 @@ fn each_property_is_searched_once_under_for_or_tries_and_round_after_round_witho
         workers: 1,
         seed: 0x5eed,
         cover: String::new(),
+        records: true,
+        before: Default::default(),
         live: live::Style::None,
         tab: false,
     };
     let minute = Some(Duration::from_secs(60));
-    assert!(plan(minute, None).once());
-    assert!(plan(None, Some(5)).once());
-    assert!(!plan(None, None).once());
-    // `--for` is shared among the searches; `--tries` alone has none; neither, a slice each.
-    assert_eq!(plan(minute, Some(5)).each(4), Some(Duration::from_secs(15)));
-    assert_eq!(plan(minute, None).each(0), minute);
-    assert_eq!(plan(None, Some(5)).each(4), None);
-    assert_eq!(plan(None, None).each(4), Some(SLICE));
+    assert!(plan(minute, None).goes_on());
+    assert!(plan(None, Some(5)).goes_on());
+    assert!(!plan(None, None).goes_on());
     assert_eq!(plan(None, None).seed_said(), " · seed 0x5eed");
+    // Only a find ends it, never a failure the property already had.
+    assert!(plan(None, None).ends_with(&came_to(1, 0)));
+    assert!(!plan(None, None).ends_with(&came_to(0, 1)));
+    assert!(!plan(minute, None).ends_with(&came_to(1, 0)));
+}
+
+/// A search that found `finds` counterexamples, of `failing` properties that already failed.
+fn came_to(finds: usize, failing: usize) -> Searched {
+    let names = ["a", "b", "c"];
+    Searched {
+        found: names[..finds]
+            .iter()
+            .map(|name| ((*name).to_string(), Some(format!("c{name}"))))
+            .collect(),
+        already: names[..failing]
+            .iter()
+            .map(|name| Already {
+                id: (*name).to_string(),
+                name: (*name).to_string(),
+                said: String::new(),
+            })
+            .collect(),
+        ..Searched::default()
+    }
+}
+
+#[test]
+fn the_exit_is_1_for_a_find_whatever_else_and_3_for_only_known_failures_or_a_hang() {
+    assert_eq!(came_to(0, 0).exit(), 0);
+    assert_eq!(came_to(1, 0).exit(), 1);
+    assert_eq!(came_to(1, 2).exit(), 1);
+    assert_eq!(came_to(0, 1).exit(), 3);
+    let hung = |finds| Searched {
+        hangs: vec![("h".to_string(), PathBuf::from("hang-1"))],
+        ..came_to(finds, 0)
+    };
+    assert_eq!(hung(0).exit(), 3);
+    assert_eq!(hung(1).exit(), 1);
+    let stopped = |finds, failing| Searched {
+        stopped: true,
+        ..came_to(finds, failing)
+    };
+    assert_eq!(stopped(0, 1).exit(), 130);
+    assert_eq!(stopped(1, 1).exit(), 1);
+}
+
+#[test]
+fn the_summary_counts_the_finds_and_never_calls_a_known_failure_one() {
+    assert_eq!(found_said(&came_to(0, 0)), "nothing found");
+    assert_eq!(found_said(&came_to(1, 0)), "found ca");
+    assert_eq!(found_said(&came_to(3, 1)), "found 3 counterexamples");
+    assert_eq!(found_said(&came_to(0, 1)), "nothing new found");
+    let plan = Plan {
+        chosen: Vec::new(),
+        budget: None,
+        tries: None,
+        workers: 1,
+        seed: 0x5eed,
+        cover: String::new(),
+        records: true,
+        before: Default::default(),
+        live: live::Style::None,
+        tab: false,
+    };
+    assert!(said(&came_to(1, 1), &plan).ends_with(" · found ca · 1 property already failing"));
+    assert!(said(&came_to(1, 2), &plan).ends_with(" · found ca · 2 properties already failing"));
+}
+
+#[test]
+fn the_hosts_failure_is_the_answer_only_when_no_property_failed() {
+    let failed = |finds, failing| Searched {
+        host_failed: Some(("the build failed".to_string(), vec!["no space".to_string()])),
+        ran: "./gradlew test".to_string(),
+        ..came_to(finds, failing)
+    };
+    let mut alone = failed(0, 0);
+    let answer = ("the build failed".to_string(), vec!["no space".to_string()]);
+    assert_eq!(only_host_failed(&mut alone), Some(answer));
+    assert_eq!(alone.notes, [""; 0]);
+    for mut beside in [failed(1, 0), failed(0, 1)] {
+        assert_eq!(only_host_failed(&mut beside), None);
+        assert_eq!(
+            beside.notes,
+            [
+                "the build failed, so the search ended there. To see why, run it as proptastic did: \
+              ./gradlew test"
+            ]
+        );
+    }
+    assert_eq!(only_host_failed(&mut came_to(0, 0)), None);
 }

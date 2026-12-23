@@ -25,9 +25,12 @@ fn slot(share: Option<Duration>, timing: Timing) -> Slot<'static> {
     Slot {
         index: 0,
         jobs: Vec::new(),
-        share,
+        time: share.map_or(Time::Endless, |left| Time::Left {
+            left,
+            counted: false,
+        }),
         tries: None,
-        once: share.is_some(),
+        records: true,
         seeds: Mutex::new(Stream::of(0x5eed, 0)),
         timing,
     }
@@ -41,20 +44,21 @@ fn talk() -> Talk {
     }
 }
 
-/// `script` run as `property`'s binary, searched once with `share` and `timing`: whether it's to
-/// be searched again, what the search came to, and how long it took.
+/// `script` run as `property`'s binary, searched once with `share` and `timing`: how it went, and
+/// how long it took.
 fn searched_once(
     script: &str,
     covered: &Covered,
     share: Duration,
     timing: Timing,
-) -> (bool, Duration) {
+) -> (Went, Duration) {
     let (module, property) = (module(), property("bank::transfers keeps"));
     let target = scripted(&module, &property, script);
     let job = job(&target, 0);
     let began = Instant::now();
-    let again = searched_one(&job, &target, &slot(Some(share), timing), covered, &talk());
-    (again, began.elapsed())
+    let slot = slot(Some(share), timing);
+    let went = searched_one((&job, &target), &slot, Some(share), covered, &talk());
+    (went, began.elapsed())
 }
 
 /// `script` started as an armed binary.
@@ -102,6 +106,8 @@ fn plan(workers: usize, budget: Option<Duration>) -> Plan<'static> {
         workers,
         seed: 0x5eed,
         cover: "bank".to_string(),
+        records: true,
+        before: Default::default(),
         live: crate::fuzz::live::Style::None,
         tab: false,
     }

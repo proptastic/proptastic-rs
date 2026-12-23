@@ -11,7 +11,9 @@
 //! repository or else Maven Central, checked against pinned checksums ([`super::jars`]). It speaks protocol 1: `READY` or `NOT-READY` first;
 //! then for each `FUZZ` a `STARTED`, a `PROGRESS` about each second, and one of `FOUND`,
 //! `SEARCHED`, `NOT-A-PROPERTY`, `UNSTARTED` or `ERROR`; `STOP` ends a search early. A worker that
-//! ends with 3 left the input that hung in `fuzz/hang-<hash>`.
+//! ends with 3 left the input that hung in `fuzz/hang-<hash>`. It runs with
+//! `PROPTASTIC_CORPUS_RECORD=true`, so a find goes into its property's corpus, which every run
+//! replays, unless the environment says whether to.
 //!
 //! `--workers=N` runs N workers at once, each on its own share of the properties, each search's
 //! seed the next of its worker's stream ([`super::seeds`]). A worker whose `READY` ends with
@@ -31,8 +33,10 @@ use std::time::Duration;
 use proptastic_hosts::runtime::{self, TestRuntime};
 use proptastic_hosts::{Host, Module};
 
+use super::already::{Already, Before};
 use super::live::{Live, Now};
 use super::seeds::Stream;
+use super::turns::{self, Time, Went};
 use super::{Asked, Plan, Searched};
 use crate::failure::Failure;
 use crate::select;
@@ -66,6 +70,8 @@ struct Group {
     shown: String,
     /// What it runs on, as the first line says it: `proptastic-fuzz 0.1.0 on JDK 25`.
     on: String,
+    /// Whether its finds are to be added to the corpus.
+    records: bool,
 }
 
 /// Starts the first worker, once every group's command is known: why not, when it can't.
@@ -118,6 +124,7 @@ fn group(
             Some(jdk) => format!("proptastic-fuzz {version} on JDK {jdk}"),
             None => format!("proptastic-fuzz {version}"),
         },
+        records: plan.records,
     })
 }
 
@@ -189,6 +196,9 @@ impl Worker {
         // A group of its own, so a person's Ctrl-C reaches fuzz, which sends STOP, not the JVM.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        if group.records {
+            command.env("PROPTASTIC_CORPUS_RECORD", "true");
+        }
         let mut child = command
             .args(args)
             .current_dir(&group.module.dir)
@@ -265,46 +275,104 @@ fn takes_tries(ready: &str) -> bool {
     ready.split('\t').nth(5) == Some("tries")
 }
 
-/// What every worker shares: the search so far, each one's search now, and whether to stop.
+/// What every worker shares: the search so far, each one's search now, whether to stop, whether
+/// the others go on past a find, and what the properties had before.
 pub(super) struct Shared {
     pub(super) searched: Mutex<Searched>,
     pub(super) now: Mutex<Vec<Now>>,
     pub(super) stop: AtomicBool,
+    pub(super) goes_on: bool,
+    pub(super) before: Before,
+}
+
+impl Shared {
+    /// `workers`' search, `searched` so far, which `goes_on` past a find or stops there.
+    pub(super) fn new(searched: Searched, workers: usize, goes_on: bool) -> Shared {
+        Shared {
+            searched: Mutex::new(searched),
+            now: Mutex::new(vec![Now::default(); workers]),
+            stop: AtomicBool::new(false),
+            goes_on,
+            before: Before::default(),
+        }
+    }
+
+    /// `plan`'s search with `workers`, `searched` so far.
+    pub(super) fn of(plan: &Plan<'_>, searched: Searched, workers: usize) -> Shared {
+        Shared {
+            before: plan.before.clone(),
+            ..Shared::new(searched, workers, plan.goes_on())
+        }
+    }
+
+    /// Adds what a search `met` to `searched`: at a find or a hang every search stops, unless the
+    /// others go on past one.
+    pub(super) fn met(&self, searched: &mut Searched, met: Met) {
+        match met {
+            Met::Found(id, counterexample) => searched.found.push((id, counterexample)),
+            Met::Hung(id, file) => searched.hangs.push((id, file)),
+            Met::Already(failing) => return searched.already.push(failing),
+        }
+        if !self.goes_on {
+            self.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// What finding `counterexample` for `job` means: a find, or a failure it already had.
+    pub(super) fn found(&self, job: &Job, counterexample: Option<String>) -> Met {
+        match self.before.met(&job.id, counterexample.as_deref()) {
+            Some(said) => Met::already(job, said),
+            None => Met::Found(job.id.clone(), counterexample),
+        }
+    }
+}
+
+/// What ends a property's search before its time.
+pub(super) enum Met {
+    Found(String, Option<String>),
+    Hung(String, PathBuf),
+    Already(Already),
+}
+
+impl Met {
+    /// `job` already failed, and `said` so.
+    pub(super) fn already(job: &Job, said: String) -> Met {
+        Met::Already(Already {
+            id: job.id.clone(),
+            name: job.name.clone(),
+            said,
+        })
+    }
 }
 
 /// Searches `plan`'s properties with `ready`'s workers, showing how it goes.
 pub fn search(plan: &Plan<'_>, ready: Ready, asked: &Asked<'_>) -> Result<Searched, Failure> {
     let workers = plan.workers.min(plan.chosen.len()).max(1);
-    let shared = Arc::new(Shared {
-        searched: Mutex::new(Searched {
-            valid: Some(0),
-            reached: Some(0),
-            loaded: Some(0),
-            ran: ready.groups[0].shown.clone(),
-            ..Searched::default()
-        }),
-        now: Mutex::new(vec![Now::default(); workers]),
-        stop: AtomicBool::new(false),
-    });
+    let searched = Searched {
+        valid: Some(0),
+        reached: Some(0),
+        loaded: Some(0),
+        ran: ready.groups[0].shown.clone(),
+        ..Searched::default()
+    };
+    let shared = Arc::new(Shared::of(plan, searched, workers));
     say_first_line(plan, &ready, workers, asked);
     let jobs = jobs(plan, &ready.groups);
     let groups = Arc::new(ready.groups);
     let mut first = Some(ready.first);
     let mut live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
-    let (tries, once, seed) = (plan.tries, plan.once(), plan.seed);
+    let (tries, time, seed) = (plan.tries, Time::of(plan), plan.seed);
     let handles: Vec<_> = (0..workers)
         .map(|slot| {
             let mine: Vec<Job> = jobs.iter().skip(slot).step_by(workers).cloned().collect();
             let (shared, groups, worker) = (Arc::clone(&shared), Arc::clone(&groups), first.take());
-            let share = plan.each(mine.len());
             std::thread::spawn(move || {
                 let slot = Slot {
                     index: slot,
                     jobs: &mine,
                     groups: &groups,
-                    share,
+                    time,
                     tries,
-                    once,
                 };
                 run_slot(&slot, worker, &shared, &mut Stream::of(seed, slot.index));
             })
@@ -392,50 +460,41 @@ pub(super) fn totals(shared: &Shared) -> Now {
     }
 }
 
-/// One worker's share of the search: its properties, the worker it starts with, how long and how
-/// far each search goes, and whether each is searched once.
+/// One worker's share of the search: its properties, the time it has for them, and how far each
+/// search goes.
 struct Slot<'a> {
     index: usize,
     jobs: &'a [Job],
     groups: &'a [Group],
-    /// Each search's time; none when `--tries` alone limits it.
-    share: Option<Duration>,
+    time: Time,
     tries: Option<u64>,
-    once: bool,
 }
 
-/// Each of the slot's properties searched in turn, each search's seed the next of `seeds`: once,
-/// for its share of `--for` or for `--tries`, or a minute at a time round and round until
-/// stopped.
+/// Each of the slot's properties searched in turn ([`turns`]), each search's seed the next of
+/// `seeds`.
 fn run_slot(slot: &Slot<'_>, mut worker: Option<Worker>, shared: &Shared, seeds: &mut Stream) {
-    let rounds = if slot.once { 1 } else { usize::MAX };
-    for _ in 0..rounds {
-        for job in slot.jobs {
-            if stopping(shared) {
-                return halted(worker);
-            }
-            worker = worker_for(worker, job, slot, shared);
-            let Some(running) = worker.as_mut() else {
-                continue;
-            };
-            let untimed = if running.takes_tries {
-                UNTIMED
-            } else {
-                UNTIMED_BEFORE_TRIES
-            };
-            let millis = slot
-                .share
-                .map_or(untimed, |share| share.as_millis().max(1_000));
-            let seed = seeds.next_seed();
-            if !searched_one(running, job, slot.index, shared, (seed, millis, slot.tries)) {
-                worker = None;
-            }
+    turns::turns(slot.jobs, slot.time, shared, |job, share| {
+        worker = worker_for(worker.take(), job, slot, shared);
+        let Some(running) = worker.as_mut() else {
+            return Went::Over;
+        };
+        let untimed = if running.takes_tries {
+            UNTIMED
+        } else {
+            UNTIMED_BEFORE_TRIES
+        };
+        let millis = share.map_or(untimed, |share| share.as_millis().max(1_000));
+        let search = (seeds.next_seed(), millis, slot.tries);
+        let went = searched_one(running, job, slot.index, shared, search);
+        if went.is_none() {
+            worker = None;
         }
-    }
+        went.unwrap_or(Went::Over)
+    });
     halted(worker);
 }
 
-/// Whether every search should stop: a counterexample found elsewhere, or Ctrl-C.
+/// Whether every search should stop: a find, where the others don't go on past it, or Ctrl-C.
 pub(super) fn stopping(shared: &Shared) -> bool {
     shared.stop.load(Ordering::Relaxed) || tastic_terminal::stopping()
 }
@@ -468,14 +527,14 @@ pub(super) fn note(shared: &Shared, said: String) {
     }
 }
 
-/// One `FUZZ`, read to its end: whether the worker is still there.
+/// One `FUZZ`, read to its end: how it went; none when the worker is no longer there.
 fn searched_one(
     worker: &mut Worker,
     job: &Job,
     slot: usize,
     shared: &Shared,
     (seed, millis, tries): (u64, u128, Option<u64>),
-) -> bool {
+) -> Option<Went> {
     let (seed, millis) = (format!("{seed:#x}"), millis.to_string());
     let mut fields = vec!["FUZZ", &job.id, &job.test, &seed, &millis];
     let exactly = tries
@@ -483,7 +542,8 @@ fn searched_one(
         .map(|tries| tries.to_string());
     fields.extend(exactly.as_deref());
     if !worker.send(&fields) {
-        return ended(worker, job, shared);
+        ended(worker, job, shared);
+        return None;
     }
     set_now(
         shared,
@@ -500,7 +560,7 @@ fn searched_one(
                 let fields: Vec<&str> = line.split('\t').collect();
                 if let Some(done) = answered(&fields, job, slot, shared) {
                     set_now(shared, slot, Now::default());
-                    return done;
+                    return Some(done);
                 }
                 // A worker that takes the tries stops itself, at exactly that many.
                 let past = !worker.takes_tries
@@ -518,7 +578,8 @@ fn searched_one(
             }
             Err(RecvTimeoutError::Disconnected) => {
                 set_now(shared, slot, Now::default());
-                return ended(worker, job, shared);
+                ended(worker, job, shared);
+                return None;
             }
         }
     }
@@ -530,9 +591,9 @@ pub(super) fn set_now(shared: &Shared, slot: usize, now: Now) {
     }
 }
 
-/// What one line of the worker's says of the search: `None` while it goes on; once it's over,
-/// whether the worker is still there to take the next.
-pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared) -> Option<bool> {
+/// What one line of the worker's says of the search: `None` while it goes on; once it's over, how
+/// it went.
+pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared) -> Option<Went> {
     let number = |at: usize| number(fields, at);
     if fields.first() == Some(&"PROGRESS") {
         let now = Now {
@@ -546,27 +607,26 @@ pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared)
     }
     let last = shared.now.lock().ok().and_then(|now| now[slot].branches);
     let mut searched = shared.searched.lock().ok()?;
-    let stop = match fields.first().copied() {
+    let went = match fields.first().copied() {
         Some("FOUND") => {
-            found(&mut searched, fields, job, last);
-            true
+            let counterexample = found(&mut searched, fields, last);
+            shared.met(&mut searched, shared.found(job, counterexample));
+            Went::Over
         }
         Some("SEARCHED") => {
             searched.tries += number(1);
             searched.valid = Some(searched.valid.unwrap_or(0) + number(2));
             searched.kept += number(3);
             reached(&mut searched, Some((number(4), number(5))));
-            false
+            Went::ToItsEnd
         }
         Some(said @ ("NOT-A-PROPERTY" | "UNSTARTED" | "ERROR")) => {
-            not_searched(&mut searched, said, fields.get(1).unwrap_or(&""), job)
+            not_searched(&mut searched, said, fields.get(1).unwrap_or(&""), job);
+            Went::Over
         }
         _ => return None,
     };
-    if stop {
-        shared.stop.store(true, Ordering::Relaxed);
-    }
-    Some(true)
+    Some(went)
 }
 
 fn number(fields: &[&str], at: usize) -> u64 {
@@ -576,34 +636,38 @@ fn number(fields: &[&str], at: usize) -> u64 {
         .unwrap_or(0)
 }
 
-/// A search that didn't run, said as a note; or, for a failure before it began, the end of the
-/// search: whether it ends every search.
-fn not_searched(searched: &mut Searched, said: &str, why: &str, job: &Job) -> bool {
+/// What a worker says before why, of a property that failed before its search.
+const BEFORE: &str = " failed before its search";
+
+/// A search that didn't run, said as a note; or a property that already failed.
+fn not_searched(searched: &mut Searched, said: &str, why: &str, job: &Job) {
     let note = match said {
         "NOT-A-PROPERTY" => format!("{} isn't a property: it never called forAll", job.name),
         "UNSTARTED" => format!("{} didn't start: {why}", job.name),
-        _ if why.contains("failed before its search") => {
-            searched.before = Some((job.name.clone(), why.to_string()));
-            return true;
+        _ => {
+            if let Some((_, said)) = why.split_once(BEFORE) {
+                searched.already.push(Already {
+                    id: job.id.clone(),
+                    name: job.name.clone(),
+                    said: said.trim_start_matches(": ").to_string(),
+                });
+                return;
+            }
+            format!("the search of {} went wrong: {why}", job.name)
         }
-        _ => format!("the search of {} went wrong: {why}", job.name),
     };
     searched.notes.push(note);
-    false
 }
 
-/// A counterexample `FOUND`: its id, the tries it took, and the branches the search had reached.
-fn found(searched: &mut Searched, fields: &[&str], job: &Job, last: Option<(u64, u64)>) {
-    searched.tries += fields
-        .get(2)
-        .and_then(|n| n.parse::<u64>().ok())
-        .unwrap_or(0);
+/// A counterexample `FOUND`: the tries it took and the branches the search had reached, counted,
+/// and its id, when it was saved.
+fn found(searched: &mut Searched, fields: &[&str], last: Option<(u64, u64)>) -> Option<String> {
+    searched.tries += number(fields, 2);
     reached(searched, last);
-    let id = fields
+    fields
         .get(1)
         .filter(|id| **id != "-")
-        .map(|id| (*id).to_string());
-    searched.found = Some((job.id.clone(), id));
+        .map(|id| (*id).to_string())
 }
 
 /// The most branches any search reached, of the most loaded.
@@ -615,19 +679,17 @@ fn reached(searched: &mut Searched, said: Option<(u64, u64)>) {
 }
 
 /// The worker ended in the middle of a search: a hang, with its input written, or a crash.
-fn ended(worker: &mut Worker, job: &Job, shared: &Shared) -> bool {
+fn ended(worker: &mut Worker, job: &Job, shared: &Shared) {
     let status = worker.child.wait().ok().and_then(|status| status.code());
     let files = worker.files.clone();
     let Ok(mut searched) = shared.searched.lock() else {
-        return false;
+        return;
     };
     let kind = if status == Some(3) { "hang" } else { "crash" };
     let written = newest(&files.join("fuzz"), kind);
     match (kind, written) {
         ("hang", Some(file)) => {
-            searched.hangs.push(file);
-            searched.found.get_or_insert((job.id.clone(), None));
-            shared.stop.store(true, Ordering::Relaxed);
+            shared.met(&mut searched, Met::Hung(job.id.clone(), file));
         }
         (_, Some(file)) => {
             searched.crashes.push(file);
@@ -640,7 +702,6 @@ fn ended(worker: &mut Worker, job: &Job, shared: &Shared) -> bool {
             job.name
         )),
     }
-    false
 }
 
 /// The newest file in `dir` named `<kind>-…`.
@@ -692,6 +753,7 @@ mod tests {
             command: ["sh", "-c", script].map(str::to_string).to_vec(),
             shown: String::new(),
             on: String::new(),
+            records: true,
         };
         (group, dir)
     }
@@ -710,12 +772,6 @@ mod tests {
 
     #[test]
     fn a_find_keeps_the_most_branches_the_search_had_reached() {
-        let job = Job {
-            id: "codec.HeaderTest#anyBytes()".to_string(),
-            test: "codec.HeaderTest#anyBytes".to_string(),
-            name: "HeaderTest.anyBytes".to_string(),
-            group: 0,
-        };
         let mut searched = Searched {
             tries: 100,
             reached: Some(7),
@@ -723,18 +779,10 @@ mod tests {
             ..Searched::default()
         };
         // The last PROGRESS said 12 of 40 branches: more reached than before, fewer loaded.
-        found(
-            &mut searched,
-            &["FOUND", "c0ffee", "17"],
-            &job,
-            Some((12, 40)),
-        );
+        let id = found(&mut searched, &["FOUND", "c0ffee", "17"], Some((12, 40)));
         assert_eq!(searched.tries, 117);
         assert_eq!((searched.reached, searched.loaded), (Some(12), Some(50)));
-        assert_eq!(
-            searched.found,
-            Some((job.id.clone(), Some("c0ffee".to_string())))
-        );
+        assert_eq!(id.as_deref(), Some("c0ffee"));
     }
 
     /// The tests that start a process or wait on the clock: the end-to-end tier.

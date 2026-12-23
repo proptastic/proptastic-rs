@@ -138,7 +138,12 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   starts it on Linux for that test alone, through the same processes as Rust's armed binaries,
   `PROPTASTIC_FUZZ_COVER` naming the modules; where the build fails, it makes no binary, the
   binary says `NOT-READY`, or the system isn't Linux, it says why and runs host rounds of `swift
-  test`. `fuzz/live.rs` draws the live line or the heartbeat.
+  test`. However it searches, a find ends its own property's search and the others go on, under
+  `--for` or `--tries`: `fuzz/turns.rs` gives each worker's properties their turns, and what one that
+  ended early left goes to the rest. The library adds each find to the corpus, as the search sets
+  `PROPTASTIC_CORPUS_RECORD=true` unless the environment has it. `fuzz/already.rs` tells a find from a
+  failure the property already had, by the library's event and by what its corpus held before the
+  search, so the corpus alone is enough on a fresh machine. `fuzz/live.rs` draws the live line or the heartbeat.
 
 ## The hosts
 

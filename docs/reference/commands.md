@@ -29,7 +29,7 @@ proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 
 `proptastic fuzz [DIR] [OPTIONS]`
 
-Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which. Coverage-guided, its worker runs on the tests' own class path with the agent counting the branches --cover's packages reach, and says how many of those loaded were reached; without a worker it can start, it runs the build in rounds, and says why on its first line. Every search's seed comes from --seed, or one drawn at random, which the first line and the summary say. It stops when the time runs out, after --tries searches each property once, at the first counterexample, or on Ctrl-C, keeping the corpus. It never says a property passed.
+Search for a counterexample for as long as you allow, the corpus first: coverage-guided when its worker runs, else rounds of the build, and it says which. Coverage-guided, its worker runs on the tests' own class path with the agent counting the branches --cover's packages reach, and says how many of those loaded were reached; without a worker it can start, it runs the build in rounds, and says why on its first line. Every search's seed comes from --seed, or one drawn at random, which the first line and the summary say. It stops when --for runs out, after --tries searches each property once, or on Ctrl-C. A counterexample ends its own property's search and the others go on; with neither --for nor --tries, the first one ends them all. Each goes into its property's corpus, so every run fails on it until it's fixed, unless PROPTASTIC_CORPUS_RECORD is false. A property that already fails is said and not searched. It never says a property passed.
 
 ```sh
 proptastic fuzz --for=30m
@@ -39,7 +39,7 @@ proptastic fuzz --seed=0x5eed --tries=100000 --workers=1
 
 **Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--for=DURATION`](#--for), [`--cover=PACKAGES`](#--cover), [`--workers=N`](#--workers), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color), [`--progress=STYLE`](#--progress).
 
-**Exit status:** 0 when the time ran out and nothing was found; 1 for a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when a pinned example or saved counterexample failed before the search began, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C; the corpus is kept.
+**Exit status:** 0 when the search ended and found nothing; 1 for a new counterexample, whatever else it met; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when it found nothing new, but a property already fails, on a pinned example, its saved counterexample or an input in its corpus, or an input hung; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C and nothing new found.
 
 ## explain
 
@@ -77,7 +77,7 @@ proptastic example c4f1a2b9e --propose --reason="empty carts"
 
 `proptastic corpus [DIR] [OPTIONS]`
 
-Show the inputs kept for each property; --merge or --prune them. The corpus is a cache of inputs worth trying first, which a fuzz run rebuilds. Its count is of inputs kept, never coverage.
+Show the inputs kept for each property; --merge or --prune them. The corpus is a cache of inputs worth trying first, which a fuzz run rebuilds: what it finds goes in, and every run replays it. Its count is of inputs kept, never coverage.
 
 ```sh
 proptastic corpus
@@ -162,7 +162,7 @@ proptastic run --tries=10000
 
 ### `--for`
 
-`--for=DURATION`, for [`fuzz`](#fuzz). How long fuzz searches, such as 30m, 2h or PT30M, split into each property's PROPTASTIC_BUDGET round by round; until Ctrl-C when not given.
+`--for=DURATION`, for [`fuzz`](#fuzz). How long fuzz searches, such as 30m, 2h or PT30M, shared among the properties and used in full whatever it finds; when not given, until the first counterexample or Ctrl-C.
 
 ```sh
 proptastic fuzz --for=30m
@@ -312,8 +312,8 @@ proptastic fuzz --for=30m --progress=counter
 ## Exit codes
 
 - **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
-- **1**: A property has a counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
+- **1**: A property has a counterexample, for fuzz a new one, or a refusal that did nothing, or a pinned line that didn't compile.
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
-- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, a pinned example or saved counterexample failed before the search began, or an input hung.
+- **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, it found nothing new, and a property already fails, on a pinned example, its saved counterexample or an input in its corpus, or an input hung.
 - **4**: proptastic itself went wrong.
 - **130**: fuzz or run was stopped with Ctrl-C: fuzz stops its search, says what it searched and keeps the corpus; run stops the build.

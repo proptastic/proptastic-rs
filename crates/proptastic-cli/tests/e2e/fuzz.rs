@@ -52,15 +52,19 @@ while IFS="$(printf '\t')" read -r command id test seed millis tries; do
     FUZZ)
       printf '%s %s %s\n' "$id" "$test" "$millis" >> fuzzed.txt
       printf '%s %s\n' "$seed" "${tries:--}" >> seeds.txt
+      printf '%s\n' "${PROPTASTIC_CORPUS_RECORD:-unset}" >> recorded.txt
       printf 'STARTED\t%s\t0\n' "$id"
+      # FAKE_SHORT: how the search of the short header goes, where it isn't as the other's does
+      went=$FAKE_WORKER
+      case "$test" in *aShortHeaderIsNone) went=${FAKE_SHORT:-$FAKE_WORKER};; esac
       # what a real worker said: a search that ends inside a second says no PROGRESS
-      case "$FAKE_WORKER:$test" in
+      case "$went:$test" in
         found:*) ;;
         stop:*) printf 'PROGRESS\t25087\t25087\t1\t3\t3\t43\n';;
         *aShortHeaderIsNone) printf 'PROGRESS\t22447\t22447\t2\t5\t5\t37\n';;
         *) printf 'PROGRESS\t17263\t17263\t6\t20\t11\t43\n';;
       esac
-      case "$FAKE_WORKER" in
+      case "$went" in
         found)
           mkdir -p "$dir/events" "$dir/counterexamples"
           for event in "$FAKE_FILES"/events/*.json; do
@@ -68,7 +72,10 @@ while IFS="$(printf '\t')" read -r command id test seed millis tries; do
               > "$dir/events/$(basename "$event")"
           done
           cp "$FAKE_FILES"/counterexamples/* "$dir/counterexamples/"
-          printf 'FOUND\tc657fb13a\t3112\n';;
+          case "$test" in
+            *aShortHeaderIsNone) printf 'FOUND\tcb01dface\t271\n';;
+            *) printf 'FOUND\tc657fb13a\t3112\n';;
+          esac;;
         hang) mkdir -p "$dir/fuzz"; echo "202/255 254/255" > "$dir/fuzz/hang-1a2b3c4d"; exit 3;;
         crash) mkdir -p "$dir/fuzz"; echo "1/255" > "$dir/fuzz/crash-9f8e7d6c"; exit 1;;
         before) printf 'ERROR\t%s failed before its search: / by zero\n' "$test";;
@@ -908,13 +915,15 @@ fn ctrl_c_stops_host_rounds_with_no_end() {
                 "--only=aShortHeaderIsNone",
                 "--report=none",
             ],
-            &[("FAKE_SLEEP", "2")],
+            // The build fails, being stopped: that's no failure of its own to report.
+            &[("FAKE_SLEEP", "2"), ("FAKE_EXIT", "1")],
         ),
         "host-args.txt",
         std::time::Duration::from_millis(200),
     );
     assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
     assert_eq!(lines(dir.join("host-env.txt")).lines().count(), 1);
+    assert_eq!(stderr(&stopped).matches("the build failed").count(), 0);
 }
 
 #[test]
@@ -965,4 +974,333 @@ fn a_worker_that_doesnt_take_the_tries_is_stopped_once_its_progress_reaches_them
     // Its PROGRESS says 25,087 tries: exactly the limit is stopped; short of it, it's let end.
     assert_eq!(searched("25087", "stop"), "STOP\n");
     assert_eq!(searched("30000", "searched"), "");
+}
+
+/// The files a search of both properties leaves in `dir` when it finds a counterexample for each:
+/// the real one of any bytes, and one like it of a short header.
+fn two_finds(dir: &Path) -> PathBuf {
+    let files = dir.join("two");
+    let from = fixture().join("files");
+    for folder in ["events", "counterexamples"] {
+        std::fs::create_dir_all(files.join(folder)).unwrap();
+    }
+    let short = |text: &str| {
+        text.replace("anyBytesReadAsAHeaderOrNone", "aShortHeaderIsNone")
+            .replace("c657fb13a", "cb01dface")
+            .replace("3,112", "271")
+            .replace("3112", "271")
+            .replace("cafebabe0000", "cafebabe")
+            .replace(
+                "254/255 186/255 190/255 0/255 0/255",
+                "254/255 186/255 190/255",
+            )
+    };
+    for file in [
+        "events/codec.HeaderTest_anyBytesReadAsAHeaderOrNone__-d2ab149e.json",
+        "counterexamples/codec.HeaderTest_anyBytesReadAsAHeaderOrNone__-d2ab149e.txt",
+    ] {
+        let text = lines(from.join(file));
+        std::fs::write(files.join(file), &text).unwrap();
+        let other = file.replace(
+            "anyBytesReadAsAHeaderOrNone__-d2ab149e",
+            "aShortHeaderIsNone__-57cc2e7b",
+        );
+        std::fs::write(files.join(other), short(&text)).unwrap();
+    }
+    files
+}
+
+fn json(file: PathBuf) -> serde_json::Value {
+    serde_json::from_str(&lines(file)).unwrap()
+}
+
+#[test]
+fn a_find_ends_its_propertys_search_and_the_others_go_on_to_find_theirs() {
+    let dir = project("two-finds", "25");
+    let files = two_finds(&dir);
+    let env = [
+        ("FAKE_WORKER", "found"),
+        ("FAKE_FILES", files.to_str().unwrap()),
+    ];
+    let args = ["fuzz", "--seed=0x5eed", "--for=20s"];
+    let found = proptastic(&dir, &args, &env);
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    documented("two-finds", &stdout(&found));
+    // The second has all the time the first left it.
+    let fuzzed = lines(dir.join("fuzzed.txt"));
+    let millis: Vec<u64> = fuzzed
+        .lines()
+        .map(|line| line.rsplit(' ').next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(millis[0], 10_000);
+    assert!((15_000..=20_000).contains(&millis[1]), "{fuzzed}");
+    // Its finds go into the corpus, with nothing set.
+    assert_eq!(lines(dir.join("recorded.txt")), "true\ntrue\n");
+    let report = json(dir.join("build/proptastic/report/report.json"));
+    assert_eq!(report["fuzz"]["found"], serde_json::json!([SHORT, ANY]));
+    assert_eq!(report["fuzz"]["alreadyFailing"], serde_json::json!([]));
+    assert_eq!(report["exitCode"], 1);
+    let failed: Vec<&str> = report["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|property| property["verdict"] == "failed")
+        .map(|property| property["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(failed, [SHORT, ANY]);
+    let page = lines(dir.join("build/proptastic/report/index.html"));
+    assert!(page.contains("c657fb13a") && page.contains("cb01dface"));
+    each_format_says_both(&dir, &args, &env);
+}
+
+/// jsonl has each find's event, and an agent and a concise reader are told both.
+fn each_format_says_both(dir: &Path, args: &[&str], env: &[(&str, &str)]) {
+    let said = |format: &str| {
+        let args: Vec<&str> = args.iter().copied().chain([format]).collect();
+        let answer = proptastic(dir, &args, env);
+        assert_eq!(answer.status.code(), Some(1), "{}", stderr(&answer));
+        stdout(&answer)
+    };
+    let events: Vec<serde_json::Value> = said("--format=jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let failed: Vec<&str> = events
+        .iter()
+        .filter(|event| event["reason"] == "property-failed")
+        .map(|event| event["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(failed, ["cb01dface", "c657fb13a"]);
+    let last = events.last().unwrap();
+    assert_eq!(last["reason"], "run-finished");
+    assert_eq!((&last["failed"], &last["exitCode"]), (&2.into(), &1.into()));
+    for format in ["--format=agent", "--format=concise"] {
+        let said = said(format);
+        assert!(
+            said.contains("c657fb13a") && said.contains("cb01dface"),
+            "{format}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_property_that_already_fails_is_said_and_the_others_are_searched() {
+    let dir = project("known", "25");
+    let args = ["fuzz", "--seed=0x5eed", "--for=4s"];
+    let known = proptastic(
+        &dir,
+        &args,
+        &[("FAKE_WORKER", "searched"), ("FAKE_SHORT", "before")],
+    );
+    assert_eq!(known.status.code(), Some(3), "{}", stderr(&known));
+    documented("known", &stdout(&known));
+    let report = json(dir.join("build/proptastic/report/report.json"));
+    assert_eq!(report["fuzz"]["alreadyFailing"], serde_json::json!([SHORT]));
+    assert_eq!(report["exitCode"], 3);
+    // One that finds something new beside it exits 1.
+    let new = proptastic(
+        &dir,
+        &args,
+        &[("FAKE_WORKER", "found"), ("FAKE_SHORT", "before")],
+    );
+    assert_eq!(new.status.code(), Some(1), "{}", stderr(&new));
+    assert!(
+        steady(&stdout(&new)).ends_with(" · found c657fb13a · 1 property already failing\n"),
+        "{}",
+        stdout(&new)
+    );
+    // With neither --for nor --tries, a failure already there doesn't end the search: a find does.
+    let watched = proptastic(
+        &dir,
+        &["fuzz", "--report=none"],
+        &[("FAKE_WORKER", "found"), ("FAKE_SHORT", "before")],
+    );
+    assert_eq!(watched.status.code(), Some(1), "{}", stderr(&watched));
+    let all = proptastic(&dir, &args, &[("FAKE_WORKER", "before")]);
+    assert_eq!(all.status.code(), Some(3));
+    let said = stderr(&all);
+    assert!(
+        said.contains(
+            "HeaderTest#aShortHeaderIsNone failed before its search began, on a pinned example, \
+             its saved counterexample or an input in its corpus: / by zero\n"
+        ) && said.contains(
+            "To see them:\n  proptastic run --only='HeaderTest#aShortHeaderIsNone'\n  proptastic \
+             run --only='HeaderTest#anyBytesReadAsAHeaderOrNone'\n"
+        ),
+        "{said}"
+    );
+}
+
+/// On a fresh machine an earlier find is in the corpus alone, and a library that doesn't say its
+/// input came from there finds it as if it were new: the entry it had says it isn't.
+#[test]
+fn a_find_the_corpus_had_before_the_search_isnt_new() {
+    let dir = project("from-corpus", "25");
+    let choices = "0/0 202/255 254/255 186/255 190/255 0/255 0/255 0/1";
+    let choices = proptastic_files::choices::Choices::parse(choices).unwrap();
+    let corpus = proptastic_files::corpus::dir(&dir.join(".proptastic/corpus"), ANY);
+    proptastic_files::corpus::add(&corpus, &choices, "bytes", "any").unwrap();
+    let args = [
+        "fuzz",
+        "--for=2s",
+        "--only=anyBytesReadAsAHeaderOrNone",
+        "--only=aShortHeaderIsNone",
+    ];
+    let known = proptastic(
+        &dir,
+        &args,
+        &[("FAKE_WORKER", "found"), ("FAKE_SHORT", "searched")],
+    );
+    assert_eq!(known.status.code(), Some(3), "{}", stderr(&known));
+    assert!(
+        steady(&stdout(&known)).ends_with(" · nothing new found · 1 property already failing\n"),
+        "{}",
+        stdout(&known)
+    );
+    // Beside a new find, only the new one has a card.
+    let files = two_finds(&dir);
+    let env = [
+        ("FAKE_WORKER", "found"),
+        ("FAKE_FILES", files.to_str().unwrap()),
+    ];
+    let one = stdout(&proptastic(&dir, &args, &env));
+    assert!(
+        steady(&one).ends_with(" · found cb01dface · 1 property already failing\n"),
+        "{one}"
+    );
+    assert_eq!(one.matches(" Found ").count(), 1, "{one}");
+    assert!(!one.contains("counterexample c657fb13a"), "{one}");
+    // Each failure's event is said once, whichever it was.
+    let args = [&args[..], &["--format=jsonl"]].concat();
+    let events = stdout(&proptastic(&dir, &args, &env));
+    let failures = events.matches("\"reason\":\"property-failed\"").count();
+    assert_eq!(failures, 2, "{events}");
+    std::fs::remove_dir_all(corpus).unwrap();
+    let new = proptastic(
+        &dir,
+        &args,
+        &[("FAKE_WORKER", "found"), ("FAKE_SHORT", "searched")],
+    );
+    assert_eq!(new.status.code(), Some(1), "{}", stderr(&new));
+}
+
+#[test]
+fn a_hang_ends_its_propertys_search_and_the_others_go_on() {
+    let dir = project("hang-on", "25");
+    let hung = proptastic(
+        &dir,
+        &["fuzz", "--for=4s", "--report=none"],
+        &[("FAKE_WORKER", "searched"), ("FAKE_SHORT", "hang")],
+    );
+    assert_eq!(hung.status.code(), Some(3), "{}", stderr(&hung));
+    assert!(
+        stdout(&hung).contains(
+            " ! an input of codec.HeaderTest#aShortHeaderIsNone() ran past its limit, so its \
+             search ended there; it's in build/proptastic/fuzz/hang-1a2b3c4d, its choices in the \
+             corpus's form\n"
+        ),
+        "{}",
+        stdout(&hung)
+    );
+    let fuzzed = lines(dir.join("fuzzed.txt"));
+    assert!(fuzzed.contains(ANY), "{fuzzed}");
+}
+
+#[test]
+fn without_an_end_the_first_find_ends_the_search() {
+    let dir = project("watched", "25");
+    let files = two_finds(&dir);
+    let found = proptastic(
+        &dir,
+        &["fuzz", "--report=none"],
+        &[
+            ("FAKE_WORKER", "found"),
+            ("FAKE_FILES", files.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    assert!(
+        steady(&stdout(&found)).ends_with(" · found cb01dface\n"),
+        "{}",
+        stdout(&found)
+    );
+    assert_eq!(lines(dir.join("fuzzed.txt")).lines().count(), 1);
+}
+
+#[test]
+fn whether_to_record_a_find_is_the_environments_to_say() {
+    let dir = project("recorded", "25");
+    let find = [
+        ("FAKE_WORKER", "found"),
+        ("PROPTASTIC_CORPUS_RECORD", "false"),
+    ];
+    let args = ["fuzz", "--for=2s", "--only=anyBytesReadAsAHeaderOrNone"];
+    let unrecorded = proptastic(&dir, &args, &find);
+    assert_eq!(unrecorded.status.code(), Some(1), "{}", stderr(&unrecorded));
+    assert_eq!(lines(dir.join("recorded.txt")), "false\n");
+    // Host rounds the same.
+    std::fs::write(dir.join("jdk/release"), "JAVA_VERSION=\"17\"\n").unwrap();
+    let events = fixture().join("files/events");
+    let rounds = proptastic(
+        &dir,
+        &args,
+        &[
+            ("FAKE_RUN", events.to_str().unwrap()),
+            ("PROPTASTIC_CORPUS_RECORD", "false"),
+        ],
+    );
+    assert_eq!(rounds.status.code(), Some(1), "{}", stderr(&rounds));
+    let round = lines(dir.join("host-env.txt"));
+    assert!(round.starts_with("1000000000 false "), "{round}");
+}
+
+/// The shares of the rounds run in `dir`, in milliseconds, and the tests the last asked for.
+fn rounds_run(dir: &Path) -> (Vec<u64>, String) {
+    let shares = lines(dir.join("host-env.txt"))
+        .lines()
+        .map(|line| line.split(' ').nth(2).unwrap().parse().unwrap_or(0))
+        .collect();
+    (shares, lines(dir.join("host-args.txt")))
+}
+
+#[test]
+fn rounds_go_on_past_a_find_without_its_property() {
+    let dir = project("rounds-on-past", "17");
+    // Each round's events: any bytes finds, and the short header passes.
+    let events = fixture().join("files/events");
+    let env = [("FAKE_RUN", events.to_str().unwrap()), ("FAKE_EXIT", "1")];
+    let found = proptastic(&dir, &["fuzz", "--for=2500ms", "--report=none"], &env);
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    assert!(
+        steady(&stdout(&found)).ends_with(" · found c657fb13a\n"),
+        "{}",
+        stdout(&found)
+    );
+    let (shares, last) = rounds_run(&dir);
+    assert!(shares.len() >= 2, "{shares:?}");
+    assert!((1_000..=1_250).contains(&shares[0]), "{shares:?}");
+    assert!(
+        shares[1] > 1_250,
+        "the second has the round to itself: {shares:?}"
+    );
+    assert!(last.contains("aShortHeaderIsNone"), "{last}");
+    assert!(!last.contains("anyBytes"), "{last}");
+}
+
+/// Under `--tries` alone a build that stops at its first failing module leaves the rest unheard:
+/// they have a round of their own.
+#[test]
+fn under_tries_alone_those_a_failure_kept_from_running_have_a_round_of_their_own() {
+    let dir = project("rounds-cut-short", "17");
+    let events = dir.join("cut-short");
+    std::fs::create_dir_all(&events).unwrap();
+    let find = "codec.HeaderTest_anyBytesReadAsAHeaderOrNone__-d2ab149e.json";
+    std::fs::copy(fixture().join("files/events").join(find), events.join(find)).unwrap();
+    let env = [("FAKE_RUN", events.to_str().unwrap()), ("FAKE_EXIT", "1")];
+    let args = ["fuzz", "--tries=50", "--report=none"];
+    let found = proptastic(&dir, &args, &env);
+    assert_eq!(found.status.code(), Some(1), "{}", stderr(&found));
+    let (rounds, last) = rounds_run(&dir);
+    assert_eq!(rounds.len(), 2);
+    assert!(last.contains("aShortHeaderIsNone") && !last.contains("anyBytes"));
 }

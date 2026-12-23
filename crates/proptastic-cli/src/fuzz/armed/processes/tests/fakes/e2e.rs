@@ -6,8 +6,8 @@ use super::*;
 #[test]
 fn a_binary_that_searches_is_searched_again_and_its_counts_kept() {
     let covered = covered(1);
-    let (again, took) = searched_once(SEARCHED, &covered, Duration::from_secs(2), QUICK);
-    assert!(again);
+    let (went, took) = searched_once(SEARCHED, &covered, Duration::from_secs(2), QUICK);
+    assert_eq!(went, Went::ToItsEnd);
     assert!(took < Duration::from_secs(1), "{took:?}");
     assert!(covered.started.load(Ordering::Relaxed));
     let searched = take(&covered.shared.searched);
@@ -26,7 +26,7 @@ fn what_a_binary_says_after_its_answer_is_read_to_its_end() {
     let mut running = started(&format!("{SEARCHED}; sleep 0.2; echo late >&2"));
     assert_eq!(
         heard_out(&mut running, &covered, Duration::from_secs(2)),
-        Heard::Answered
+        Heard::Answered(Went::ToItsEnd)
     );
     assert_eq!(
         running.finish(QUICK.ending).0.tail,
@@ -39,8 +39,8 @@ fn a_binary_armed_runs_its_property_with_its_variables_and_a_failure_ends_the_se
     let covered = covered(1);
     let script =
         "echo \"$PROPTASTIC_FUZZ|$0 $1 $2|$PROPTASTIC_BUDGET|$PROPTASTIC_DIR\" >&2; exit 3";
-    let (again, _) = searched_once(script, &covered, Duration::from_secs(2), QUICK);
-    assert!(!again);
+    let (went, _) = searched_once(script, &covered, Duration::from_secs(2), QUICK);
+    assert_eq!(went, Went::Over);
     let searched = take(&covered.shared.searched);
     let said = "bank::transfers keeps|keeps --exact --nocapture|2000ms|/w/target/proptastic";
     let failed = (
@@ -67,8 +67,8 @@ fn a_failed_binary_keeps_its_last_lines() {
 #[test]
 fn a_binary_that_passes_saying_nothing_is_said_and_searched_no_more() {
     let covered = covered(1);
-    let (again, _) = searched_once("exit 0", &covered, Duration::from_secs(2), QUICK);
-    assert!(!again);
+    let (went, _) = searched_once("exit 0", &covered, Duration::from_secs(2), QUICK);
+    assert_eq!(went, Went::Over);
     let searched = take(&covered.shared.searched);
     assert_eq!(searched.notes.len(), 1, "{:?}", searched.notes);
     assert!(searched.notes[0].starts_with("keeps didn't run when its test binary ran"));
@@ -80,8 +80,8 @@ fn a_binary_that_passes_saying_nothing_is_said_and_searched_no_more() {
 fn a_binary_that_cant_search_is_stopped_at_once() {
     let covered = covered(1);
     let script = "printf 'NOT-READY\\tno counters\\n'; exec sleep 30";
-    let (again, took) = searched_once(script, &covered, Duration::from_secs(5), QUICK);
-    assert!(!again);
+    let (went, took) = searched_once(script, &covered, Duration::from_secs(5), QUICK);
+    assert_eq!(went, Went::Over);
     assert!(took < Duration::from_millis(1500), "{took:?}");
     assert_eq!(take(&covered.not_ready).as_deref(), Some("no counters"));
 }
@@ -94,7 +94,8 @@ fn a_binary_that_cant_start_is_said() {
     target.invocation.program = vec!["/no/such/binary".into()];
     let job = job(&target, 0);
     let slot = slot(Some(Duration::from_secs(1)), QUICK);
-    assert!(!searched_one(&job, &target, &slot, &covered, &talk()));
+    let went = searched_one((&job, &target), &slot, None, &covered, &talk());
+    assert_eq!(went, Went::Over);
     let notes = take(&covered.shared.searched).notes;
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(
@@ -116,7 +117,7 @@ fn a_search_that_should_stop_is_told_once_and_given_time_to_end() {
     let mut running = started(script);
     assert_eq!(
         heard_out(&mut running, &covered, Duration::from_secs(5)),
-        Heard::Answered
+        Heard::Answered(Went::ToItsEnd)
     );
     // Only the one STOP was sent, and its stdin closed once it answered.
     assert_eq!(running.finish(QUICK.ending).0.tail, ["done"]);
@@ -132,8 +133,8 @@ fn a_binary_that_doesnt_end_once_told_is_given_up_on() {
         ..QUICK
     };
     let script = "printf 'STARTED\\tx\\t40\\n'; exec sleep 30";
-    let (again, took) = searched_once(script, &covered, Duration::from_secs(5), timing);
-    assert!(!again);
+    let (went, took) = searched_once(script, &covered, Duration::from_secs(5), timing);
+    assert_eq!(went, Went::Over);
     assert!(took < Duration::from_secs(2), "{took:?}");
     let notes = take(&covered.shared.searched).notes;
     assert!(
@@ -186,7 +187,7 @@ fn until_stopped_each_target_is_searched_round_and_round() {
     let searched = take(&covered.shared.searched);
     assert_eq!(
         searched.found,
-        Some(("bank::transfers keeps".into(), Some("c0123abcd".into())))
+        [("bank::transfers keeps".into(), Some("c0123abcd".into()))]
     );
     assert_eq!(searched.tries, 16);
     assert_eq!(
@@ -262,16 +263,20 @@ fn a_first_binary_that_cant_search_has_fuzz_run_rounds_unless_one_found() {
     );
     assert!(matches!(guided, Guided::Rounds(why) if why == "no counters"));
     let found = Searched {
-        found: Some(("x".into(), None)),
+        found: vec![("x".into(), None)],
         ..Searched::default()
     };
     let guided = searching(&plan(1, None), &unready, found, &talk(), quiet());
     assert!(matches!(guided, Guided::Searched(_)));
-    let before = Searched {
-        before: Some(("x".into(), "no".into())),
+    let failing = Searched {
+        already: vec![crate::fuzz::already::Already {
+            id: "x".into(),
+            name: "x".into(),
+            said: "no".into(),
+        }],
         ..Searched::default()
     };
-    let guided = searching(&plan(1, None), &unready, before, &talk(), quiet());
+    let guided = searching(&plan(1, None), &unready, failing, &talk(), quiet());
     assert!(matches!(guided, Guided::Searched(_)));
 }
 
@@ -366,8 +371,8 @@ fn a_binary_that_answered_is_let_end_of_itself() {
     let ended = dir.join("ended");
     let script = format!("{SEARCHED}; sleep 0.2; touch '{}'", ended.display());
     let covered = covered(1);
-    let (again, _) = searched_once(&script, &covered, Duration::from_secs(2), QUICK);
-    assert!(again);
+    let (went, _) = searched_once(&script, &covered, Duration::from_secs(2), QUICK);
+    assert_eq!(went, Went::ToItsEnd);
     assert!(ended.exists(), "it was stopped as it ended");
     std::fs::remove_dir_all(dir).ok();
 }
@@ -492,7 +497,7 @@ fn a_seeded_search_finds_the_same_input_again() {
     let first = found(&plan);
     let seed = Stream::of(0x5eed, 0).next_seed();
     let id = format!("c{}", &format!("{seed:x}")[..8]);
-    assert_eq!(first, Some(("bank::transfers keeps".into(), Some(id))));
+    assert_eq!(first, [("bank::transfers keeps".into(), Some(id))]);
     assert_eq!(found(&plan), first);
     plan.seed = 1;
     assert_ne!(found(&plan), first);
@@ -542,8 +547,9 @@ fn searched_in(dir: &Path, script: &str) -> Searched {
     let target = scripted(&module, &property, script);
     let covered = covered(1);
     let slot = slot(Some(Duration::from_secs(5)), QUICK);
-    let again = searched_one(&job(&target, 0), &target, &slot, &covered, &talk());
-    assert!(!again);
+    let share = Some(Duration::from_secs(5));
+    let went = searched_one((&job(&target, 0), &target), &slot, share, &covered, &talk());
+    assert_eq!(went, Went::Over);
     assert!(covered.shared.stop.load(Ordering::Relaxed));
     take(&covered.shared.searched)
 }
@@ -555,7 +561,7 @@ fn a_try_that_crashes_the_binary_is_replayed_unarmed_and_found() {
     let searched = searched_in(&dir, &crashing(&event, true, true));
     assert_eq!(
         searched.found,
-        Some(("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into())))
+        [("BankTests.Keeps/keeps()".into(), Some("c0123abcd".into()))]
     );
     assert_eq!(searched.tries, 9);
     assert_eq!((searched.reached, searched.loaded), (Some(2), Some(40)));
@@ -577,9 +583,84 @@ fn a_crash_no_running_file_marks_or_the_replay_doesnt_report_is_the_binarys_fail
         let dir = scratch(&format!("unreplayed-{marks}-{reports}"));
         let event = proptastic_files::events::file(&dir.join("files"), "BankTests.Keeps/keeps()");
         let searched = searched_in(&dir, &crashing(&event, marks, reports));
-        assert_eq!(searched.found, None);
+        assert_eq!(searched.found, []);
         let (what, _) = searched.host_failed.unwrap();
         assert_eq!(what, "the test binary of keeps failed");
         std::fs::remove_dir_all(dir).ok();
     }
+}
+
+/// What `searching` comes to on `scripts`, each a property's binary, its worker one, until `plan`
+/// ends it.
+fn searched_by(plan: &Plan<'_>, scripts: &[(&str, &str)]) -> Searched {
+    let module = module();
+    let properties: Vec<Named> = scripts
+        .iter()
+        .map(|(path, _)| property(&format!("bank::transfers {path}")))
+        .collect();
+    let targets: Vec<Target<'_>> = properties
+        .iter()
+        .zip(scripts)
+        .map(|(property, (_, script))| scripted(&module, property, script))
+        .collect();
+    let Guided::Searched(searched) =
+        searching(plan, &targets, Searched::default(), &talk(), quiet())
+    else {
+        panic!("rounds")
+    };
+    *searched
+}
+
+const FINDS: &str = "printf 'STARTED\\tx\\t40\\nFOUND\\tc0123abcd\\t7\\n'; exit 101";
+
+const FAILED_BEFORE: &str = "printf 'STARTED\\tx\\t40\\n\
+                             ERROR\\tkeeps failed before its search: no\\n'; exit 101";
+
+#[test]
+fn a_find_ends_its_own_propertys_search_and_the_others_go_on() {
+    let scripts = [
+        ("a", FINDS),
+        ("b", FAILED_BEFORE),
+        ("c", SEARCHED),
+        ("d", FINDS),
+    ];
+    let mut counted = plan(1, None);
+    counted.tries = Some(9);
+    for plan in [plan(1, Some(Duration::from_secs(4))), counted] {
+        let searched = searched_by(&plan, &scripts);
+        let found = |path: &str| (format!("bank::transfers {path}"), Some("c0123abcd".into()));
+        assert_eq!(searched.found, [found("a"), found("d")]);
+        assert_eq!(searched.already.len(), 1);
+        assert_eq!(searched.already[0].id, "bank::transfers b");
+        assert_eq!(searched.already[0].said, "no");
+        assert_eq!(searched.tries % 9, 14 % 9, "both finds' tries, and c's");
+        assert!(searched.tries >= 23, "c was searched: {}", searched.tries);
+    }
+}
+
+#[test]
+fn without_an_end_the_first_find_ends_every_search_but_a_known_failure_ends_only_its_own() {
+    let scripts = [("a", FAILED_BEFORE), ("b", FINDS), ("c", SEARCHED)];
+    let searched = searched_by(&plan(1, None), &scripts);
+    assert_eq!(searched.already.len(), 1);
+    assert_eq!(searched.found.len(), 1);
+    assert_eq!(searched.tries, 7, "c wasn't searched");
+}
+
+#[test]
+fn a_find_is_recorded_unless_the_environment_says_whether_to() {
+    let dir = scratch("records");
+    let said = dir.join("said");
+    let script = format!(
+        "echo \"$PROPTASTIC_CORPUS_RECORD\" >> '{}'; {SEARCHED}",
+        said.display()
+    );
+    for (records, wrote) in [(true, "true"), (false, "")] {
+        std::fs::remove_file(&said).ok();
+        let mut plan = plan(1, Some(Duration::from_secs(1)));
+        plan.records = records;
+        searched_by(&plan, &[("a", &script)]);
+        assert_eq!(std::fs::read_to_string(&said).unwrap().trim(), wrote);
+    }
+    std::fs::remove_dir_all(dir).ok();
 }

@@ -4,8 +4,8 @@
 //! of its own, as nextest runs a test, `<binary> <path> --exact` in its package's directory: the
 //! round's `PROPTASTIC_SEED`, the next of worker 0's stream ([`super::seeds`]), `PROPTASTIC_TRIES`
 //! past any round's reach, its share of the round as `PROPTASTIC_BUDGET`, and
-//! `PROPTASTIC_CORPUS_RECORD=true`, so its corpus runs first
-//! and what fails goes into it. With `--tries` and no `--for` it's one round of that many tries,
+//! `PROPTASTIC_CORPUS_RECORD=true`, so its corpus runs first and what fails goes into it, unless
+//! the environment says whether to. A property that failed is in no round after it. With `--tries` and no `--for` it's one round of that many tries,
 //! untimed. A process still running well past its share is stopped, and so is one running
 //! when Ctrl-C stops the search.
 //!
@@ -37,12 +37,12 @@ pub const OVERRUN: Duration = Duration::from_secs(10);
 /// How often a running test binary is looked at.
 const POLL: Duration = Duration::from_millis(20);
 
-/// A round: each target's share of it, none under `--tries` alone; the tries each makes,
-/// `--tries`'s, else past reach; and its seed.
-#[derive(Debug, Clone, Copy)]
-struct Round {
+/// A round of `plan`'s search: each target's share of it, none under `--tries` alone; and its
+/// seed.
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    plan: &'a Plan<'a>,
     share: Option<Duration>,
-    tries: Option<u64>,
     seed: u64,
 }
 
@@ -88,8 +88,8 @@ pub fn search(
         };
         let each = u32::try_from(targets.len()).unwrap_or(u32::MAX);
         let round = Round {
+            plan,
             share: time.map(|time| time / each),
-            tries: plan.tries,
             seed: seeds.next_seed(),
         };
         if one_round(&mut targets, round, &mut live, asked, &mut searched)?
@@ -199,12 +199,13 @@ fn none_built(unbuilt: &[&Property], asked: &Asked<'_>) -> Failure {
     ))
 }
 
-/// One `round`, each target given its share: whether the search is over, by a counterexample, a
-/// failure before it, a test binary that failed, or Ctrl-C. A target that runs no property, or
-/// that's stopped past its share, is said, and searched no more.
+/// One `round`, each target given its share: whether the search is over, by a find where the others
+/// don't go on past one, a test binary that failed, or Ctrl-C. A target whose property failed is
+/// searched no more, nor is one that runs no property or is stopped past its share, which is
+/// said.
 fn one_round(
     targets: &mut Vec<Target<'_>>,
-    round: Round,
+    round: Round<'_>,
     live: &mut Live,
     asked: &Asked<'_>,
     searched: &mut Searched,
@@ -215,9 +216,17 @@ fn one_round(
         let start = time::Instant::from_system(SystemTime::now())
             .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
         let (ran, overran) = ran(target, round, live, asked, searched)?;
-        let heard = rounds::heard(target.module, target.property, start, searched);
+        let heard = rounds::heard(
+            round.plan,
+            (target.module, target.property),
+            start,
+            searched,
+        );
         match heard {
-            Heard::Over => return Ok(true),
+            Heard::Failed if round.plan.ends_with(searched) => return Ok(true),
+            Heard::Failed => {
+                targets.remove(index);
+            }
             // Ctrl-C ends the search, whatever the test binary said as it was stopped.
             _ if tastic_terminal::stopping() => return Ok(true),
             Heard::Passed => index += 1,
@@ -250,7 +259,7 @@ fn one_round(
 /// and whether it was stopped for running past its share.
 fn ran(
     target: &Target<'_>,
-    round: Round,
+    round: Round<'_>,
     live: &mut Live,
     asked: &Asked<'_>,
     searched: &mut Searched,
@@ -285,8 +294,8 @@ fn ran(
 
 /// The variables `target`'s test binary runs with: a round's, and what cargo and nextest tell a
 /// test of its package and binary, so its id is the one the manifest has.
-fn variables(target: &Target<'_>, round: Round) -> Vec<Variable> {
-    let mut variables = rounds::variables(round.tries, round.share, round.seed);
+fn variables(target: &Target<'_>, round: Round<'_>) -> Vec<Variable> {
+    let mut variables = rounds::variables(round.plan, round.share, round.seed);
     variables.extend(target.runner.iter().cloned());
     variables
 }
