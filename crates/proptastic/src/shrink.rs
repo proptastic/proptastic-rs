@@ -276,8 +276,8 @@ impl<T: Test> Shrinker<'_, T> {
     /// simpler, so the passes go on from the plain choices to any smaller value that fails.
     async fn plainer(&mut self) -> bool {
         match self.current.plain.clone() {
-            Some(plain) if !self.spent() => self.try_it(plain).await,
-            _ => false,
+            Some(plain) => self.try_it(plain).await,
+            None => false,
         }
     }
 

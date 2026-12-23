@@ -3,6 +3,7 @@ use std::cell::Cell;
 use proptastic_files::choices::Choices;
 
 use super::*;
+use crate::domains::{CHARACTER_BOUND, EVERYDAY, char_at};
 use crate::spans::{Label, Recorder};
 use crate::{
     Domain, IntoDomain, Source, at_least, at_most, booleans, domain, integers, lists, maps, one_of,
@@ -79,6 +80,53 @@ fn a_try_past_the_end_of_the_best_is_no_try() {
     assert!(!crate::checker::now(shrinker.try_at(1, 0)));
     assert_eq!((shrinker.runs, shrinker.steps), (0, 0));
     assert!(crate::checker::now(shrinker.try_at(0, 0)));
+}
+
+#[test]
+fn an_item_starts_at_its_flag_past_any_choices_of_one_value() {
+    // Two items, each a flag, a choice of one value and a number: the second's 4 fits in the
+    // first's room, so the second goes whole. Written by hand, so no span says where it starts.
+    let of = |value, bound| Choice { value, bound };
+    let start = [of(1, 1), of(0, 0), of(5, 9), of(1, 1), of(0, 0), of(4, 9)];
+    let mut test = async |candidate: &[Choice]| {
+        let sum: u64 = candidate
+            .iter()
+            .filter(|c| c.bound == 9)
+            .map(|c| c.value)
+            .sum();
+        (sum >= 9).then(|| Typed::bare(candidate.to_vec()))
+    };
+    let mut shrinker = Shrinker {
+        test: &mut test,
+        budget: 10,
+        current: Typed::bare(start.to_vec()),
+        tried: HashSet::new(),
+        nested: false,
+        runs: 0,
+        steps: 0,
+    };
+    assert!(crate::checker::now(shrinker.gather_each()));
+    assert_eq!(values(&shrinker.current.choices), [1, 0, 9]);
+}
+
+#[test]
+fn a_character_that_drew_no_flag_is_swapped_for_as_without_flags() {
+    // A string of a least length draws a character alone: `€`, three bytes, is three `a`s.
+    let euro = (EVERYDAY..).find(|&value| char_at(value) == '€').unwrap();
+    let mut test = async |candidate: &[Choice]| {
+        (candidate.len() == 3).then(|| Typed::bare(candidate.to_vec()))
+    };
+    let mut shrinker = Shrinker {
+        test: &mut test,
+        budget: 10,
+        current: Typed::bare(under(CHARACTER_BOUND, &[euro])),
+        tried: HashSet::new(),
+        nested: false,
+        runs: 0,
+        steps: 0,
+    };
+    assert!(crate::checker::now(shrinker.everyday_each()));
+    assert_eq!(shrinker.current.choices, under(CHARACTER_BOUND, &[0, 0, 0]));
 }
 
 #[test]
