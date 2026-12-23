@@ -200,13 +200,13 @@ pub(super) fn choices_of(program: &'static Program, way: Way, input: &Input) -> 
 }
 
 /// Choices of `values`, each to be read under the bound it's drawn with.
-pub(super) fn read_as(values: &[u64]) -> Choices {
+pub(in crate::shrink::tests) fn read_as(values: &[u64]) -> Choices {
     let bound = u64::MAX;
     let choices = values.iter().map(|&value| Choice { value, bound });
     Choices::from(choices.collect::<Vec<_>>())
 }
 
-pub(super) fn shortlex(a: &Choices, b: &Choices) -> std::cmp::Ordering {
+pub(in crate::shrink::tests) fn shortlex(a: &Choices, b: &Choices) -> std::cmp::Ordering {
     let key = |choices: &Choices| {
         let values: Vec<u64> = choices
             .choices()
@@ -310,7 +310,10 @@ fn orders(entries: &[(i32, i32)]) -> Vec<Vec<(i32, i32)>> {
 }
 
 /// What `choices` draw, with the choices it read; none where the domain rejects them.
-pub(super) fn replayed<T>(domain: &impl Domain<T>, choices: &Choices) -> Option<(T, Choices)> {
+pub(in crate::shrink::tests) fn replayed<T>(
+    domain: &impl Domain<T>,
+    choices: &Choices,
+) -> Option<(T, Choices)> {
     let mut source = Source::replay(choices);
     let value = caught(|| source.draw(domain)).ok()?;
     Some((value, source.choices()))
