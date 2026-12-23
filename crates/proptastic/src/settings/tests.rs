@@ -523,7 +523,7 @@ fn what_isnt_hex_is_refused_with_an_example_seed() {
 #[test]
 fn the_tries_are_the_variable_s_then_the_profile_s() {
     assert_eq!(set(&[]).tries(30), 30);
-    assert_eq!(set(&[("PROPTASTIC_PROFILE", "pr")]).tries(30), 10);
+    assert_eq!(set(&[("PROPTASTIC_PROFILE", "pr")]).tries(30), 30);
     assert_eq!(set(&[("PROPTASTIC_PROFILE", "nightly")]).tries(30), 300);
     assert_eq!(
         set(&[("PROPTASTIC_PROFILE", "nightly")]).tries(u32::MAX),

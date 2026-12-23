@@ -81,7 +81,7 @@ fn the_variable_s_tries_win_over_the_chain_s() {
     let (values, _) = drawn(for_all(Numbers).tries(37), &[("PROPTASTIC_TRIES", "5")]);
     assert_eq!(values.len(), 5);
     let (values, _) = drawn(for_all(Numbers).tries(37), &[("PROPTASTIC_PROFILE", "pr")]);
-    assert_eq!(values.len(), 10);
+    assert_eq!(values.len(), 37);
 }
 
 #[test]

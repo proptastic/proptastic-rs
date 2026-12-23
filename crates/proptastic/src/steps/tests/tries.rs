@@ -120,9 +120,10 @@ fn the_tries_setting_wins_over_the_stateful_default() {
 
 #[test]
 fn the_profiles_take_the_stateful_default_as_the_chain_s() {
-    let few = Rc::new(Cell::new(0));
+    let own = Rc::new(Cell::new(0));
     let pr = [("PROPTASTIC_PROFILE", "pr")];
-    assert_eq!(tried(&few, counting(4, &few), |chain| chain, &pr), (10, 10));
+    let made = tried(&own, counting(4, &own), |chain| chain, &pr);
+    assert_eq!(made, (2_000, 2_000));
     let many = Rc::new(Cell::new(0));
     let nightly = [("PROPTASTIC_PROFILE", "nightly")];
     let made = tried(&many, counting(1, &many), |chain| chain, &nightly);
