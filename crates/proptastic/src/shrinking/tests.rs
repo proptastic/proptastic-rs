@@ -567,7 +567,7 @@ fn shrinking_again_after_draws_are_brought_together_counts_every_run_and_step() 
 
 #[test]
 fn the_runs_left_are_the_budget_less_those_made() {
-    assert_eq!(left(0), BUDGET);
-    assert_eq!(left(BUDGET - 10), 10);
-    assert_eq!(left(BUDGET + 1), 0);
+    assert_eq!(left(BUDGET, 0), BUDGET);
+    assert_eq!(left(BUDGET, BUDGET - 10), 10);
+    assert_eq!(left(BUDGET, BUDGET + 1), 0);
 }

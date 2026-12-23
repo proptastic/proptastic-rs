@@ -48,6 +48,7 @@ mod lower;
 mod merge;
 mod relate;
 mod renumber;
+mod reshape;
 mod sort;
 mod sparse;
 mod together;
@@ -58,6 +59,8 @@ use std::future::Future;
 
 use proptastic_files::choices::Choice;
 
+use crate::branches::Branches;
+use crate::source::Source;
 use crate::spans::Label;
 use crate::typed::{Typed, simpler};
 
@@ -91,6 +94,15 @@ pub(crate) trait Test {
             }
         }
     }
+
+    /// What the tree `candidate` drew, each branch from its own choices, and whether it failed the
+    /// same way: a test that can't replay one says it passed.
+    fn run_branches(&mut self, _candidate: &Branches) -> impl Future<Output = Ran> {
+        std::future::ready(Ran {
+            drawn: None,
+            failed: false,
+        })
+    }
 }
 
 impl<F: AsyncFnMut(&[Choice]) -> Option<Typed>> Test for F {
@@ -108,8 +120,10 @@ pub(crate) struct Ran {
 }
 
 /// A test that says what each candidate drew, passing or failing, as its run does.
+#[cfg(test)]
 pub(crate) struct Seeing<F>(pub F);
 
+#[cfg(test)]
 impl<F: AsyncFnMut(&[Choice]) -> Ran> Test for Seeing<F> {
     async fn failing(&mut self, candidate: &[Choice]) -> Option<Typed> {
         let ran = (self.0)(candidate).await;
@@ -118,6 +132,25 @@ impl<F: AsyncFnMut(&[Choice]) -> Ran> Test for Seeing<F> {
 
     fn run(&mut self, candidate: &[Choice]) -> impl Future<Output = Ran> {
         (self.0)(candidate)
+    }
+}
+
+/// A test that runs what each candidate replays as, a tree of branches too: `replay` gives a source
+/// that reads it afresh each time.
+pub(crate) struct Replaying<F>(pub F);
+
+impl<F: AsyncFnMut(&dyn Fn() -> Source) -> Ran> Test for Replaying<F> {
+    async fn failing(&mut self, candidate: &[Choice]) -> Option<Typed> {
+        let ran = self.run(candidate).await;
+        ran.drawn.filter(|_| ran.failed)
+    }
+
+    async fn run(&mut self, candidate: &[Choice]) -> Ran {
+        (self.0)(&|| Source::spanned(candidate)).await
+    }
+
+    async fn run_branches(&mut self, candidate: &Branches) -> Ran {
+        (self.0)(&|| Source::branched(candidate)).await
     }
 }
 
@@ -149,6 +182,7 @@ impl Shrunk {
 }
 
 pub(crate) use relate::related;
+pub(crate) use reshape::reshaped;
 pub(crate) use together::together;
 
 /// How many runs go by between rounds of passes before the property's draws are brought together,
@@ -291,16 +325,33 @@ impl<T: Test> Shrinker<'_, T> {
         }
         self.tried.insert(candidate.clone());
         self.runs += 1;
-        match self.test.run(&candidate).await {
+        let ran = self.test.run(&candidate).await;
+        Some(self.judged(ran))
+    }
+
+    /// Whether the tree `candidate` fails, simpler than the best so far, as
+    /// [`try_it`](Self::try_it): not run if it's one of those `tried`, or the budget is spent.
+    async fn try_branches(&mut self, candidate: &Branches, tried: &mut HashSet<Branches>) -> bool {
+        if self.spent() || !tried.insert(candidate.clone()) {
+            return false;
+        }
+        self.runs += 1;
+        let ran = self.test.run_branches(candidate).await;
+        matches!(self.judged(ran), Outcome::Taken)
+    }
+
+    /// A candidate that `ran`: the best from now if it failed and is simpler.
+    fn judged(&mut self, ran: Ran) -> Outcome {
+        match ran {
             Ran {
                 drawn: Some(drawn),
                 failed: true,
             } if simpler(&drawn, &self.current) => {
                 self.current = drawn;
                 self.steps += 1;
-                Some(Outcome::Taken)
+                Outcome::Taken
             }
-            ran => Some(Outcome::Ran(ran)),
+            ran => Outcome::Ran(ran),
         }
     }
 

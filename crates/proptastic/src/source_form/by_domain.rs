@@ -10,7 +10,7 @@ use super::{SourceForm, natural, set_source};
 use crate::arbitrary::{Any, Arbitrary};
 use crate::domains::{
     Booleans, Bytes, Doubles, Elements, Float, Identifiers, InBase64, InHex, Integer, Integers,
-    Matching, Named, NonCanonical, Strings,
+    Matching, Named, NonCanonical, Recursive, Strings,
 };
 use crate::form::Form;
 use crate::internet::{Emails, Hosts, IpAddresses, Urls};
@@ -67,6 +67,7 @@ by_type!(
     [T: Clone + SourceForm] Elements<T> => T,
     [T: Arbitrary + SourceForm, ] Any<T> => T,
     [T: SourceForm, F: Fn(&mut Source) -> T] Named<F> => T,
+    [T: SourceForm] Recursive<T> => T,
     [] () => (),
 );
 

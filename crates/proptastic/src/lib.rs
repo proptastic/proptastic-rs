@@ -146,6 +146,7 @@ mod arbitrary;
 mod argument;
 mod attempt;
 mod binary;
+mod branches;
 mod bug;
 // The engine the date and time domains draw by; its words come with the date types' features.
 #[cfg_attr(
@@ -232,7 +233,7 @@ pub use domains::uuids;
 pub use domains::{
     alphabets, at_least, at_most, booleans, bytes, domain, domain_of, doubles, durations, elements,
     floats, greater_than, ibans, instants, integers, isbns, isins, less_than, lists, luhn_numbers,
-    maps, numerals, one_of, optionals, sets, strings, weighted,
+    maps, numerals, one_of, optionals, recursive, recursive_from, sets, strings, weighted,
 };
 #[cfg(feature = "jiff")]
 pub use domains::{date_times, dates, offsets, times};

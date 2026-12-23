@@ -42,6 +42,8 @@ pub(crate) enum Label {
     Filter,
     /// One value a filter drew, kept or not.
     Attempt,
+    /// A recursive value, or a branch of one: all it draws, its own branches among it.
+    Branch,
 }
 
 impl Label {
@@ -66,6 +68,7 @@ impl Label {
             Label::Argument => "argument",
             Label::Filter => "filter",
             Label::Attempt => "attempt",
+            Label::Branch => "branch",
         }
     }
 }

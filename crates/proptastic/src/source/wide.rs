@@ -20,6 +20,18 @@ pub(crate) fn limbs_as(number: u128, count: usize) -> Vec<u64> {
     both[2 - count..].to_vec()
 }
 
+/// The limbs `next` gives up to `bound`, each asked for one up to its own bound: `bound`'s limb
+/// there while every one before it is `bound`'s, else any.
+pub(crate) fn replayed(bound: &[u64], mut next: impl FnMut(u64) -> u64) -> Vec<u64> {
+    let mut on_bound = true;
+    let limb = |&most: &u64| {
+        let limb = next(if on_bound { most } else { u64::MAX });
+        on_bound &= limb == most;
+        limb
+    };
+    bound.iter().map(limb).collect()
+}
+
 /// How often a whole number is one of its widths at random, besides its near end (decision 149).
 const WIDTH: f64 = 1.0 / 16.0;
 

@@ -336,6 +336,34 @@ fn a_draw_for_a_check_keeps_its_span_as_any_draw_does() {
 }
 
 #[test]
+fn a_recursive_value_s_branches_are_the_contract_s_spans() {
+    use crate::{domain_of, integers, recursive, recursive_from};
+    let sums = recursive(integers::<i32>(), |inner| {
+        domain_of((inner.clone(), inner), |(one, two): (i32, i32)| {
+            one.wrapping_add(two)
+        })
+    });
+    assert_eq!(
+        spanned(sums, "1/1 0/1 1/4294967295 0/1 3/4294967295"),
+        (
+            "draw[0,5){branch[0,5){record[1,5){field[1,3){branch[1,3)} field[3,5){branch[3,5)}}}}"
+                .into(),
+            5
+        )
+    );
+    let told = recursive_from(1, |left, inner| {
+        crate::domain(move |source| match left {
+            0 => source.draw(integers::<i32>()),
+            _ => source.draw(inner(left - 1)),
+        })
+    });
+    assert_eq!(
+        spanned(told, "7/4294967295"),
+        ("draw[0,1){branch[0,1){branch[0,1)}}".into(), 1)
+    );
+}
+
+#[test]
 fn a_random_try_and_a_plain_replay_keep_no_spans() {
     let list = crate::lists(crate::booleans());
     let mut random = Source::random(3);
