@@ -2,7 +2,7 @@
 //! byte strings, sizes, collections, picks, identifiers with a check, lengths of time, dates and
 //! times behind the `jiff` feature, decimals behind the `rust_decimal` feature, UUIDs behind the
 //! `uuid` feature, and domains made from others. The functions themselves are at the crate's
-//! root, `proptastic::integers`, as the contract's words.
+//! root, `proptastic::integers`.
 
 pub mod alphabets;
 #[cfg(feature = "num-bigint")]

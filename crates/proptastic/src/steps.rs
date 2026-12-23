@@ -229,9 +229,9 @@ pub struct Steps<S, W = Returns> {
 /// `Steps<S, Returns>`.
 pub enum Returns {}
 
-/// How [`Steps`] are taken once one is async, `.step_async(…)` or an `async fn` of a step
-/// builder's trait: each awaited, so the run is checked by `.check_async().await`, and `.check()`
-/// refuses it (R37). A function that makes them returns `Steps<S, Awaits>`.
+/// How [`Steps`] are taken once one is async, `.step_async(…)` or an `async fn` of a step builder's
+/// trait: each awaited, so the run is checked by `.check_async().await`, and `.check()` refuses it.
+/// A function that makes them returns `Steps<S, Awaits>`.
 pub enum Awaits {}
 
 /// Steps whose every step returns, so `.check()` can take them: none is async.
@@ -467,11 +467,11 @@ impl<S: 'static, W> Steps<S, W> {
 
     /// An async step, as [`step`](Self::step) is but that `take` awaits: `.step_async("put",
     /// (keys(), values()), async |store: &mut Store, (key, value)| …)`, each awaited before the
-    /// next is taken, on the runtime that awaits the property. Neither the state, the arguments
-    /// nor the step's future need be `Send`. The steps are then [`Awaits`]: run by
-    /// `for_all(steps).check_async().await`, and pinned as any step is (R37). Where the steps draw
-    /// as the run goes, each is drawn as the try plays it, then taken once, on the state `start`
-    /// made for the try (decision 167).
+    /// next is taken, on the runtime that awaits the property. Neither the state, the arguments nor
+    /// the step's future need be `Send`. The steps are then [`Awaits`]: run by
+    /// `for_all(steps).check_async().await`, and pinned as any step is. Where the steps draw as the
+    /// run goes, each is drawn as the try plays it, then taken once, on the state `start` made for
+    /// the try.
     ///
     /// # Examples
     ///
@@ -748,8 +748,8 @@ impl<S: 'static, W> Steps<S, W> {
 }
 
 impl<S: Debug + 'static, W> Steps<S, W> {
-    /// Failures print the state after the last step, by its `Debug` (R11): generic code can't ask
-    /// whether a state is `Debug`, so the steps opt in.
+    /// Failures print the state after the last step, by its `Debug`: generic code can't ask whether
+    /// a state is `Debug`, so the steps opt in.
     pub fn show(mut self) -> Self {
         self.state = Some(Rc::new(|state: &S| format!("{state:?}")));
         self
@@ -757,10 +757,10 @@ impl<S: Debug + 'static, W> Steps<S, W> {
 }
 
 /// A step's run: steps drawn one after another until the flag says stop, or 50 of them, each in a
-/// span holding its flag, its pick and its arguments. When a step draws from what the run has
-/// done, a try's run is drawn in its play, from the try's own source, each step taken once as it's
-/// drawn (decision 167); drawn outside a try, as when a corpus entry is read again, it's drawn on a
-/// state of its own, where a step that would wait ends the run.
+/// span holding its flag, its pick and its arguments. When a step draws from what the run has done,
+/// a try's run is drawn in its play, from the try's own source, each step taken once as it's drawn;
+/// drawn outside a try, as when a corpus entry is read again, it's drawn on a state of its own,
+/// where a step that would wait ends the run.
 impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     fn draw(&self, source: &mut Source) -> Run<S> {
         let span = source.open(Label::Steps);

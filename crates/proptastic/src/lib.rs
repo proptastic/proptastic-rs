@@ -55,7 +55,7 @@
 //! runtime's own order. The `tokio` feature adds `proptastic::tokio`, shims of `tokio::sync`'s
 //! types and of `spawn` that the code under test takes under `cfg(proptastic)`, as it takes
 //! [`sync`]'s for std's: each operation that awaits is a point, and a task it spawns is played
-//! beside the steps' (R41). It's never on by default, and starts no runtime.
+//! beside the steps'. It's never on by default, and starts no runtime.
 //!
 //! # Domains
 //!
@@ -114,23 +114,23 @@
 //! # Features
 //!
 //! Another crate's types are drawn behind a feature named after that crate, as the orphan rule
-//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here (E24): `jiff` for
+//! keeps their [`Arbitrary`] and [`SourceForm`](trait@SourceForm) here: `jiff` for
 //! `dates::<Date>()`, `times`, `date_times`, `offsets`, `instants::<Timestamp>()` and
 //! `durations::<SignedDuration>()`, and each by type, `any::<Date>()`; `rust_decimal` for
-//! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on
-//! by default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
+//! `decimals()` and `any::<Decimal>()`; and `uuid` for `uuids()` and `any::<Uuid>()`. None is on by
+//! default. With none, `instants::<SystemTime>()` and `durations::<Duration>()` draw std's.
 //!
-//! The `zones` feature adds the `zones` module, region zones as `jiff::tz::TimeZone`s from the
-//! contract's list, `proptastic::zones::zones()`, whose transitions are edges in
+//! The `zones` feature adds the `zones` module, region zones as `jiff::tz::TimeZone`s from a
+//! list of thirteen, `proptastic::zones::zones()`, whose transitions are edges in
 //! `date_times::<DateTime>().in_zones(zones())`. It turns on `jiff`, and reads every zone's rules
 //! from jiff's bundled copy of the tz database, never the system's, so a failure in a region zone
-//! names that copy's version, which `Cargo.lock` pins (decisions 91 and 135). `in_zones` is
-//! provisional (decision 83); `.in_zones(offsets::<Offset>())` needs only `jiff`.
+//! names that copy's version, which `Cargo.lock` pins. `in_zones` is provisional;
+//! `.in_zones(offsets::<Offset>())` needs only `jiff`.
 //!
 //! The `paths` feature adds the `paths` module, path text with the names that broke real tools,
 //! `..`, `.Git`, `git~1`, `CON.txt`, trailing dots and NFD among them, under a named profile:
 //! `proptastic::paths::paths()` and `paths_under(PathProfile::Windows)`. It's a module's feature,
-//! not a crate's, and needs no dependency; its words are provisional (decision 120, E32).
+//! not a crate's, and needs no dependency; its words are provisional.
 
 // On docs.rs (`--cfg docsrs`, nightly): an item only some systems or features have says which.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -254,10 +254,10 @@ pub use proptastic_macros::Arbitrary;
 /// Derives [`SourceForm`](trait@SourceForm) for a struct or an enum: written as its literal.
 pub use proptastic_macros::SourceForm;
 /// Names a test's draws by its check closure's pattern, read as the test is compiled, since a
-/// closure's parameter names can't be read when it runs (E8, decision 141). It goes beside
-/// `#[test]`. A failure then names each draw where it names one: the counterexample line,
-/// `sku = "AAA-0000", quantity = 0`; `fails for any`; the sizes table; the event the CLI reads;
-/// and the pin line, `.example((/* sku */ "AAA-0000".to_string(), /* quantity */ 0_u32))`.
+/// closure's parameter names can't be read when it runs. It goes beside `#[test]`. A failure then
+/// names each draw where it names one: the counterexample line, `sku = "AAA-0000", quantity = 0`;
+/// `fails for any`; the sizes table; the event the CLI reads; and the pin line, `.example((/* sku
+/// */ "AAA-0000".to_string(), /* quantity */ 0_u32))`.
 ///
 /// `.check(|sku| …)` names its one draw; `.check(|(sku, quantity)| …)` each part of a tuple of
 /// draws; a part that isn't a plain name, `_` or `&x`, names nothing, nor does a pattern whose
@@ -293,11 +293,11 @@ pub use proptastic_macros::SourceForm;
 /// struct Line;
 /// ```
 pub use proptastic_macros::property;
-/// Makes typed steps of a trait's methods (decisions 38 and 105): on `trait Banking`, it writes
-/// `BankingSteps` beside it, the steps, with a method for each of the trait's that takes an
-/// [`Argument`] for each of its arguments, a domain or `from_state(…)`, and calls it on the state;
-/// and `banking_step`, a function for each step that pins it, as a failure's `pin it:` line writes
-/// it, `.example([withdraw(…), …])`, noted with the `use` it needs; `BankingStep` has the same
+/// Makes typed steps of a trait's methods: on `trait Banking`, it writes `BankingSteps` beside it,
+/// the steps, with a method for each of the trait's that takes an [`Argument`] for each of its
+/// arguments, a domain or `from_state(…)`, and calls it on the state; and `banking_step`, a
+/// function for each step that pins it, as a failure's `pin it:` line writes it,
+/// `.example([withdraw(…), …])`, noted with the `use` it needs; `BankingStep` has the same
 /// functions, `BankingStep::withdraw(…)`. A step renamed, or whose arguments change, then breaks
 /// its test and its pins when they compile, not when they run. Steps written by hand, [`steps`],
 /// are as good, and mix with these.

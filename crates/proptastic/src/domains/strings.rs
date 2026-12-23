@@ -38,9 +38,9 @@ const LINE_BREAKS: [char; 7] = [
 /// character's place in strings' order, and the string ends with a 0: `"é\n\"😀"` is
 /// `1/1 233/1112063 1/1 105/1112063 1/1 64/1112063 1/1 126464/1112063 0/1`.
 ///
-/// A length counts characters, as `chars().count()` does, while `len()` counts UTF-8 bytes, so
-/// `é` is two and `😀` four (E17). A failure turns on characters past printable ASCII last: a
-/// check that `len() > 5` fails shrinks to `"aaaaaa"`, not to `"aa😀"` (decision 43).
+/// A length counts characters, as `chars().count()` does, while `len()` counts UTF-8 bytes, so `é`
+/// is two and `😀` four. A failure turns on characters past printable ASCII last: a check that
+/// `len() > 5` fails shrinks to `"aaaaaa"`, not to `"aa😀"`.
 ///
 /// At random, about one character in four is an edge character, where text handling breaks: the
 /// characters escapes and separators use, whitespace beyond the space, the ends of ASCII and
@@ -227,10 +227,10 @@ impl Strings {
     }
 
     /// At least one character that isn't whitespace, so `text.trim().is_empty()` is false, and
-    /// blank in no edition's sense: built so, never filtered. A string drawn all whitespace has
-    /// one of its characters, at a drawn place, drawn again from those that aren't, so no try is
-    /// discarded and a counterexample shrinks to `"a"`. Whitespace is Unicode's White_Space and
-    /// the separators below the space (decision 96).
+    /// blank in no edition's sense: built so, never filtered. A string drawn all whitespace has one
+    /// of its characters, at a drawn place, drawn again from those that aren't, so no try is
+    /// discarded and a counterexample shrinks to `"a"`. Whitespace is Unicode's White_Space and the
+    /// separators below the space.
     ///
     /// # Examples
     ///
@@ -250,8 +250,8 @@ impl Strings {
     }
 
     /// No line breaks: line feed, carriage return, the vertical tab, form feed, next line, and the
-    /// line and paragraph separators are never drawn, left out by their place rather than filtered
-    /// (decision 96). Other awkward characters stay.
+    /// line and paragraph separators are never drawn, left out by their place rather than filtered.
+    /// Other awkward characters stay.
     ///
     /// # Examples
     ///
@@ -282,8 +282,7 @@ impl Strings {
     /// A part that limits a match without drawing a character is refused, naming it: a lookaround,
     /// a back reference, a boundary such as `\b`, a flag, a class intersection, a Unicode property,
     /// an anchor other than `^` at the start and `$` at the end, or a quantifier on a quantifier.
-    /// The regex sets the length and the characters, so it takes no bounds or alphabet of its own
-    /// (decision 42).
+    /// The regex sets the length and the characters, so it takes no bounds or alphabet of its own.
     ///
     /// # Panics
     ///

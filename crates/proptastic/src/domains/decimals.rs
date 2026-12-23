@@ -34,12 +34,12 @@ const FURTHER_TIE: u64 = 4;
 /// [`places`](Decimals::places)' most, 10 unless said, then its unscaled whole number in one 64-bit
 /// choice, from 0 outwards as integers are; so a counterexample shrinks toward fewer places, then
 /// toward zero, or the bound nearest it. About one try in five is an edge: zero at the most places,
-/// a tie halfway between two values, the drawn value's digits at the most places, the drawn
-/// value at one place more, equal but written apart, as `1.0` and `1.00` are; a tie at a place
-/// further along, `1.2005` from `1.2`, or just below one, `1.2499`; a negative tie, `-1.25`; or the
-/// value's digits a hundred times over at no places, `1200` from `1.2`, which Java writes at a
-/// negative scale and `Decimal` can't hold (decision 158). Rounding twice, to three places and then
-/// two, turns `0.4445` into `0.45`: ties at every place find it.
+/// a tie halfway between two values, the drawn value's digits at the most places, the drawn value
+/// at one place more, equal but written apart, as `1.0` and `1.00` are; a tie at a place further
+/// along, `1.2005` from `1.2`, or just below one, `1.2499`; a negative tie, `-1.25`; or the value's
+/// digits a hundred times over at no places, `1200` from `1.2`, which Java writes at a negative
+/// scale and `Decimal` can't hold. Rounding twice, to three places and then two, turns `0.4445`
+/// into `0.45`: ties at every place find it.
 ///
 /// # Examples
 ///
@@ -164,7 +164,7 @@ impl Decimals {
     }
 
     /// At most `most` places after the point, `.places(2)` for cents; refused past 28, the most a
-    /// `Decimal` holds (R33).
+    /// `Decimal` holds.
     ///
     /// # Examples
     ///

@@ -78,8 +78,8 @@ pub fn step_builder(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// Names a test function's draws by its check closures' patterns, read as it's compiled: each
 /// `.check(|sku| …)` names its one draw `sku`, and `.check(|(sku, quantity)| …)` each part of a
 /// tuple of draws. A part that isn't a plain name names nothing, and a `.named(…)` label on a
-/// draw's domain wins (decision 141). It goes beside `#[test]`, and changes nothing but the names:
-/// each `.check(…)` it reads is the same call, after `.draw_names(&[…])`.
+/// draw's domain wins. It goes beside `#[test]`, and changes nothing but the names: each
+/// `.check(…)` it reads is the same call, after `.draw_names(&[…])`.
 #[proc_macro_attribute]
 pub fn property(attribute: TokenStream, item: TokenStream) -> TokenStream {
     if let Some(why) = property::refusal(&trees(attribute), &trees(item.clone())) {

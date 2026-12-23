@@ -199,9 +199,9 @@ impl<T: Clone + PartialEq, D: Writes<T>> Writes<T> for Edges<D, T> {
     writes_through!(self => self.domain);
 }
 
-/// A domain whose values a pin line writes as `form` says: made by [`Domain::written_as`]. It
-/// draws as its domain does, from the same choices, so it shrinks as its domain does and changes
-/// no seed, corpus entry or fingerprint (decision 95).
+/// A domain whose values a pin line writes as `form` says: made by [`Domain::written_as`]. It draws
+/// as its domain does, from the same choices, so it shrinks as its domain does and changes no seed,
+/// corpus entry or fingerprint.
 #[derive(Clone)]
 pub struct WrittenAs<D, F> {
     domain: D,
@@ -248,8 +248,8 @@ impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> 
     }
 }
 
-/// Its values shown by their `Debug` and written as `form` says, whatever their type: what lets
-/// a property over another crate's type compile (decision 127).
+/// Its values shown by their `Debug` and written as `form` says, whatever their type: what lets a
+/// property over another crate's type compile.
 impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Writes<T> for WrittenAs<D, F> {
     fn shown(&self, value: &T) -> Form {
         Form::text(format!("{value:?}"))
@@ -265,8 +265,8 @@ impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Writes<T> for WrittenAs<D, F> 
 #[derive(Clone)]
 pub struct Tuple<P>(pub(crate) P);
 
-/// Your own domain, named: each value drawn from the [`Source`] the closure is handed, in the
-/// order written (decision 6). Rust's docs lead with this form.
+/// Your own domain, named: each value drawn from the [`Source`] the closure is handed, in the order
+/// written. Rust's docs lead with this form.
 ///
 /// # Examples
 ///
@@ -301,7 +301,7 @@ impl<T, F: Fn(&mut Source) -> T> Domain<T> for Named<F> {
 }
 
 /// Your own domain, combined: a value made from one drawn from each of `domains`, in order, by
-/// `make` (decision 6). Rust has no overloads, so this form has a name of its own (R4).
+/// `make`. Rust has no overloads, so this form has a name of its own.
 ///
 /// # Examples
 ///

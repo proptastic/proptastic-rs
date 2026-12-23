@@ -1,13 +1,13 @@
-//! A model's JSON (decision 33, the `modelJson` binding, E15): serde's data model, written and read
-//! by proptastic's own JSON, never `serde_json`'s, so a value is written the same way in every
-//! edition and a model's answer is compared with the code's as JSON values.
+//! A model's JSON: serde's data model, written and read by proptastic's own JSON, never
+//! `serde_json`'s, so a value is written the same way in every edition and a model's answer is
+//! compared with the code's as JSON values.
 //!
 //! `#[derive(Serialize)]` needs no attribute: a unit variant is its name, one carrying data
 //! `{"Variant": …}`, a struct an object of its fields. Every integer up to `i128` and `u128` is an
-//! exact whole number, with no `arbitrary_precision` feature, which Cargo would turn on for your own
-//! `serde_json` too; `f32` and `f64` are floating point. serde writes a set as it writes a list, so
-//! a set is marked: a field with `#[serde(with = "proptastic::json::set")]`, or a whole answer as
-//! [`Set(…)`](crate::Set) (R12). Then a model's array is compared with it as a set: the same
+//! exact whole number, with no `arbitrary_precision` feature, which Cargo would turn on for your
+//! own `serde_json` too; `f32` and `f64` are floating point. serde writes a set as it writes a
+//! list, so a set is marked: a field with `#[serde(with = "proptastic::json::set")]`, or a whole
+//! answer as [`Set(…)`](crate::Set). Then a model's array is compared with it as a set: the same
 //! members in any order, one given twice counting once.
 //!
 //! ```
@@ -36,8 +36,8 @@ pub(crate) use write::{untagged, written};
 const SET: &str = "$proptastic::Set";
 
 /// A whole answer that's a set, `Set(holders)`: a model's array is compared with it as a set, the
-/// same members in any order, one given twice counting once (R12). serde writes a `HashSet` exactly
-/// as a `Vec`, so without it a set is compared as a list, in order.
+/// same members in any order, one given twice counting once. serde writes a `HashSet` exactly as a
+/// `Vec`, so without it a set is compared as a list, in order.
 ///
 /// # Examples
 ///
@@ -64,9 +64,9 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Set<T> {
     }
 }
 
-/// A field that's a set, for serde's `with`: `#[serde(with = "proptastic::json::set")]`. A
-/// model's array is compared with it as a set (R12); any other serializer writes it as serde
-/// writes it unmarked, and reads it the same.
+/// A field that's a set, for serde's `with`: `#[serde(with = "proptastic::json::set")]`. A model's
+/// array is compared with it as a set; any other serializer writes it as serde writes it unmarked,
+/// and reads it the same.
 pub mod set {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

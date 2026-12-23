@@ -43,8 +43,8 @@ impl Arbitrary for String {
     }
 }
 
-/// One character, a Unicode scalar value, as `strings()` draws each of its own (E26): one choice,
-/// its place in strings' order, so `a` is the simplest, then the rest of the letters, the digits,
+/// One character, a Unicode scalar value, as `strings()` draws each of its own: one choice, its
+/// place in strings' order, so `a` is the simplest, then the rest of the letters, the digits,
 /// printable ASCII, the controls and the rest of Unicode; at random, an edge character one time in
 /// four. No word draws a character alone: a `char` comes by its type.
 impl Arbitrary for char {

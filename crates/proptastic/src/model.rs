@@ -77,14 +77,13 @@ pub fn command<S: Into<String>>(command: impl IntoIterator<Item = S>) -> Model {
     }
 }
 
-/// A Lean model, which Lean's Lake built (decision 36): by its name, the program Lake built in
-/// `models/lean`, `lean("Trading")`, the program being the name in lower case with a hyphen where
-/// a lower-case letter or a digit meets a capital, as `lake new` names one (`TradingDesk` is
-/// `trading-desk`), and `PROPTASTIC_MODELS` moving the directory; or a Lake project's path and
-/// the executable in it, `lean(("models/lean", "banking"))`. A property following a model that
-/// isn't built, or whose Lean isn't installed, is skipped, saying so and how to build it; with
-/// `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails, naming how to build it
-/// (decision 179).
+/// A Lean model, which Lean's Lake built: by its name, the program Lake built in `models/lean`,
+/// `lean("Trading")`, the program being the name in lower case with a hyphen where a lower-case
+/// letter or a digit meets a capital, as `lake new` names one (`TradingDesk` is `trading-desk`),
+/// and `PROPTASTIC_MODELS` moving the directory; or a Lake project's path and the executable in it,
+/// `lean(("models/lean", "banking"))`. A property following a model that isn't built, or whose Lean
+/// isn't installed, is skipped, saying so and how to build it; with `CI` set, or
+/// `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails, naming how to build it.
 ///
 /// # Examples
 ///

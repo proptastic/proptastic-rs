@@ -136,7 +136,7 @@ impl<T: Eq + Hash, D: Domain<T>> Domain<HashSet<T>> for Sets<D> {
     }
 }
 
-/// A set written through its elements' domain, `HashSet::from([…])`, in a stable order (B16).
+/// A set written through its elements' domain, `HashSet::from([…])`, in a stable order.
 impl<T: Eq + Hash, D: Writes<T>> Writes<HashSet<T>> for Sets<D> {
     fn shown(&self, value: &HashSet<T>) -> Form {
         set_shown(&self.elements, value)
@@ -210,7 +210,7 @@ impl<K: Eq + Hash, V, DK: Domain<K>, DV: Domain<V>> Domain<HashMap<K, V>> for Ma
 }
 
 /// A map written through its keys' and values' domains, `HashMap::from([(k, v), …])`, in a stable
-/// order (B16).
+/// order.
 impl<K: Eq + Hash, V, DK: Writes<K>, DV: Writes<V>> Writes<HashMap<K, V>> for Maps<DK, DV> {
     fn shown(&self, value: &HashMap<K, V>) -> Form {
         map_shown(&self.keys, &self.values, value)

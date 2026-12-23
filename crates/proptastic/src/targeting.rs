@@ -59,9 +59,9 @@ scores!(
 /// Scores this try, for the run to climb toward higher scores: `target(total)`, or
 /// `target((basket.len(), "items"))` for one of several, each by its label. From a quarter of the
 /// way in, each try starts from the best-scoring one so far, so a failure at the far end of
-/// something you can measure, the costliest basket or the longest queue, can be found (decision
-/// 62). A try's score for a label is the most it said; a pass's event records each label's best.
-/// Outside a property's try it does nothing.
+/// something you can measure, the costliest basket or the longest queue, can be found. A try's
+/// score for a label is the most it said; a pass's event records each label's best. Outside a
+/// property's try it does nothing.
 ///
 /// # Panics
 ///

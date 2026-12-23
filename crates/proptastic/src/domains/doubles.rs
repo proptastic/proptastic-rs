@@ -15,10 +15,10 @@ mod sealed {
     pub trait Floating: Sized {
         /// The finite range's ends.
         const MOST: Self;
-        /// NaN, the infinities, -0.0 and the smallest subnormal, in that order (decision 88).
+        /// NaN, the infinities, -0.0 and the smallest subnormal, in that order.
         const SPECIALS: [Self; 5];
-        /// The finite edges, in the contract's order: the amounts of money binary can't hold
-        /// (decision 145), then rounding ties and the values printing turns on (decision 157).
+        /// The finite edges, in the contract's order: the amounts of money binary can't hold, then
+        /// rounding ties and the values printing turns on.
         const EDGES: [Self; 23];
         fn to_f64(self) -> f64;
         fn from_f64(value: f64) -> Self;
@@ -172,7 +172,7 @@ pub fn doubles<T: Float>() -> Doubles<T> {
     Doubles::all()
 }
 
-/// Every `f32`, NaN and the infinities among them: `doubles::<f32>()`, by the shared word (E28).
+/// Every `f32`, NaN and the infinities among them: `doubles::<f32>()`, by the shared word.
 ///
 /// # Examples
 ///

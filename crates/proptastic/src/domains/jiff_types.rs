@@ -85,7 +85,7 @@ impl Arbitrary for Date {
 }
 
 /// `Date::constant(2000, 2, 29)`, shown as Java's `LocalDate` writes it, `2000-02-29` and
-/// `-0001-01-01`, where jiff writes `-000001-01-01` (decision 117).
+/// `-0001-01-01`, where jiff writes `-000001-01-01`.
 impl SourceForm for Date {
     fn source_form(&self) -> Option<Form> {
         let (year, month, day) = (self.year(), self.month(), self.day());
@@ -124,7 +124,7 @@ impl Arbitrary for Time {
 }
 
 /// `Time::constant(9, 30, 15, 500000000)`, shown as Java's `LocalTime` writes it, `09:30`,
-/// `09:30:15` or `09:30:15.500`, never jiff's `09:30:15.5` (decision 117).
+/// `09:30:15` or `09:30:15.500`, never jiff's `09:30:15.5`.
 impl SourceForm for Time {
     fn source_form(&self) -> Option<Form> {
         let (hour, minute, second) = (self.hour(), self.minute(), self.second());
@@ -169,7 +169,7 @@ impl Arbitrary for DateTime {
 }
 
 /// `DateTime::constant(2001, 1, 1, 9, 30, 0, 0)`, shown as Java's `LocalDateTime` writes it,
-/// `2001-01-01T09:30` (decision 117).
+/// `2001-01-01T09:30`.
 impl SourceForm for DateTime {
     fn source_form(&self) -> Option<Form> {
         let (year, month, day) = (self.year(), self.month(), self.day());
@@ -210,7 +210,7 @@ impl Arbitrary for Offset {
 }
 
 /// `Offset::constant(5)` for whole hours, else `Offset::from_seconds(19800).unwrap()`, shown as
-/// Java's `ZoneOffset` writes it, `Z`, `+05:00` or `+05:30`, never jiff's `+00` (decision 117).
+/// Java's `ZoneOffset` writes it, `Z`, `+05:00` or `+05:30`, never jiff's `+00`.
 impl SourceForm for Offset {
     fn source_form(&self) -> Option<Form> {
         let seconds = self.seconds();
@@ -227,12 +227,11 @@ impl SourceForm for Offset {
 }
 
 /// `proptastic::zones::zoned("2026-10-25T01:30:00+00:00[Europe/London]")`: RFC 9557's text, its
-/// offset and its zone, so a wall time the zone repeats keeps the offset it was drawn at, the
-/// later in that one (decision 135), read through the bundled tz database the zone was drawn from
-/// (decision 168). A zoned value in a fixed offset, which no database holds, and any without the
-/// `zones` feature, is written as before:
-/// `"2026-01-01T00:00:00+05:30[+05:30]".parse::<ZonedDateTime>().unwrap()`. Shown as jiff writes
-/// it.
+/// offset and its zone, so a wall time the zone repeats keeps the offset it was drawn at, the later
+/// in that one, read through the bundled tz database the zone was drawn from. A zoned value in a
+/// fixed offset, which no database holds, and any without the `zones` feature, is written as
+/// before: `"2026-01-01T00:00:00+05:30[+05:30]".parse::<ZonedDateTime>().unwrap()`. Shown as jiff
+/// writes it.
 impl SourceForm for ZonedDateTime {
     fn source_form(&self) -> Option<Form> {
         let text = crate::source_form::quoted(&self.to_string());
@@ -245,11 +244,10 @@ impl SourceForm for ZonedDateTime {
         ))
     }
 
-    /// As Java's `ZonedDateTime` writes it (decision 117): its date and time, its offset, and its
-    /// zone's name in brackets, `2026-10-25T01:30Z[Europe/London]`; none for a fixed offset,
+    /// As Java's `ZonedDateTime` writes it: its date and time, its offset, and its zone's name in
+    /// brackets, `2026-10-25T01:30Z[Europe/London]`; none for a fixed offset,
     /// `2026-01-01T00:00+05:30`. jiff calls a fixed offset of zero `UTC`, so that one is
-    /// `2026-01-01T00:00Z[UTC]` (R48). A zone that's neither, which no domain draws, as jiff writes
-    /// it.
+    /// `2026-01-01T00:00Z[UTC]`. A zone that's neither, which no domain draws, as jiff writes it.
     fn shown(&self) -> Form {
         let at = format!(
             "{}{}",
@@ -306,7 +304,7 @@ impl Arbitrary for Timestamp {
 }
 
 /// `"2001-01-01T00:00:00Z".parse::<Timestamp>().unwrap()`, shown as Java's `Instant` writes it,
-/// `2001-01-01T09:30:15.500Z`, never jiff's `09:30:15.5Z` (decision 117).
+/// `2001-01-01T09:30:15.500Z`, never jiff's `09:30:15.5Z`.
 impl SourceForm for Timestamp {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(format!(
@@ -347,9 +345,9 @@ impl Arbitrary for SignedDuration {
     }
 }
 
-/// `SignedDuration::from_secs(-5)`, `SignedDuration::from_nanos(1)` or
-/// `SignedDuration::new(5, 300)`, the shortest that says it; shown as Java's `Duration` writes it,
-/// `PT5.0000003S`, never jiff's `5s 300ns` (decision 117).
+/// `SignedDuration::from_secs(-5)`, `SignedDuration::from_nanos(1)` or `SignedDuration::new(5,
+/// 300)`, the shortest that says it; shown as Java's `Duration` writes it, `PT5.0000003S`, never
+/// jiff's `5s 300ns`.
 impl SourceForm for SignedDuration {
     fn source_form(&self) -> Option<Form> {
         let (seconds, nanos) = (self.as_secs(), self.subsec_nanos());

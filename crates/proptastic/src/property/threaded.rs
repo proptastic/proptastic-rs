@@ -178,14 +178,14 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
 
 impl<S: 'static> Property<Threaded<S>, SharedSteps<S>> {
     /// Runs the steps on `count` tasks sharing one state, from 1 to 8, the async counterpart of
-    /// [`threads`](Self::threads) (R38): each try's steps are drawn for each task, and some to take
-    /// first, then played on every schedule with at most 2 preemptions, fewest first, up to 1,000
-    /// a try, by proptastic's own executor. It polls one task at a time, on one thread, so the
-    /// state needs neither `Send` nor `Sync`, and switches wherever a task waits, at an `.await`
-    /// that isn't ready, and between two of a task's steps. A task the code under test starts with
+    /// [`threads`](Self::threads): each try's steps are drawn for each task, and some to take
+    /// first, then played on every schedule with at most 2 preemptions, fewest first, up to 1,000 a
+    /// try, by proptastic's own executor. It polls one task at a time, on one thread, so the state
+    /// needs neither `Send` nor `Sync`, and switches wherever a task waits, at an `.await` that
+    /// isn't ready, and between two of a task's steps. A task the code under test starts with
     /// `tokio::spawn` isn't one of them: it runs in the runtime's own order. Code that takes the
     /// `tokio` feature's shims under `cfg(proptastic)` has a point before each of `tokio::sync`'s
-    /// operations that await, and the tasks it spawns played beside the steps' (R41).
+    /// operations that await, and the tasks it spawns played beside the steps'.
     ///
     /// # Panics
     ///
@@ -254,7 +254,7 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
 
     /// Runs it as [`check`](Self::check) does, as a future for the test's runtime to await: the
     /// tasks played within it, so a step may await its timers, IO and actors, and a play still
-    /// waiting after 10 seconds is dropped and fails as stuck (R39).
+    /// waiting after 10 seconds is dropped and fails as stuck.
     ///
     /// # Panics
     ///

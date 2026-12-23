@@ -1,8 +1,8 @@
-//! The `paths` module, behind the `paths` feature (decision 120, E32): path text with the names
-//! that broke real tools, under a named profile, [`PathProfile`]. CVE-2014-9390 let `.Git/config`,
-//! `git~1/config` or a `.git` with a code point HFS+ ignores overwrite `.git/config`; Windows reads
-//! `CON.txt` as a device and `a.` as `a`. Provisional: which system's rules count is contested, so
-//! a minor release may change what it draws (decision 83).
+//! The `paths` module, behind the `paths` feature: path text with the names that broke real tools,
+//! under a named profile, [`PathProfile`]. CVE-2014-9390 let `.Git/config`, `git~1/config` or a
+//! `.git` with a code point HFS+ ignores overwrite `.git/config`; Windows reads `CON.txt` as a
+//! device and `a.` as `a`. Provisional: which system's rules count is contested, so a minor release
+//! may change what it draws.
 //!
 //! ```
 //! use proptastic::for_all;
@@ -15,9 +15,9 @@
 //!     .check(|path| assert!((1..=5).contains(&path.split('\\').count())));
 //! ```
 //!
-//! A path is drawn as a `String`, never a `PathBuf`: the bugs are in code that takes text, and
-//! some of these names are no path on the system the test runs on. Rust has no overloads, so the
-//! form that takes a profile has a name of its own, as `domains_under` has (R4):
+//! A path is drawn as a `String`, never a `PathBuf`: the bugs are in code that takes text, and some
+//! of these names are no path on the system the test runs on. Rust has no overloads, so the form
+//! that takes a profile has a name of its own, as `domains_under` has:
 //! `paths_under(PathProfile::Windows)`.
 
 mod hazards;
@@ -41,8 +41,8 @@ const MORE: f64 = 0.4;
 /// The most names a path has.
 const MOST_NAMES: usize = 5;
 
-/// Whose rules a path is drawn under (decision 120): the separator it's joined with, and which
-/// hostile names it draws. Provisional, as which system's rules count is contested.
+/// Whose rules a path is drawn under: the separator it's joined with, and which hostile names it
+/// draws. Provisional: which system's rules count is contested, so a minor release may change it.
 #[cfg_attr(docsrs, doc(cfg(feature = "paths")))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PathProfile {
@@ -60,7 +60,8 @@ pub enum PathProfile {
 }
 
 /// Path text that must be safe on every system, [`PathProfile::Portable`]'s: see
-/// [`paths_under`]. A counterexample shrinks toward `a`. Provisional.
+/// [`paths_under`]. A counterexample shrinks toward `a`. Provisional: a minor release may change what
+/// it draws.
 ///
 /// # Examples
 ///
@@ -78,13 +79,12 @@ pub fn paths() -> Paths {
     paths_under(PathProfile::Portable)
 }
 
-/// Path text under `profile`'s rules, `paths_under(PathProfile::Windows)`: one to five names
-/// joined by its separator, each an ordinary name or, one in four, a hostile one, such as `..`,
-/// `.Git`, `git~1`, `CON.txt`, `a.` or a name past 255 characters; one try in 8, a path that broke
-/// a real tool, such as `.Git/config`. A `String`, not a `PathBuf`. A counterexample shrinks toward
-/// `a`. Java's `paths(profile)`: Rust has no overloads, so it has a name of its own (R4).
-/// Provisional: which system's rules count is contested, so a minor release may change what it
-/// draws.
+/// Path text under `profile`'s rules, `paths_under(PathProfile::Windows)`: one to five names joined
+/// by its separator, each an ordinary name or, one in four, a hostile one, such as `..`, `.Git`,
+/// `git~1`, `CON.txt`, `a.` or a name past 255 characters; one try in 8, a path that broke a real
+/// tool, such as `.Git/config`. A `String`, not a `PathBuf`. A counterexample shrinks toward `a`.
+/// Java's `paths(profile)`: Rust has no overloads, so it has a name of its own. Provisional: which
+/// system's rules count is contested, so a minor release may change what it draws.
 #[cfg_attr(docsrs, doc(cfg(feature = "paths")))]
 pub fn paths_under(profile: PathProfile) -> Paths {
     Paths { profile }

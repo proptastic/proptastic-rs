@@ -61,9 +61,8 @@ pub fn elements<T: Clone>(values: impl IntoIterator<Item = T>) -> Elements<T> {
 pub struct Elements<T>(Vec<T>);
 
 impl<T: PartialEq> Elements<T> {
-    /// These values without `values`, every copy of each, so none is drawn and a shrink never
-    /// lands on one (decision 92): `elements(["buy", "sell", "hold"]).excluding(["hold"])`. Refused
-    /// if none is left.
+    /// These values without `values`, every copy of each, so none is drawn and a shrink never lands
+    /// on one: `elements(["buy", "sell", "hold"]).excluding(["hold"])`. Refused if none is left.
     ///
     /// # Panics
     ///
@@ -90,7 +89,7 @@ impl<T: Clone> Domain<T> for Elements<T> {
 }
 
 /// A value from one of `domains`, a tuple, each as likely unless [`weighted`]; the first the
-/// simplest: `one_of((deposits(), withdrawals()))`, as Rust has no variadics (R1).
+/// simplest: `one_of((deposits(), withdrawals()))`, as Rust has no variadics.
 ///
 /// # Examples
 ///

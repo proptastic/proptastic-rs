@@ -58,12 +58,12 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     /// names came up; otherwise it prints what it followed, how often each outcome came up, and
     /// how sure it is.
     ///
-    /// The model runs once for the property's every try. A [`lean`](crate::lean) model that
-    /// can't start, as it isn't built or Lean isn't installed, skips the property: it makes no
-    /// tries and passes, as libtest can't skip a test once it has started, and says why on the
-    /// process's stderr, past libtest's capture, so `cargo test` shows the line beside the test's
-    /// `ok` (decision 179). With `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails,
-    /// naming how to build it, as any other model that can't start does.
+    /// The model runs once for the property's every try. A [`lean`](crate::lean) model that can't
+    /// start, as it isn't built or Lean isn't installed, skips the property: it makes no tries and
+    /// passes, as libtest can't skip a test once it has started, and says why on the process's
+    /// stderr, past libtest's capture, so `cargo test` shows the line beside the test's `ok`. With
+    /// `CI` set, or `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=off`, it fails, naming how to build it, as
+    /// any other model that can't start does.
     ///
     /// # Examples
     ///

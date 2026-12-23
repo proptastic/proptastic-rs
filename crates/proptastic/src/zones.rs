@@ -1,7 +1,7 @@
-//! The `zones` module (decisions 91 and 135), behind the feature of that name: region zones, as
-//! `jiff::tz::TimeZone`s, whose offsets change. `zones()` draws them from the contract's list,
-//! `calendar.zones`, UTC first, so a counterexample shrinks toward UTC; in
-//! `date_times::<DateTime>().in_zones(zones())`, a zone's transitions are edges.
+//! The `zones` module, behind the feature of that name: region zones, as `jiff::tz::TimeZone`s,
+//! whose offsets change. `zones()` draws them from a list of thirteen, UTC first, so a
+//! counterexample shrinks toward UTC; in `date_times::<DateTime>().in_zones(zones())`, a zone's
+//! transitions are edges.
 //!
 //! The rules always come from jiff's bundled copy of the tz database, the `jiff-tzdb` crate read
 //! through `TimeZoneDatabase::bundled()`, never the system's: so the version a failure names, in
@@ -23,10 +23,10 @@
 //!
 //! A pin names a zone, and a zoned value's zone, through the same bundled copy, [`zone`] and
 //! [`zoned`], as jiff's `TimeZone::get` and `.parse()` read its global database, which is the
-//! system's copy first where jiff's default features are on (decision 168).
+//! system's copy first where jiff's default features are on.
 //!
-//! `in_zones` is provisional (decision 83): how a wall time a region zone skips or repeats is
-//! drawn may change in a minor release.
+//! `in_zones` is provisional: how a wall time a region zone skips or repeats is drawn may change in
+//! a minor release.
 
 use std::rc::Rc;
 
@@ -70,8 +70,7 @@ pub(crate) fn tzdb() -> &'static str {
 }
 
 /// The zone `name`, case aside, from the bundled copy of the tz database the zones are drawn from,
-/// never the system's: how a pin names a region zone, so it gives the same rules wherever it runs
-/// (decision 168).
+/// never the system's: how a pin names a region zone, so it gives the same rules wherever it runs.
 ///
 /// # Examples
 ///
@@ -99,9 +98,9 @@ pub fn zone(name: &str) -> TimeZone {
 
 /// The zoned value `text`, RFC 9557's, read through the bundled copy of the tz database the zones
 /// are drawn from, never the system's: how a pin writes a zoned value, so it gives the same instant
-/// and zone wherever it runs (decision 168). Its offset is kept, so a wall time the zone repeats is
-/// read at the offset it says, the later where it says the later; one the zone doesn't have there
-/// is refused, as `.parse()` refuses it.
+/// and zone wherever it runs. Its offset is kept, so a wall time the zone repeats is read at the
+/// offset it says, the later where it says the later; one the zone doesn't have there is refused,
+/// as `.parse()` refuses it.
 ///
 /// # Examples
 ///
@@ -128,10 +127,9 @@ pub fn zoned(text: &str) -> ZonedDateTime {
         })
 }
 
-/// Region zones from the contract's list, `calendar.zones`, UTC first, so a counterexample shrinks
-/// toward UTC: zones with summer time an hour, half an hour, or, as Dublin's rules say, the
-/// winter's way round; zones that aren't a whole hour from UTC; and zones whose rules changed
-/// lately. Their rules are jiff's bundled copy of the tz database, never the system's. In
+/// Region zones from a list of thirteen, UTC first, so a counterexample shrinks toward UTC: zones
+/// with summer time an hour, half an hour, or, as Dublin's rules say, the winter's way round; zones
+/// that aren't a whole hour from UTC; and zones whose rules changed lately. Their rules are jiff's bundled copy of the tz database, never the system's. In
 /// `date_times::<DateTime>().in_zones(zones())`, a zone's transitions are edges, and a failure
 /// names the database's version.
 ///
@@ -186,16 +184,16 @@ impl Placed for TimeZone {
     }
 }
 
-/// As [`zones`] draws them: one of the contract's list.
+/// As [`zones`] draws them: one of its thirteen.
 impl Arbitrary for TimeZone {
     fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
         zones().draw(source)
     }
 }
 
-/// `proptastic::zones::zone("Europe/London")`, read through the bundled copy it was drawn from
-/// (decision 168), `TimeZone::UTC`, or a fixed offset, `TimeZone::fixed(Offset::constant(5))`;
-/// shown by its name, `Europe/London`, or its offset.
+/// `proptastic::zones::zone("Europe/London")`, read through the bundled copy it was drawn from,
+/// `TimeZone::UTC`, or a fixed offset, `TimeZone::fixed(Offset::constant(5))`; shown by its name,
+/// `Europe/London`, or its offset.
 impl SourceForm for TimeZone {
     fn source_form(&self) -> Option<Form> {
         if *self == TimeZone::UTC {
@@ -221,8 +219,8 @@ impl SourceForm for TimeZone {
     }
 }
 
-/// As `date_times::<DateTime>().in_zones(zones())` draws them: from 1900 to 2100, in the
-/// contract's zones.
+/// As `date_times::<DateTime>().in_zones(zones())` draws them: from 1900 to 2100, in
+/// one of the thirteen zones.
 impl Arbitrary for ZonedDateTime {
     fn arbitrary(source: &mut Source, _by_type: &ByType<'_>) -> Self {
         crate::date_times::<DateTime>()
