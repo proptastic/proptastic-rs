@@ -33,7 +33,8 @@
         "replay": { "type": "boolean" },
         "noShrink": { "type": "boolean" },
         "only": { "type": "array", "items": { "type": "string" } },
-        "at": { "type": "array", "items": { "type": "string" } }
+        "at": { "type": "array", "items": { "type": "string" } },
+        "skip": { "type": "array", "items": { "type": "string" }, "description": "What `--skip` left out, as typed (decision 200)." }
       }
     },
     "totals": {
@@ -78,6 +79,8 @@
         "branchesReached": { "type": ["integer", "null"], "minimum": 0, "description": "Branches reached in the covered packages; `null` in host rounds." },
         "branchesLoaded": { "type": ["integer", "null"], "minimum": 0, "description": "Branches in the covered classes loaded, of which `branchesReached` were reached; `null` in host rounds." },
         "kept": { "type": "integer", "minimum": 0, "description": "Inputs the search kept: a count of inputs, never coverage." },
+        "found": { "type": "array", "items": { "type": "string" }, "description": "The properties it found a new counterexample for, by the manifest's ids (decision 199)." },
+        "alreadyFailing": { "type": "array", "items": { "type": "string" }, "description": "The properties it didn't search, as each already fails: on a pinned example, its saved counterexample or an entry of its corpus; by the manifest's ids (decision 199)." },
         "hangs": { "type": "array", "items": { "type": "string" }, "description": "Each input that ran past its limit, as the file it was written to." },
         "crashes": { "type": "array", "items": { "type": "string" }, "description": "Each input running when a worker ended, as the file it was written to." }
       }

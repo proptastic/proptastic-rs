@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/proptastic/proptastic/main/contract/schemas/explain/v1.json",
+  "title": "proptastic explain, v1",
+  "description": "A line of `explain --format=jsonl`: what proptastic knows of one property, one JSON object a line, one for each property explained, or every property known where none is named (decision 205). Within v1, a line only gains fields: read what you know, and ignore a field you don't.",
+  "type": "object",
+  "required": ["schema", "id", "name", "displayName", "at", "source", "task", "event", "replacedBy", "counterexample", "proposals", "corpus"],
+  "properties": {
+    "schema": { "const": "proptastic.explain/v1" },
+    "id": { "type": "string", "minLength": 1, "description": "The property's exact id, as the manifest has it: `com.example.SortTest#sortKeepsSize()`." },
+    "name": { "type": "string", "minLength": 1, "description": "The property as people read it: `SortTest#sortKeepsSize`." },
+    "displayName": {
+      "type": ["string", "null"],
+      "description": "The name the test's framework shows for it, as the code gives it; `null` where the code gives none."
+    },
+    "at": {
+      "description": "Where the property's `forAll` is called, as the manifest has it; `null` where the edition can't tell.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["path", "line"],
+          "properties": {
+            "path": { "type": "string", "description": "The file, as the manifest names it: `com/example/SortTest.java`." },
+            "line": { "type": "integer", "minimum": 1 }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "source": {
+      "type": ["string", "null"],
+      "description": "The file from the project's directory, to open it: `src/test/java/com/example/SortTest.java`; `null` when it isn't found."
+    },
+    "task": {
+      "type": ["string", "null"],
+      "description": "The host's task that ran the property, `test`; `null` where the edition can't tell."
+    },
+    "event": {
+      "type": ["object", "null"],
+      "description": "The last run's event, as the library wrote it, `proptastic.events/v1`; `null` when it has no last run, or when another property has taken its place since, as `replacedBy` says."
+    },
+    "replacedBy": {
+      "type": ["string", "null"],
+      "description": "The property at its line now, when its test was renamed after its last run: the last run didn't run it, so its old event is left out. Else `null`."
+    },
+    "counterexample": {
+      "description": "Its saved counterexample, which the next run replays first; `null` when none is saved.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["id", "file"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^c[0-9a-f]{8}$", "description": "Its id, which `example` takes: `c4f1a2b9e`." },
+            "file": { "type": "string", "description": "The file it's saved in, from the project's directory." }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "proposals": {
+      "type": "array",
+      "description": "The ids of its examples proposed and waiting for a person.",
+      "items": { "type": "string", "pattern": "^c[0-9a-f]{8}$" }
+    },
+    "corpus": {
+      "type": "object",
+      "description": "The inputs kept for it.",
+      "required": ["entries", "stale"],
+      "properties": {
+        "entries": { "type": "integer", "minimum": 0, "description": "How many are kept." },
+        "stale": { "type": "integer", "minimum": 0, "description": "How many of those its domains no longer draw as they were found." }
+      }
+    }
+  }
+}
