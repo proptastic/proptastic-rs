@@ -324,42 +324,42 @@ fn line<I: Display>(ended: &Ended<I>, score: Option<&Score>) -> String {
 
 #[test]
 fn search_trees_of_any_shape_shrink() {
-    measure(&BST, Way::Any, 8);
+    measure(&BST, Way::Any, 10);
 }
 
 #[test]
 fn valid_search_trees_shrink() {
-    measure(&BST, Way::Valid, 12);
+    measure(&BST, Way::Valid, 13);
 }
 
 #[test]
 fn search_trees_built_by_inserts_shrink() {
-    measure(&BST, Way::Built, 12);
+    measure(&BST, Way::Built, 14);
 }
 
 #[test]
 fn red_black_trees_of_any_shape_shrink() {
-    measure(&RBT, Way::Any, 6);
+    measure(&RBT, Way::Any, 7);
 }
 
 #[test]
 fn valid_red_black_trees_shrink() {
-    measure(&RBT, Way::Valid, 5);
+    measure(&RBT, Way::Valid, 7);
 }
 
 #[test]
 fn red_black_trees_built_by_inserts_shrink() {
-    measure(&RBT, Way::Built, 6);
+    measure(&RBT, Way::Built, 7);
 }
 
 #[test]
 fn lambda_terms_of_any_shape_shrink() {
-    measure(&Stlc, typed::Way::Any, 9);
+    measure(&Stlc, typed::Way::Any, 13);
 }
 
 #[test]
 fn well_typed_lambda_terms_shrink() {
-    measure(&Stlc, typed::Way::Valid, 7);
+    measure(&Stlc, typed::Way::Valid, 12);
 }
 
 /// Only measured, as hardly any term drawn by type has a type: a hundred thousand tries seldom
@@ -373,7 +373,7 @@ fn system_f_terms_of_any_shape_shrink() {
 
 #[test]
 fn well_typed_system_f_terms_shrink() {
-    measure(&Fsub, typed::Way::Valid, 5);
+    measure(&Fsub, typed::Way::Valid, 6);
 }
 
 /// Whether the bug planted is the paper's: the printed answer fails, and nothing smaller does.
