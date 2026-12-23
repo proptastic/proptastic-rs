@@ -29,7 +29,7 @@ pub(crate) mod written;
 /// Another crate's type can't be one, as the orphan rule keeps a test crate from implementing a
 /// trait of proptastic's for it: its domain says how to write it instead,
 /// [`.written_as(…)`](crate::Domain::written_as), and a property over it asks only that it's
-/// `Debug` ([`Writes`](crate::Writes), decision 127). A newtype of your own still works.
+/// `Debug` ([`Writes`](crate::Writes)). A newtype of your own still works.
 ///
 /// # Examples
 ///
@@ -196,8 +196,8 @@ macro_rules! unsigned {
 signed!(i8, i16, i32, i64, i128, isize);
 unsigned!(u16, u32, u64, u128, usize);
 
-/// A byte alone is a number, `255_u8`; a `Vec` of them is a byte string, every byte escaped in
-/// hex, `b"\xca\xfe".to_vec()`, on the counterexample line and the pin line alike (decision 93).
+/// A byte alone is a number, `255_u8`; a `Vec` of them is a byte string, every byte escaped in hex,
+/// `b"\xca\xfe".to_vec()`, on the counterexample line and the pin line alike.
 impl SourceForm for u8 {
     fn source_form(&self) -> Option<Form> {
         Some(Form::text(format!("{self}_u8")))
@@ -233,8 +233,8 @@ macro_rules! floats {
             }
 
             /// As every edition prints it: the infinities `Infinity` and `-Infinity`, as Java
-            /// does, where Rust's `Debug` writes `inf` (decision 117), and a finite value as
-            /// Java 19 writes it, `1.0E-5` where `Debug` writes `1e-5` (decision 195).
+            /// does, where Rust's `Debug` writes `inf`, and a finite value as
+            /// Java 19 writes it, `1.0E-5` where `Debug` writes `1e-5`.
             fn shown(&self) -> Form {
                 let sign = if self.is_sign_negative() { "-" } else { "" };
                 Form::text(if self.is_infinite() {
@@ -417,8 +417,8 @@ impl<K: SourceForm, V: SourceForm> SourceForm for BTreeMap<K, V> {
     }
 }
 
-/// A set's items in a stable order, so a seed's failure reads the same byte for byte each run
-/// (B16): by how each is shown, a number's digits by their value.
+/// A set's items in a stable order, so a seed's failure reads the same byte for byte each run: by
+/// how each is shown, a number's digits by their value.
 impl<T: SourceForm, S> SourceForm for HashSet<T, S> {
     fn source_form(&self) -> Option<Form> {
         set_source("HashSet", sources(in_order(self.iter()).into_iter())?)
@@ -440,7 +440,7 @@ impl<T: SourceForm, S> SourceForm for HashSet<T, S> {
     }
 }
 
-/// A map's entries in a stable order, by how each key is shown (B16).
+/// A map's entries in a stable order, by how each key is shown.
 impl<K: SourceForm, V: SourceForm, S> SourceForm for HashMap<K, V, S> {
     fn source_form(&self) -> Option<Form> {
         set_source(

@@ -32,9 +32,9 @@ const INVALID_UTF8: [&[u8]; 6] = [
 /// is from 0x00, the simplest, to 0xFF, the ends drawn often; one try in 8 is an edge, empty, all
 /// zero or all 0xFF, or the invalid UTF-8 a decoder must refuse: an overlong `/`, `C0 AF`; an
 /// encoded surrogate, `ED A0 80`; a cut sequence, `E2 82`; a stray continuation byte, `80`; the
-/// byte-order mark, `EF BB BF`; and past U+10FFFF, `F4 90 80 80`, each where the size allows it.
-/// A counterexample shrinks toward the empty string, each byte toward 0, and
-/// shows in hex, `b"\x00\xff".to_vec()` (decision 93).
+/// byte-order mark, `EF BB BF`; and past U+10FFFF, `F4 90 80 80`, each where the size allows it. A
+/// counterexample shrinks toward the empty string, each byte toward 0, and shows in hex,
+/// `b"\x00\xff".to_vec()`.
 ///
 /// It draws as `lists(integers::<u8>())` draws, a flag before each byte past the least, after one
 /// choice more, `0/0`, that says it's no edge: `[0x00, 0xff]` is `0/0 1/1 0/255 1/1 255/255 0/1`.

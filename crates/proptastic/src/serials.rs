@@ -1,4 +1,4 @@
-//! The `serials` module (decision 85), behind the feature of that name: spreadsheet serial dates.
+//! The `serials` module, behind the feature of that name: spreadsheet serial dates.
 //! `.in_serials(Serial::Excel1900)` on a `dates()` or `date_times()` domain draws each value's
 //! serial in the system, an `f64`, so `.excluding`, `.every`, the calendar's edges and the anchor
 //! all carry over, and a counterexample shrinks with its date, to 36,892.0 in Excel 1900 and OLE

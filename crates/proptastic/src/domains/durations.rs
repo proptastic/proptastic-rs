@@ -190,7 +190,7 @@ impl sealed::Parted for Duration {
 /// bounded with `.at_least`, `.at_most`, `.greater_than` and `.less_than`: whole seconds most
 /// tries, a fraction of a second one try in 8, and about one try in five an edge, zero, a
 /// nanosecond, a second, 23 hours, a day or 25 hours. A counterexample shrinks toward zero, or the
-/// bound nearest it (decision 81).
+/// bound nearest it.
 ///
 /// std's [`Duration`] is unsigned, so `durations::<Duration>()` draws from zero up only: where
 /// Java's edition draws a length either way, this draws its half from zero.

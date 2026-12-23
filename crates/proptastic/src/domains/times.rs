@@ -30,10 +30,10 @@ pub(crate) mod sealed {
 /// midnight. A counterexample shrinks toward midnight, the fraction first, or the bound nearest it.
 ///
 /// About one try in five it draws an edge, each in range and on the grid as likely as another:
-/// midnight, half a microsecond and half a millisecond after it, 00:59:59, 11:59:59, noon, 12:59:59,
-/// 13:00, 23:59:59, the half millisecond and half microsecond before midnight that round up into
-/// the next day, and the day's last nanosecond. So a format with `hh` for `HH`, or that rounds where
-/// it should cut, fails within a run's tries (decision 146).
+/// midnight, half a microsecond and half a millisecond after it, 00:59:59, 11:59:59, noon,
+/// 12:59:59, 13:00, 23:59:59, the half millisecond and half microsecond before midnight that round
+/// up into the next day, and the day's last nanosecond. So a format with `hh` for `HH`, or that
+/// rounds where it should cut, fails within a run's tries.
 ///
 /// # Examples
 ///

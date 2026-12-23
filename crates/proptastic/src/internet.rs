@@ -1,7 +1,7 @@
-//! The `internet` module (decision 94): IP addresses, host names, emails and URLs. Each is drawn
-//! by construction in the profile its word names, so every value, and every value a failure
-//! shrinks to, is in it. The words are provisional: a profile may change in a minor release
-//! (decision 83). The module builds on the library's public words alone.
+//! The `internet` module: IP addresses, host names, emails and URLs. Each is drawn by construction
+//! in the profile its word names, so every value, and every value a failure shrinks to, is in it.
+//! The words are provisional: a profile may change in a minor release. The module builds on the
+//! library's public words alone.
 //!
 //! ```
 //! use proptastic::for_all;
@@ -15,7 +15,7 @@
 //! ```
 //!
 //! Rust has no overloads, so the forms that take the test's own top-level domains or hosts have
-//! names of their own, as `domain_of` has (R4): `domains_under`, `emails_at` and `urls_at`.
+//! names of their own, as `domain_of` has: `domains_under`, `emails_at` and `urls_at`.
 
 use std::fmt::Write;
 use std::marker::PhantomData;
@@ -158,7 +158,7 @@ pub fn domains() -> CommonHosts {
 
 /// Host names as [`domains`] draws them, under the top-level domains `top_level` draws, dropping
 /// leading labels to keep within 253 characters: `domains_under(elements(["test"]))`. Java's
-/// `domains(topLevel)`: Rust has no overloads, so it has a name of its own (R4).
+/// `domains(topLevel)`: Rust has no overloads, so it has a name of its own.
 pub fn domains_under<S: AsRef<str>, D: IntoDomain<S>>(top_level: D) -> Hosts<D::Domain, S> {
     Hosts {
         top_level: top_level.into_domain(),
@@ -249,10 +249,9 @@ pub fn emails() -> Edges<Emails<CommonHosts, String>, String> {
 }
 
 /// Email addresses as [`emails`] draws them, at the hosts `hosts` draws:
-/// `emails_at(domains_under(elements(["test"])))`. A host too long to leave room for one
-/// character of local part loses leading labels, as [`domains_under`] drops them, so the email
-/// stays within 254 characters. Java's `emails(hosts)`: Rust has no overloads, so it has a name of
-/// its own (R4).
+/// `emails_at(domains_under(elements(["test"])))`. A host too long to leave room for one character
+/// of local part loses leading labels, as [`domains_under`] drops them, so the email stays within
+/// 254 characters. Java's `emails(hosts)`: Rust has no overloads, so it has a name of its own.
 pub fn emails_at<S: AsRef<str>, H: IntoDomain<S>>(hosts: H) -> Emails<H::Domain, S> {
     Emails {
         hosts: hosts.into_domain(),
@@ -303,8 +302,8 @@ pub fn urls() -> Urls<CommonHosts, String> {
 }
 
 /// URLs as [`urls`] draws them, at the hosts `hosts` draws:
-/// `urls_at(domains_under(elements(["test"])))`. Java's `urls(hosts)`: Rust has no overloads, so
-/// it has a name of its own (R4).
+/// `urls_at(domains_under(elements(["test"])))`. Java's `urls(hosts)`: Rust has no overloads, so it
+/// has a name of its own.
 pub fn urls_at<S: AsRef<str>, H: IntoDomain<S>>(hosts: H) -> Urls<H::Domain, S> {
     Urls {
         hosts: hosts.into_domain(),

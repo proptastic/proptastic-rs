@@ -1,7 +1,7 @@
-//! Building the models the tests follow, before the tests (the `modelBuild` binding, E31, and D10):
-//! each spec in `models/tla` with a config of its own name, `<M>.tla` and `<M>.cfg`, model-checked
-//! by TLC through the module proptastic's `Followed` writes, its state graph written beside it,
-//! `<M>.dot`, to commit; and the Lake project in `models/lean` built, so `lean(…)` has its program.
+//! Building the models the tests follow, before the tests: each spec in `models/tla` with a config
+//! of its own name, `<M>.tla` and `<M>.cfg`, model-checked by TLC through the module proptastic's
+//! `Followed` writes, its state graph written beside it, `<M>.dot`, to commit; and the Lake project
+//! in `models/lean` built, so `lean(…)` has its program.
 //!
 //! Cargo has no task graph, and a build script runs on every build, may have no network and mustn't
 //! need Java, so these run as a step of their own: [`build`] from an example of the project's own,
@@ -14,8 +14,8 @@
 //! ```
 //!
 //! TLC is the setting `PROPTASTIC_TLC`, the path to TLA+'s `tla2tools.jar`, run with `java` from
-//! `JAVA_HOME`, else the `PATH` (the `tlc` binding, E18); Lake is found on the `PATH`, in
-//! `$ELAN_HOME/bin` or in `~/.elan/bin`. `PROPTASTIC_MODELS` moves the models' directory.
+//! `JAVA_HOME`, else the `PATH`; Lake is found on the `PATH`, in `$ELAN_HOME/bin` or in
+//! `~/.elan/bin`. `PROPTASTIC_MODELS` moves the models' directory.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

@@ -71,11 +71,10 @@ pub fn classify(condition: bool, label: &str) {
     });
 }
 
-/// Counts this try under `label` if `condition` holds, as [`classify`] does, and asks that at
-/// least `percent` of the tries hold it: `require(10, basket.len() >= 20, "a full basket")`. The
-/// run draws more tries while it can't tell, up to 64 times as many; fails, with no counterexample,
-/// once the label is surely rarer; and says the coverage is incomplete when it still can't tell
-/// (decisions 45 and 107).
+/// Counts this try under `label` if `condition` holds, as [`classify`] does, and asks that at least
+/// `percent` of the tries hold it: `require(10, basket.len() >= 20, "a full basket")`. The run
+/// draws more tries while it can't tell, up to 64 times as many; fails, with no counterexample,
+/// once the label is surely rarer; and says the coverage is incomplete when it still can't tell.
 ///
 /// `percent` is above 0 and at most 100, and one label asks for one share.
 ///

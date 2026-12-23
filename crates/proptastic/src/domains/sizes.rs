@@ -71,7 +71,7 @@ pub fn less_than(n: usize) -> Bound {
 
 /// One end of a size, inclusive: made by [`at_least`], [`at_most`], [`greater_than`] and
 /// [`less_than`], for `of_size(…)`. Two go as a tuple, `of_size((at_least(1), at_most(50)))`, as
-/// Rust has no overloads (R1).
+/// Rust has no overloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bound {
     lower: bool,
@@ -91,10 +91,10 @@ impl fmt::Display for Bound {
     }
 }
 
-/// What `of_size` takes: a size, `3`; a bound, `at_most(50)`; two bounds as a tuple,
-/// `(at_least(1), at_most(50))`; or a range with its Rust meaning, `1..=50`, `0..50`, `..=8`, `2..`
-/// (decision 10). A bound not said is 0 below and, above, 100 or twice the lower, whichever is more,
-/// so `at_least(500)` still varies.
+/// What `of_size` takes: a size, `3`; a bound, `at_most(50)`; two bounds as a tuple, `(at_least(1),
+/// at_most(50))`; or a range with its Rust meaning, `1..=50`, `0..50`, `..=8`, `2..`. A bound not
+/// said is 0 below and, above, 100 or twice the lower, whichever is more, so `at_least(500)` still
+/// varies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Size {
     lower: Option<i128>,

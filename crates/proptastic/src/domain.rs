@@ -70,7 +70,7 @@ pub trait Domain<T> {
     /// the domain can't draw is no matter. [`integers`](crate::integers) and
     /// [`elements`](crate::elements) step over the values by their index, so none is ever drawn and
     /// a shrink never lands on one; any other domain rejects one as [`filter`](Domain::filter)
-    /// does, and the discard health check counts it (decision 92).
+    /// does, and the discard health check counts it.
     ///
     /// # Examples
     ///
@@ -90,8 +90,7 @@ pub trait Domain<T> {
     }
 
     /// A value from the domain that this one's value picks, for when one value decides another's
-    /// domain (decision 7): `integers::<usize>().at_most(9).flat_map(|n|
-    /// lists(booleans()).of_size(n))`.
+    /// domain: `integers::<usize>().at_most(9).flat_map(|n| lists(booleans()).of_size(n))`.
     ///
     /// # Examples
     ///
@@ -146,11 +145,11 @@ pub trait Domain<T> {
 
     /// This domain, its values written in a pin line as `form` says, for a type proptastic can't
     /// write itself, as another crate's, so a failure pins `.example(Cents::parse("7"))` rather
-    /// than its seed. It asks nothing of the type: the domain says how its values are written,
-    /// not the type, so a property over a type the orphan rule keeps from being a
-    /// [`SourceForm`](trait@crate::SourceForm) compiles (decision 127). The text goes into the pin line
-    /// as it is, so make it compile where the test is; the counterexample line shows the value by
-    /// its `Debug`, as before (decision 95).
+    /// than its seed. It asks nothing of the type: the domain says how its values are written, not
+    /// the type, so a property over a type the orphan rule keeps from being a
+    /// [`SourceForm`](trait@crate::SourceForm) compiles. The text goes into the pin line as it is,
+    /// so make it compile where the test is; the counterexample line shows the value by its
+    /// `Debug`, as before.
     ///
     /// A list, set, map, option or tuple of these is written through it: `lists(prices())` is
     /// written when `prices()` is. A function that returns the domain says so by returning
@@ -196,8 +195,8 @@ pub trait Domain<T> {
     /// This domain, its draw named `label` wherever a failure names a draw: the counterexample
     /// line, `amount = 100`; `fails for any`; the sizes table; and the block comment before its
     /// value in the pin line, `.example((/* amount */ 100_u32, /* note */ "".to_string()))`, when
-    /// there are several draws (decision 141). A label is for output only: a pin passes values by
-    /// place, so it needn't be a Rust name, and it wins over the name
+    /// there are several draws. A label is for output only: a pin passes values by place, so it
+    /// needn't be a Rust name, and it wins over the name
     /// [`#[proptastic::property]`](crate::property) reads from the check's closure.
     ///
     /// It draws as this domain does, from the same choices, so no seed, id, corpus entry or
@@ -351,8 +350,8 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
     }
 }
 
-/// A domain that says how its values are written when a property fails: shown on the
-/// counterexample line, and as the Rust source a pin line writes (decision 127). A domain of a
+/// A domain that says how its values are written when a property fails: shown on the counterexample
+/// line, and as the Rust source a pin line writes. A domain of a
 /// [`SourceForm`](trait@crate::SourceForm) type writes its values by their type; [`.written_as(…)`]
 /// writes them as its form says, whatever the type; and a list, set, map, option or tuple writes
 /// its values through its parts' domains.
@@ -440,8 +439,8 @@ impl<T, D: Writes<T> + ?Sized> Writes<T> for Box<D> {
 }
 
 /// What goes where a domain goes: any [`Domain`]; a range, `1..=100` or `0..n`, with its Rust
-/// meaning (decision 10); or a tuple of them for several draws, `for_all((names, 1..=120))`, which
-/// hands its check `(name, age)` (R1, R3).
+/// meaning; or a tuple of them for several draws, `for_all((names, 1..=120))`, which hands its
+/// check `(name, age)`.
 ///
 /// A range is this, not a [`Domain`], so it stays a plain iterator: `(0..n).map(f)` keeps its
 /// meaning in a test file that uses proptastic.

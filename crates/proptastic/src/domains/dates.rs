@@ -38,14 +38,14 @@ pub(crate) mod sealed {
 }
 
 /// Calendar dates of type `T`, from 1 January 1900 to 31 December 2100 unless bounded with
-/// `.at_least`, `.at_most`, `.greater_than` and `.less_than`, any bound the type holds taken.
-/// About one try in five is a calendar edge (decision 80): a leap day, a month end, the ISO
-/// week-year's seam, a quarter end, and after `.excluding` or `.on` the days a business calendar
-/// turns on. A counterexample shrinks toward Monday 1 January 2001, or the allowed day nearest it.
+/// `.at_least`, `.at_most`, `.greater_than` and `.less_than`, any bound the type holds taken. About
+/// one try in five is a calendar edge: a leap day, a month end, the ISO week-year's seam, a quarter
+/// end, and after `.excluding` or `.on` the days a business calendar turns on. A counterexample
+/// shrinks toward Monday 1 January 2001, or the allowed day nearest it.
 ///
-/// `.excluding(…)` and `.on(…)` are drawn by construction, never by filter (decision 79): the days
-/// they allow are listed once, when the domain is made, and each draw picks one by its index, so
-/// no try is discarded and no shrink lands on a day left out.
+/// `.excluding(…)` and `.on(…)` are drawn by construction, never by filter: the days they allow are
+/// listed once, when the domain is made, and each draw picks one by its index, so no try is
+/// discarded and no shrink lands on a day left out.
 ///
 /// # Examples
 ///
@@ -185,10 +185,10 @@ impl<T: Date> Dates<T> {
     }
 
     /// These dates as serial numbers in `system`, the spreadsheet's `f64`s:
-    /// `dates::<Date>().in_serials(Serial::Excel1900)`. Each is a date's serial, but also, about
-    /// as often as one calendar edge, a serial no real date gives, such as Excel 1900's 0 and
-    /// fictitious 60, where the range reaches them (decision 85). An unsaid lower end starts at
-    /// the system's first day.
+    /// `dates::<Date>().in_serials(Serial::Excel1900)`. Each is a date's serial, but also, about as
+    /// often as one calendar edge, a serial no real date gives, such as Excel 1900's 0 and
+    /// fictitious 60, where the range reaches them. An unsaid lower end starts at the system's
+    /// first day.
     ///
     /// # Examples
     ///

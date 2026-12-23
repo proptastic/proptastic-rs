@@ -102,8 +102,8 @@ impl sealed::Keyed for usize {
 }
 
 /// Every value of the integer type `T`; bound it with `.at_least(n)`, `.at_most(n)`,
-/// `.greater_than(n)` and `.less_than(n)` (decision 8), or write a range, `1..=100`, where a domain
-/// goes (decision 10). Name the type where nothing else does, `integers::<i64>()` (R2).
+/// `.greater_than(n)` and `.less_than(n)`, or write a range, `1..=100`, where a domain goes. Name
+/// the type where nothing else does, `integers::<i64>()`.
 ///
 /// A choice of 0 draws the number nearest 0, then they go outwards, the positive before the
 /// negative: so a counterexample shrinks toward 0, or the bound nearest it. Both ends are drawn
@@ -262,9 +262,9 @@ impl<T: Integer> Integers<T> {
     }
 
     /// This domain without `values`, each stepped over by its index, so the rest are drawn in the
-    /// same order and a shrink never lands on one left out (decision 92): `.excluding([0])`. An end
-    /// left out passes its edge to the next number in on its side, and a bound after it keeps them
-    /// left out. Refused if none is left.
+    /// same order and a shrink never lands on one left out: `.excluding([0])`. An end left out
+    /// passes its edge to the next number in on its side, and a bound after it keeps them left out.
+    /// Refused if none is left.
     #[track_caller]
     pub fn excluding(self, values: impl crate::IntoExcluding<T>) -> Self {
         let said = format!("{}.excluding(…)", self.said);

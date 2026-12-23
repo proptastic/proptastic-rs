@@ -30,7 +30,7 @@ use crate::steps::{Pins, Said, Step, named_said, plain};
 /// A step takes the state as `&S`, so the state guards itself, with [`lock`](crate::lock) for what
 /// one step must do without another thread's step in between. On threads the state is `Send` and
 /// `Sync`, held in an `Arc`, as a thread stuck where proptastic can't see can outlive the test; on
-/// tasks, `for_all(…).tasks(2)`, it needs neither, as the tasks share one thread (R38).
+/// tasks, `for_all(…).tasks(2)`, it needs neither, as the tasks share one thread.
 ///
 /// # Examples
 ///
@@ -371,7 +371,7 @@ impl<S: 'static> SharedSteps<S> {
     /// An async step, as [`step`](Self::step) is but that `take` awaits: `.step_async("deposit",
     /// amounts(), async |account: &Account, amount| …)`. Steps with one run on tasks,
     /// `for_all(steps).tasks(2)`, and `.threads(n)` refuses them; neither the state, the arguments
-    /// nor the step's future need be `Send` (R38).
+    /// nor the step's future need be `Send`.
     ///
     /// # Examples
     ///
@@ -467,9 +467,9 @@ impl<S: 'static> SharedSteps<S> {
 
 impl<S: PartialEq + Debug + 'static> SharedSteps<S> {
     /// The state the threads leave must equal, by its `PartialEq`, the state some order of the
-    /// steps, one at a time, leaves, so a lost update is found even in steps that record nothing;
-    /// a failure shows both by their `Debug`. Generic code can't ask whether a state is `PartialEq`,
-    /// so the steps opt in (the `stateEquality` binding).
+    /// steps, one at a time, leaves, so a lost update is found even in steps that record nothing; a
+    /// failure shows both by their `Debug`. Generic code can't ask whether a state is `PartialEq`,
+    /// so the steps opt in.
     pub fn compared(mut self) -> Self {
         self.compared = Some(Compared {
             equal: Rc::new(|one: &S, other: &S| one == other),

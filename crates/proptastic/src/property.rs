@@ -132,7 +132,7 @@ impl<T, D> DerefMut for Property<T, D> {
 // range, `for_all(1..=6)`, these are the only ones it finds.
 impl<T: Debug, D: Domain<T>> Property<T, D> {
     /// Pins an input, run before the random tries: examples run in order, don't count toward the
-    /// tries, and are never shrunk (decision 5). Several draws pin a tuple, `.example((0, 1))`.
+    /// tries, and are never shrunk. Several draws pin a tuple, `.example((0, 1))`.
     ///
     /// # Examples
     ///
@@ -347,7 +347,7 @@ impl<T, D: Domain<T>> Property<T, D> {
 
     /// How many random tries to make after the examples, and `PROPTASTIC_TRIES` wins over it.
     /// Unless said, 100; a stateful test, 500 for each step it can take, and at least 1,000, as a
-    /// bug needs its steps in an order; steps on threads or tasks, 100 (decision 185).
+    /// bug needs its steps in an order; steps on threads or tasks, 100.
     ///
     /// # Examples
     ///
@@ -364,8 +364,7 @@ impl<T, D: Domain<T>> Property<T, D> {
         self
     }
 
-    /// The seed the random tries are drawn from, `.seed(0x5eed)`: it wins over `PROPTASTIC_SEED`
-    /// (decision 11).
+    /// The seed the random tries are drawn from, `.seed(0x5eed)`: it wins over `PROPTASTIC_SEED`.
     ///
     /// # Examples
     ///
@@ -390,7 +389,7 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// Runs every value the domain draws, once each, in place of random tries, so a pass has
     /// checked them all: `for_all((sides(), booleans())).exhaustively()`. The values come simplest
     /// first, after any corpus entries, and the seed draws nothing. Draws with more than 100,000
-    /// values, such as a list or an unbounded number, are refused (decision 47).
+    /// values, such as a list or an unbounded number, are refused.
     ///
     /// # Examples
     ///
@@ -442,7 +441,7 @@ impl<T, D: Domain<T>> Property<T, D> {
     /// aren't dates")`. The check isn't made. The checks are `filter`, more than 3 in 4 of the
     /// first random tries discarded or of the values filters drew rejected; `large`, more than 1 in
     /// 4 draws taking over 10,000 choices; and `slow`, drawing them taking over a second, which
-    /// only warns (decision 46).
+    /// only warns.
     ///
     /// # Panics
     ///

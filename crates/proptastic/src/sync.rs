@@ -1,8 +1,8 @@
-//! std's synchronisation, seen by steps on threads (decisions 39 and 65, R13): [`Mutex`],
-//! [`RwLock`], [`Condvar`], [`Once`] and the [`atomic`]s read as std's, and behave as std's, at
-//! std's cost, anywhere but where proptastic runs steps on threads. There, each is a point where
-//! another thread may go on, a thread asking for a lock another holds waits while another runs, a
-//! wait on a [`Condvar`] lets its lock go until a notify, and a deadlock is found and named.
+//! std's synchronisation, seen by steps on threads: [`Mutex`], [`RwLock`], [`Condvar`], [`Once`]
+//! and the [`atomic`]s read as std's, and behave as std's, at std's cost, anywhere but where
+//! proptastic runs steps on threads. There, each is a point where another thread may go on, a
+//! thread asking for a lock another holds waits while another runs, a wait on a [`Condvar`] lets
+//! its lock go until a notify, and a deadlock is found and named.
 //!
 //! Rust has no agent to rewrite the code under test, so the code takes these in place of std's by
 //! a cfg, as with loom: where it says `use std::sync::Mutex;`, it says

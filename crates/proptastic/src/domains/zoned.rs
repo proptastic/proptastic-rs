@@ -58,9 +58,8 @@ impl DateTimes<DateTime> {
     /// Each date-time placed in a zone drawn from `zones`, after it, a `jiff::ZonedDateTime`:
     /// `.in_zones(offsets::<Offset>())`, the same on every machine, or, with the `zones` feature,
     /// `.in_zones(zones())`, whose transitions are edges. A wall time the zone skips moves later by
-    /// the gap; one it repeats takes the earlier offset, or the later as a choice. Provisional
-    /// (decisions 83 and 91): how a skipped or repeated wall time is drawn may change in a minor
-    /// release.
+    /// the gap; one it repeats takes the earlier offset, or the later as a choice. Provisional: how
+    /// a skipped or repeated wall time is drawn may change in a minor release.
     ///
     /// # Examples
     ///
