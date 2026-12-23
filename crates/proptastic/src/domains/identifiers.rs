@@ -42,7 +42,8 @@ pub fn luhn_numbers() -> Identifiers {
 /// The countries are those whose BBAN has no national check digit of its own, so a validator that
 /// checks one has nothing to refuse: DE, GB, NL, AT, IE, CH, DK and LU. A counterexample shrinks
 /// to the country with the fewest characters to draw, `"NL54AAAA0000000000"`, unless it lowers to
-/// German first: shrinking never raises a choice, so that one stops at `"DE36000000000000000000"`.
+/// German first: shrinking raises a choice only as one before it drops, and the country comes
+/// first, so that one stops at `"DE36000000000000000000"`.
 ///
 /// # Examples
 ///

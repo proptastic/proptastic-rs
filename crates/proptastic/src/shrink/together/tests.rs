@@ -81,18 +81,47 @@ fn neighbouring_runs_swap_where_that_puts_the_smaller_first() {
     // One number past the two before it, and the last two alone.
     assert_eq!(ends("5/255 9/255 2/255"), ((2, 5, 9), 13, 1));
     assert_eq!(ends("2/255 9/255 5/255"), ((2, 5, 9), 5, 1));
-    assert_eq!(ends("2/255 5/255 9/255"), ((2, 5, 9), 7, 0));
+    // Nothing to swap: its last seven runs lower one and raise another.
+    assert_eq!(ends("2/255 5/255 9/255"), ((2, 5, 9), 14, 0));
+}
+
+/// A byte and a number up to 999, as [`from`] takes them from `start`, failing at `start`, and
+/// where `fails` says.
+fn unlike(start: (u8, u16), fails: impl Fn((u8, u16)) -> bool) -> ((u8, u16), u32, u32) {
+    let pair = (integers::<u8>(), integers::<u16>().at_most(999)).into_domain();
+    let begin = format!("{}/255 {}/999", start.0, start.1);
+    from(&pair, &begin, 100, &|&pair: &(u8, u16)| {
+        pair == start || fails(pair)
+    })
 }
 
 #[test]
-fn numbers_under_unlike_bounds_stay_apart() {
-    // As a date's day and its zone do: neither an amount nor a place is traded.
-    let unlike = (integers::<u8>(), integers::<u16>()).into_domain();
-    let sum = |&(a, b): &(u8, u16)| u16::from(a) + b == 100;
-    assert_eq!(
-        from(&unlike, "60/255 40/65535", 100, &sum),
-        ((60, 40), 0, 0)
-    );
+fn numbers_under_unlike_bounds_trade_one_not_an_amount() {
+    // As a date's day and its zone do: no more than one or two moves, and no place is swapped.
+    let sum = |(a, b): (u8, u16)| u16::from(a) + b == 100;
+    assert_eq!(unlike((60, 40), sum), ((59, 41), 2, 1));
+}
+
+/// A number goes to 0 as a later one goes up by one; else down by one, that up by one or two.
+#[test]
+fn a_number_is_lowered_as_a_later_one_is_raised() {
+    let to = |start, other| unlike(start, move |pair| pair == other);
+    assert_eq!(to((7, 3), (0, 4)), ((0, 4), 1, 1));
+    assert_eq!(to((7, 3), (6, 4)), ((6, 4), 2, 1));
+    assert_eq!(to((7, 3), (6, 5)), ((6, 5), 3, 1));
+    assert_eq!(to((2, 3), (1, 5)), ((1, 5), 3, 1));
+    // One lower than 1 is 0, which goes with one more alone, and nothing is lower than 0.
+    assert_eq!(to((1, 3), (0, 5)), ((1, 3), 1, 0));
+    assert_eq!(to((0, 3), (0, 4)), ((0, 3), 0, 0));
+}
+
+#[test]
+fn a_choice_is_raised_no_further_than_its_bound() {
+    // One from its bound: by one, never by two.
+    let to = |start, other| unlike(start, move |pair| pair == other);
+    assert_eq!(to((7, 998), (9, 9)), ((7, 998), 2, 0));
+    assert_eq!(to((7, 999), (9, 9)), ((7, 999), 0, 0));
+    assert_eq!(to((7, 997), (6, 999)), ((6, 999), 3, 1));
 }
 
 #[test]
