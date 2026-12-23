@@ -1,7 +1,8 @@
 //! The readers are held to the schemas in proptastic's contract, `proptastic.events/v1`,
-//! `proptastic.manifest/v1` and `proptastic.proposals/v1`, and the proposals' writer too. `tests/schema` keeps a copy of each, whose SHA-256 must be the one
-//! the pinned contract gives (`contract/v1.json`'s `schemas`), so moving the pin past a schema's
-//! change fails here until the copy, and the readers, follow it.
+//! `proptastic.manifest/v1` and `proptastic.proposals/v1`, and the proposals' writer too.
+//! `tests/schema` keeps a copy of every schema of the contract's, whose SHA-256 must be the one the
+//! pinned contract gives (`contract/v1.json`'s `schemas`), so moving the pin past a schema's change
+//! fails here until the copy, and the readers, follow it.
 //!
 //! The schemas are open, as within v1 events and the manifest only gain fields. Here they're
 //! closed: every object schema that lists its properties takes no others, but the events' top
@@ -155,7 +156,7 @@ fn written_back(event: &Event) -> Value {
 #[test]
 fn the_schemas_are_the_contracts() {
     let contract = contract();
-    for name in ["events", "manifest", "proposals"] {
+    for name in contract["schemas"].as_object().unwrap().keys() {
         let copy = std::fs::read(here().join(format!("tests/schema/{name}-v1.json"))).unwrap();
         let hash = format!("{:x}", sha2::Sha256::digest(&copy));
         assert_eq!(

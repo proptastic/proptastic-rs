@@ -461,6 +461,40 @@ fn a_property_renamed_since_its_last_run_is_said_not_to_have_run() {
         "{card}"
     );
     assert!(!dir.join("host-args.txt").exists());
+    let args = ["explain", "leapYearsFollowTheRule", "--format=jsonl"];
+    let line = stdout(&proptastic(&dir, &args, &[]));
+    let read: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+    assert_eq!(read["event"], serde_json::Value::Null);
+    assert_eq!(read["replacedBy"], "CalendarTest#followsTheLeapYearRule");
+}
+
+/// Each line is what the contract's schema describes, and has no field the schema doesn't name.
+#[test]
+fn each_line_of_json_is_the_contract_s_schema() {
+    let dir = project("schema");
+    kept_and_proposed(&dir);
+    renamed_from(&dir, "2026-12-01T09:00:00.000Z");
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../proptastic-files/tests/schema/explain-v1.json"
+    ))
+    .unwrap();
+    let described = jsonschema::validator_for(&schema).unwrap();
+    let fields = |object: &serde_json::Value| -> Vec<String> {
+        let mut names: Vec<_> = object.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    };
+    let lines = stdout(&proptastic(&dir, &["explain", "--format=jsonl"], &[]));
+    assert_eq!(lines.lines().count(), 4);
+    for line in lines.lines() {
+        let read: serde_json::Value = serde_json::from_str(line).unwrap();
+        let wrong: Vec<String> = described
+            .iter_errors(&read)
+            .map(|e| e.to_string())
+            .collect();
+        assert!(wrong.is_empty(), "{line}: {wrong:#?}");
+        assert_eq!(fields(&read), fields(&schema["properties"]));
+    }
 }
 
 #[test]
