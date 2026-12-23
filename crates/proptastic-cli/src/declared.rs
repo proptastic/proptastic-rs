@@ -198,7 +198,7 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Value,
         group: "Settings",
         choices: &["local", "pr", "nightly"],
-        help: "Sets PROPTASTIC_PROFILE: how hard to search, pr when CI is set and local otherwise",
+        help: "Sets PROPTASTIC_PROFILE: how hard to search, local when not given",
         commands: &["run"],
         environment: "",
         example: "proptastic run --profile=nightly",
@@ -451,7 +451,7 @@ const ENVIRONMENT: &[Entry] = &[
     },
     Entry {
         name: "CI",
-        meaning: "Makes pr the default profile; example refuses to pin or accept",
+        meaning: "A model that can't start fails the run; example refuses to pin or accept",
         detail: "",
     },
     Entry {
