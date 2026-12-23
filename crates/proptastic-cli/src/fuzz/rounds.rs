@@ -9,6 +9,7 @@
 //! the others' shares grow. It isn't coverage-guided, and says so on its first line, and why.
 
 use std::io::Write as _;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::select::{Known, Named};
@@ -48,6 +49,7 @@ pub fn search(
     let began = Instant::now();
     let mut seeds = Stream::of(plan.seed, 0);
     let mut left = plan.chosen.clone();
+    let here = asked.environment.cwd.as_path();
     while !left.is_empty()
         && let Some(round) = next_round(plan, began.elapsed(), Duration::from_secs(1))
     {
@@ -64,7 +66,7 @@ pub fn search(
             time: round,
             seed: seeds.next_seed(),
         };
-        let over = one_round(plan, (host, asked), round, &mut left, &mut searched)?;
+        let over = one_round(plan, (host, here), round, &mut left, &mut searched)?;
         if over || tastic_terminal::stopping() {
             break;
         }
@@ -105,18 +107,18 @@ struct Round {
     seed: u64,
 }
 
-/// One `round` of the properties `left`, which leaves in it those to search in the next: whether
+/// One `round` of the properties `left`, its command said as run from `here`, which leaves in it those to search in the next: whether
 /// the search is over, by a find where the others don't go on past one, a build that failed by
 /// itself, or, under `--tries` alone, each having been searched.
 fn one_round(
     plan: &Plan<'_>,
-    (host, asked): (&dyn Host, &Asked<'_>),
+    (host, here): (&dyn Host, &Path),
     round: Round,
     left: &mut Vec<&Known>,
     searched: &mut Searched,
 ) -> Result<bool, Failure> {
     let invocation = host.only(&pairs(left), &[], &[]);
-    searched.ran = invocation.shown(&asked.environment.cwd);
+    searched.ran = invocation.shown(here);
     let began = SystemTime::now();
     let start = time::Instant::from_system(began)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
@@ -129,13 +131,13 @@ fn one_round(
     let mut went = Went::default();
     went.hear(plan, left, start, searched);
     // A crash ends the process, so the tests after it said nothing.
-    if !went.silent.is_empty() && !ran.passed() && !tastic_terminal::stopping() {
+    if !ran.passed() && !tastic_terminal::stopping() {
         let replay = Replay {
             began,
             start,
             variables: unarmed(round_variables),
         };
-        let crashed = crash_found(plan, (host, asked), &replay, &went.silent, searched);
+        let crashed = crash_found(plan, (host, here), &replay, &went.silent, searched);
         if crashed.is_empty() && went.passed.is_empty() && went.failed == 0 {
             searched.host_failed = Some(("the build failed in a round".to_string(), ran.tail));
             return Ok(true);
@@ -143,7 +145,7 @@ fn one_round(
         went.failed += crashed.len();
         went.silent.retain(|known| !crashed.contains(&known.1.id));
     }
-    if !searched.found.is_empty() && !plan.goes_on() {
+    if plan.ends_with(searched) {
         return Ok(true);
     }
     if counted_once(plan) {
@@ -205,7 +207,7 @@ struct Replay {
 /// child processes, shrinks it there and saves it. Says so of each find in `searched`'s notes.
 fn crash_found(
     plan: &Plan<'_>,
-    (host, asked): (&dyn Host, &Asked<'_>),
+    (host, here): (&dyn Host, &Path),
     replay: &Replay,
     silent: &[&Known],
     searched: &mut Searched,
@@ -220,7 +222,7 @@ fn crash_found(
         return Vec::new();
     }
     let invocation = host.only(&pairs(&crashed), &[], &[]);
-    let shown = invocation.shown(&asked.environment.cwd);
+    let shown = invocation.shown(here);
     if process::run(&invocation, &replay.variables, Output::Kept).is_err() {
         return Vec::new();
     }
@@ -531,4 +533,8 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).ok();
     }
+
+    /// The tests that start a process: the end-to-end tier.
+    #[cfg(unix)]
+    mod e2e;
 }

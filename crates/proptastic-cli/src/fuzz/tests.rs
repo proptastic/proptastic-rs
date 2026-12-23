@@ -144,6 +144,10 @@ fn the_others_go_on_past_a_find_under_for_or_tries_and_stop_at_it_without() {
     assert!(plan(None, Some(5)).goes_on());
     assert!(!plan(None, None).goes_on());
     assert_eq!(plan(None, None).seed_said(), " · seed 0x5eed");
+    // Only a find ends it, never a failure the property already had.
+    assert!(plan(None, None).ends_with(&came_to(1, 0)));
+    assert!(!plan(None, None).ends_with(&came_to(0, 1)));
+    assert!(!plan(minute, None).ends_with(&came_to(1, 0)));
 }
 
 /// A search that found `finds` counterexamples, of `failing` properties that already failed.
@@ -192,4 +196,42 @@ fn the_summary_counts_the_finds_and_never_calls_a_known_failure_one() {
     assert_eq!(found_said(&came_to(1, 0)), "found ca");
     assert_eq!(found_said(&came_to(3, 1)), "found 3 counterexamples");
     assert_eq!(found_said(&came_to(0, 1)), "nothing new found");
+    let plan = Plan {
+        chosen: Vec::new(),
+        budget: None,
+        tries: None,
+        workers: 1,
+        seed: 0x5eed,
+        cover: String::new(),
+        records: true,
+        before: Default::default(),
+        live: live::Style::None,
+        tab: false,
+    };
+    assert!(said(&came_to(1, 1), &plan).ends_with(" · found ca · 1 property already failing"));
+    assert!(said(&came_to(1, 2), &plan).ends_with(" · found ca · 2 properties already failing"));
+}
+
+#[test]
+fn the_hosts_failure_is_the_answer_only_when_no_property_failed() {
+    let failed = |finds, failing| Searched {
+        host_failed: Some(("the build failed".to_string(), vec!["no space".to_string()])),
+        ran: "./gradlew test".to_string(),
+        ..came_to(finds, failing)
+    };
+    let mut alone = failed(0, 0);
+    let answer = ("the build failed".to_string(), vec!["no space".to_string()]);
+    assert_eq!(only_host_failed(&mut alone), Some(answer));
+    assert_eq!(alone.notes, [""; 0]);
+    for mut beside in [failed(1, 0), failed(0, 1)] {
+        assert_eq!(only_host_failed(&mut beside), None);
+        assert_eq!(
+            beside.notes,
+            [
+                "the build failed, so the search ended there. To see why, run it as proptastic did: \
+              ./gradlew test"
+            ]
+        );
+    }
+    assert_eq!(only_host_failed(&mut came_to(0, 0)), None);
 }

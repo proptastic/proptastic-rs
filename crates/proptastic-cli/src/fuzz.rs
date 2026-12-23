@@ -119,6 +119,11 @@ impl Plan<'_> {
         self.once()
     }
 
+    /// Whether what `searched` found ends the whole search.
+    fn ends_with(&self, searched: &Searched) -> bool {
+        !searched.found.is_empty() && !self.goes_on()
+    }
+
     /// ` · seed 0x5eed`, as the first line ends.
     pub fn seed_said(&self) -> String {
         format!(" · seed {:#x}", self.seed)
@@ -424,15 +429,8 @@ fn answered(
     asked: &Asked<'_>,
     (started, wanted): (proptastic_files::time::Instant, Vec<reports::Asked>),
 ) -> Result<Answer, Failure> {
-    if let Some((what, tail)) = searched.host_failed.take() {
-        if searched.found.is_empty() && searched.already.is_empty() {
-            return Err(host_failed(&what, &tail, searched));
-        }
-        // What was found is said first of all: the host's failure is a note beside it.
-        searched.notes.push(format!(
-            "{what}, so the search ended there. To see why, run it as proptastic did: {}",
-            searched.ran
-        ));
+    if let Some((what, tail)) = only_host_failed(searched) {
+        return Err(host_failed(&what, &tail, searched));
     }
     let exit = searched.exit();
     let mut report = report(searched, plan, host, asked, started);
@@ -487,6 +485,20 @@ impl Searched {
             0
         }
     }
+}
+
+/// What failed of the host, and its last lines, when that's all the search came to. What was found
+/// is said first of all: beside it, or a failure a property already had, the host's is a note.
+fn only_host_failed(searched: &mut Searched) -> Option<(String, Vec<String>)> {
+    let (what, tail) = searched.host_failed.take()?;
+    if searched.found.is_empty() && searched.already.is_empty() {
+        return Some((what, tail));
+    }
+    searched.notes.push(format!(
+        "{what}, so the search ended there. To see why, run it as proptastic did: {}",
+        searched.ran
+    ));
+    None
 }
 
 /// The build, or a test binary, failed, as `what` says, and no property did: its last lines, and

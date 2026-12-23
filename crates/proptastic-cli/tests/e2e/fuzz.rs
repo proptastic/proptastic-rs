@@ -915,13 +915,15 @@ fn ctrl_c_stops_host_rounds_with_no_end() {
                 "--only=aShortHeaderIsNone",
                 "--report=none",
             ],
-            &[("FAKE_SLEEP", "2")],
+            // The build fails, being stopped: that's no failure of its own to report.
+            &[("FAKE_SLEEP", "2"), ("FAKE_EXIT", "1")],
         ),
         "host-args.txt",
         std::time::Duration::from_millis(200),
     );
     assert_eq!(stopped.status.code(), Some(130), "{}", stderr(&stopped));
     assert_eq!(lines(dir.join("host-env.txt")).lines().count(), 1);
+    assert_eq!(stderr(&stopped).matches("the build failed").count(), 0);
 }
 
 #[test]

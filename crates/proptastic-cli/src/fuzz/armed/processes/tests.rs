@@ -4,6 +4,7 @@ use proptastic_files::manifest::{Profile, Property, Seeded};
 use proptastic_hosts::Module;
 
 use super::*;
+use crate::fuzz::Before;
 use crate::select::Named;
 use crashed::Replayed;
 
@@ -392,4 +393,28 @@ fn a_replayed_crash_is_found_on_the_try_it_says_else_the_last_progress() {
     let unprogressed = found_on(Now::default(), None);
     assert_eq!(unprogressed.tries, 0);
     assert!(unprogressed.notes[0].contains("SIGILL during its search."));
+}
+
+#[test]
+fn a_replayed_crash_the_property_already_had_is_no_find() {
+    let dir = scratch("known-crash");
+    let known = failed_event("2999-01-01T00:00:00.000Z", 9, "said").replacen(
+        "\"tries\":9",
+        "\"tries\":9,\"fromCorpus\":true",
+        1,
+    );
+    let file = proptastic_files::events::file(&dir, "BankTests.Keeps/keeps()");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, known).unwrap();
+    let covered = Covered::new(Shared {
+        before: Before::saved_in(&dir, "BankTests.Keeps/keeps()"),
+        ..Shared::new(Searched::default(), 1, false)
+    });
+    let (reported, searched) = found_with(&covered, Now::default(), || Some(replayed(Some(9))));
+    std::fs::remove_dir_all(dir).ok();
+    assert!(reported);
+    assert_eq!(searched.found, []);
+    assert_eq!(searched.already[0].said, "said");
+    assert_eq!(searched.notes, [""; 0]);
+    assert!(!covered.shared.stop.load(Ordering::Relaxed));
 }

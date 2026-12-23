@@ -83,6 +83,17 @@ impl Before {
 }
 
 #[cfg(test)]
+impl Before {
+    /// The property `id`, its files in `files` and nothing in its corpus.
+    pub(super) fn saved_in(files: &std::path::Path, id: &str) -> Before {
+        let had = (files.to_path_buf(), BTreeSet::new());
+        Before {
+            properties: BTreeMap::from([(id.to_string(), had)]),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use proptastic_files::choices::Choices;

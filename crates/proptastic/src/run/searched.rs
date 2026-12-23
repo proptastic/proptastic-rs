@@ -84,3 +84,28 @@ fn known(entries: &[Entry], before: u64, tries: u64, choices: &Choices) -> bool 
             .iter()
             .any(|entry| entry.choices.choices() == choices.choices())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choices(text: &str) -> Choices {
+        Choices::parse(text).unwrap()
+    }
+
+    /// Two inputs kept by the last search run first, tries 1 and 2, then the two entries, tries 3
+    /// and 4.
+    #[test]
+    fn a_failure_is_known_by_the_try_that_ran_an_entry_or_by_the_entrys_choices() {
+        let entries = ["1/9", "2/9"].map(|text| Entry {
+            hash: String::new(),
+            choices: choices(text),
+            domain: String::new(),
+            input: String::new(),
+        });
+        let on = |tries| known(&entries, 2, tries, &choices("7/9"));
+        assert_eq!([1, 2, 3, 4, 5].map(on), [false, false, true, true, false]);
+        assert!(known(&entries, 2, 1, &choices("2/9")), "kept there too");
+        assert!(!known(&[], 2, 3, &choices("1/9")));
+    }
+}

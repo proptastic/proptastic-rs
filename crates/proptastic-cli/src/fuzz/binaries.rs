@@ -223,10 +223,10 @@ fn one_round(
             searched,
         );
         match heard {
-            Heard::Failed if searched.found.is_empty() || round.plan.goes_on() => {
+            Heard::Failed if round.plan.ends_with(searched) => return Ok(true),
+            Heard::Failed => {
                 targets.remove(index);
             }
-            Heard::Failed => return Ok(true),
             // Ctrl-C ends the search, whatever the test binary said as it was stopped.
             _ if tastic_terminal::stopping() => return Ok(true),
             Heard::Passed => index += 1,
