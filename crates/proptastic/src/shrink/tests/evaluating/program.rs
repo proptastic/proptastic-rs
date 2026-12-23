@@ -1,7 +1,7 @@
 //! What a benchmark's program is, and the properties the tasks break, from "How to Specify It!".
 
-use super::bst;
 use super::tree::{Input, Tree};
+use super::{bst, rbt};
 
 /// A program under test: its tasks, its operations with a bug planted, none where the bug leaves
 /// a tree an operation has no case for, which fails, and its trees drawn.
@@ -9,6 +9,9 @@ pub(super) struct Program {
     pub name: &'static str,
     /// The paper's tasks, one a line: the property, the bug and the smallest failure it prints.
     pub tasks: &'static str,
+    /// The smallest failures of the tasks the paper prints none for, every one of the smallest
+    /// size, one a line, as [`super::search`] found them.
+    pub ours: &'static str,
     pub insert: fn(&str, (i32, i32), &Tree) -> Option<Tree>,
     pub delete: fn(&str, i32, &Tree) -> Option<Tree>,
     pub union: fn(&str, &Tree, &Tree) -> Tree,
@@ -20,11 +23,23 @@ pub(super) struct Program {
 pub(super) const BST: Program = Program {
     name: "bst",
     tasks: include_str!("bst.txt"),
+    ours: "",
     insert: |bug, entry, tree| Some(bst::insert(bug, entry, tree)),
     delete: |bug, key, tree| Some(bst::delete(bug, key, tree)),
     union: bst::union,
     valid: Tree::in_order,
     coloured: false,
+};
+
+pub(super) const RBT: Program = Program {
+    name: "rbt",
+    tasks: include_str!("rbt.txt"),
+    ours: include_str!("rbt-ours.txt"),
+    insert: |bug, entry, tree| Some(rbt::insert(bug, entry, tree)),
+    delete: rbt::delete,
+    union: |_, _, _| unreachable!("no red-black task joins two trees"),
+    valid: Tree::balanced,
+    coloured: true,
 };
 
 /// A bug, a property it breaks, and the smallest failure the paper prints, if it found one.
@@ -38,6 +53,14 @@ pub(super) struct Task {
 impl Program {
     pub(super) fn tasks(&self) -> Vec<Task> {
         self.tasks.lines().map(Task::read).collect()
+    }
+
+    /// The smallest failures of `task` that we found, where the paper has none.
+    pub(super) fn ours(&self, task: &Task) -> Vec<Input> {
+        let all = self.ours.lines().map(Task::read);
+        all.filter(|one| (one.property, one.bug) == (task.property, task.bug))
+            .filter_map(|one| one.printed)
+            .collect()
     }
 
     /// Whether the property holds of `input`, whose trees are valid.

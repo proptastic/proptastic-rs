@@ -5,22 +5,27 @@
 //!
 //! `PROPTASTIC_CHALLENGE_SEEDS=20` shrinks a failure from that many seeds for each task, and
 //! prints a line for each, tab-separated: the program, the way its trees are drawn, the property, the
-//! bug, the seed, then what [`line`] says.
+//! bug, the seed, then what [`line`] says; and for a miss a second line, `Further`, with the least
+//! change to its choices that would have taken it on, and the choices after it.
 
 mod bst;
 mod distance;
 mod draw;
+mod moves;
 mod program;
+mod rbt;
 mod search;
 mod tree;
 
 use std::cell::Cell;
+use std::collections::HashMap;
 
 use proptastic_files::choices::Choices;
 
 use self::distance::distance;
-use self::draw::{Way, choices_of, inputs, replayed, shortlex};
-use self::program::{BST, Program, Task};
+use self::draw::{Way, choices_of, inputs, read_as, replayed, shortlex};
+use self::moves::{Closer, closer};
+use self::program::{BST, Program, RBT, Task};
 use self::search::{Trees, size, smallest};
 use self::tree::Input;
 use super::challenge::measuring;
@@ -41,8 +46,13 @@ struct Ended {
     runs: u32,
 }
 
-/// How many tries look for a failure.
+/// How many tries look for a failure, measuring and every day: a red-black tree drawn by its type
+/// is seldom valid.
 const TRIES: u32 = 100_000;
+const EVERYDAY_TRIES: u32 = 2_000;
+
+/// How many seeds have to find nothing before a task's other seeds aren't tried.
+const HOPELESS: u64 = 3;
 
 /// The first failure of `task` from `seed`, and what it shrank to: found and shrunk as a run
 /// does, but with its choices kept.
@@ -63,11 +73,10 @@ fn ended(program: &'static Program, task: &Task, way: Way, seed: u64) -> Option<
         &format!("{} {}", task.property, task.bug),
     ));
     // Judged without a panic, unlike a run's tries, as most trees drawn by type aren't valid.
-    let fails =
-        |input: &Input| input.trees.iter().all(program.valid) && !program.holds(task, input);
-    let choices = (0..TRIES).find_map(|_| {
+    let tries = measuring().map_or(EVERYDAY_TRIES, |_| TRIES);
+    let choices = (0..tries).find_map(|_| {
         let mut source = Source::random(stream.next());
-        fails(&source.draw(&*domain)).then(|| source.choices())
+        fails(program, task, &source.draw(&*domain)).then(|| source.choices())
     })?;
     let mut again = Source::replay(&choices);
     let Outcome::Failed(failure) = now(tried(&mut again, &domain, &mut check)) else {
@@ -154,57 +163,112 @@ fn scored(program: &'static Program, way: Way, ended: &Ended, smallest: &[Input]
     }
 }
 
-/// The smallest failures of `task`, the printed one first.
+/// What would have taken a shrink that stopped at `ended`'s choices further.
+fn next_move(program: &'static Program, task: &Task, way: Way, ended: &Ended) -> Closer {
+    let domain = inputs(program, way, task.shape());
+    let values: Vec<u64> = ended
+        .choices
+        .choices()
+        .iter()
+        .map(|choice| choice.value)
+        .collect();
+    closer(&values, |candidate| {
+        let drawn = replayed(&domain, &read_as(candidate));
+        drawn.is_some_and(|(input, choices)| {
+            shortlex(&choices, &ended.choices).is_lt() && fails(program, task, &input)
+        })
+    })
+}
+
+/// Whether the property fails on `input`, whose trees must be valid to be given to it.
+fn fails(program: &Program, task: &Task, input: &Input) -> bool {
+    input.trees.iter().all(program.valid) && !program.holds(task, input)
+}
+
+/// The smallest failures of `task`, the printed one first; none where neither the paper nor we
+/// know one that fails.
 fn answers(program: &Program, task: &Task, trees: &mut Trees) -> Vec<Input> {
-    let most = task.printed.as_ref().map_or(MOST, size);
-    let mut all = smallest(program, task, most, trees).unwrap_or_default();
-    if let Some(printed) = &task.printed {
-        all.retain(|input| input != printed);
-        all.insert(0, printed.clone());
+    let Some(printed) = &task.printed else {
+        return program.ours(task);
+    };
+    let mut all = smallest(program, task, size(printed), trees).unwrap_or_default();
+    if let Some(at) = all.iter().position(|input| input == printed) {
+        all.swap(0, at);
     }
     all
 }
 
-/// How large an input we look for where the paper has no answer.
-const MOST: usize = 12;
-
 /// Every how many tasks the everyday run shrinks one, from one seed, to stay quick.
 const EVERYDAY: usize = 4;
+
+/// Which of the tasks to measure, the first and how many on the next: every one, or, with
+/// `PROPTASTIC_CHALLENGE_PART=2/4`, the second of each four, so four processes share them.
+fn part() -> (usize, usize) {
+    let Ok(part) = std::env::var("PROPTASTIC_CHALLENGE_PART") else {
+        return (0, 1);
+    };
+    let (first, of) = part.split_once('/').unwrap();
+    (first.parse::<usize>().unwrap() - 1, of.parse().unwrap())
+}
 
 /// Shrinks `program`'s tasks, their trees drawn by `way`. Where a person asks to measure, every
 /// one from as many seeds, each printed; else a few, `least` of which must end at a smallest
 /// failure, as they do today.
 fn measure(program: &'static Program, way: Way, least: usize) {
-    let (seeds, every) = measuring().map_or((1, EVERYDAY), |seeds| (seeds, 1));
     let mut trees = Trees::default();
-    let mut reached = 0;
-    for task in program.tasks().iter().step_by(every) {
-        let smallest = answers(program, task, &mut trees);
-        for seed in 1..=seeds {
-            let ended = ended(program, task, way, seed);
-            let score = ended.as_ref().filter(|_| !smallest.is_empty());
-            let score = score.map(|ended| scored(program, way, ended, &smallest));
-            let is_smallest = |score: &Score| score.verdict == Verdict::Smallest;
-            reached += usize::from(score.as_ref().is_some_and(is_smallest));
-            if measuring().is_some() {
-                let place = format!("{}\t{way:?}\t{}\t{}", program.name, task.property, task.bug);
-                println!("{place}\t{seed}\t{}", line(ended.as_ref(), score.as_ref()));
-            }
+    if let Some(seeds) = measuring() {
+        let (first, step) = part();
+        for task in program.tasks().iter().skip(first).step_by(step) {
+            let smallest = answers(program, task, &mut trees);
+            printed((program, way), task, seeds, &smallest);
         }
+        return;
     }
+    let tasks = program.tasks();
+    let reached = tasks.iter().step_by(EVERYDAY).filter(|task| {
+        let smallest = answers(program, task, &mut trees);
+        ended(program, task, way, 1).is_some_and(|ended| smallest.contains(&ended.after))
+    });
+    let reached = reached.count();
     assert!(
         reached >= least,
         "{reached} of the tasks ended at a smallest failure, not {least}"
     );
 }
 
+/// Prints a line for each seed's shrink of `task`.
+fn printed((program, way): (&'static Program, Way), task: &Task, seeds: u64, smallest: &[Input]) {
+    let mut unsolved = 0;
+    // What would have taken each end further, the same however it was reached.
+    let mut further = HashMap::new();
+    for seed in 1..=seeds {
+        if seed > HOPELESS && unsolved == seed - 1 {
+            return;
+        }
+        let place = format!(
+            "{}\t{way:?}\t{}\t{}\t{seed}",
+            program.name, task.property, task.bug
+        );
+        let Some(ended) = ended(program, task, way, seed) else {
+            unsolved += 1;
+            println!("{place}\tUnsolved");
+            continue;
+        };
+        let score = (!smallest.is_empty()).then(|| scored(program, way, &ended, smallest));
+        println!("{place}\t{}", line(&ended, score.as_ref()));
+        if score.is_some_and(|score| score.verdict != Verdict::Smallest) {
+            let known = further.entry(ended.after.clone());
+            let closer = known.or_insert_with(|| next_move(program, task, way, &ended));
+            let (kind, choices) = closer.clone().unwrap_or(("none found", vec![]));
+            println!("{place}\tFurther\t{kind}\t{choices:?}");
+        }
+    }
+}
+
 /// What a measured task says: the verdict, how far from the printed answer before and after, how
 /// far from the nearest smallest before and after, the runs, the input before and after, and the
 /// choices it ended at, then the simplest that draw a smallest failure.
-fn line(ended: Option<&Ended>, score: Option<&Score>) -> String {
-    let Some(ended) = ended else {
-        return "Unsolved".to_string();
-    };
+fn line(ended: &Ended, score: Option<&Score>) -> String {
     let Ended {
         before,
         after,
@@ -242,6 +306,21 @@ fn search_trees_built_by_inserts_shrink() {
     measure(&BST, Way::Built, 12);
 }
 
+#[test]
+fn red_black_trees_of_any_shape_shrink() {
+    measure(&RBT, Way::Any, 6);
+}
+
+#[test]
+fn valid_red_black_trees_shrink() {
+    measure(&RBT, Way::Valid, 5);
+}
+
+#[test]
+fn red_black_trees_built_by_inserts_shrink() {
+    measure(&RBT, Way::Built, 6);
+}
+
 /// Whether the bug planted is the paper's: the printed answer fails, and nothing smaller does.
 fn matches(program: &Program, task: &Task, trees: &mut Trees) -> Result<(), String> {
     let Some(printed) = &task.printed else {
@@ -269,4 +348,76 @@ fn the_search_trees_bugs_are_the_paper_s() {
         .filter_map(|task| matches(&BST, task, &mut trees).err())
         .collect();
     assert_eq!(differ, Vec::<String>::new());
+}
+
+/// One printed answer can't fail: it deletes a key the tree doesn't have, which changes nothing,
+/// then says two inserts of one entry into one tree differ. No bug in `insert` alone does that.
+const CAN_T_FAIL: &str = "InsertDelete no_balance_insert_2: ((T (B) (E) 0 0 (E)),1,1,0) passes";
+
+#[test]
+fn the_red_black_trees_bugs_are_the_paper_s() {
+    let mut trees = Trees::default();
+    let tasks = RBT.tasks();
+    assert_eq!(tasks.len(), 58);
+    assert_eq!(
+        tasks.iter().filter(|task| task.printed.is_some()).count(),
+        34
+    );
+    let differ: Vec<String> = tasks
+        .iter()
+        .filter_map(|task| matches(&RBT, task, &mut trees).err())
+        .collect();
+    assert_eq!(differ, [CAN_T_FAIL]);
+}
+
+/// How large the inputs are that the everyday run looks through for a failure smaller than ours,
+/// and the most a person's asking to measure does: past it a search takes minutes.
+const EVERYDAY_SIZE: usize = 11;
+const MEASURED_SIZE: usize = 18;
+
+#[test]
+fn the_answers_we_found_fail_and_nothing_smaller_does() {
+    let most = if measuring().is_some() {
+        MEASURED_SIZE
+    } else {
+        EVERYDAY_SIZE
+    };
+    let mut trees = Trees::of_zeroes();
+    let mut unknown = Vec::new();
+    for task in RBT.tasks().iter().filter(|task| task.printed.is_none()) {
+        let ours = RBT.ours(task);
+        assert!(ours.iter().all(|input| !RBT.holds(task, input)), "{task:?}");
+        assert!(
+            ours.iter().all(|input| input.trees.iter().all(RBT.valid)),
+            "{task:?}"
+        );
+        let least = ours.first().map_or(usize::MAX, size);
+        assert!(ours.iter().all(|input| size(input) == least), "{task:?}");
+        let mut found = smallest(&RBT, task, most, &mut trees).unwrap_or_default();
+        assert_eq!(found.is_empty(), least > most, "{task:?}: {found:?}");
+        found.retain(|input| !ours.contains(input));
+        assert_eq!(found, [], "{task:?}");
+        if ours.is_empty() {
+            unknown.push(format!("{} {}", task.property, task.bug));
+        }
+    }
+    // Its smallest failure is past size 38: this bug shows only where the join is under others.
+    assert_eq!(unknown, ["DeleteValid miscolor_join_1"]);
+}
+
+/// Every program with no bug planted keeps every property its tasks name, so a failure is its
+/// bug's.
+#[test]
+fn the_programs_with_no_bug_never_fail() {
+    for program in [&BST, &RBT] {
+        let mut trees = Trees::default();
+        for task in program.tasks() {
+            let sound = Task {
+                bug: "",
+                printed: None,
+                ..task
+            };
+            assert_eq!(smallest(program, &sound, 5, &mut trees), None, "{sound:?}");
+        }
+    }
 }

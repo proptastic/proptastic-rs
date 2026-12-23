@@ -1,5 +1,9 @@
 //! The smallest failures, by trying every input in order of size: our own check that a bug is the
 //! paper's, whose answers came from a search of the same kind.
+//!
+//! Where the paper has no answer the smallest failures are large, so there the trees' values are
+//! all 0. Those bugs only move whole entries or change colours, so a value never decides whether
+//! one fails, and a failure with any other value isn't a smallest one.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -35,11 +39,21 @@ type Place = (i32, i32, usize, Form);
 /// Every valid tree of each size, kept, as larger ones hold them.
 #[derive(Default)]
 pub(super) struct Trees {
+    /// Whether every value in them is 0.
+    zeroes: bool,
     whole: HashMap<(usize, bool), Rc<Vec<Tree>>>,
     parts: HashMap<Place, Rc<Vec<Tree>>>,
 }
 
 impl Trees {
+    /// Trees whose values are all 0.
+    pub(super) fn of_zeroes() -> Self {
+        Self {
+            zeroes: true,
+            ..Self::default()
+        }
+    }
+
     fn of(&mut self, size: usize, coloured: bool) -> Rc<Vec<Tree>> {
         if let Some(known) = self.whole.get(&(size, coloured)) {
             return known.clone();
@@ -89,7 +103,8 @@ impl Trees {
     ) {
         for key in (low..=high).filter(|&key| rank(key) < size) {
             let left = size - 1 - rank(key);
-            let splits = (0..=left).flat_map(|value| (0..=left - value).map(move |l| (value, l)));
+            let values = if self.zeroes { 0 } else { left };
+            let splits = (0..=values).flat_map(|value| (0..=left - value).map(move |l| (value, l)));
             for (value, on_left) in splits {
                 let lefts = self.part((low, key - 1, on_left, form));
                 let rights = self.part((key + 1, high, left - value - on_left, form));

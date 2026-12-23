@@ -1,0 +1,58 @@
+DeleteInsert miscolor_insert ((T (B) (E) 1 0 (E)),0,0,0)
+InsertValid miscolor_insert ((T (B) (E) 0 0 (E)),1,0)
+DeleteInsert insert_1 ((T (B) (E) 1 0 (E)),0,0,0)
+InsertInsert insert_1 ((E),0,1,0,0)
+InsertModel insert_1 ((T (B) (E) 0 0 (E)),1,0)
+InsertPost insert_1 ((T (B) (E) 0 0 (E)),1,0,0)
+DeleteInsert insert_2 ((T (B) (E) 0 0 (E)),0,1,0)
+InsertDelete insert_2 ((T (B) (E) 0 0 (E)),1,0,0)
+InsertInsert insert_2 ((E),0,1,0,0)
+InsertModel insert_2 ((T (B) (E) 0 0 (E)),1,0)
+InsertPost insert_2 ((T (B) (E) 0 0 (E)),1,0,1)
+InsertDelete insert_3 ((T (B) (E) 0 0 (E)),0,0,1)
+InsertInsert insert_3 ((E),0,0,0,1)
+InsertModel insert_3 ((T (B) (E) 0 0 (E)),0,1)
+InsertPost insert_3 ((T (B) (E) 0 0 (E)),0,0,1)
+DeleteInsert no_balance_insert_1 -
+InsertDelete no_balance_insert_1 -
+InsertValid no_balance_insert_1 ((T (B) (T (R) (E) 0 0 (E)) 1 0 (E)),-1,0)
+DeleteInsert no_balance_insert_2 ((T (B) (E) 0 0 (E)),1,1,0)
+InsertDelete no_balance_insert_2 ((T (B) (E) 0 0 (E)),1,1,0)
+InsertValid no_balance_insert_2 ((T (B) (E) 0 0 (E)),1,0)
+DeleteValid miscolor_delete ((T (B) (E) 0 0 (E)),1)
+DeleteDelete delete_4 ((T (B) (T (R) (E) -1 0 (E)) 0 0 (T (R) (E) 1 0 (E))),0,-1)
+DeleteInsert delete_4 ((E),0,1,0)
+DeleteModel delete_4 ((T (B) (E) 0 0 (E)),1)
+DeletePost delete_4 ((T (B) (E) 0 0 (E)),1,0)
+InsertDelete delete_4 ((E),0,1,0)
+DeleteDelete delete_5 ((T (B) (E) 0 0 (T (R) (E) 1 0 (E))),0,1)
+DeleteInsert delete_5 ((T (B) (E) 1 0 (E)),0,0,0)
+DeleteModel delete_5 ((T (B) (T (R) (E) 0 0 (E)) 1 0 (E)),0)
+DeletePost delete_5 ((T (B) (T (R) (E) 0 0 (E)) 1 0 (E)),0,0)
+DeleteDelete miscolor_balLeft -
+DeleteValid miscolor_balLeft -
+DeleteDelete miscolor_balRight -
+DeleteValid miscolor_balRight -
+DeleteValid miscolor_join_1 -
+DeleteDelete miscolor_join_2 -
+DeleteValid miscolor_join_2 -
+DeleteDelete swap_cd -
+DeleteInsert swap_cd ((T (B) (T (R) (E) 0 0 (E)) 1 0 (T (R) (E) 2 0 (E))),0,-1,0)
+DeleteModel swap_cd -
+DeletePost swap_cd -
+DeleteValid swap_cd -
+InsertDelete swap_cd ((T (B) (T (R) (E) 0 0 (E)) 1 0 (T (R) (E) 2 0 (E))),-1,0,0)
+InsertInsert swap_cd ((T (B) (T (R) (E) 0 0 (E)) 1 0 (E)),-1,2,0,0)
+InsertModel swap_cd ((T (B) (T (R) (E) 0 0 (E)) 1 0 (T (R) (E) 2 0 (E))),-1,0)
+InsertPost swap_cd -
+InsertValid swap_cd ((T (B) (T (R) (E) 0 0 (E)) 1 0 (T (R) (E) 2 0 (E))),-1,0)
+DeleteDelete swap_bc -
+DeleteInsert swap_bc -
+DeleteModel swap_bc -
+DeletePost swap_bc -
+DeleteValid swap_bc -
+InsertDelete swap_bc -
+InsertInsert swap_bc -
+InsertModel swap_bc -
+InsertPost swap_bc -
+InsertValid swap_bc -
