@@ -1,0 +1,136 @@
+//! Two places changed in one step, tried once no pass and no relation between draws makes
+//! progress (decision 202): an element deleted and the numbers past it lowered, as an index into
+//! a list is one less once an element before it goes; an amount moved from a number to the next,
+//! as where only their sum matters; and two neighbouring runs of choices swapped, as a tree's
+//! branches are. Changing either place alone passes, so every other pass stops short of these.
+
+use proptastic_files::choices::Choice;
+
+use super::{LONGEST, Shrinker, Shrunk, Test, without};
+use crate::spans::Label;
+use crate::typed::Typed;
+
+/// The most runs these moves take before they give up, and the most candidates one of them looks
+/// at, as a long input has very many pairs.
+const MOST_RUNS: u16 = 400;
+
+/// The first simpler failure from `start`, which fails, that changing two places at once gives,
+/// or `start`, within `budget` runs of `test`.
+pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
+    let mut shrinker = Shrinker::new(start, test, budget.min(MOST_RUNS.into()));
+    if !shrinker.delete_and_lower().await && !shrinker.move_to_next().await {
+        shrinker.swap_neighbours().await;
+    }
+    shrinker.shrunk()
+}
+
+impl<T: Test> Shrinker<'_, T> {
+    /// The first of `candidates` that fails and is simpler: whether one was.
+    async fn first(&mut self, candidates: impl Iterator<Item = Vec<Choice>>) -> bool {
+        for candidate in candidates.take(MOST_RUNS.into()) {
+            if self.try_it(candidate).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Each element deleted, with the numbers left lowered.
+    async fn delete_and_lower(&mut self) -> bool {
+        let best = self.current.clone();
+        let spans = &best.spans;
+        let elements = (0..spans.len()).filter(|&span| spans.label(span) == Label::Element);
+        let left =
+            elements.map(|span| without(&best.choices, spans.from(span), spans.length(span)));
+        self.first(left.flat_map(lowered_by_one)).await
+    }
+
+    /// An amount taken off each number and added to the next, where they're drawn under one
+    /// bound, so mean alike: by twos, which keep a number's sign, then by ones.
+    async fn move_to_next(&mut self) -> bool {
+        let numbers: Vec<usize> = (0..self.len()).filter(|&at| self.bound(at) > 1).collect();
+        for pair in numbers.windows(2) {
+            let (first, next) = (pair[0], pair[1]);
+            if self.bound(first) != self.bound(next) {
+                continue;
+            }
+            if self.move_between(first, next, 2).await || self.move_between(first, next, 1).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// As many times `step` taken off the choice at `first` and added to the one at `next` as
+    /// still fails; `next` stops at its bound, which an amount past it reaches.
+    async fn move_between(&mut self, first: usize, next: usize, step: u64) -> bool {
+        let (one, two, bound) = (self.value(first), self.value(next), self.bound(next));
+        let most = one / step;
+        if most == 0 {
+            return false;
+        }
+        // `kept` of the most steps kept back: 0 moves every step, `most` none.
+        let moved = async |shrinker: &mut Self, kept: u64| {
+            let by = (most - kept) * step;
+            let raised = two.saturating_add(by).min(bound);
+            shrinker
+                .try_values(&[(first, one - by), (next, raised)])
+                .await
+        };
+        moved(self, 0).await || self.halve(most, moved).await
+    }
+
+    /// Each two neighbouring runs of choices swapped, where they start under one bound, as two
+    /// draws of one kind do, and that puts the smaller first. A date's day and its zone don't
+    /// mean alike.
+    async fn swap_neighbours(&mut self) {
+        let now = self.current.choices.clone();
+        let alike = neighbours(now.len()).filter(|at| now[at.0].bound == now[at.1].bound);
+        let swapped = alike.filter_map(|(from, middle, to)| {
+            let mut swapped = now[from..to].to_vec();
+            swapped.rotate_left(middle - from);
+            lower(&swapped, &now[from..to]).then(|| [&now[..from], &swapped, &now[to..]].concat())
+        });
+        self.first(swapped).await;
+    }
+}
+
+/// Every number in `left` lowered by one, then one of them; nothing where there's none, as a pass
+/// has tried a deletion alone.
+fn lowered_by_one(left: Vec<Choice>) -> impl Iterator<Item = Vec<Choice>> {
+    let numbers: Vec<usize> = (0..left.len())
+        .filter(|&at| left[at].bound > 1 && left[at].value > 0)
+        .collect();
+    let all = (!numbers.is_empty()).then(|| lowered(&left, &numbers));
+    all.into_iter()
+        .chain(numbers.into_iter().map(move |at| lowered(&left, &[at])))
+}
+
+/// Where each two neighbouring runs of up to [`LONGEST`] of `count` choices are: where the first
+/// starts, where the second does, and the place past its last.
+fn neighbours(count: usize) -> impl Iterator<Item = (usize, usize, usize)> {
+    (0..count).flat_map(move |from| {
+        let middles = from + 1..count.min(from + LONGEST + 1);
+        middles.flat_map(move |middle| {
+            (middle + 1..=count.min(middle + LONGEST)).map(move |to| (from, middle, to))
+        })
+    })
+}
+
+/// `choices` with each at `places` one lower.
+fn lowered(choices: &[Choice], places: &[usize]) -> Vec<Choice> {
+    let mut lowered = choices.to_vec();
+    for &at in places {
+        lowered[at].value -= 1;
+    }
+    lowered
+}
+
+/// Whether `one`'s values, as many as `other`'s, come first.
+fn lower(one: &[Choice], other: &[Choice]) -> bool {
+    let first = one.iter().zip(other).find(|(a, b)| a.value != b.value);
+    first.is_some_and(|(a, b)| a.value < b.value)
+}
+
+#[cfg(test)]
+mod tests;
