@@ -159,6 +159,8 @@ fn a_line_is_found_below_the_pins_put_in_above_it() {
     // Still there, or run again since: its line is right.
     assert_eq!(now(&pinned, 5), 5);
     assert_eq!(now(&pinned, 1), 1);
+    // Still there, though a pin in its own chain could have moved it to the next one.
+    assert_eq!(now(&["forAll(a)", VIA, "forAll(b)"], 1), 1);
     // A pin that broke a chain kept on one line added two lines.
     let broken = ["forAll(a)", VIA, "    .check(f)", "", "forAll(b)"];
     assert_eq!(now(&broken, 3), 5);
@@ -190,6 +192,8 @@ fn a_line_moved_any_other_way_isnt_looked_for() {
     // A pin below it didn't move it, nor did an example a person wrote.
     let below = ["// new", "forAll(a)", VIA, "    .check(f)"];
     assert_eq!(now(&below, 1), 1);
+    let its_own = "forAll(b).example(1).via(\"proptastic: c2\").check(g)";
+    assert_eq!(now(&["// new", its_own], 1), 1);
     let by_hand = [
         "forAll(a)",
         "    .example(1).via(\"a ticket\")",
