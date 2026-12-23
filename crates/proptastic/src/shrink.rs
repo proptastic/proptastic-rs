@@ -47,6 +47,7 @@ mod gather;
 mod lower;
 mod merge;
 mod relate;
+mod renumber;
 mod sort;
 mod sparse;
 mod together;
@@ -164,12 +165,15 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
     shrinker.shrunk()
 }
 
-/// [`shrink`], the property's draws brought together (decision 193) after the round in which each
+/// [`shrink`], the numbers ranked before the first round and after each (decision 203), and the
+/// property's draws brought together (decision 193) after the round in which each
 /// [`RELATED_EVERY`] runs have gone by.
 pub(crate) async fn shrink_relating(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker::new(start, test, budget);
     let mut next = RELATED_EVERY;
+    shrinker.renumber().await;
     while shrinker.round().await {
+        shrinker.renumber().await;
         if shrinker.runs >= next {
             while shrinker.relate_draws().await {}
             next = shrinker.runs + RELATED_EVERY;

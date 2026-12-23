@@ -173,10 +173,10 @@ fn ibans_pass_their_check_each_country_at_its_own_length() {
     // the country with the fewest characters to draw, Dutch, and its bank code of As
     let dutch = smallest(ibans(), "iban", 0x5eed);
     assert!(dutch.contains("counterexample: \"NL54AAAA0000000000\"\n"));
-    // From seed 0x17, as from about one seed in twelve, it lowers to German first, country 0 and
+    // From seed 26, as from about one seed in fourteen, it lowers to German first, country 0 and
     // every digit 0, as low as its choices go: the Dutch one has fewer, but only a raised country
-    // reaches it, and no pass raises a choice.
-    let german = smallest(ibans(), "iban", 0x17);
+    // reaches it, and a choice is raised only as one before it drops.
+    let german = smallest(ibans(), "iban", 26);
     assert!(
         german.contains("counterexample: \"DE36000000000000000000\"\n"),
         "{german}"

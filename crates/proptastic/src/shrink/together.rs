@@ -3,6 +3,8 @@
 //! a list is one less once an element before it goes; an amount moved from a number to the next,
 //! as where only their sum matters; and two neighbouring runs of choices swapped, as a tree's
 //! branches are. Changing either place alone passes, so every other pass stops short of these.
+//! Last, a number lowered while a later choice, under any bound, is raised (decision 203), as where
+//! a tree's key can go to its simplest only if another takes its place.
 
 use proptastic_files::choices::Choice;
 
@@ -18,8 +20,11 @@ const MOST_RUNS: u16 = 400;
 /// or `start`, within `budget` runs of `test`.
 pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker::new(start, test, budget.min(MOST_RUNS.into()));
-    if !shrinker.delete_and_lower().await && !shrinker.move_to_next().await {
-        shrinker.swap_neighbours().await;
+    let progress = shrinker.delete_and_lower().await
+        || shrinker.move_to_next().await
+        || shrinker.swap_neighbours().await;
+    if !progress {
+        shrinker.lower_and_raise().await;
     }
     shrinker.shrunk()
 }
@@ -83,7 +88,7 @@ impl<T: Test> Shrinker<'_, T> {
     /// Each two neighbouring runs of choices swapped, where they start under one bound, as two
     /// draws of one kind do, and that puts the smaller first. A date's day and its zone don't
     /// mean alike.
-    async fn swap_neighbours(&mut self) {
+    async fn swap_neighbours(&mut self) -> bool {
         let now = self.current.choices.clone();
         let alike = neighbours(now.len()).filter(|at| now[at.0].bound == now[at.1].bound);
         let swapped = alike.filter_map(|(from, middle, to)| {
@@ -91,7 +96,62 @@ impl<T: Test> Shrinker<'_, T> {
             swapped.rotate_left(middle - from);
             lower(&swapped, &now[from..to]).then(|| [&now[..from], &swapped, &now[to..]].concat())
         });
-        self.first(swapped).await;
+        self.first(swapped).await
+    }
+
+    /// Each number that isn't 0 lowered, with each choice after it raised, within its bound.
+    async fn lower_and_raise(&mut self) {
+        let now = self.current.choices.clone();
+        let traded = TRADES
+            .iter()
+            .flat_map(|trade| (0..now.len()).flat_map(|at| trade.each(&now, at)));
+        self.first(traded).await;
+    }
+}
+
+/// How far a number is lowered, and a later choice raised, in one step.
+struct Trade {
+    to_zero: bool,
+    up: u64,
+}
+
+const TRADES: &[Trade] = &[
+    Trade {
+        to_zero: true,
+        up: 1,
+    },
+    Trade {
+        to_zero: false,
+        up: 1,
+    },
+    Trade {
+        to_zero: false,
+        up: 2,
+    },
+];
+
+impl Trade {
+    /// `now` with the number at `at` lowered, and one choice after it raised within its bound:
+    /// none for a flag, for 0, or for 1 by one, which is to 0.
+    fn each(&self, now: &[Choice], at: usize) -> impl Iterator<Item = Vec<Choice>> {
+        let lowered = match now[at].value {
+            _ if now[at].bound <= 1 => None,
+            0 => None,
+            _ if self.to_zero => Some(0),
+            1 => None,
+            value => Some(value - 1),
+        };
+        let up = self.up;
+        let later = move |to| {
+            let fits = move |&later: &usize| now[later].bound - now[later].value >= up;
+            (at + 1..now.len()).filter(fits).map(move |later| {
+                let mut traded = now.to_vec();
+                traded[at].value = to;
+                traded[later].value += up;
+                traded
+            })
+        };
+        lowered.into_iter().flat_map(later)
     }
 }
 

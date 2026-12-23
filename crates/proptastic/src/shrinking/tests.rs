@@ -561,8 +561,8 @@ fn shrinking_again_after_draws_are_brought_together_counts_every_run_and_step() 
     let value = Source::replay(&shrunk.choices.kept()).draw(&domain);
     assert_eq!(value, (0, 1, 0));
     assert_eq!(shrunk.runs, runs.get());
-    // Shrunk, brought together, then shrunk again: the steps of all three.
-    assert_eq!(shrunk.steps, 7);
+    // Ranked, brought together, then shrunk again: the steps of all three.
+    assert_eq!(shrunk.steps, 3);
 }
 
 #[test]
