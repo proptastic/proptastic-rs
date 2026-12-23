@@ -1,4 +1,4 @@
-use super::raw;
+use super::{names_numbers, raw};
 use crate::SourceForm;
 
 /// `value` as people read it, and as source, each on one line.
@@ -96,6 +96,27 @@ fn a_number_within_one_of_a_power_of_two_is_in_hex() {
     for (written, shown, source) in cases {
         assert_eq!(written, pair(shown, source));
     }
+}
+
+#[test]
+fn asked_for_decimal_every_number_is_in_decimal() {
+    names_numbers(false);
+    let decimal = [
+        written(u64::MAX),
+        written(i32::MIN),
+        written((1_u64 << 32) - 1),
+        written(50_i64),
+    ];
+    names_numbers(true);
+
+    let expected = [
+        pair("18446744073709551615", "18446744073709551615_u64"),
+        pair("-2147483648", "-2147483648_i32"),
+        pair("4294967295", "4294967295_u64"),
+        pair("50", "50_i64"),
+    ];
+    assert_eq!(decimal, expected);
+    assert_eq!(written(u64::MAX), pair("u64::MAX", "u64::MAX"));
 }
 
 #[test]

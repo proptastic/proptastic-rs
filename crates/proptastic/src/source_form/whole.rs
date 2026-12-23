@@ -4,7 +4,8 @@
 //! decimal, as it's below the least such power and far from any bound of 32 bits or more, so an
 //! `i8`'s, a `u8`'s, an `i16`'s and a `u16`'s never change. Each form is source Rust reads as the
 //! same number, so the pin line still compiles to the value that failed. An event's values keep
-//! every number in decimal, as it is, for a program to read: [`raw`].
+//! every number in decimal, as it is, for a program to read: [`raw`]. `PROPTASTIC_NUMBERS=decimal`
+//! writes them so everywhere (decision 206): [`names_numbers`].
 
 use std::cell::Cell;
 
@@ -26,6 +27,10 @@ const LEAST_POWER: u128 = 1 << 17;
 thread_local! {
     /// Whether whole numbers are shown in decimal, as they are, never by a bound or in hex.
     static RAW: Cell<bool> = const { Cell::new(false) };
+
+    /// Whether the property running on this thread writes its numbers by name and in hex, as
+    /// `PROPTASTIC_NUMBERS` says.
+    static NAMED: Cell<bool> = const { Cell::new(true) };
 }
 
 /// What `show` returns, with every whole number it shows written in decimal, as it is,
@@ -42,6 +47,12 @@ pub(crate) fn raw<R>(show: impl FnOnce() -> R) -> R {
 
     let _restore = Restore(RAW.with(|raw| raw.replace(true)));
     show()
+}
+
+/// Writes whole numbers by a bound's name and in hex from here on, on this thread, or each in
+/// decimal: as a property starts, which says so either way, so the next on its thread is its own.
+pub(crate) fn names_numbers(named: bool) {
+    NAMED.with(|kept| kept.set(named));
 }
 
 /// A fixed-width integer type: its name, and the magnitudes of its bounds.
@@ -65,9 +76,9 @@ pub(crate) struct Whole {
     pub magnitude: u128,
 }
 
-/// Whether whole numbers are shown as they are, inside [`raw`].
+/// Whether whole numbers are shown as they are: inside [`raw`], or where the property asks.
 pub(crate) fn is_raw() -> bool {
-    RAW.with(Cell::get)
+    RAW.with(Cell::get) || !NAMED.with(Cell::get)
 }
 
 /// `number` as people read it, `u64::MAX`, `0xFFFF_FFFF`, `50`, with no suffix; and in decimal,
@@ -80,9 +91,11 @@ pub(crate) fn shown(number: Whole, width: Width) -> Form {
 
 /// `number` as Rust source: `u64::MAX`, `i32::MIN + 1`, `0xFFFF_FFFF_u64`, `50_u64`.
 pub(crate) fn source(number: Whole, width: Width) -> String {
-    bound(number, width).unwrap_or_else(|| {
-        let digits = hex(number).unwrap_or_else(|| decimal(number));
-        format!("{digits}_{}", width.name)
+    let named = NAMED.with(Cell::get);
+    let bound = named.then(|| bound(number, width)).flatten();
+    bound.unwrap_or_else(|| {
+        let hex = named.then(|| hex(number)).flatten();
+        format!("{}_{}", hex.unwrap_or_else(|| decimal(number)), width.name)
     })
 }
 
