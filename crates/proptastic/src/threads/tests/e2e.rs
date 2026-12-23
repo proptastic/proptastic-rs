@@ -62,3 +62,19 @@ fn a_stuck_thread_is_left_behind_and_the_others_kept_for_the_next_schedule() {
     assert!(claim.starts_with("passed on 2 threads"), "{claim}");
     assert_eq!(pool::idle(), 2);
 }
+
+// These start no process, but `cargo xtask tiers` reads a call by its name, and a property's
+// `.follows(model, answer)` starts one. Refused before a try, they run the public methods and write
+// no file.
+
+#[test]
+#[should_panic(expected = "needs at least one .step(…) to take")]
+fn following_a_model_on_threads_runs_now() {
+    for_all(shared_steps(plain)).threads(2).follows(plain);
+}
+
+#[test]
+#[should_panic(expected = "needs at least one .step(…) to take")]
+fn following_a_model_on_tasks_runs_now() {
+    for_all(shared_steps(plain)).tasks(2).follows(plain);
+}

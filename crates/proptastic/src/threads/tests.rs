@@ -990,3 +990,194 @@ fn tries_said_before_the_threads_carry_over() {
     assert!(claim.contains("how sure: 0 of 7 runs failed"), "{claim}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A till, as the code and its model both are one.
+trait Till: Send + Sync {
+    fn pay(&self, amount: i64) -> bool;
+}
+
+/// A till that's right, its check and its payment under one lock.
+impl Till for Account {
+    fn pay(&self, amount: i64) -> bool {
+        self.withdraw(amount)
+    }
+}
+
+/// A till that checks under the lock, then pays under it again: a race.
+struct Torn(Account);
+
+impl Till for Torn {
+    fn pay(&self, amount: i64) -> bool {
+        self.0.withdraw_in_two(amount)
+    }
+}
+
+/// A till that pays more than it has, on any number of threads.
+struct Generous;
+
+impl Till for Generous {
+    fn pay(&self, _: i64) -> bool {
+        true
+    }
+}
+
+/// The model: what a till with 100 in it should do, with no lock.
+struct Plain(AtomicI64);
+
+impl Till for Plain {
+    fn pay(&self, amount: i64) -> bool {
+        let left = self.0.load(Ordering::Relaxed) - amount;
+        if left >= 0 {
+            self.0.store(left, Ordering::Relaxed);
+        }
+        left >= 0
+    }
+}
+
+fn plain() -> Box<dyn Till> {
+    Box::new(Plain(AtomicI64::new(100)))
+}
+
+/// Payments out of the till `till` gives, each recording whether it paid.
+fn paying(till: impl Fn() -> Box<dyn Till> + 'static) -> SharedSteps<Box<dyn Till>> {
+    let amounts = integers::<i64>().at_least(1).at_most(200);
+    shared_steps(till).step("pay", amounts, |till, amount| record(till.pay(amount)))
+}
+
+#[test]
+fn a_till_that_keeps_the_books_follows_the_model() {
+    let steps = paying(|| Box::new(Account::new(100)));
+    let claim = played(steps, 2, |chain| chain.tries(30).following(plain)).unwrap();
+    assert!(
+        claim.contains(
+            "each fits an order of its steps, one at a time, on the code and on the model"
+        ),
+        "{claim}"
+    );
+}
+
+#[test]
+fn a_step_wrong_on_one_thread_passes_alone_and_fails_on_the_model() {
+    let alone = played(paying(|| Box::new(Generous)), 2, |chain| chain.tries(30)).unwrap();
+    assert!(!alone.contains("on the model"), "{alone}");
+    let failure = played(paying(|| Box::new(Generous)), 2, |chain| {
+        chain.following(plain)
+    })
+    .unwrap_err();
+    let said = "no order of the steps, one at a time on the model, gives what they saw\n  \
+                they saw:       first: pay(101) → true\n  \
+                on the model:   pay(101) → false\n  \
+                not a race: one at a time, the code gives these answers too, and the model doesn't";
+    assert!(failure.contains(said), "{failure}");
+}
+
+#[test]
+fn a_race_is_still_said_as_a_race() {
+    let torn = paying(|| Box::new(Torn(Account::new(100))));
+    let failure = played(torn, 2, |chain| chain.following(plain)).unwrap_err();
+    assert!(
+        failure.contains("no order of the threads' steps, one at a time, gives what they saw"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn the_model_takes_the_first_steps_first_and_in_their_order() {
+    let pay = |amount: i64| step("pay", amount);
+    let failure = played(paying(|| Box::new(Generous)), 2, |chain| {
+        pinned(vec![
+            first([pay(70), pay(20)]),
+            thread([pay(5)]),
+            thread([pay(30)]),
+        ])(chain.following(plain))
+    })
+    .unwrap_err();
+    let saw = "first: pay(70) → true, pay(20) → true\n                  \
+               thread 1: pay(5) → true\n                  \
+               thread 2: pay(30) → true\n";
+    assert!(failure.contains(saw), "{failure}");
+    let orders = "on the model:   \
+                  pay(70) → true, then pay(20) → true, then pay(5) → true, then pay(30) → false\n";
+    assert!(failure.contains(orders), "{failure}");
+}
+
+/// The model keeps handles of its own: a first step's are there for the threads' steps to take.
+#[test]
+fn a_handle_a_first_step_kept_is_the_model_s_own_on_the_model() {
+    let opened = || {
+        shared_steps(|| AtomicUsize::new(0))
+            .step("open", (), |count: &AtomicUsize, ()| {
+                crate::handles::<usize>("page").keep(count.fetch_add(1, Ordering::SeqCst));
+            })
+            .step(
+                "read",
+                crate::handles::<usize>("page"),
+                |_: &AtomicUsize, page| {
+                    record(page);
+                },
+            )
+    };
+    played(opened(), 2, |chain| {
+        chain.tries(30).following(|| AtomicUsize::new(0))
+    })
+    .unwrap();
+    let failure = played(opened(), 2, |chain| chain.following(|| AtomicUsize::new(7))).unwrap_err();
+    assert!(failure.contains("on the model:"), "{failure}");
+}
+
+/// A model says its state its own way: only the steps' answers are its to give, not the state.
+#[test]
+fn the_state_a_model_ends_in_is_not_compared() {
+    let count = |value| {
+        move || Count {
+            value: Mutex::new(value),
+        }
+    };
+    let held = shared_steps(count(0))
+        .step("add", (), |count: &Count, ()| {
+            *count.value.lock().unwrap() += 1
+        })
+        .compared();
+    let claim = played(held, 2, |chain| chain.tries(30).following(count(7)));
+    assert!(claim.is_ok(), "{claim:?}");
+}
+
+#[test]
+fn steps_on_tasks_follow_a_model_too() {
+    let play = |till: fn() -> Box<dyn Till>| {
+        let dir = scratch();
+        let tasks = for_all(paying(till)).tasks(2).seed(0x5eed).tries(100);
+        let ended = tasks
+            .following(plain)
+            .played(settings(&dir, &[]), &Pointed::new());
+        let _ = std::fs::remove_dir_all(&dir);
+        ended
+    };
+    let claim = play(plain).unwrap();
+    assert!(claim.contains("on the code and on the model"), "{claim}");
+    let failure = play(|| Box::new(Generous)).unwrap_err();
+    assert!(
+        failure.contains("not a race: one at a time, the code gives these answers too"),
+        "{failure}"
+    );
+}
+
+/// Refused before a try, so it runs the public method and writes no file.
+#[test]
+#[should_panic(expected = "needs at least one .step(…) to take")]
+fn following_a_model_on_tasks_runs_when_awaited() {
+    crate::checker::now(for_all(shared_steps(plain)).tasks(2).follows_async(plain));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn steps_awaited_on_a_runtime_follow_a_model_too() {
+    let dir = scratch();
+    let tasks = for_all(paying(|| Box::new(Generous))).tasks(2).seed(0x5eed);
+    let ended = tasks
+        .following(plain)
+        .awaited(settings(&dir, &[]), &Pointed::new())
+        .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    let failure = ended.unwrap_err();
+    assert!(failure.contains("not a race: one at a time"), "{failure}");
+}

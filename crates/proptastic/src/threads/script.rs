@@ -480,6 +480,14 @@ impl<S: PartialEq + Debug + 'static> SharedSteps<S> {
 }
 
 impl<S: 'static> SharedSteps<S> {
+    /// These steps, on the state `model` gives in place of the one they were written for.
+    pub(super) fn on(&self, model: impl Fn() -> S + 'static) -> Self {
+        Self {
+            start: Rc::new(model),
+            ..self.clone()
+        }
+    }
+
     /// Whether a step draws from what the run has done, so the steps are drawn as the run goes.
     pub(super) fn as_it_goes(&self) -> bool {
         self.kinds.iter().any(|kind| kind.as_it_goes)

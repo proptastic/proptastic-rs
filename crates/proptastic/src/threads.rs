@@ -26,6 +26,10 @@
 //! begins with `start` and takes the first steps again, as every schedule does, keeping their
 //! handles, and each thread's step takes its handles' values as the first steps left them: what a
 //! step on a thread keeps or drops, no other step sees.
+//!
+//! Steps that follow a model, `.follows(|| …)` (decision 209), are judged as they are without one,
+//! then once more on the model, the first steps' answers with the threads'. So a race is said as a
+//! race, and a step that's wrong on one thread as well, which the threads can't tell, is found too.
 
 mod explorer;
 mod interleaving;
@@ -46,7 +50,7 @@ use std::panic;
 pub(crate) use interleaving::Interleaving;
 pub(crate) use recorded::Recording;
 pub use recorded::record;
-use schedule::{Ended, Scheduled, scheduled, scheduled_drawing};
+use schedule::{Call, Ended, Scheduled, scheduled, scheduled_drawing};
 pub use script::{SharedSteps, shared_steps};
 pub(crate) use searched::Searched;
 pub use tasks::{Tasks, task};
@@ -67,6 +71,7 @@ use linearizer::Linearizer;
 use script::{Drawn, Took};
 use searched::Bound;
 pub(crate) use tasks::Mode;
+use tasks::driven;
 
 /// The most preemptions a schedule makes.
 pub(crate) const BOUND: usize = 2;
@@ -113,6 +118,8 @@ impl On {
 /// A stateful test's steps on threads, `for_all(steps).threads(n)`: the domain of its tries' runs.
 pub struct Threads<S> {
     steps: SharedSteps<S>,
+    /// The steps on the model they follow, when they follow one (decision 209).
+    model: Option<SharedSteps<S>>,
     count: usize,
     /// How wide the lines saying why no order fits may be.
     width: usize,
@@ -122,6 +129,7 @@ impl<S> Clone for Threads<S> {
     fn clone(&self) -> Self {
         Self {
             steps: self.steps.clone(),
+            model: self.model.clone(),
             count: self.count,
             width: self.width,
         }
@@ -137,6 +145,17 @@ pub struct Threaded<S> {
     threads: Vec<Vec<Drawn<S>>>,
     /// The try's source, when the first schedule draws the steps as it plays them.
     lent: Option<Lent>,
+}
+
+impl<S> Threaded<S> {
+    /// The step `call` took.
+    fn drawn(&self, call: &Call) -> &Drawn<S> {
+        let steps = match call.thread {
+            Call::FIRST => &self.first,
+            thread => &self.threads[thread],
+        };
+        &steps[call.number - 1]
+    }
 }
 
 /// A run with no interleaving to show: how many steps it drew, first and on each thread.
@@ -267,9 +286,18 @@ impl<S: 'static> Threads<S> {
         }
         Ok(Self {
             steps,
+            model: None,
             count,
             width: WIDTH_BY_DEFAULT,
         })
+    }
+
+    /// These steps, whose answers some order of them on `model`'s state must give too.
+    pub(crate) fn following(self, model: impl Fn() -> S + 'static) -> Self {
+        Self {
+            model: Some(self.steps.on(model)),
+            ..self
+        }
     }
 
     /// These steps, saying why no order fits in lines no wider than `width`.
@@ -411,6 +439,7 @@ impl<S: Send + Sync + 'static> Threads<S> {
     fn judge<'a>(&'a self, run: &'a Threaded<S>) -> Judge<'a, S> {
         Judge {
             steps: &self.steps,
+            model: self.model.as_ref(),
             run,
             width: self.width,
             on: On::Threads,
@@ -422,7 +451,13 @@ impl<S: Send + Sync + 'static> Threads<S> {
     /// deadlock · held "…"`: what a pass searched and checked (decision 40), which
     /// [`crate::how_sure`] follows with how sure it is of runs drawn as these were (decision 37).
     pub(crate) fn claim(&self, searched: &Searched) -> String {
-        claim(&self.steps, On::Threads, self.count, searched)
+        claim(
+            &self.steps,
+            On::Threads,
+            self.count,
+            searched,
+            self.model.is_some(),
+        )
     }
 }
 
@@ -434,8 +469,15 @@ fn cut(full: Bound, within: u64) -> Bound {
 }
 
 /// `passed on 2 threads, 100 runs (…) · no deadlock · held "…" · each fits an order of its steps,
-/// one at a time`: what a pass of `steps` on `count` threads or tasks searched and checked.
-fn claim<S>(steps: &SharedSteps<S>, on: On, count: usize, searched: &Searched) -> String {
+/// one at a time`: what a pass of `steps` on `count` threads or tasks searched and checked, and,
+/// where they `followed` a model, that each fits on it too.
+fn claim<S>(
+    steps: &SharedSteps<S>,
+    on: On,
+    count: usize,
+    searched: &Searched,
+    followed: bool,
+) -> String {
     let mut checks = vec!["no deadlock".to_string()];
     if !steps.invariants.is_empty() {
         let names: Vec<String> = steps
@@ -445,7 +487,14 @@ fn claim<S>(steps: &SharedSteps<S>, on: On, count: usize, searched: &Searched) -
             .collect();
         checks.push(format!("held {}", names.join(", ")));
     }
-    checks.push("each fits an order of its steps, one at a time".to_string());
+    let where_fitted = if followed {
+        ", on the code and on the model"
+    } else {
+        ""
+    };
+    checks.push(format!(
+        "each fits an order of its steps, one at a time{where_fitted}"
+    ));
     let (one, many) = (on.one(), on.many());
     format!(
         "passed on {}, {} ({}) · {}",
@@ -460,6 +509,8 @@ fn claim<S>(steps: &SharedSteps<S>, on: On, count: usize, searched: &Searched) -
 /// fits may be, whether they ran on threads or tasks, and how each is taken one at a time.
 pub(crate) struct Judge<'a, S> {
     steps: &'a SharedSteps<S>,
+    /// The steps on the model they follow, when they follow one.
+    model: Option<&'a SharedSteps<S>>,
     run: &'a Threaded<S>,
     width: usize,
     on: On,
@@ -468,10 +519,11 @@ pub(crate) struct Judge<'a, S> {
 
 impl<S: 'static> Judge<'_, S> {
     /// Fails, with the interleaving, when the schedule ended before every thread was done, left the
-    /// state breaking an invariant, or gave answers no order of its steps, one at a time, gives; a
-    /// history already `checked` isn't searched again.
-    async fn judged(&self, result: Scheduled<S>, checked: &mut HashSet<String>) {
+    /// state breaking an invariant, or gave answers no order of its steps, one at a time, gives, on
+    /// the code or on the model they follow; a history already `checked` isn't searched again.
+    async fn judged(&self, mut result: Scheduled<S>, checked: &mut HashSet<String>) {
         let run = self.run;
+        let calls = std::mem::take(&mut result.calls);
         let shown = |line, key| interleaving(run, &result, self.on, line, key);
         if let Some(ended) = result.ended.clone() {
             let (failure, line, key) = self.ended(&result.first, ended);
@@ -497,13 +549,50 @@ impl<S: 'static> Judge<'_, S> {
             unwind(failure, shown(None, Some(key)));
         }
         let state = &*result.state;
-        let linearizer = Linearizer::new(self.steps, run, &result.first, &result.calls, state);
+        let linearizer = Linearizer::new(self.steps, run, &result.first, &calls, state);
         let mut linearizer = linearizer.on(self.on, self.mode);
-        if checked.insert(linearizer.history()) {
-            if let Some((message, key)) = self.no_order(&mut linearizer).await {
-                unwind(self.hedged(Failure::said(message)), shown(None, Some(key)));
+        if !checked.insert(linearizer.history()) {
+            return;
+        }
+        if let Some((message, key)) = self.no_order(&mut linearizer).await {
+            unwind(self.hedged(Failure::said(message)), shown(None, Some(key)));
+        }
+        if let Some(model) = self.model {
+            let calls = self.with_first(&result.first, calls).await;
+            let mut linearizer =
+                Linearizer::on_model(model, run, &calls, state).on(self.on, self.mode);
+            if let Some((message, _)) = self.no_order(&mut linearizer).await {
+                let key = Some("not the model's".to_string());
+                unwind(self.hedged(Failure::said(message)), shown(None, key));
             }
         }
+    }
+
+    /// `calls`, the threads', after the steps `first` says were taken before them, as calls that
+    /// ended before any thread's began: taken again on a new state for how each ended.
+    async fn with_first(&self, first: &[usize], calls: Vec<Call>) -> Vec<Call> {
+        let state = (self.steps.start)();
+        let pool = Pool::default();
+        let mut all = Vec::new();
+        let mut clock = 0;
+        for &index in first {
+            let job = self.steps.waiting(&self.run.first[index], &pool);
+            let took = within(&mut pool.taking_polls(), driven(job(&state), self.mode)).await;
+            all.push(Call {
+                thread: Call::FIRST,
+                number: index + 1,
+                start: clock,
+                end: clock + 1,
+                took: took.unwrap_or(Took::Waits),
+            });
+            clock += 2;
+        }
+        all.extend(calls.into_iter().map(|call| Call {
+            start: call.start + clock,
+            end: call.end + clock,
+            ..call
+        }));
+        all
     }
 
     /// `failure`, saying under its message, for tasks played alone where a future was left
