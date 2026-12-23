@@ -1362,6 +1362,7 @@ fn an_element_ending_inside_another_isn_t_merged() {
 }
 
 mod challenge;
+mod evaluating;
 mod filtered;
 mod shared;
 mod sparse;

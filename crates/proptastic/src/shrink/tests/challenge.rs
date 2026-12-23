@@ -50,7 +50,7 @@ fn smallest(message: &str) -> String {
 }
 
 /// How many seeds to measure, where a person asks to.
-fn measuring() -> Option<u64> {
+pub(super) fn measuring() -> Option<u64> {
     let seeds = std::env::var("PROPTASTIC_CHALLENGE_SEEDS").ok()?;
     Some(seeds.parse().unwrap())
 }
