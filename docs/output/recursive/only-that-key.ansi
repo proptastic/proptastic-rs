@@ -1,0 +1,28 @@
+↳ assert_eq!(keys(&remove(tree, key)), others)   recursive.rs:115
+assertion `left == right` failed
+  left: [0]
+ right: [0, 2]
+
+[1mremoving_a_key_keeps_the_others[0m [1;31mfailed[0m after 48 tries (seed [36m0x5eed[0m)
+  [2mshrunk counterexample:[0m
+    [1mtree = Some(Tree {[0m
+        [1mleft: Some(Tree { left: None, key: 0, right: None }),[0m
+        [1mkey: 1,[0m
+        [1mright: Some(Tree { left: None, key: 2, right: None }),[0m
+    [1m}),[0m
+    [1mkey = 1[0m
+  [2mpin it:[0m
+    [36m.example(([0m
+        [36m/* tree */ Some(Box::new(Tree {[0m
+            [36mleft: Some(Box::new(Tree { left: None, key: 0_i32, right: None })),[0m
+            [36mkey: 1_i32,[0m
+            [36mright: Some(Box::new(Tree { left: None, key: 2_i32, right: None })),[0m
+        [36m})),[0m
+        [36m/* key */ 1_i32,[0m
+    [36m))[0m
+  [2mfailed at:[0m
+    [1mdocs/tests/recursive.rs:115:9[0m
+  [2mrerun:[0m
+    [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test recursive -- --exact removing_a_key_keeps_the_others[0m
+  [2msaved:[0m
+    [36mtarget/proptastic/events/docs__recursive_removing_a_key_keeps_the_others-d5dcd712.json[0m

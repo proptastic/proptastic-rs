@@ -1,0 +1,28 @@
+↳ assert_eq!(keys(&remove(tree, key)), others)   recursive.rs:115
+assertion `left == right` failed
+  left: [0]
+ right: [0, 2]
+
+removing_a_key_keeps_the_others failed after 48 tries (seed 0x5eed)
+  shrunk counterexample:
+    tree = Some(Tree {
+        left: Some(Tree { left: None, key: 0, right: None }),
+        key: 1,
+        right: Some(Tree { left: None, key: 2, right: None }),
+    }),
+    key = 1
+  pin it:
+    .example((
+        /* tree */ Some(Box::new(Tree {
+            left: Some(Box::new(Tree { left: None, key: 0_i32, right: None })),
+            key: 1_i32,
+            right: Some(Box::new(Tree { left: None, key: 2_i32, right: None })),
+        })),
+        /* key */ 1_i32,
+    ))
+  failed at:
+    docs/tests/recursive.rs:115:9
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test recursive -- --exact removing_a_key_keeps_the_others
+  saved:
+    target/proptastic/events/docs__recursive_removing_a_key_keeps_the_others-d5dcd712.json
