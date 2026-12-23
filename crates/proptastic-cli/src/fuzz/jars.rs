@@ -173,6 +173,8 @@ fn curl(program: &Path, url: &str, file: &Path) -> Result<(), String> {
     let output = Command::new(program)
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--connect-timeout", "10", "--max-time", "120"])
+        // A server busy or down for a moment (a 429 or a 5xx) is asked again, three times.
+        .args(["--retry", "3"])
         .arg("--output")
         .arg(file)
         .arg(url)

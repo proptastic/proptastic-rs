@@ -115,7 +115,8 @@ fn a_version_with_no_pin_is_never_fetched() {
 #[test]
 fn a_jar_is_fetched_over_http_from_the_repositorys_path() {
     let dir = scratch("http");
-    let (url, server) = served("200 OK");
+    // Down for a moment, as Central is now and then: asked again.
+    let (url, server) = served(&["504 Gateway Timeout", "200 OK"]);
     let jars = Jars {
         remote: url,
         ..jars(&dir, b"")
@@ -132,7 +133,7 @@ fn a_jar_is_fetched_over_http_from_the_repositorys_path() {
 #[test]
 fn a_repository_without_the_jar_is_said_in_curls_words() {
     let dir = scratch("missing");
-    let (url, server) = served("404 Not Found");
+    let (url, server) = served(&["404 Not Found"]);
     let jars = Jars {
         remote: url,
         ..jars(&dir, b"")

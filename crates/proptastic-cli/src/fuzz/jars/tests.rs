@@ -53,23 +53,28 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// A stand-in Maven repository over HTTP on a port of its own, answering one request with
-/// `status` and `JAR`; its URL, and the request line it was sent, when it's been asked.
-fn served(status: &'static str) -> (String, std::thread::JoinHandle<String>) {
+/// A stand-in Maven repository over HTTP on a port of its own, answering one request for each of
+/// `statuses`, in turn, with that status and `JAR`; its URL, and the last request line it was sent,
+/// when it's been asked that often.
+fn served(statuses: &'static [&'static str]) -> (String, std::thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/maven2", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0_u8; 4096];
-        let read = stream.read(&mut request).unwrap();
-        let request = String::from_utf8_lossy(&request[..read]).into_owned();
-        let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            JAR.len()
-        );
-        stream.write_all(head.as_bytes()).unwrap();
-        stream.write_all(JAR).unwrap();
-        request.lines().next().unwrap_or("").to_string()
+        let mut asked = String::new();
+        for status in statuses {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap();
+            let request = String::from_utf8_lossy(&request[..read]).into_owned();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                JAR.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(JAR).unwrap();
+            asked = request.lines().next().unwrap_or("").to_string();
+        }
+        asked
     });
     (url, server)
 }

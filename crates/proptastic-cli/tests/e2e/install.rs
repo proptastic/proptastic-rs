@@ -95,10 +95,17 @@ fn installed(root: &Path) -> String {
 /// other path is the file there, a directory is an empty page, and anything else is not found. Its
 /// address, `http://127.0.0.1:<port>`.
 fn serve(root: PathBuf, latest: &'static str) -> String {
+    serve_when_up(root, latest, &[])
+}
+
+/// [`serve`], but the first request for a path that ends as one of `down` does is answered with a
+/// 504, as GitHub's downloads are now and then.
+fn serve_when_up(root: PathBuf, latest: &'static str, down: &'static [&'static str]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let base = address.clone();
     std::thread::spawn(move || {
+        let mut down = down.to_vec();
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut request = String::new();
@@ -108,7 +115,10 @@ fn serve(root: PathBuf, latest: &'static str) -> String {
             let mut words = request.split(' ');
             let (method, path) = (words.next().unwrap(), words.next().unwrap());
             let file = root.join(path.trim_start_matches('/'));
-            let (status, body) = if path == "/releases/latest" {
+            let (status, body) = if let Some(at) = down.iter().position(|end| path.ends_with(end)) {
+                down.remove(at);
+                ("504 Gateway Timeout".to_owned(), Vec::new())
+            } else if path == "/releases/latest" {
                 (format!("302 Found\r\nLocation: {base}{latest}"), Vec::new())
             } else if file.is_dir() {
                 ("200 OK".to_owned(), Vec::new())
@@ -148,6 +158,19 @@ fn the_installer_installs_the_latest_release_and_links_it() {
     assert!(said.contains("proptastic: installed 9.9.9: "), "{said}");
     assert_eq!(installed(&root), "proptastic 9.9.9\n");
     assert!(root.join("home/native-9.9.9/proptastic").is_file());
+}
+
+#[test]
+fn a_server_that_is_down_for_a_moment_is_asked_again() {
+    let root = scratch("down");
+    release(&root.join("releases"), "9.9.9", None);
+    std::fs::create_dir_all(root.join("releases/tag/v9.9.9")).unwrap();
+    let down = &["/latest", ".tar.gz", "/SHA256SUMS"];
+    let server = serve_when_up(root.clone(), "/releases/tag/v9.9.9", down);
+    let releases = format!("{server}/releases");
+    let output = install(&root, &[("PROPTASTIC_NATIVE_RELEASES", &releases)]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(installed(&root), "proptastic 9.9.9\n");
 }
 
 #[test]
