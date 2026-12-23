@@ -34,10 +34,11 @@ pub fn started(report: &Report) -> Value {
 }
 
 /// The `run-finished` event: the counts, the properties that didn't run, how many a first run
-/// registered, what the build overrode, the warnings, how long it took and the exit.
+/// registered, what the build overrode, the warnings, how long it took and the exit; and, when
+/// there are any, the properties that passed with a `require` label untold (decision 107).
 pub fn finished(report: &Report, exit: u8) -> Value {
     let missing: Vec<&String> = report.missing.iter().collect();
-    json!({
+    let mut event = json!({
         "schema": "proptastic.events/v1",
         "reason": "run-finished",
         "edition": report.edition,
@@ -50,7 +51,12 @@ pub fn finished(report: &Report, exit: u8) -> Value {
         "reports": report.reports,
         "durationMs": report.duration_ms,
         "exitCode": exit,
-    })
+    });
+    let incomplete = crate::incomplete::ids(report);
+    if !incomplete.is_empty() {
+        event["incomplete"] = json!(incomplete);
+    }
+    event
 }
 
 /// The jsonl answer: `run-started`, the events, `run-finished`.
@@ -109,6 +115,7 @@ pub fn agent(report: &Report, token: &str) -> String {
 fn notes(report: &Report) -> Vec<String> {
     let mut notes: Vec<String> = report.overridden.iter().map(|o| o.said()).collect();
     notes.extend(report.warnings.iter().cloned());
+    notes.extend(crate::incomplete::said(report));
     let gone = report.gone();
     if !gone.is_empty() {
         notes.push(if report.named {

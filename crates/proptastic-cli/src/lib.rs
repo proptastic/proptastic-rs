@@ -34,6 +34,7 @@ pub mod failure;
 pub mod formats;
 pub mod fuzz;
 pub mod how_sure;
+pub mod incomplete;
 pub mod line;
 pub mod names;
 pub mod overridden;

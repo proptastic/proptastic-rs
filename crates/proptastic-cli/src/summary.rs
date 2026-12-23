@@ -174,6 +174,9 @@ pub fn render(report: &Report, style: Style) -> String {
     for warning in &report.warnings {
         out.push_str(&format!("\n ! {warning}\n"));
     }
+    for incomplete in crate::incomplete::said(report) {
+        out.push_str(&format!("\n ! {incomplete}\n"));
+    }
     let gone = report.gone();
     if !gone.is_empty() {
         out.push_str(&format!("\n ! {}\n", missing(&gone, report.named)));
@@ -191,7 +194,7 @@ pub fn render(report: &Report, style: Style) -> String {
     out
 }
 
-/// A line for each pass: its name, its tries and the seed.
+/// A line for each pass: its name, its tries, the seed and the labels it couldn't tell.
 fn passes(report: &Report, style: Style) -> String {
     let width = report
         .passed
@@ -208,6 +211,7 @@ fn passes(report: &Report, style: Style) -> String {
             said.push(format!("{} discarded", thousands(passed.discarded)));
         }
         said.push(format!("seed {}", passed.seed));
+        said.extend(crate::incomplete::on_the_pass(passed));
         out.push_str(&format!(
             " {} {name}{pad}  {}\n",
             paint::paint(style.color, paint::GREEN, glyphs::PASS),
@@ -377,16 +381,20 @@ pub fn added(ids: &[String]) -> String {
 }
 
 /// `n` and its noun, `1 try`, `100 tries`.
-fn count(n: u64, one: &str, many: &str) -> String {
+pub(crate) fn count(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", thousands(n), if n == 1 { one } else { many })
 }
 
 /// `n` with its thousands separated, `1,000`, as every count in output is (decision 72).
 pub fn thousands(n: impl Into<u64>) -> String {
-    let digits = n.into().to_string();
+    grouped(&n.into().to_string())
+}
+
+/// `digits` with its thousands separated: a number too long for a `u64` among them.
+pub(crate) fn grouped(digits: &str) -> String {
     let mut out = String::new();
     for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at) % 3 == 0 {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);
