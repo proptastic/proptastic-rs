@@ -206,6 +206,34 @@ fn a_run_past_the_cap_claims_only_the_bounds_it_finished() {
 }
 
 #[test]
+fn the_schedule_that_reaches_the_cap_still_runs() {
+    let steps = Threads::new(held(), 1).unwrap();
+    let run = steps.pinned(withdrawals(&[&[1]]));
+    let searched = |mut schedules| {
+        let mut checked = HashSet::new();
+        steps.within(&run, 0, (&mut schedules, &mut checked), None)
+    };
+    assert_eq!(searched(MOST_SCHEDULES - 1), Ok(1));
+    assert_eq!(searched(MOST_SCHEDULES), Err(0));
+}
+
+#[test]
+fn a_history_checked_before_is_not_searched_again() {
+    // Both withdrawals paid, which no order gives. Each search fails on the first such history it
+    // hasn't seen, and there are a few, told apart by which steps overlapped: once every one has
+    // been refused, none is left to fail on.
+    let steps = Threads::new(recorded_check_then_act(), 2).unwrap();
+    let run = steps.pinned(withdrawals(&[&[1], &[100]]));
+    let mut checked = HashSet::new();
+    let mut searched = || {
+        let search = || steps.within(&run, 1, (&mut 0, &mut checked), None);
+        caught(search)
+    };
+    let refused = (0..50).take_while(|_| searched().is_err()).count();
+    assert!((1..50).contains(&refused), "{refused}");
+}
+
+#[test]
 fn check_then_act_breaks_the_invariant_and_shrinks_to_a_withdrawal_on_each_thread() {
     let failure = played(check_then_act(), 2, |chain| chain.tries(30)).unwrap_err();
     assert!(

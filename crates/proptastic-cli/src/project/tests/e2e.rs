@@ -303,6 +303,15 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         missing.message,
         format!("there's no directory {relative} in {}.", cwd.display())
     );
+    // And beside what's there: `src` is in the crate's directory, where its tests run.
+    let missing = find("scr", None, None, &args("run scr"), None).unwrap_err();
+    assert!(
+        missing
+            .message
+            .ends_with(" There's a directory called src.\n  proptastic run src"),
+        "{}",
+        missing.message
+    );
     std::fs::remove_dir_all(empty).ok();
 }
 
