@@ -1,96 +1,179 @@
 //! The public shrinking challenge, github.com/jlink/shrinking-challenge: eleven failures that are
 //! hard to shrink, each written here from its description alone, shrunk from many seeds.
-//! `PROPTASTIC_CHALLENGE_SEEDS=300` takes that many seeds and prints what each check's failures
-//! shrank to, as our docs' results are measured.
+//! `PROPTASTIC_CHALLENGE_SEEDS=1000` takes that many seeds, from `PROPTASTIC_CHALLENGE_FROM` on,
+//! and prints what each check's failures shrank to and what that cost, as our docs' results are
+//! measured. That nothing simpler fails is checked too, by running every simpler input whose
+//! numbers are small, or as large as they go.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Debug;
 
-use super::sparse::Scratch;
-use crate::{Domain as _, IntoDomain, Source, assume, domain, for_all, integers, lists};
+use proptastic_files::choices::Choices;
 
-/// What each seed's failure of `domain` shrank to, where the property is that `holds`.
-fn shrunk<T: crate::SourceForm + 'static, D: IntoDomain<T>>(
-    id: &str,
-    domain: impl Fn() -> D,
-    holds: impl Fn(&T) -> bool,
-) -> BTreeMap<String, u64> {
-    let scratch = Scratch::new(id);
-    let mut counts = BTreeMap::new();
-    for seed in 1..=seeds() {
-        let ended = for_all(domain())
-            .id(id)
-            .seed(seed)
-            .tries(10_000)
-            .run(scratch.settings(), |value: T| assert!(holds(&value)));
-        if let Err(message) = ended {
-            *counts.entry(smallest(&message)).or_insert(0) += 1;
-        }
-    }
-    counts
+use super::evaluating::{found_by, read_as, replayed, shortlex};
+use crate::attempt::{Outcome, caught};
+use crate::checker::{Synchronous, now};
+use crate::run::tried;
+use crate::shrinking::shrunk;
+use crate::source::SplitMix64;
+use crate::{Domain, IntoDomain, Source, assume, domain, integers, lists};
+
+/// One seed's failure, shrunk.
+struct Ended {
+    /// The value it shrank to.
+    value: String,
+    /// Its choices, as found and as shrunk.
+    choices: (Choices, Choices),
+    /// How many times shrinking ran the check.
+    runs: u32,
 }
 
-/// The value a failure's message pins, on one line, or, for a type with no source, shows.
-fn smallest(message: &str) -> String {
-    let between = |from: &str, to: &str| {
-        let (_, after) = message.split_once(from)?;
-        Some(after.split_once(to)?.0)
-    };
-    let value = between("pin it:", "failed at:")
-        .filter(|pin| pin.contains(".example("))
-        .or_else(|| between("counterexample:", "pin it:"))
-        .unwrap_or_else(|| panic!("no counterexample in {message}"));
-    let line: String = value.split_whitespace().collect::<Vec<_>>().join(" ");
-    let bare = ["_i32", "_usize", "_i16", "vec!"]
-        .iter()
-        .fold(line, |line, part| line.replace(part, ""));
-    bare.strip_prefix(".example(")
-        .and_then(|pin| pin.strip_suffix(')'))
-        .unwrap_or(&bare)
-        .to_string()
+/// The first of 10,000 tries of `domain` from `seed` for which `holds` doesn't, shrunk as a run
+/// shrinks it.
+fn ended<T: Debug>(
+    seed: u64,
+    domain: &impl Domain<T>,
+    holds: &impl Fn(&T) -> bool,
+) -> Option<Ended> {
+    let runs = Cell::new(0);
+    let mut check = Synchronous(|value: T| {
+        runs.set(runs.get() + 1);
+        if holds(&value) { Ok(()) } else { Err("fails") }
+    });
+    let mut stream = SplitMix64(seed);
+    let (found, failure) = (0..10_000).find_map(|_| {
+        let mut source = Source::random(stream.next());
+        match now(tried(&mut source, domain, &mut check)) {
+            Outcome::Failed(failure) => Some((source.choices(), failure)),
+            _ => None,
+        }
+    })?;
+    runs.set(0);
+    let start = found_by(found.clone(), failure, seed);
+    let shrunk = now(shrunk(start, (true, None), domain, &mut check));
+    let (value, choices) = replayed(domain, &shrunk.choices)?;
+    Some(Ended {
+        value: format!("{value:?}"),
+        choices: (found, choices),
+        // Two runs aren't shrinking's: they check the failure before it and after.
+        runs: runs.get() - 2,
+    })
+}
+
+/// A number the environment gives, where a person asks to measure.
+fn given(name: &str) -> Option<u64> {
+    Some(std::env::var(name).ok()?.parse().unwrap())
 }
 
 /// How many seeds to measure, where a person asks to.
 pub(super) fn measuring() -> Option<u64> {
-    let seeds = std::env::var("PROPTASTIC_CHALLENGE_SEEDS").ok()?;
-    Some(seeds.parse().unwrap())
+    given("PROPTASTIC_CHALLENGE_SEEDS")
 }
 
-fn seeds() -> u64 {
-    measuring().unwrap_or(50)
+/// Holds that every seed's failure of `domain`, where the property is that `holds`, ends at
+/// `smallest`, and that nothing simpler whose numbers are at most `most`, or at their bounds,
+/// fails.
+fn every<T: Debug, D: IntoDomain<T>>(
+    (name, smallest): (&str, &str),
+    most: u64,
+    domain: D,
+    holds: impl Fn(&T) -> bool,
+) {
+    let domain = domain.into_domain();
+    let from = given("PROPTASTIC_CHALLENGE_FROM").unwrap_or(1);
+    let seeds = from..from + measuring().unwrap_or(50);
+    let all: Vec<Ended> = seeds
+        .clone()
+        .filter_map(|seed| ended(seed, &domain, &holds))
+        .collect();
+    said(name, &all);
+    let least = all.iter().find(|end| end.value == smallest).unwrap();
+    assert_eq!(simpler(&least.choices.1, most, &domain, &holds), None);
+    let ends: Vec<&str> = all.iter().map(|end| &end.value[..]).collect();
+    assert_eq!(ends, vec![smallest; seeds.count()]);
 }
 
-/// Holds that every seed's failure ended at `smallest`.
-fn every(name: &str, smallest: &str, counts: &BTreeMap<String, u64>) {
-    said(name, counts);
-    assert_eq!(*counts, BTreeMap::from([(smallest.to_string(), seeds())]));
-}
-
-fn said(name: &str, counts: &BTreeMap<String, u64>) {
+fn said(name: &str, all: &[Ended]) {
     if measuring().is_none() {
         return;
     }
-    println!("{name}: {} ways to end", counts.len());
-    let mut ranked: Vec<_> = counts.iter().collect();
-    ranked.sort_by_key(|(_, count)| std::cmp::Reverse(**count));
+    let mut counts = BTreeMap::new();
+    for end in all {
+        *counts.entry(&end.value).or_insert(0) += 1;
+    }
+    let mean =
+        |of: &dyn Fn(&Ended) -> usize| all.iter().map(of).sum::<usize>() as f64 / all.len() as f64;
+    println!(
+        "{name}: {} failures, {} ways to end, {:.1} choices to {:.1}, {:.0} runs, {} at most",
+        all.len(),
+        counts.len(),
+        mean(&|end| end.choices.0.choices().len()),
+        mean(&|end| end.choices.1.choices().len()),
+        mean(&|end| end.runs as usize),
+        all.iter().map(|end| end.runs).max().unwrap_or(0),
+    );
+    let mut ranked: Vec<_> = counts.into_iter().collect();
+    ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (value, count) in ranked.iter().take(5) {
         println!("  {count}  {value}");
     }
 }
 
+/// An input that fails and is simpler than `least`, looked for among all whose numbers are at most
+/// `most`, or at their bounds.
+fn simpler<T: Debug>(
+    least: &Choices,
+    most: u64,
+    domain: &impl Domain<T>,
+    holds: &impl Fn(&T) -> bool,
+) -> Option<String> {
+    let mut starts = vec![vec![]];
+    while let Some(start) = starts.pop() {
+        let Some((value, drawn)) = replayed(domain, &read_as(&start)) else {
+            continue;
+        };
+        let choices = drawn.choices();
+        // What follows a start is at its shortest where it's all 0.
+        if choices.len() > least.choices().len() || choices.len() < start.len() {
+            continue;
+        }
+        if shortlex(&drawn, least).is_lt() && matches!(caught(|| holds(&value)), Ok(false)) {
+            return Some(format!("{value:?}"));
+        }
+        for at in start.len()..choices.len() {
+            let bound = choices[at].bound;
+            let small = 1..=bound.min(most.max(1));
+            let edges = (most > 0).then_some([bound.saturating_sub(1), bound]);
+            let edges = edges
+                .into_iter()
+                .flatten()
+                .filter(|&edge| edge > most.max(1));
+            // Past a cap of 0, only flags change.
+            let changed = small.filter(|_| bound == 1 || most > 0).chain(edges);
+            starts.extend(changed.map(|value| {
+                let before = choices[..at].iter().map(|choice| choice.value);
+                before.chain([value]).collect::<Vec<u64>>()
+            }));
+        }
+    }
+    None
+}
+
+type Lists = (Vec<i16>, Vec<i16>, Vec<i16>, Vec<i16>, Vec<i16>);
+
 #[test]
 fn bound5() {
-    let five = || {
-        let list = || lists(integers::<i16>());
-        domain(move |source: &mut Source| [(); 5].map(|()| source.draw(list())))
-    };
+    let list = || lists(integers::<i16>());
     every(
-        "bound5",
-        "[[], [], [], [-1], [-32768]]",
-        &shrunk("bound5", five, |all: &[Vec<i16>; 5]| {
-            let sum = |list: &Vec<i16>| list.iter().fold(0_i16, |sum, &n| sum.wrapping_add(n));
-            all.iter().any(|list| sum(list) >= 256)
-                || all.iter().map(sum).fold(0_i16, i16::wrapping_add) < 5 * 256
-        }),
+        ("bound5", "([], [], [], [-1], [-32768])"),
+        20,
+        (list(), list(), list(), list(), list()),
+        |(a, b, c, d, e): &Lists| {
+            let add = |sum: i16, &n: &i16| sum.wrapping_add(n);
+            let sums = [a, b, c, d, e].map(|list| list.iter().fold(0, add));
+            sums.iter().any(|&sum| sum >= 256) || sums.iter().fold(0, add) < 5 * 256
+        },
     );
 }
 
@@ -144,12 +227,13 @@ impl Exp {
 fn calculator() {
     let exps = || domain(|source: &mut Source| exp(source, 4));
     every(
-        "calculator",
-        "Div(Int(0), Add(Int(0), Int(0)))",
-        &shrunk("calculator", exps, |exp: &Exp| {
+        ("calculator", "Div(Int(0), Add(Int(0), Int(0)))"),
+        8,
+        exps(),
+        |exp: &Exp| {
             assume(!exp.divides_by_a_literal_0());
             exp.value().is_some()
-        }),
+        },
     );
 }
 
@@ -159,14 +243,15 @@ fn coupling() {
     // pointed back at.
     let numbers = || lists(integers::<usize>().at_most(10));
     every(
-        "coupling",
-        "[1, 0]",
-        &shrunk("coupling", numbers, |list: &Vec<usize>| {
+        ("coupling", "[1, 0]"),
+        10,
+        numbers(),
+        |list: &Vec<usize>| {
             assume(list.iter().all(|&n| n < list.len()));
             list.iter()
                 .enumerate()
                 .all(|(i, &n)| n == i || list[n] != i)
-        }),
+        },
     );
 }
 
@@ -174,15 +259,16 @@ fn coupling() {
 fn deletion() {
     let pairs = || (lists(integers::<i32>()), integers::<i32>());
     every(
-        "deletion",
-        "([0, 0], 0)",
-        &shrunk("deletion", pairs, |(list, n): &(Vec<i32>, i32)| {
+        ("deletion", "([0, 0], 0)"),
+        20,
+        pairs(),
+        |(list, n): &(Vec<i32>, i32)| {
             let mut left = list.clone();
             if let Some(at) = left.iter().position(|each| each == n) {
                 left.remove(at);
             }
             !left.contains(n)
-        }),
+        },
     );
 }
 
@@ -193,34 +279,25 @@ fn difference() {
         (positive(), positive())
     };
     let apart = |(a, b): &(i32, i32)| (a - b).abs();
-    every(
-        "difference 1",
-        "(10, 10)",
-        &shrunk("difference1", pairs, |p| p.0 < 10 || apart(p) != 0),
-    );
-    every(
-        "difference 2",
-        "(10, 6)",
-        &shrunk("difference2", pairs, |p| {
-            p.0 < 10 || !(1..=4).contains(&apart(p))
-        }),
-    );
-    every(
-        "difference 3",
-        "(10, 9)",
-        &shrunk("difference3", pairs, |p| p.0 < 10 || apart(p) != 1),
-    );
+    every(("difference 1", "(10, 10)"), 40, pairs(), |p| {
+        p.0 < 10 || apart(p) != 0
+    });
+    every(("difference 2", "(10, 6)"), 40, pairs(), |p| {
+        p.0 < 10 || !(1..=4).contains(&apart(p))
+    });
+    every(("difference 3", "(10, 9)"), 40, pairs(), |p| {
+        p.0 < 10 || apart(p) != 1
+    });
 }
 
 #[test]
 fn distinct() {
     let numbers = || lists(integers::<i32>());
     every(
-        "distinct",
-        "[0, 1, -1]",
-        &shrunk("distinct", numbers, |list: &Vec<i32>| {
-            list.iter().collect::<HashSet<_>>().len() < 3
-        }),
+        ("distinct", "[0, 1, -1]"),
+        10,
+        numbers(),
+        |list: &Vec<i32>| list.iter().collect::<HashSet<_>>().len() < 3,
     );
 }
 
@@ -228,11 +305,10 @@ fn distinct() {
 fn large_union_list() {
     let numbers = || lists(lists(integers::<i32>()));
     every(
-        "large union list",
-        "[[0, 1, -1, 2, -2]]",
-        &shrunk("union", numbers, |list: &Vec<Vec<i32>>| {
-            list.iter().flatten().collect::<HashSet<_>>().len() <= 4
-        }),
+        ("large union list", "[[0, 1, -1, 2, -2]]"),
+        4,
+        numbers(),
+        |list: &Vec<Vec<i32>>| list.iter().flatten().collect::<HashSet<_>>().len() <= 4,
     );
 }
 
@@ -245,11 +321,10 @@ fn length_list() {
             .flat_map(|length| lists(integers::<i32>().at_least(0).at_most(1000)).of_size(length))
     };
     every(
-        "length list",
-        "[900]",
-        &shrunk("length", bound, |list: &Vec<i32>| {
-            list.iter().all(|&n| n < 900)
-        }),
+        ("length list", "[900]"),
+        1000,
+        bound(),
+        |list: &Vec<i32>| list.iter().all(|&n| n < 900),
     );
 }
 
@@ -257,24 +332,19 @@ fn length_list() {
 fn nested_lists() {
     let numbers = || lists(lists(integers::<i32>()));
     every(
-        "nested lists",
-        "[[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]",
-        &shrunk("nested", numbers, |list: &Vec<Vec<i32>>| {
-            list.iter().map(Vec::len).sum::<usize>() <= 10
-        }),
+        ("nested lists", "[[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]"),
+        0,
+        numbers(),
+        |list: &Vec<Vec<i32>>| list.iter().map(Vec::len).sum::<usize>() <= 10,
     );
 }
 
 #[test]
 fn reverse() {
     let numbers = || lists(integers::<i32>());
-    every(
-        "reverse",
-        "[0, 1]",
-        &shrunk("reverse", numbers, |list: &Vec<i32>| {
-            list.iter().rev().eq(list.iter())
-        }),
-    );
+    every(("reverse", "[0, 1]"), 20, numbers(), |list: &Vec<i32>| {
+        list.iter().rev().eq(list.iter())
+    });
 }
 
 #[derive(Debug, Clone)]
@@ -315,14 +385,18 @@ fn numbers(heap: Option<&Heap>, all: &mut Vec<i32>) {
 fn wrong_heap() {
     let heaps = || domain(|source: &mut Source| heap(source, 0, 6));
     every(
-        "wrong heap",
-        "Some(Heap(0, None, Some(Heap(0, Some(Heap(0, None, None)), Some(Heap(1, None, None))))))",
-        &shrunk("binheap", heaps, |given: &Option<Box<Heap>>| {
+        (
+            "wrong heap",
+            "Some(Heap(0, None, Some(Heap(0, Some(Heap(0, None, None)), Some(Heap(1, None, None))))))",
+        ),
+        3,
+        heaps(),
+        |given: &Option<Box<Heap>>| {
             let Some(top) = given else { return true };
             // Wrong: only the top is taken in order.
             let mut list = vec![top.0];
             numbers(merged(top.1.clone(), top.2.clone()).as_deref(), &mut list);
             list.is_sorted()
-        }),
+        },
     );
 }

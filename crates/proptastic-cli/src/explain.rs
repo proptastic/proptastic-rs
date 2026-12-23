@@ -167,13 +167,18 @@ impl<'a> Found<'a> {
         self.event.as_ref().filter(|_| self.replaced_by.is_none())
     }
 
-    /// The property as one JSON line, for a tool: who and where it is, its last event as the
-    /// library wrote it, its counterexample, its proposals and its corpus.
+    /// The property as one JSON line, for a tool, `proptastic.explain/v1`: who and where it is, its
+    /// last run's event as the library wrote it, or what has taken its place since, its
+    /// counterexample, its proposals and its corpus.
     fn json(&self) -> Value {
-        let event = std::fs::read_to_string(events::file(&self.module.files, &self.property.id))
-            .ok()
+        let event = self
+            .replaced_by
+            .is_none()
+            .then(|| events::file(&self.module.files, &self.property.id))
+            .and_then(|file| std::fs::read_to_string(file).ok())
             .and_then(|line| serde_json::from_str::<Value>(&line).ok());
         json!({
+            "schema": "proptastic.explain/v1",
             "id": self.property.id,
             "name": select::header(self.property),
             "displayName": self.property.display_name,
@@ -181,6 +186,7 @@ impl<'a> Found<'a> {
             "source": self.source.as_ref().map(|file| shown(file, self.project)),
             "task": self.property.task,
             "event": event,
+            "replacedBy": self.replaced_by,
             "counterexample": self.saved.as_ref().map(|saved| json!({
                 "id": saved.id_or_computed(&self.property.id),
                 "file": shown(&saved.file, self.project),
