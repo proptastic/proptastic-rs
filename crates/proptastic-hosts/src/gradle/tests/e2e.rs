@@ -175,6 +175,7 @@ fn chosen_properties_run_by_their_tests_filters_each_under_its_modules_task() {
             "--rerun",
             "--tests",
             "BankTest.balanceNeverNegative",
+            "--continue",
             "-q"
         ]
     );
@@ -196,14 +197,18 @@ fn gradle_says_the_paths_and_a_first_run_runs_every_test_task() {
         gradle.module(&dir.join("applications/app")).path,
         ":applications:app"
     );
-    assert_eq!(gradle.everything(&[]).args, vec!["test", "--rerun"]);
+    // A failure in one module leaves the others to run.
+    assert_eq!(
+        gradle.everything(&[]).args,
+        vec!["test", "--rerun", "--continue"]
+    );
     gradle.ask();
     assert_eq!(gradle.projects.as_ref().map(Vec::len), Some(3));
     let paths: Vec<String> = gradle.registered().into_iter().map(|m| m.path).collect();
     assert_eq!(paths, vec![":app", ":core"]);
     assert_eq!(
         gradle.everything(&[]).args,
-        vec!["test", "--rerun", "docsTest", "--rerun"]
+        vec!["test", "--rerun", "docsTest", "--rerun", "--continue"]
     );
     let app = Gradle::at(&dir.join("applications/app"), None, None).map(|mut app| {
         app.ask();
@@ -245,7 +250,7 @@ fn each_property_runs_under_the_task_that_ran_it() {
     assert_eq!(
         run.args.join(" "),
         ":core:test --rerun --tests core.SortTest.holds --tests core.SortTest.sorts \
-         :core:docsTest --rerun --tests core.DocsProperties.docsHold"
+         :core:docsTest --rerun --tests core.DocsProperties.docsHold --continue"
     );
     std::fs::remove_dir_all(dir).ok();
 }
@@ -309,7 +314,7 @@ fn a_class_run_whole_goes_under_its_task_beside_the_properties() {
             .args
             .join(" "),
         "test --rerun --tests SortTest.holds --tests SortTest docsTest --rerun --tests \
-         DocsProperties"
+         DocsProperties --continue"
     );
     std::fs::remove_dir_all(dir).ok();
 }

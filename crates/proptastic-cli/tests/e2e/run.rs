@@ -793,7 +793,8 @@ fn each_property_runs_under_its_task_by_its_projects_real_path() {
             ":core:test",
             "--rerun",
             "--tests",
-            "core.SortTest.holds"
+            "core.SortTest.holds",
+            "--continue"
         ]
     );
     std::fs::remove_dir_all(dir).ok();
@@ -848,7 +849,7 @@ fn a_property_added_since_the_manifest_runs_and_is_registered() {
     assert!(
         args.ends_with(
             ":core:test --rerun --tests core.SortTest.holds --tests core.NewProperties --tests \
-             core.SortTest"
+             core.SortTest --continue"
         ),
         "{args}"
     );

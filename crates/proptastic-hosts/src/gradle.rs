@@ -14,6 +14,9 @@
 //! are configured. A project's directory needn't be its path (`project(":app").projectDir =
 //! file("applications/app")`), and a first run runs every test task, not only `test`.
 //!
+//! Gradle stops at the first test task that fails, so where several run it's told `--continue`:
+//! a failure in one module leaves none of the others' properties unrun, nor unregistered.
+//!
 //! `--rerun` came with Gradle 7.6. An older Gradle, read from the wrapper's properties or from
 //! `gradle --version`, is run with `--rerun-tasks` instead, which runs every task again, compiling
 //! included: slower, but the tests run.
@@ -205,8 +208,14 @@ impl Gradle {
     }
 
     /// The command that runs `tasks`, each with its `--tests` filters, forced to run: `--rerun`
-    /// after each where Gradle has it, else `--rerun-tasks` once.
-    fn forced(&self, tasks: Vec<(String, Vec<String>)>, build: &[String]) -> Invocation {
+    /// after each where Gradle has it, else `--rerun-tasks` once; and on past one that fails, when
+    /// `several` test tasks run.
+    fn forced(
+        &self,
+        tasks: Vec<(String, Vec<String>)>,
+        several: bool,
+        build: &[String],
+    ) -> Invocation {
         let mut args: Vec<String> = Vec::new();
         for (task, filters) in tasks {
             args.push(task);
@@ -220,6 +229,9 @@ impl Gradle {
         }
         if !self.reruns() {
             args.push("--rerun-tasks".to_string());
+        }
+        if several {
+            args.push("--continue".to_string());
         }
         args.extend(build.iter().cloned());
         Invocation {
@@ -274,12 +286,13 @@ impl Host for Gradle {
     /// Every test task the build has in `scope`, forced to run: the first run, before any
     /// manifest.
     fn everything(&self, build: &[String]) -> Invocation {
-        let tasks = self
+        let tasks: Vec<_> = self
             .test_tasks()
             .into_iter()
             .map(|task| (task, Vec::new()))
             .collect();
-        self.forced(tasks, build)
+        let several = self.modules || tasks.len() > 1;
+        self.forced(tasks, several, build)
     }
 
     /// Only the properties `chosen`, each with the module it's in, forced to run: each module's
@@ -307,7 +320,8 @@ impl Host for Gradle {
                 None => tasks.push((task, vec![filter])),
             }
         }
-        self.forced(tasks, build)
+        let several = tasks.len() > 1;
+        self.forced(tasks, several, build)
     }
 }
 

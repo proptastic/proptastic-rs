@@ -9,6 +9,9 @@
 //! the filter matches nothing pass, and `-Dtest='!*'` runs no unit test where only Failsafe's are
 //! chosen, as no property skips Surefire alone.
 //!
+//! Maven stops at the first module that fails, so where several run it's told `--fail-at-end`: it
+//! runs every module but those that depend on the one that failed, which it never builds.
+//!
 //! Each module keeps proptastic's files under its own `target/proptastic`. Surefire runs only
 //! classes named as tests (`*Test`, `Test*`, `*Tests`, `*TestCase`) unless the pom includes
 //! others, so [`Maven::not_included`] names the classes that call `forAll` and that no run has
@@ -47,6 +50,8 @@ pub struct Maven {
     pub files: Option<String>,
     /// Whether a pom in the build names Failsafe, so integration tests run under `verify`.
     pub failsafe: bool,
+    /// Whether there are modules below `scope`, which a run from it runs too.
+    pub modules: bool,
     /// The poms' texts, from `scope`'s up to the build's top and down into its modules, which say
     /// which classes Surefire and Failsafe include.
     poms: Vec<String>,
@@ -72,13 +77,16 @@ impl Maven {
             .take_while(|dir| dir.starts_with(&root))
             .filter_map(|dir| std::fs::read_to_string(dir.join("pom.xml")).ok())
             .collect();
+        let above = poms.len();
         within(scope, 0, &mut poms);
+        let modules = poms.len() > above + 1;
         let failsafe = poms.iter().any(|pom| pom.contains("maven-failsafe-plugin"));
         Some(Maven {
             scope: scope.to_path_buf(),
             program,
             files: files.map(str::to_string),
             failsafe,
+            modules,
             poms,
         })
     }
@@ -191,6 +199,7 @@ impl Host for Maven {
     /// `test`, or `verify` where Failsafe runs integration tests after it.
     fn everything(&self, build: &[String]) -> Invocation {
         let mut args = vec![self.goal(self.failsafe).to_string()];
+        args.extend(self.modules.then(on_past_a_failure));
         args.extend(build.iter().cloned());
         self.invocation(args)
     }
@@ -233,6 +242,14 @@ impl Host for Maven {
             args.push(format!("-Dit.test={}", filter(&integration)));
             args.push("-Dit.failIfNoSpecifiedTests=false".to_string());
         }
+        let mut ran = chosen
+            .iter()
+            .map(|(module, _)| &module.dir)
+            .chain(whole.iter().map(|class| &class.module.dir));
+        let first = ran.next();
+        if ran.any(|dir| Some(dir) != first) {
+            args.push(on_past_a_failure());
+        }
         args.extend(build.iter().cloned());
         self.invocation(args)
     }
@@ -243,6 +260,11 @@ impl Maven {
     fn goal(&self, integration: bool) -> &'static str {
         if integration { "verify" } else { "test" }
     }
+}
+
+/// What has Maven run the modules after one that fails.
+fn on_past_a_failure() -> String {
+    "--fail-at-end".to_string()
 }
 
 /// The `-Dtest` value that selects `tests`, each a class and a method, or a class alone to run it

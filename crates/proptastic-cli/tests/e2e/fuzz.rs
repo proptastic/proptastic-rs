@@ -1287,7 +1287,7 @@ fn rounds_go_on_past_a_find_without_its_property() {
     assert!(!last.contains("anyBytes"), "{last}");
 }
 
-/// Under `--tries` alone a build that stops at its first failing module leaves the rest unheard:
+/// Under `--tries` alone a module that depends on the one that failed is left unheard by Maven:
 /// they have a round of their own.
 #[test]
 fn under_tries_alone_those_a_failure_kept_from_running_have_a_round_of_their_own() {
