@@ -280,3 +280,36 @@ fn a_lower_draw_at_its_bound_where_they_differ_is_not_raised() {
     let (value, _, _) = related_from(&pairs, "0/255 255/255 1/255 0/255", &fails, 100);
     assert_eq!(value, ((0, 0), (0, 1)));
 }
+
+/// The first two draws, under unlike bounds, go down a step a round whatever the turns do, and the
+/// third gives each turn something to try, so the runs count the turns. A round ends on 500 runs
+/// exactly here, and has its turn; the next comes 500 runs after that one ends.
+#[test]
+fn each_turn_comes_500_runs_after_the_last() {
+    let lower = || integers::<i32>().at_least(0).at_most(1000);
+    let three = (
+        lower(),
+        integers::<i32>().at_least(0).at_most(1001),
+        lower(),
+    )
+        .into_domain();
+    let fails = |(a, b, c): (i32, i32, i32)| (a - b).abs() == 1 && c >= 16;
+    let ends = |budget: u32| {
+        let mut source = Source::spanned(
+            Choices::parse("130/1000 131/1001 64/1000")
+                .unwrap()
+                .choices(),
+        );
+        assert!(fails(source.draw_in(Label::Draw, &three)));
+        let start = source.drawn();
+        let mut test = async |candidate: &[Choice]| {
+            let mut source = Source::spanned(candidate);
+            fails(source.draw_in(Label::Draw, &three)).then(|| source.drawn())
+        };
+        let shrunk = crate::checker::now(crate::shrink::shrink_relating(start, &mut test, budget));
+        let value = Source::replay(&shrunk.choices.kept()).draw_in(Label::Draw, &three);
+        (value, shrunk.runs, shrunk.steps)
+    };
+    assert_eq!(ends(511), ((120, 119, 16), 511, 23));
+    assert_eq!(ends(2000), ((86, 87, 16), 2000, 90));
+}

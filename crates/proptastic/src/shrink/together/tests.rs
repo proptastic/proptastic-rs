@@ -97,12 +97,39 @@ fn numbers_under_unlike_bounds_stay_apart() {
 
 #[test]
 fn the_first_step_ends_the_moves() {
+    // The last two could swap next, but every other pass goes first.
     let three = (integers::<u8>(), integers::<u8>(), integers::<u8>()).into_domain();
     let sum = |&(a, b, c): &(u8, u8, u8)| u16::from(a) + u16::from(b) + u16::from(c) == 100;
     assert_eq!(
-        from(&three, "10/255 40/255 50/255", 100, &sum),
-        ((0, 50, 50), 1, 1)
+        from(&three, "10/255 60/255 30/255", 100, &sum),
+        ((0, 70, 30), 1, 1)
     );
+    // By one too.
+    assert_eq!(
+        from(&three, "1/255 69/255 30/255", 100, &sum),
+        ((0, 70, 30), 1, 1)
+    );
+}
+
+#[test]
+fn an_amount_past_the_largest_number_stops_at_it() {
+    // The choice at the bound is the least number, as choices step between a number's signs.
+    let pair = (integers::<i64>(), integers::<i64>()).into_domain();
+    let (max, start) = (u64::MAX, (5, i64::MIN + 3));
+    let fails = |pair: &(i64, i64)| *pair == start || pair.1 == i64::MIN;
+    assert_eq!(
+        from(&pair, &format!("9/{max} {}/{max}", max - 5), 100, &fails),
+        ((1, i64::MIN), 1, 1)
+    );
+}
+
+#[test]
+fn a_move_looks_at_no_more_than_400_candidates() {
+    // Deleting any of the nines is one candidate, but each is looked at: 20 times 21.
+    let start = [&[9; 20][..], &[5]].concat();
+    let fails = |list: &Vec<u8>| *list == start || *list == [8; 20];
+    let (value, _, steps) = from(&numbers(), &list(&start), 2_000, &fails);
+    assert_eq!((value, steps), (start.clone(), 0));
 }
 
 #[test]
