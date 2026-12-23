@@ -18,7 +18,9 @@ fn a_bill_of_1000_splits_between_four() {
 #[proptastic::property]
 fn splitting_a_bill_keeps_every_cent() {
     // which inputs: any bill, between any 1 to 12 people
-    for_all((0..=100_000_u64, 1..=12_u32)).check(|(total_in_cents, people)| {
+    let bills = 0..=100_000_u64;
+    let people = 1..=12_u32;
+    for_all((bills, people)).check(|(total_in_cents, people)| {
         // split it, then add up what everyone paid
         let shares = split(total_in_cents, people);
         let paid: u64 = shares.iter().sum();
@@ -36,8 +38,10 @@ mod pinned {
     #[test]
     #[proptastic::property]
     fn splitting_a_bill_keeps_every_cent() {
+        let bills = 0..=100_000_u64;
+        let people = 1..=12_u32;
         // snippet: bill-pinned
-        for_all((0..=100_000_u64, 1..=12_u32))
+        for_all((bills, people))
             .example((1_u64, 2_u32))
             .check(|(total_in_cents, people)| {
                 let shares = split(total_in_cents, people);
