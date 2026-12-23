@@ -168,8 +168,10 @@ fn same_keys(one: &[(String, Value)], other: &[(String, Value)]) -> bool {
 /// (decision 133):
 /// a number a whole number of the same digits, a string or a model value a string of the same
 /// text or an enum's unit variant of that name, a boolean a boolean, a sequence a list of the
-/// same items in order, and a set a set of the same members, each once, in any order. So `"1"`
-/// is never `1`, nor `"true"` `true`, nor `1` `1.0`, which has no plain kind.
+/// same items in order, a set a set of the same members, each once, in any order, and a function
+/// or a record a map of the same keys, by their text, each its value. So `"1"` is never `1`, nor
+/// `"true"` `true`, nor `1` `1.0`, which has no plain kind. A function with nothing in it is an
+/// empty map too, though TLC prints it as it prints an empty sequence, `<<>>`.
 pub(crate) fn is_argument(spec: &Value, argument: &Plain) -> bool {
     match (spec, argument) {
         (Value::Number(digits), Plain::Whole(whole)) => digits == whole,
@@ -190,6 +192,15 @@ pub(crate) fn is_argument(spec: &Value, argument: &Plain) -> bool {
                     .iter()
                     .all(|it| members.iter().any(|member| is_argument(member, it)))
         }
+        (Value::Map(said), Plain::Map(given)) => {
+            said.len() == given.len()
+                && given.iter().all(|(key, value)| {
+                    let key = Value::from(key).plainly();
+                    said.iter()
+                        .any(|(named, one)| *named == key && is_argument(one, value))
+                })
+        }
+        (Value::Seq(none), Plain::Map(empty)) => none.is_empty() && empty.is_empty(),
         _ => false,
     }
 }
@@ -203,6 +214,11 @@ impl From<&Plain> for Value {
             Plain::Bool(truth) => Self::Bool(*truth),
             Plain::List(items) => Self::Seq(items.iter().map(Self::from).collect()),
             Plain::Set(members) => Self::Set(members.iter().map(Self::from).collect()),
+            Plain::Map(entries) => Self::map(
+                entries
+                    .iter()
+                    .map(|(key, value)| (Self::from(key).plainly(), Self::from(value))),
+            ),
         }
     }
 }

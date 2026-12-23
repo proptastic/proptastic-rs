@@ -272,10 +272,11 @@ fn a_step_s_argument_is_the_spec_s_only_of_its_own_kind() {
         plain(&std::collections::BTreeSet::from([1_u8, 2]))
     ));
     assert!(!matches("{1, 2}", plain(&vec![1_u8, 2])));
-    assert!(!matches(
-        "(a :> 1)",
-        plain(&std::collections::BTreeMap::from([("a", 1_u8)]))
-    ));
+    // A map is no list, nor a list a map, but with nothing in either both are `<<>>`.
+    let map = std::collections::BTreeMap::from([(1_u8, 1_u8)]);
+    assert!(!matches("<<1>>", plain(&map)));
+    assert!(!matches("(1 :> 1)", plain(&vec![1_u8])));
+    assert!(!matches("{1}", plain(&map)));
 }
 
 #[test]
@@ -415,4 +416,43 @@ fn a_set_argument_is_a_set_of_the_same_members_in_any_order() {
         "{1}",
         plain(&std::collections::BTreeSet::from([1_u8, 3]))
     ));
+}
+
+#[test]
+fn a_map_argument_is_a_function_or_a_record_of_the_same_keys() {
+    use std::collections::{BTreeMap, HashMap};
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, crate::SourceForm)]
+    enum Order {
+        A,
+        B,
+    }
+    let matches = |spec: &str, argument: Option<Plain>| {
+        argument.is_some_and(|argument| is_argument(&read(spec).unwrap(), &argument))
+    };
+    let held = BTreeMap::from([(Order::B, 2_u8), (Order::A, 1)]);
+    assert!(matches("(A :> 1 @@ B :> 2)", plain(&held)));
+    assert!(matches("[A |-> 1, B |-> 2]", plain(&held)));
+    let hashed = HashMap::from([("b".to_string(), true), ("a".to_string(), false)]);
+    assert!(matches("[a |-> FALSE, b |-> TRUE]", plain(&hashed)));
+    // Keys are compared by their text, in no order: 10 comes before 9 as text.
+    let numbered = BTreeMap::from([(9_u8, vec![1_u8]), (10, vec![])]);
+    assert!(matches("(9 :> <<1>> @@ 10 :> <<>>)", plain(&numbered)));
+    // Another value, another key, one fewer, one more.
+    assert!(!matches("(A :> 1 @@ B :> 3)", plain(&held)));
+    assert!(!matches("(A :> 1 @@ C :> 2)", plain(&held)));
+    assert!(!matches("(A :> 1 @@ B :> 2 @@ C :> 3)", plain(&held)));
+    assert!(!matches("(A :> 1)", plain(&held)));
+    // The values each only of its own kind, as anywhere.
+    assert!(!matches("(A :> \"1\" @@ B :> 2)", plain(&held)));
+    // TLC prints an empty function as it prints an empty sequence.
+    assert!(matches("<<>>", plain(&BTreeMap::<u8, u8>::new())));
+    assert!(!matches("<<1>>", plain(&BTreeMap::<u8, u8>::new())));
+    assert!(!matches("<<>>", plain(&held)));
+    // A key or a value of no plain kind leaves the map with none.
+    assert_eq!(plain(&BTreeMap::from([("a", 1.0_f64)])), None);
+    assert_eq!(plain(&HashMap::from([('a', 1_u8)])), None);
+    assert_eq!(
+        Value::from(&plain(&held).unwrap()),
+        read("(A :> 1 @@ B :> 2)").unwrap()
+    );
 }
