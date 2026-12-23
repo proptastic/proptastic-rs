@@ -102,9 +102,13 @@ jobs:
           tool: just@1.59.0
       - run: just test --all-features -p proptastic -p proptastic-macros -p proptastic-files -p proptastic-probes -p xtask
         shell: bash
-        # Every feature is on, so a feature's scalars are never skipped.
+        # Every feature is on, so a feature's scalars are never skipped. No debug info: no test
+        # reads it, and writing it for each test binary took much of Windows' 17 minutes of
+        # building, which left the tests three before the job was cut off.
         env:
           PROPTASTIC_TEST_FEATURES: required
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
 
   # `lean(…)` against a real Lean: tests/lean.rs builds the Lake project in
   # crates/proptastic/tests/lean with `lake build` and follows the program Lake built, which the
