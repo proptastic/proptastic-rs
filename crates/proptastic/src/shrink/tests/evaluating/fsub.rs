@@ -269,7 +269,7 @@ fn step(bug: &str, term: &Term) -> Option<Term> {
 const COMPARISONS: u32 = 1_000;
 
 /// The binders around a term, the nearest last, and the bug in moving their types.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Around<'a> {
     bug: &'a str,
     /// Each type variable's bound, as it was outside its binder.
