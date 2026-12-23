@@ -268,6 +268,42 @@ pub fn find(source: &str, id: &str) -> Option<Found> {
     })
 }
 
+/// The line, from 1, that what was on line `at` of `source` is on now, when only pins proptastic
+/// put in above it since have moved it: `at` when `is_it` holds of that line, else the first line
+/// below it that `is_it` holds of, no further down than the pins above it can have moved it. A
+/// line moved any other way isn't looked for: `at` again.
+pub fn now_at(source: &str, at: usize, is_it: impl Fn(&str) -> bool) -> usize {
+    let lines: Vec<&str> = source.lines().collect();
+    let there = |line: usize| {
+        line.checked_sub(1)
+            .and_then(|index| lines.get(index))
+            .is_some_and(|text| is_it(text))
+    };
+    if there(at) {
+        return at;
+    }
+    (at + 1..=lines.len())
+        .find(|line| there(*line) && line - at <= pinned_above(&lines[..line - 1]))
+        .unwrap_or(at)
+}
+
+/// The most lines the pins in `lines` can have added: each its own, from its `.example` to its
+/// `.via`, and one more for a chain kept on one line, which a pin breaks.
+fn pinned_above(lines: &[&str]) -> usize {
+    let vias = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.contains(".via(\"proptastic: "));
+    vias.map(|(via, _)| {
+        let example = lines[..=via]
+            .iter()
+            .rposition(|line| line.contains(".example"))
+            .unwrap_or(via);
+        via - example + 2
+    })
+    .sum()
+}
+
 /// Whether `source` mentions the id `id` in a `proptastic:` `.via` at all, changed or not.
 pub fn mentions(source: &str, id: &str) -> bool {
     source.contains(&format!("\"{}\"", via(id)))

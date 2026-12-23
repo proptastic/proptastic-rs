@@ -381,8 +381,8 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
     let shown = shown(&file, &asked.environment.cwd);
     let before = std::fs::read_to_string(&file)
         .map_err(|error| Code::Disk.with(format!("couldn't read {shown}: {error}")))?;
-    let line = usize::try_from(pending.at.line).unwrap_or(0);
-    let now = before.lines().nth(line.saturating_sub(1)).map(str::trim);
+    let line = line_now(asked.project, &before, &pending.at, pending.code.as_deref());
+    let now = line_of(&before, line);
     if let Some(code) = &pending.code
         && now != Some(code.trim())
     {
@@ -416,6 +416,24 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
         indented(&pinned.inserted),
         pending.id
     )))
+}
+
+/// The line of `text` that `at`'s chain starts on now: `at`'s own, unless pins put in above it
+/// since moved it down, as the manifest has each line as its property's last run found it. The
+/// line is known by `code`, what was on it when it was proposed, else by the call a chain starts
+/// with.
+fn line_now(project: &Project, text: &str, at: &At, code: Option<&str>) -> usize {
+    let line = usize::try_from(at.line).unwrap_or(0);
+    let call = format!("{}(", call(project));
+    proptastic_pin::now_at(text, line, |now| match code {
+        Some(code) => now.trim() == code.trim(),
+        None => now.contains(&call),
+    })
+}
+
+/// The code on line `line` of `text`, from 1.
+fn line_of(text: &str, line: usize) -> Option<&str> {
+    text.lines().nth(line.checked_sub(1)?).map(str::trim)
 }
 
 /// `code`'s lines, as the source has them, moved to start two spaces in, after the first: a pin
@@ -657,22 +675,21 @@ fn propose(
         .ok_or_else(|| unknown_id(id, waiting, asked))?;
     let pending = Pending::saved(saved, call(asked.project))?;
     let (module, property) = saved.known;
-    let code = source(asked.project, module, &pending.at.path)
+    let text = source(asked.project, module, &pending.at.path)
         .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| {
-            let line = usize::try_from(pending.at.line).ok()?;
-            text.lines()
-                .nth(line.checked_sub(1)?)
-                .map(|code| code.trim().to_string())
-        })
         .unwrap_or_default();
+    let line = line_now(asked.project, &text, &pending.at, None);
+    let at = At {
+        line: u32::try_from(line).unwrap_or(pending.at.line),
+        ..pending.at.clone()
+    };
     let failed = saved.failed.as_ref();
     let searched = failed.is_some_and(|f| f.rendered.contains("of a search"));
     let proposal = Proposal {
         id: id.to_string(),
         property: property.id.clone(),
-        at: Some(pending.at.clone()),
-        code,
+        at: Some(at),
+        code: line_of(&text, line).unwrap_or_default().to_string(),
         pin: pending.pin.clone(),
         counterexample: pending.counterexample.clone(),
         found: if searched { "fuzz" } else { "run" }.to_string(),
@@ -791,11 +808,12 @@ fn prune(known: &[Known], waiting: &Waiting<'_>, asked: &Asked<'_>) -> Result<An
         let Some(at) = &proposal.at else {
             return true;
         };
-        let line = usize::try_from(at.line).unwrap_or(0);
         source(asked.project, module, &at.path)
             .and_then(|file| std::fs::read_to_string(file).ok())
-            .and_then(|text| text.lines().nth(line.checked_sub(1)?).map(str::to_string))
-            .is_some_and(|code| code.trim() == proposal.code.trim())
+            .is_some_and(|text| {
+                let line = line_now(asked.project, &text, at, Some(&proposal.code));
+                line_of(&text, line) == Some(proposal.code.trim())
+            })
     };
     let (kept, dropped): (Vec<Proposal>, Vec<Proposal>) =
         waiting.proposals.iter().cloned().partition(holds);
