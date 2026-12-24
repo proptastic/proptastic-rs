@@ -3,8 +3,9 @@
 //! property selected by its test's full name, `Bank.AccountTests.KeepsTotal`. How a test is
 //! selected is the test platform's: on the Microsoft Testing Platform, which a `global.json`'s
 //! `test.runner` turns on, xUnit v3 takes `--filter-method` and `--filter-class`, as the library's
-//! rerun line writes it (E3), and MSTest and NUnit take `--filter`; on VSTest, every framework takes
-//! `--filter 'FullyQualifiedName=…'`. `dotnet test` runs every test project of a solution whichever
+//! rerun line writes it (E3), and MSTest and NUnit take `--filter`, as xUnit v3 does too, so a
+//! solution whose test projects aren't all xUnit v3's is given `--filter`; on VSTest, every
+//! framework takes `--filter 'FullyQualifiedName=…'`. `dotnet test` runs every test project of a solution whichever
 //! fails (decision 201), and runs each test however up to date its build is, so nothing is forced.
 //! On the testing platform, a test project none of whose tests is chosen runs none, which it calls
 //! a failure, exit code 8: that one is ignored, `--ignore-exit-code 8`. The settings reach the
@@ -38,6 +39,10 @@ pub const TESTING_PLATFORM: &str = "Microsoft.Testing.Platform";
 
 /// xUnit v3's package, whose tests take `--filter-method` on the testing platform.
 const XUNIT: &str = "xunit.v3";
+
+/// What a test project's file names to run its tests: a framework's package, or the property
+/// that marks one. A project that names none, the library's own or an app's, runs no tests.
+const TEST_PROJECTS: &[&str] = &["xunit", "MSTest", "NUnit", "TUnit", "<IsTestProject>true"];
 
 /// The testing platform's exit code for a test project that ran no test: one whose tests none
 /// chosen are in.
@@ -89,10 +94,9 @@ impl Dotnet {
         crate::on_path(PROGRAM, path?)?;
         let build = build_in(root)?;
         let platform = if on_testing_platform(root) {
-            let xunit = projects(root).iter().any(|project| {
-                std::fs::read_to_string(project).is_ok_and(|text| text.contains(XUNIT))
-            });
-            Platform::Testing { xunit }
+            Platform::Testing {
+                xunit: only_xunit(root),
+            }
         } else {
             Platform::VsTest
         };
@@ -194,6 +198,19 @@ fn look(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether every test project in `root` or below it is xUnit v3's, and there's one: only then can
+/// `--filter-method` select, as `dotnet test` passes a solution's options to each test project,
+/// and on the testing platform MSTest's and NUnit's stop at an option they don't know, where
+/// every framework there takes `--filter`.
+pub fn only_xunit(root: &Path) -> bool {
+    let tests: Vec<String> = projects(root)
+        .iter()
+        .filter_map(|project| std::fs::read_to_string(project).ok())
+        .filter(|text| TEST_PROJECTS.iter().any(|named| text.contains(named)))
+        .collect();
+    !tests.is_empty() && tests.iter().all(|text| text.contains(XUNIT))
+}
+
 /// Whether `project`, a `.csproj`'s text, depends on the library: a `PackageReference` to
 /// `Proptastic`, or a `ProjectReference` to its `Proptastic.csproj`.
 pub fn depends(project: &str) -> bool {
@@ -212,7 +229,7 @@ pub fn library(root: &Path) -> bool {
 
 /// The test's full name the filters take, from a manifest's `id`, `Bank.AccountTests#KeepsTotal`:
 /// `Bank.AccountTests.KeepsTotal`, a nested class's after its `+` as .NET names it, and a generic
-/// class's as NUnit names it, `Bank.Box<Int32>.Keeps` for `Bank.Box`1[Int32]#Keeps`.
+/// class's as NUnit names it, `Bank.Box<Int32>.Keeps` for ``Bank.Box`1[Int32]#Keeps``.
 pub fn full_name(id: &str) -> String {
     match id.rsplit_once('#') {
         Some((class, method)) => format!("{}.{method}", generic(class)),
@@ -220,7 +237,7 @@ pub fn full_name(id: &str) -> String {
     }
 }
 
-/// A class the id names, its generics' arity and bracketed arguments, `Box`1[Int32;String]`, as
+/// A class the id names, its generics' arity and bracketed arguments, ``Box`1[Int32;String]``, as
 /// NUnit names them, `Box<Int32,String>`.
 fn generic(class: &str) -> String {
     let mut out = String::new();
