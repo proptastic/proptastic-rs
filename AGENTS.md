@@ -28,11 +28,12 @@ just run --help   # build proptastic, and run it with the words after it
 
 ## Linux first, but the library everywhere
 
-The CLI drives Gradle, Maven, cargo and nextest and reads the files the library writes. All of that
-runs on Linux, so CI builds and tests the CLI on Linux alone, but for Xcode: `xcodebuild` is macOS's
-alone, so `.github/workflows/xcode.yml` runs `just test-xcode` on macOS, only when the Xcode host
-or its fixture changes. A macOS job for the rest comes with the code that needs one, the terminal
-and Ctrl-C for `fuzz`, and runs only when that code changes, as mutastic-swift's does.
+The CLI drives Gradle, Maven, cargo, nextest, SwiftPM and Xcode and reads the files the library
+writes. All but Xcode runs on Linux, so CI builds and tests the CLI there alone, but for Xcode's
+host: `xcodebuild` is macOS's alone, so `.github/workflows/xcode.yml` runs `just test-xcode` on
+macOS, only when the Xcode host or its fixture changes. A macOS job for the rest comes with the code
+that needs one, the terminal and Ctrl-C for `fuzz`, and runs only when that code changes, as
+mutastic-swift's does.
 
 The library, `proptastic` and `proptastic-macros`, is built by its users, on every system and with
 their own toolchain. So its crates, and `proptastic-files` they write through, are tested on macOS

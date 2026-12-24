@@ -3,8 +3,8 @@ proptastic-rs: proptastic for Rust, and proptastic's command line
 The Rust library: properties in plain #[test]s, a failure shrunk to the
 smallest input that fails, and a seed to replay it, to proptastic's contract.
 The proptastic command runs any edition's properties with the project's own
-build (cargo, nextest, Gradle, Maven), searches for longer, and pins a
-counterexample when a person says so. Neither is released yet.
+build (cargo, nextest, Gradle, Maven, SwiftPM, Xcode), searches for longer,
+and pins a counterexample when a person says so.
 
 Try it:
   just setup          turn on the commit hook
