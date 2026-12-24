@@ -8,11 +8,12 @@
 //! armed binaries are ([`super::armed`]).
 //!
 //! The branches it counts are the code under test's, as the library's `proptastic-cover` rewrote
-//! them with probes (decision 66), on a copy of each test app's folder, `obj/proptastic-cover`,
-//! so the project's own build is never changed: a covered build of its own. Where it can't be
-//! rewritten, the restore having found no library with the tool, or the tool refusing, the
-//! search runs in the apps as built, unguided, each input drawn at random, the first line saying
-//! so and why, and the summary counting no branches.
+//! them with probes (decision 66), on a copy of each test app's folder, `bin/proptastic-cover`, so
+//! the project's own build is never changed: a covered build of its own. It's in `bin`, as the
+//! library finds where to write its files from the nearest `bin` above the test app. Where it can't
+//! be rewritten, the restore having found no library with the tool, or the tool refusing, the
+//! search runs in the apps as built, unguided, each input drawn at random, the first line saying so
+//! and why, and the summary counting no branches.
 //!
 //! Where it can't search, it says why, and fuzz runs host rounds, `dotnet test` with a filter for
 //! each property ([`super::rounds`]): on VSTest, whose test projects aren't apps fuzz can start;
@@ -162,7 +163,7 @@ fn covering(
     (covered, Apps::Covered(listed(&assemblies)))
 }
 
-/// `app`'s folder copied to its project's `obj/proptastic-cover` and its code under test
+/// `app`'s folder copied to its project's `bin/proptastic-cover` and its code under test
 /// rewritten with probes there: the copy's app, and the assemblies rewritten; or why it can't be.
 fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec<String>), String> {
     let (Some(folder), Some(file), Some(tests)) = (app.parent(), app.file_name(), app.file_stem())
@@ -177,7 +178,7 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
             project.display()
         )
     })?;
-    let copy = project.join("obj/proptastic-cover");
+    let copy = project.join("bin/proptastic-cover");
     let _ = std::fs::remove_dir_all(&copy);
     copied(folder, &copy).map_err(|error| {
         format!(

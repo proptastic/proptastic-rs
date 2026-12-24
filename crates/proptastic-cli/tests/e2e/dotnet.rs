@@ -351,7 +351,7 @@ fn fuzz_searches_a_covered_copy_of_each_test_app() {
         said.contains("10,000 tries · 1,204 of 3,977 branches in Lists and Sort · seed 0x5eed"),
         "{said}"
     );
-    let copy = dir.join("obj/proptastic-cover");
+    let copy = dir.join("bin/proptastic-cover");
     assert!(copy.join("runtimes/native.so").is_file());
     let covers = lines(dir.join("dotnet-calls.txt"))
         .into_iter()
@@ -397,7 +397,7 @@ fn fuzz_searches_unguided_where_the_app_cant_be_covered() {
         first.contains(&format!(
             "a test app drawing at random, as proptastic-cover couldn't rewrite {}: \
              proptastic-cover: the rewritten code wouldn't compile",
-            dir.join("obj/proptastic-cover").display()
+            dir.join("bin/proptastic-cover").display()
         )),
         "{first}"
     );
