@@ -145,6 +145,12 @@ impl Dotnet {
 /// The solution or project in `dir` `dotnet test` runs: the first of each ending in [`BUILDS`]'s
 /// order, the first by name among several.
 pub fn build_in(dir: &Path) -> Option<String> {
+    routed(dir).map(|(name, _)| name)
+}
+
+/// The solution or project in `dir` `dotnet test` runs, as [`build_in`] chooses it, and the
+/// ending of [`BUILDS`] it has.
+pub fn routed(dir: &Path) -> Option<(String, &'static str)> {
     let names: BTreeSet<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
@@ -155,7 +161,7 @@ pub fn build_in(dir: &Path) -> Option<String> {
         names
             .iter()
             .find(|name| name.len() > ending.len() && name.ends_with(ending))
-            .cloned()
+            .map(|name| (name.clone(), *ending))
     })
 }
 
