@@ -599,9 +599,13 @@ pub(super) fn set_now(shared: &Shared, slot: usize, now: Now) {
 pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared) -> Option<Went> {
     let number = |at: usize| number(fields, at);
     if fields.first() == Some(&"PROGRESS") {
+        let counts = shared
+            .searched
+            .lock()
+            .is_ok_and(|searched| !searched.unguided);
         let now = Now {
             tries: number(1),
-            branches: Some((number(5), number(6))),
+            branches: counts.then(|| (number(5), number(6))),
             kept: number(3),
             searching: job.name.clone(),
         };
@@ -674,7 +678,12 @@ fn found(searched: &mut Searched, fields: &[&str], last: Option<(u64, u64)>) -> 
 }
 
 /// The most branches any search reached, of the most loaded.
+/// The branches a search `said` it reached, of those loaded, the most any said; none where the
+/// search counts none, unguided.
 fn reached(searched: &mut Searched, said: Option<(u64, u64)>) {
+    if searched.unguided {
+        return;
+    }
     if let Some((reached, loaded)) = said {
         searched.reached = searched.reached.max(Some(reached));
         searched.loaded = searched.loaded.max(Some(loaded));
@@ -786,6 +795,18 @@ mod tests {
         assert_eq!(searched.tries, 117);
         assert_eq!((searched.reached, searched.loaded), (Some(12), Some(50)));
         assert_eq!(id.as_deref(), Some("c0ffee"));
+    }
+
+    /// An unguided search counts no branches, at its find either.
+    #[test]
+    fn an_unguided_search_counts_no_branches() {
+        let mut searched = Searched {
+            unguided: true,
+            ..Searched::default()
+        };
+        found(&mut searched, &["FOUND", "c0ffee", "17"], Some((12, 40)));
+        assert_eq!(searched.tries, 17);
+        assert_eq!((searched.reached, searched.loaded), (None, None));
     }
 
     /// The tests that start a process or wait on the clock: the end-to-end tier.

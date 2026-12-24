@@ -11,11 +11,29 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`.
+/// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`; a
+/// build's test app; and that app, armed, searching as the C# edition answers, `FAKE_FIND` the
+/// counterexample it finds.
 const DOTNET: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > dotnet-args.txt
 echo "$*" >> dotnet-calls.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > dotnet-env.txt
+if [ "$1" = build ]; then
+  mkdir -p bin/Debug/net10.0
+  : > bin/Debug/net10.0/Sort.Tests.dll
+fi
+case "$1" in *.dll)
+  printf '%s\n' "$PROPTASTIC_FUZZ" "$PROPTASTIC_FUZZ_SEED" "${PROPTASTIC_TRIES:-}" \
+    "${PROPTASTIC_BUDGET:-}" > dotnet-fuzz.txt
+  printf 'STARTED\t%s\t0\n' "$PROPTASTIC_FUZZ"
+  printf 'PROGRESS\t%s\t%s\t0\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  if [ -n "$FAKE_FIND" ]; then
+    printf 'FOUND\t%s\t17\n' "$FAKE_FIND"
+    exit 1
+  fi
+  printf 'SEARCHED\t%s\t%s\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  exit 0
+esac
 if [ -n "$FAKE_RUN" ] && [ "$1" = test ]; then
   mkdir -p bin/proptastic
   cp -R "$FAKE_RUN"/. bin/proptastic/
@@ -222,5 +240,99 @@ fn no_dotnet_on_the_path_is_said() {
             dir.display()
         )
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_searches_each_property_unguided_in_its_test_app() {
+    let dir = project("fuzz");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+            "--seed=0x5eed",
+        ],
+        None,
+        &[],
+    );
+    let said = text(&fuzz.stdout);
+    assert_eq!(fuzz.status.code(), Some(0), "{said}{}", text(&fuzz.stderr));
+    let first = text(&fuzz.stderr);
+    assert!(
+        first.contains(
+            "\nfuzz: unguided, in the test processes: 1 worker, a test app drawing at random, \
+             as the C# edition counts no branches yet · seed 0x5eed\n"
+        ),
+        "{first}"
+    );
+    assert!(
+        said.contains("5,000 tries · seed 0x5eed · nothing found"),
+        "{said}"
+    );
+    assert!(!said.contains("branches in"), "{said}");
+    let app = dir.join("bin/Debug/net10.0/Sort.Tests.dll");
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        [
+            app.display().to_string().as_str(),
+            "-method",
+            "Sort.Tests.SortTests.KeepsSize"
+        ]
+    );
+    let armed = lines(dir.join("dotnet-fuzz.txt"));
+    assert_eq!(armed[0], "Sort.Tests.SortTests#KeepsSize");
+    assert!(armed[1].starts_with("0x"), "{armed:?}");
+    assert_eq!(armed[2], "5000");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_says_what_its_test_app_found() {
+    let dir = project("fuzz-found");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+        ],
+        None,
+        &[("FAKE_FIND", "c0ffee123")],
+    );
+    let said = text(&fuzz.stdout);
+    assert_eq!(fuzz.status.code(), Some(1), "{said}{}", text(&fuzz.stderr));
+    assert!(said.contains("found c0ffee123"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_on_vstest_runs_rounds_and_says_why() {
+    let dir = project("fuzz-vstest");
+    std::fs::remove_file(dir.join("global.json")).unwrap();
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=10",
+        ],
+        None,
+        &[],
+    );
+    let said = text(&fuzz.stdout);
+    assert!(
+        said.contains("not coverage-guided: on VSTest a test project isn't an app fuzz can start"),
+        "{said}{}",
+        text(&fuzz.stderr)
+    );
+    assert_eq!(lines(dir.join("dotnet-args.txt"))[0], "test");
     std::fs::remove_dir_all(dir).ok();
 }
