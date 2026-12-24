@@ -245,6 +245,43 @@ fn a_wide_value_steps_down_past_what_its_binary_search_skips() {
     assert_eq!(values(&shrunk.choices.choices), [0, near]);
 }
 
+/// What two full 64-bit choices, `[1, 0]` being 2^64, shrink to where only `start` and `alone`
+/// fail, and every candidate run.
+fn wide_from(start: [u64; 2], alone: [u64; 2]) -> (Vec<u64>, Vec<Vec<u64>>) {
+    let mut ran = Vec::new();
+    let mut test = |candidate: &[Choice]| {
+        ran.push(values(candidate));
+        let fails = values(candidate) == start || values(candidate) == alone;
+        fails.then(|| Typed::bare(candidate.to_vec()))
+    };
+    let shrunk = shrink(Typed::bare(under(u64::MAX, &start)), &mut test, BUDGET);
+    (values(&shrunk.choices.choices), ran)
+}
+
+#[test]
+fn the_least_odd_number_is_tried_alone() {
+    let (found, ran) = wide_from([1, 3], [0, 1]);
+    assert_eq!(found, [0, 1]);
+    // Once 1 fails there's nothing odd below it, so no larger odd number is tried.
+    assert!(!ran.contains(&vec![0, (3 << 62) + 1]));
+}
+
+#[test]
+fn halving_a_wide_value_again_keeps_the_sign() {
+    // Halfway from 0 to 2^64 + 2 is 2^63 + 1, an odd number; the even one beside it is 2^63, which
+    // fails, so the search goes down from there and not up.
+    let (found, ran) = wide_from([1, 2], [0, 1 << 63]);
+    assert_eq!(found, [0, 1 << 63]);
+    assert!(ran.contains(&vec![0, 1 << 62]) && !ran.contains(&vec![0, 3 << 62]));
+}
+
+#[test]
+fn a_wide_value_steps_down_as_far_as_eight() {
+    // From 2^64 + 2, halving never tries 7 or 8 less.
+    let eight = u64::MAX - 5;
+    assert_eq!(wide_from([1, 2], [0, eight]).0, [0, eight]);
+}
+
 #[test]
 fn a_choice_steps_down_past_values_a_filter_rejects() {
     // Fails on the even numbers from 100, and every odd one is rejected: a pass.
