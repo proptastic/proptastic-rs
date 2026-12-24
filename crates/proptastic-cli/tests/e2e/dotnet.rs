@@ -19,21 +19,36 @@ printf '%s\n' "$@" > dotnet-args.txt
 echo "$*" >> dotnet-calls.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > dotnet-env.txt
 if [ "$1" = build ]; then
-  mkdir -p bin/Debug/net10.0
+  mkdir -p bin/Debug/net10.0/runtimes
   : > bin/Debug/net10.0/Sort.Tests.dll
+  : > bin/Debug/net10.0/runtimes/native.so
+  if [ -n "$FAKE_COVER" ]; then
+    mkdir -p obj packages/proptastic/1.4.0/tools/cover
+    : > packages/proptastic/1.4.0/tools/cover/proptastic-cover.dll
+    printf '{"libraries": {"Proptastic/1.4.0": {"type": "package", "path": "proptastic/1.4.0"}}, "packageFolders": {"%s/packages/": {}}}' "$PWD" > obj/project.assets.json
+  fi
   echo "Build succeeded."
   exit "${FAKE_BUILD_EXIT:-0}"
 fi
+case "$1" in *proptastic-cover.dll)
+  printf '%s\n' "$@" > dotnet-cover.txt
+  if [ -n "$FAKE_COVER_EXIT" ]; then
+    echo "proptastic-cover: the rewritten code wouldn't compile" >&2
+    exit "$FAKE_COVER_EXIT"
+  fi
+  printf 'covered\tSort\t12\ncovered\tShapes\t0\ncovered\tLists\t3\n'
+  exit 0
+esac
 case "$1" in *.dll)
   printf '%s\n' "$PROPTASTIC_FUZZ" "$PROPTASTIC_FUZZ_SEED" "${PROPTASTIC_TRIES:-}" \
     "${PROPTASTIC_BUDGET:-}" > dotnet-fuzz.txt
   printf 'STARTED\t%s\t0\n' "$PROPTASTIC_FUZZ"
-  printf 'PROGRESS\t%s\t%s\t0\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  printf 'PROGRESS\t%s\t%s\t0\t0\t%s\t%s\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES" "${FAKE_EDGES:-0}" "${FAKE_LOADED:-0}"
   if [ -n "$FAKE_FIND" ]; then
     printf 'FOUND\t%s\t17\n' "$FAKE_FIND"
     exit 1
   fi
-  printf 'SEARCHED\t%s\t%s\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  printf 'SEARCHED\t%s\t%s\t0\t%s\t%s\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES" "${FAKE_EDGES:-0}" "${FAKE_LOADED:-0}"
   exit 0
 esac
 if [ -n "$FAKE_RUN" ] && [ "$1" = test ]; then
@@ -99,6 +114,10 @@ fn stand_in(dir: &Path, args: &[&str], run: Option<&str>, env: &[(&str, &str)]) 
         "FAKE_RUN",
         "FAKE_EXIT",
         "FAKE_SAYS",
+        "FAKE_COVER",
+        "FAKE_COVER_EXIT",
+        "FAKE_EDGES",
+        "FAKE_LOADED",
     ] {
         command.env_remove(name);
     }
@@ -265,10 +284,12 @@ fn fuzz_searches_each_property_unguided_in_its_test_app() {
     assert_eq!(fuzz.status.code(), Some(0), "{said}{}", text(&fuzz.stderr));
     let first = text(&fuzz.stderr);
     assert!(
-        first.contains(
+        first.contains(&format!(
             "\nfuzz: unguided, in the test processes: 1 worker, a test app drawing at random, \
-             as the C# edition counts no branches yet · seed 0x5eed\n"
-        ),
+             as the restore of {} found no Proptastic with proptastic-cover, which rewrites the \
+             code under test to count its branches · seed 0x5eed\n",
+            dir.display()
+        )),
         "{first}"
     );
     assert!(
@@ -289,6 +310,103 @@ fn fuzz_searches_each_property_unguided_in_its_test_app() {
     assert_eq!(armed[0], "Sort.Tests.SortTests#KeepsSize");
     assert!(armed[1].starts_with("0x"), "{armed:?}");
     assert_eq!(armed[2], "5000");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Where the restore found a library with `proptastic-cover`, fuzz rewrites a copy of the test
+/// app's folder, all of it, and searches there, counting branches in the assemblies rewritten
+/// with a probe or more.
+#[test]
+fn fuzz_searches_a_covered_copy_of_each_test_app() {
+    let dir = project("fuzz-covered");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--only=Sort.Tests.SortTests#Reverses",
+            "--tries=5000",
+            "--seed=0x5eed",
+        ],
+        None,
+        &[
+            ("FAKE_COVER", "1"),
+            ("FAKE_EDGES", "1204"),
+            ("FAKE_LOADED", "3977"),
+        ],
+    );
+    let said = text(&fuzz.stdout);
+    let first = text(&fuzz.stderr);
+    assert_eq!(fuzz.status.code(), Some(0), "{said}{first}");
+    assert!(
+        first.contains(
+            "\nfuzz: coverage-guided, counting branches in Lists and Sort: 1 worker, a test app \
+             rewritten with probes · seed 0x5eed\n"
+        ),
+        "{first}"
+    );
+    assert!(
+        said.contains("10,000 tries · 1,204 of 3,977 branches in Lists and Sort · seed 0x5eed"),
+        "{said}"
+    );
+    let copy = dir.join("obj/proptastic-cover");
+    assert!(copy.join("runtimes/native.so").is_file());
+    let covers = lines(dir.join("dotnet-calls.txt"))
+        .into_iter()
+        .filter(|call| call.contains("proptastic-cover.dll"))
+        .count();
+    assert_eq!(covers, 1, "one app, rewritten once for both its properties");
+    assert_eq!(
+        lines(dir.join("dotnet-cover.txt")),
+        [
+            dir.join("packages/proptastic/1.4.0/tools/cover/proptastic-cover.dll")
+                .display()
+                .to_string(),
+            copy.display().to_string(),
+            "Sort.Tests".to_string(),
+        ]
+    );
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt"))[0],
+        copy.join("Sort.Tests.dll").display().to_string()
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Where `proptastic-cover` refuses, fuzz searches the apps as built, unguided, saying why.
+#[test]
+fn fuzz_searches_unguided_where_the_app_cant_be_covered() {
+    let dir = project("fuzz-uncovered");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=50",
+        ],
+        None,
+        &[("FAKE_COVER", "1"), ("FAKE_COVER_EXIT", "1")],
+    );
+    let first = text(&fuzz.stderr);
+    assert_eq!(fuzz.status.code(), Some(0), "{first}");
+    assert!(
+        first.contains(&format!(
+            "a test app drawing at random, as proptastic-cover couldn't rewrite {}: \
+             proptastic-cover: the rewritten code wouldn't compile",
+            dir.join("obj/proptastic-cover").display()
+        )),
+        "{first}"
+    );
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt"))[0],
+        dir.join("bin/Debug/net10.0/Sort.Tests.dll")
+            .display()
+            .to_string()
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

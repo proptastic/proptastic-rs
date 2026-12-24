@@ -248,6 +248,44 @@ pub fn project_in(dir: &Path) -> Option<PathBuf> {
     projects.into_iter().next()
 }
 
+/// The tool that rewrites a copy of a test app's folder for fuzz's coverage.
+pub const COVER: &str = "proptastic-cover.dll";
+
+/// `proptastic-cover`, as the restore of the test project in `dir` found the library: in the
+/// package's `tools/cover`, or, where the project references the library's own source, in the
+/// build of `Proptastic.Cover` beside it, of the configuration and framework `app` was built
+/// for. None where the restore found no library, or one too old to have the tool.
+pub fn cover_tool(dir: &Path, app: &Path) -> Option<PathBuf> {
+    let assets = std::fs::read_to_string(dir.join("obj/project.assets.json")).ok()?;
+    let assets: serde_json::Value = serde_json::from_str(&assets).ok()?;
+    let library = assets["libraries"]
+        .as_object()?
+        .iter()
+        .find(|(name, _)| name.split('/').next() == Some(LIBRARY))
+        .map(|(_, library)| library)?;
+    let path = library["path"].as_str()?;
+    let tool = match library["type"].as_str()? {
+        "package" => assets["packageFolders"]
+            .as_object()?
+            .keys()
+            .map(|folder| Path::new(folder).join(path).join("tools/cover").join(COVER))
+            .find(|tool| tool.is_file())?,
+        "project" => {
+            let framework = app.parent()?;
+            let configuration = framework.parent()?;
+            dir.join(path)
+                .parent()?
+                .parent()?
+                .join("Proptastic.Cover/bin")
+                .join(configuration.file_name()?)
+                .join(framework.file_name()?)
+                .join(COVER)
+        }
+        _ => return None,
+    };
+    tool.is_file().then_some(tool)
+}
+
 /// The folders in `dir`, none where there's no `dir`.
 fn subfolders(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).map_or_else(

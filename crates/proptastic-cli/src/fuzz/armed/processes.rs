@@ -23,7 +23,7 @@ use crate::fuzz::live::{Live, Now};
 use crate::fuzz::opening::{Search, searching as searching_said};
 use crate::fuzz::seeds::Stream;
 use crate::fuzz::turns::{self, Time, Went};
-use crate::fuzz::{Plan, Searched, rounds};
+use crate::fuzz::{Apps, Plan, Searched, rounds};
 use crate::select;
 use crashed::Killed;
 
@@ -161,22 +161,22 @@ fn first_line(covered: &Covered, live: &mut Live, opening: &Opening<'_>, talk: &
         return false;
     }
     if !talk.streams {
-        let (whole_binaries, counts) = covered
+        let (whole_binaries, apps) = covered
             .shared
             .searched
             .lock()
-            .map_or((false, true), |searched| {
-                (searched.whole_binaries, !searched.unguided)
+            .map_or((false, None), |searched| {
+                (searched.whole_binaries, searched.apps.clone())
             });
         let Opening {
             plan,
             workers,
             count,
         } = *opening;
-        let first = if counts {
-            said_first(plan, workers, whole_binaries)
-        } else {
-            unguided_first(plan, workers)
+        let first = match apps {
+            None => said_first(plan, workers, whole_binaries),
+            Some(Apps::Covered(assemblies)) => covered_first(plan, workers, &assemblies),
+            Some(Apps::Unguided(why)) => unguided_first(plan, workers, &why),
         };
         live.say(&first);
         live.say(&searching_said(plan, count, Search::Guided(workers)));
@@ -200,19 +200,35 @@ fn said_first(plan: &Plan<'_>, workers: usize, whole_binaries: bool) -> String {
     )
 }
 
+/// The first line of a search in the test apps, copies of them rewritten with probes: that it's
+/// coverage-guided, counting branches in `assemblies`.
+fn covered_first(plan: &Plan<'_>, workers: usize, assemblies: &str) -> String {
+    let (noun, each) = apps(workers);
+    format!(
+        "fuzz: coverage-guided, counting branches in {assemblies}: {workers} {noun}, {each} \
+         rewritten with probes{}",
+        plan.seed_said()
+    )
+}
+
 /// The first line of a search that counts no branches: that it's unguided, in the test
-/// processes, and why.
-fn unguided_first(plan: &Plan<'_>, workers: usize) -> String {
-    let (noun, each) = if workers == 1 {
+/// processes, and `why`.
+fn unguided_first(plan: &Plan<'_>, workers: usize, why: &str) -> String {
+    let (noun, each) = apps(workers);
+    format!(
+        "fuzz: unguided, in the test processes: {workers} {noun}, {each} drawing at random, as \
+         {why}{}",
+        plan.seed_said()
+    )
+}
+
+/// What `workers` are, and what each runs: test apps.
+fn apps(workers: usize) -> (&'static str, &'static str) {
+    if workers == 1 {
         ("worker", "a test app")
     } else {
         ("workers", "each a test app")
-    };
-    format!(
-        "fuzz: unguided, in the test processes: {workers} {noun}, {each} drawing at random, as \
-         the C# edition counts no branches yet{}",
-        plan.seed_said()
-    )
+    }
 }
 
 /// What `held` holds, taken out.
