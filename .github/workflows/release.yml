@@ -54,6 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       toolchain: ${{ steps.version.outputs.toolchain }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
@@ -66,10 +67,15 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
       # release-notes/X.Y.Z.md, then a link to CHANGELOG.md's section (RELEASING.md, "Release
-      # notes"): a tag without them stops here, before anything is built.
+      # notes"): a tag without them stops here, before anything is built. The release job publishes
+      # these, handed on, so what's checked here is what goes out.
       - name: The notes, from release-notes/
+        id: notes
         if: startsWith(github.ref, 'refs/tags/v')
-        run: sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}"
+        run: |
+          sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          end="notes-$(openssl rand -hex 16)"
+          { echo "notes<<$end"; cat "$RUNNER_TEMP/notes.md"; echo "$end"; } >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -296,18 +302,12 @@ jobs:
   # version's section of CHANGELOG.md, and the assets the archives and SHA256SUMS.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [install-unix, install-windows]
+    needs: [version, install-unix, install-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: |
-            CHANGELOG.md
-            scripts/changelog.sh
-          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: archives
@@ -315,8 +315,10 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.version.outputs.notes }}
         run: |
-          sh scripts/changelog.sh notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          [[ -s "$RUNNER_TEMP/notes.md" && -n "$NOTES" ]] || { echo "::error::no notes from the version job"; exit 1; }
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
             archives/proptastic-*.tar.gz archives/proptastic-*.zip archives/SHA256SUMS
