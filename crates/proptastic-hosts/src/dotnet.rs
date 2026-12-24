@@ -361,10 +361,14 @@ fn generic(class: &str) -> String {
 }
 
 /// The words that select `properties` and every test of the classes `classes`, by `platform`:
-/// xUnit v3's `--filter-method` and `--filter-class` on the testing platform, each once; else one
-/// `--filter` expression, `FullyQualifiedName=` a property's full name, `~` a class's and a dot.
+/// xUnit v3's `--filter-method` or `--filter-class` on the testing platform, each once, where it
+/// selects only one kind, as xUnit keeps only the tests both kinds select; else one `--filter`
+/// expression, which xUnit v3 takes too, `FullyQualifiedName=` a property's full name, `~` a
+/// class's and a dot, any of them.
 pub fn selection(platform: Platform, properties: &[String], classes: &[String]) -> Vec<String> {
-    if platform == (Platform::Testing { xunit: true }) {
+    if platform == (Platform::Testing { xunit: true })
+        && (properties.is_empty() || classes.is_empty())
+    {
         let methods = properties.iter().map(|name| ("--filter-method", name));
         let classes = classes.iter().map(|name| ("--filter-class", name));
         let mut words: Vec<String> = Vec::new();
