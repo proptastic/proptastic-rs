@@ -79,8 +79,9 @@ function markdown(text) {
 
 /** The headings of a Markdown file, `##` and deeper, in order, without their hashes. */
 export function headings(text) {
+  // A closing run of #s follows a space, as CommonMark has it, so `## A property in C#` keeps its #.
   return markdown(text)
-    .prose.map((line) => /^#{2,6}\s+(?<title>.+?)\s*#*\s*$/.exec(line)?.groups.title)
+    .prose.map((line) => /^#{2,6}\s+(?<title>.+?)(?:\s+#+)?\s*$/.exec(line)?.groups.title)
     .filter(Boolean);
 }
 
