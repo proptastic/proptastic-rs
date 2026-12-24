@@ -1,7 +1,8 @@
 // The docs every edition owes, checked against a checkout: the contract's `docs` requirements D1
 // to D6 (decision 184), read with the edition's own `docs` block. D7 is checked by each edition's
-// release workflow, D8 by the docs site's build and D9 by each edition's own build, which runs its
-// examples (decision 186), so they're listed, not checked, here.
+// release workflow, D8 by the docs site's build, and D9 and D10 by each edition's own build, which
+// runs its examples (decision 186) and refuses a contract number in its reference (decision 210), so
+// they're listed, not checked, here.
 //
 //   node scripts/docs-check.mjs <edition> [--repo DIR] [--contract FILE] [--latest X.Y.Z]
 //

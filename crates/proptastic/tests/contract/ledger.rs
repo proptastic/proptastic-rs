@@ -711,6 +711,11 @@ pub const HELD: &[(&str, &str)] = &[
         "D9",
         "tests/contract.rs#each_word_has_an_example_where_it_is_declared",
     ),
+    // The reference's pages, read by the script CI builds them with (`.github/crates-docs.sh`).
+    (
+        "D10",
+        "tests/contract.rs#the_reference_build_refuses_a_contract_number",
+    ),
     // Decision 185's cases: the default, what wins over it, and what a seed draws.
     (
         "R57",
