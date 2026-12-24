@@ -18,6 +18,10 @@ use crate::typed::Typed;
 /// at, as a long input has very many pairs.
 const MOST_RUNS: u16 = 400;
 
+/// The most runs moving amounts takes in a turn before shrinking is stuck: enough for a pair of
+/// 64-bit numbers, and little of the budget where a long list has many pairs and none helps.
+const MOST_MOVING: u32 = 100;
+
 /// The first simpler failure from `start`, which fails, that changing two places at once gives,
 /// or `start`, within `budget` runs of `test`.
 pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
@@ -33,6 +37,15 @@ pub(crate) async fn together(start: Typed, test: &mut impl Test, budget: u32) ->
 }
 
 impl<T: Test> Shrinker<'_, T> {
+    /// An amount moved from a number to the next, again and again while it makes progress, for at
+    /// most [`MOST_MOVING`] runs: a turn before shrinking is stuck (decision 212).
+    pub(super) async fn move_amounts(&mut self) {
+        let budget = self.budget;
+        self.budget = budget.min(self.runs + MOST_MOVING);
+        while self.move_to_next().await {}
+        self.budget = budget;
+    }
+
     /// The first of `candidates` that fails and is simpler: whether one was.
     async fn first(&mut self, candidates: impl Iterator<Item = Vec<Choice>>) -> bool {
         for candidate in candidates.take(MOST_RUNS.into()) {
