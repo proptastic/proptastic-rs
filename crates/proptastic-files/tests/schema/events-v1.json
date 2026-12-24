@@ -41,7 +41,7 @@
       "description": "The format and its major version. A change that would break a reader comes as v2, with a schema of its own."
     },
     "edition": {
-      "enum": ["java", "rust", "swift"],
+      "enum": ["java", "rust", "swift", "csharp"],
       "description": "Which edition wrote the event, or which the CLI ran: every `property-passed` and `property-failed` has it, and a `run-failed` once the CLI has chosen an edition (decision 68)."
     },
     "property": {

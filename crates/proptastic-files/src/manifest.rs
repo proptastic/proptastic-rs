@@ -69,8 +69,12 @@ pub struct Property {
 }
 
 /// Which edition wrote a file.
+///
+/// The family gains editions, and a reader of the files reads each new one's too, so a `match` on
+/// this needs an arm for those to come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Edition {
     /// The Java edition, `io.proptastic:proptastic`.
     Java,
@@ -78,6 +82,8 @@ pub enum Edition {
     Rust,
     /// The Swift edition, the `proptastic-swift` package.
     Swift,
+    /// The C# edition, the `Proptastic` NuGet package.
+    Csharp,
 }
 
 /// Where a property's seed came from.

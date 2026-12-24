@@ -1,0 +1,34 @@
+Why proptastic-files breaks 1.3.0's API, accepted by .github/crates-semver.sh.
+
+`Edition` gains `Csharp`, for the files the C# edition writes, and is marked
+`#[non_exhaustive]` in the same change. Each is a break for a crate that
+matches on every edition, so cargo-semver-checks asks for a major version.
+
+The break is taken in 1.x on purpose. `Edition` is how the CLI reads which
+edition wrote a file; no user outside proptastic is known to match on it, and
+a major release of every library crate for one enum would cost every user an
+upgrade for nothing they use. Marked non-exhaustive, `Edition` gains the next
+edition with no break, so this is the last time it asks for one.
+
+The patch is that change to 1.3.0's source and nothing else: against 1.3.0 so
+patched, any other break in proptastic-files still fails.
+
+--- a/src/manifest.rs
++++ b/src/manifest.rs
+@@ -71,6 +71,7 @@
+ /// Which edition wrote a file.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(rename_all = "lowercase")]
++#[non_exhaustive]
+ pub enum Edition {
+     /// The Java edition, `io.proptastic:proptastic`.
+     Java,
+@@ -78,6 +79,8 @@
+     Rust,
+     /// The Swift edition, the `proptastic-swift` package.
+     Swift,
++    /// The C# edition.
++    Csharp,
+ }
+ 
+ /// Where a property's seed came from.

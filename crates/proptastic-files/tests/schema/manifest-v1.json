@@ -7,7 +7,7 @@
   "required": ["schema", "edition", "properties"],
   "properties": {
     "schema": { "const": "proptastic.manifest/v1" },
-    "edition": { "enum": ["java", "rust", "swift"], "description": "Which edition wrote the file." },
+    "edition": { "enum": ["java", "rust", "swift", "csharp"], "description": "Which edition wrote the file." },
     "properties": {
       "type": "array",
       "description": "The properties, in order of `id`.",

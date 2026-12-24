@@ -13,9 +13,10 @@
 //! writes carries the keys it asks for, in their forms, and no others.
 //!
 //! The fixtures are the Java library's own files (`tests/fixtures/java`, made by
-//! `SortProperties.java` there at proptastic 292e4a4), and events written by hand for what that
-//! run didn't reach: a model followed, threads, a flaky counterexample from the corpus, and the
-//! CLI's `run-failed`, once it has chosen an edition and before (decision 68).
+//! `SortProperties.java` there at proptastic 292e4a4), the C# library's (`tests/fixtures/csharp`,
+//! made by `SortTests.cs` there at proptastic-dotnet 39736ae), and events written by hand for what
+//! those runs didn't reach: a model followed, threads, a flaky counterexample from the corpus, and
+//! the CLI's `run-failed`, once it has chosen an edition and before (decision 68).
 #![expect(
     clippy::unwrap_used,
     reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
@@ -115,9 +116,14 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Every event fixture: the Java library's, then those written by hand.
+fn csharp() -> PathBuf {
+    here().join("tests/fixtures/csharp/bin/proptastic")
+}
+
+/// Every event fixture: the Java library's, the C# library's, then those written by hand.
 fn event_fixtures() -> Vec<PathBuf> {
     let mut all = files(&java().join("events"));
+    all.extend(files(&csharp().join("events")));
     all.extend(files(&here().join("tests/fixtures/events")));
     all
 }
@@ -257,6 +263,22 @@ fn the_java_manifest_is_the_closed_schemas_and_read_whole() {
     assert!(!errors(&validator, &extra).is_empty());
     let read = manifest::read(&java()).unwrap().unwrap();
     assert_eq!(written_back_with(&read, &java()), value);
+}
+
+/// The C# library's manifest, whose fields it writes as null where it has no value: read whole,
+/// an absent field and a null one alike.
+#[test]
+fn the_csharp_manifest_is_the_closed_schemas_and_read_whole() {
+    let validator = validator("manifest");
+    let value = json(&csharp().join(manifest::FILE));
+    let wrong = errors(&validator, &value);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let read = manifest::read(&csharp()).unwrap().unwrap();
+    assert_eq!(read.edition, manifest::Edition::Csharp);
+    assert_eq!(
+        without_nulls(&written_back_with(&read, &csharp())),
+        without_nulls(&value)
+    );
 }
 
 /// The manifest as the readers keep it, `read` and the display names in `dir`'s, written back.

@@ -10,6 +10,13 @@
 # the same as the baseline's, between releases, is checked as a minor one: additions pass, breaks
 # fail. The release commit that moves to a new major version is the one place a break passes.
 #
+# A break made on purpose within a major version is one patch to the release it breaks, kept as
+# .github/semver-accepted/<crate>-<release>.patch: that crate is checked against its release, as
+# crates.io has it and its checksum says, with the patch applied, so the break the patch makes
+# passes and any other still fails. The file names its release, so once the next release is the
+# baseline the crate is held to everything again, and the file can go. Each patch says above its
+# diff why the break was taken.
+#
 # proptastic-macros isn't in the list: it's a proc-macro crate, which has no library target, so
 # cargo-semver-checks has no API of it to read and stops the run. Its macros reach users through
 # proptastic, which re-exports them.
@@ -47,10 +54,38 @@ baseline() {
   rm -f "$file"
 }
 
+# The SHA-256 crates.io's index gives for release $2 of NAME $1.
+checksum() {
+  index="https://index.crates.io/$(printf '%s' "$1" | cut -c1-2)/$(printf '%s' "$1" | cut -c3-4)/$1"
+  curl -sS --fail --max-time 30 -A "$agent" "$index" |
+    grep "\"vers\":\"$2\"" | sed -n 's/.*"cksum":"\([0-9a-f]*\)".*/\1/p'
+}
+
+# Release $2 of crate $1, from crates.io, checked against its index's checksum, with PATCH $3
+# applied: the folder its Cargo.toml is in.
+patched() {
+  folder=$(mktemp -d)
+  curl -sS --fail --max-time 60 -A "$agent" -o "$folder/crate.tar.gz" \
+    "https://static.crates.io/crates/$1/$1-$2.crate"
+  expected=$(checksum "$1" "$2")
+  actual=$(sha256sum "$folder/crate.tar.gz" | cut -d' ' -f1)
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "crates-semver: $1 $2 from crates.io isn't what its index says ($actual, not $expected): run it again" >&2
+    exit 1
+  fi
+  tar xzf "$folder/crate.tar.gz" -C "$folder"
+  patch --quiet -p1 -d "$folder/$1-$2" < "$3" >&2
+  echo "$folder/$1-$2"
+}
+
 for crate in $crates; do
   release=$(baseline "$crate")
+  accepted=".github/semver-accepted/$crate-$release.patch"
   if [ -z "$release" ]; then
     echo "$crate: no release at 1.0 or later on crates.io yet, so nothing to check its API against"
+  elif [ -f "$accepted" ]; then
+    echo "$crate: checked against $release with the break $accepted accepts"
+    cargo semver-checks check-release --package "$crate" --baseline-root "$(patched "$crate" "$release" "$accepted")"
   else
     cargo semver-checks check-release --package "$crate" --baseline-version "$release"
   fi
