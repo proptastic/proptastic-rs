@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tastic_output::{glyphs, paint, similar};
 
 use crate::failure::{Code, Failure};
-use crate::how_sure::{self, Unit};
+use crate::how_sure::{self, Casing, Unit};
 use crate::line::Line;
 use crate::names;
 use crate::project::{self, Project, Words};
@@ -109,6 +109,7 @@ struct Found<'a> {
     property: &'a Named,
     name: String,
     rust: bool,
+    casing: Casing,
     event: Option<Event>,
     replaced_by: Option<String>,
     saved: Option<counterexamples::Counterexample>,
@@ -151,6 +152,7 @@ impl<'a> Found<'a> {
             property,
             name: select::name_in(reading.known, property),
             rust: project.edition() == "rust",
+            casing: Casing::of(project.edition()),
             event,
             replaced_by,
             saved,
@@ -457,7 +459,7 @@ type Fact = (&'static str, Vec<String>);
 fn facts(found: &Found<'_>) -> Vec<Fact> {
     let mut facts = match (found.last_run(), &found.replaced_by) {
         (_, Some(other)) => vec![("last run", replaced_said(found, other))],
-        (Some(Event::Passed(passed)), _) => passed_facts(passed),
+        (Some(Event::Passed(passed)), _) => passed_facts(passed, found.casing),
         (Some(Event::Failed(failed)), _) => failed_facts(failed),
         _ => vec![(
             "last run",
@@ -510,8 +512,8 @@ fn inputs(count: usize) -> String {
 }
 
 /// A pass's facts: the run, how sure it is in full, the model and its outcomes, and what
-/// `classify` counted.
-fn passed_facts(passed: &Passed) -> Vec<Fact> {
+/// `classify` counted. The long form's advice is cased as `casing`.
+fn passed_facts(passed: &Passed, casing: Casing) -> Vec<Fact> {
     let mut run = vec![passed_said(passed)];
     if passed.discarded > 0 {
         run.push(format!("{} discarded", thousands(passed.discarded)));
@@ -526,7 +528,7 @@ fn passed_facts(passed: &Passed) -> Vec<Fact> {
         ("last run", vec![run.join(" · ")]),
         ("started", vec![passed.stamp.started.clone()]),
     ];
-    facts.push(("how sure", how_sure(passed)));
+    facts.push(("how sure", how_sure(passed, casing)));
     if let Some(model) = &passed.model {
         let version = model
             .version
@@ -569,7 +571,7 @@ fn profile(profile: &proptastic_files::manifest::Profile) -> String {
 
 /// The `how sure` fact: the line, then decision 41's long form, from the event's numbers. An event
 /// without them drew nothing at random, in every edition.
-fn how_sure(passed: &Passed) -> Vec<String> {
+fn how_sure(passed: &Passed, casing: Casing) -> Vec<String> {
     let Some(sure) = &passed.how_sure else {
         return vec!["nothing was drawn at random, so a pass claims no share of inputs".into()];
     };
@@ -577,7 +579,7 @@ fn how_sure(passed: &Passed) -> Vec<String> {
         return vec![format!("{} {} passed", thousands(sure.passed), sure.unit)];
     };
     let mut lines = vec![how_sure::said(sure.passed, unit)];
-    lines.extend(how_sure::explained(sure.passed, unit));
+    lines.extend(how_sure::explained(sure.passed, unit, casing));
     lines
 }
 

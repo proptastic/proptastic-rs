@@ -66,9 +66,9 @@ fn a_pass_whose_event_doesnt_say_how_sure_drew_nothing_in_every_edition() {
         .unwrap()
     };
     let nothing = ["nothing was drawn at random, so a pass claims no share of inputs"];
-    assert_eq!(how_sure(&event("swift", 100)), nothing);
-    assert_eq!(how_sure(&event("swift", 0)), nothing);
-    assert_eq!(how_sure(&event("java", 100)), nothing);
+    assert_eq!(how_sure(&event("swift", 100), Casing::of("swift")), nothing);
+    assert_eq!(how_sure(&event("swift", 0), Casing::of("swift")), nothing);
+    assert_eq!(how_sure(&event("java", 100), Casing::of("java")), nothing);
 }
 
 #[test]
