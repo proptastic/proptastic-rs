@@ -671,14 +671,15 @@ fn a_property_alone_is_selected_as_its_projects_framework_selects() {
 /// A folder's project is its `.csproj`, the first by name; none in a folder with none, or none.
 #[test]
 fn a_folders_project_is_its_first_csproj() {
-    let dir = tree(&[
-        ("Beta.csproj", ""),
-        ("Alpha.csproj", ""),
-        ("Gamma.csproj", ""),
-        ("Aardvark.fsproj", ""),
-        ("A.txt", ""),
-    ]);
-    assert_eq!(project_in(&dir), Some(dir.join("Alpha.csproj")));
+    // Many, made in a shuffled order with the first by name in the middle, so neither the order
+    // they were made in nor its reverse, as tmpfs lists them, nor a hash's puts it first.
+    let names: Vec<String> = (0..100)
+        .map(|number| format!("P{:02}.csproj", (number * 37 + 50) % 100))
+        .collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "")).collect();
+    files.extend([("Aardvark.fsproj", ""), ("A.txt", "")]);
+    let dir = tree(&files);
+    assert_eq!(project_in(&dir), Some(dir.join("P00.csproj")));
     assert_eq!(project_in(&tree(&[("A.txt", "")])), None);
     assert_eq!(project_in(&dir.join("nowhere")), None);
 }
