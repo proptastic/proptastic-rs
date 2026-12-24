@@ -62,6 +62,12 @@ fn a_rust_propertys_source_is_from_its_workspaces_root() {
         nextest: false,
     };
     assert_eq!(call(&java), "forAll");
+    let csharp = Project {
+        dir: root.clone(),
+        host: Host::Dotnet,
+        nextest: false,
+    };
+    assert_eq!(call(&csharp), "ForAll");
     assert_eq!(source(&java, &module, "bank/src/lib.rs"), None);
     std::fs::remove_dir_all(root).ok();
 }
