@@ -109,3 +109,40 @@ fn a_display_name_shows_after_the_name_as_the_edition_s_literal() {
         "{labelled}"
     );
 }
+
+fn csharp(class: &str, method: &str) -> Named {
+    property(&format!("{class}#{method}"), class, method)
+}
+
+#[test]
+fn a_csharp_property_is_named_from_its_outermost_class_without_its_namespace() {
+    let nested = csharp("Bank.Tests.AccountTests+Transfers", "KeepsTotal");
+    assert_eq!(header(&nested), "AccountTests+Transfers#KeepsTotal");
+    assert_eq!(innermost(&nested), "Transfers#KeepsTotal");
+    let top = csharp("Sort.Tests.SortTests", "KeepsSize");
+    assert_eq!(header(&top), "SortTests#KeepsSize");
+    assert_eq!(innermost(&top), "SortTests#KeepsSize");
+    let generic = csharp("Bank.Box`1[Int32]", "Keeps");
+    assert_eq!(header(&generic), "Box`1[Int32]#Keeps");
+    assert_eq!(innermost(&generic), "Box`1[Int32]#Keeps");
+    let global = csharp("Global+Inner", "Keeps");
+    assert_eq!(header(&global), "Global+Inner#Keeps");
+    assert_eq!(innermost(&global), "Inner#Keeps");
+}
+
+#[test]
+fn a_csharp_display_name_is_a_csharp_literal() {
+    let mut named = csharp("Bank.AccountTests", "KeepsTotal");
+    named.display_name = Some("tab\there \u{202e}\u{1f600}\u{e0001}".into());
+    assert_eq!(
+        shown(&named),
+        "AccountTests#KeepsTotal (\"tab\\there \\u202e\u{1f600}\\U000e0001\")"
+    );
+}
+
+/// C#'s `\u` takes four hex digits, so a character past U+FFFF is `\U` and eight.
+#[test]
+fn a_csharp_escape_past_four_digits_is_its_long_form() {
+    assert_eq!(unicode('\u{ffff}', Edition::Csharp), "\\uffff");
+    assert_eq!(unicode('\u{10000}', Edition::Csharp), "\\U00010000");
+}

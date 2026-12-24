@@ -5,6 +5,8 @@
 //! SwiftPM's, a `Package.swift` that depends on proptastic's Swift library, or Xcode's, an
 //! `.xcworkspace` or `.xcodeproj`, or a `Package.swift` that doesn't depend on it beside an Xcode
 //! project that does; refused, `no-library`, when neither does.
+//! C#'s is a solution or project, a `.slnx`, `.sln` or `.csproj`, run by `dotnet test`; refused,
+//! `no-library`, when no project in it or below it depends on proptastic's C# library.
 //! `--host` chooses the host, and with it the edition, where the build files would choose
 //! another: Maven beside a Gradle build, cargo where nextest is installed (decision 132), or Xcode
 //! for a Swift package, with or without an Xcode project beside it.
@@ -18,7 +20,7 @@ use tastic_cli::routing::{self, Builds};
 use tastic_output::similar;
 
 use proptastic_hosts::cargo::{self, Unread, Workspace};
-use proptastic_hosts::{swiftpm, xcode};
+use proptastic_hosts::{dotnet, swiftpm, xcode};
 
 use crate::declared::Proptastic;
 use crate::failure::{self, Code, Failure};
@@ -84,10 +86,20 @@ static HOSTED: &[(&str, Builds)] = &[
             dirs: XCODE,
         },
     ),
+    ("dotnet", CSHARP),
 ];
 const CARGO: &[&str] = &["Cargo.toml"];
 const SWIFTPM: &[&str] = &["Package.swift"];
 const XCODE: &[&str] = &[".xcworkspace", ".xcodeproj"];
+
+/// C#'s builds, as the family's routing reads them: none, as a C# build is a file whose name ends
+/// in one of [`dotnet::BUILDS`], which [`csharp_route`] finds, so `--edition` and `--host` can
+/// name it.
+const CSHARP: Builds = Builds {
+    edition: "csharp",
+    files: &[],
+    dirs: &[],
+};
 
 /// Each edition's builds, as the family's routing reads them.
 const EDITIONS: &[Builds] = &[
@@ -112,6 +124,7 @@ const EDITIONS: &[Builds] = &[
         files: SWIFTPM,
         dirs: XCODE,
     },
+    CSHARP,
 ];
 
 /// The words a command took, each in its place.
@@ -127,7 +140,7 @@ pub struct Words {
 }
 
 /// The build tool that runs a project's tests: Gradle or Maven for Java's, cargo for Rust's, on
-/// the workspace `cargo metadata` read, SwiftPM or Xcode for Swift's.
+/// the workspace `cargo metadata` read, SwiftPM or Xcode for Swift's, dotnet for C#'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {
     Gradle,
@@ -135,6 +148,7 @@ pub enum Host {
     Cargo(Workspace),
     SwiftPM,
     Xcode,
+    Dotnet,
 }
 
 /// The project a command runs on: its directory, and the host that runs its tests.
@@ -153,6 +167,7 @@ impl Project {
             Host::Gradle | Host::Maven => "java",
             Host::Cargo(_) => "rust",
             Host::SwiftPM | Host::Xcode => "swift",
+            Host::Dotnet => "csharp",
         }
     }
 }
@@ -249,7 +264,12 @@ pub fn find(
     };
     let route =
         routing::route(&here, editions).map_err(|raised| failure::from_family(raised, args))?;
-    let Some(route) = route else {
+    let csharp_found = editions
+        .iter()
+        .any(|builds| builds.edition == CSHARP.edition)
+        .then(|| csharp_route(&here))
+        .flatten();
+    let Some(route) = nearer(route, csharp_found)? else {
         return Err(match (host, edition) {
             (Some(host), _) => no_hosted_project(dir, host, args),
             (None, Some(edition)) => no_edition_project(dir, edition, args),
@@ -264,6 +284,7 @@ pub fn find(
         }
         "rust" => Host::Cargo(rust(&route.project, path)?),
         "swift" => swift(&route.project, route.build, host)?,
+        "csharp" => csharp(&route.project, route.build)?,
         _ => return Err(Code::Internal.with(format!("no host runs {}", route.build))),
     };
     Ok(Project {
@@ -271,6 +292,73 @@ pub fn find(
         host,
         nextest: false,
     })
+}
+
+/// The nearest folder to `here`, it or one above it, with a C# solution or project: the kind of
+/// build, its file's ending.
+fn csharp_route(here: &Path) -> Option<routing::Route> {
+    here.ancestors().find_map(|dir| {
+        let (_, build) = dotnet::routed(dir)?;
+        Some(routing::Route {
+            edition: CSHARP.edition,
+            project: dir.to_path_buf(),
+            build,
+        })
+    })
+}
+
+/// Of the route the other editions' builds found and C#'s, the one nearer the folder asked
+/// about: refused, `which-edition`, where both are in one folder.
+fn nearer(
+    other: Option<routing::Route>,
+    csharp: Option<routing::Route>,
+) -> Result<Option<routing::Route>, Failure> {
+    match (other, csharp) {
+        (Some(other), Some(csharp)) if other.project == csharp.project => {
+            let file = dotnet::build_in(&csharp.project).unwrap_or_default();
+            Err(Code::WhichEdition.with(format!(
+                "{} has both {} and {file}, so either edition could read it: say which with \
+                 --edition={} or --edition={}",
+                other.project.display(),
+                other.build,
+                other.edition,
+                csharp.edition
+            )))
+        }
+        (Some(other), Some(csharp)) => Ok(Some(if csharp.project.starts_with(&other.project) {
+            csharp
+        } else {
+            other
+        })),
+        (other, csharp) => Ok(other.or(csharp)),
+    }
+}
+
+/// The host of the C# solution or project in `dir`, whose `build` routed: dotnet, where a project
+/// in it or below it depends on proptastic's C# library; refused, `no-library`, where none does.
+fn csharp(dir: &Path, build: &str) -> Result<Host, Failure> {
+    if dotnet::library(dir) {
+        return Ok(Host::Dotnet);
+    }
+    Err(no_dotnet_library(dir, build))
+}
+
+/// A C# solution or project, by its `build`, none of whose projects depends on proptastic's C#
+/// library, with how to add it.
+fn no_dotnet_library(dir: &Path, build: &str) -> Failure {
+    let file = dotnet::build_in(dir).unwrap_or_else(|| format!("*{build}"));
+    let kind = if build == ".csproj" {
+        "project"
+    } else {
+        "solution"
+    };
+    Code::NoLibrary.with(format!(
+        "{} is a C# {kind}, by its {file}, but no project in it depends on {}, so it has no \
+         properties to run. To add it to a test project:\n  dotnet add <test project> package {}",
+        dir.display(),
+        dotnet::LIBRARY,
+        dotnet::LIBRARY
+    ))
 }
 
 /// The builds `--host=<host>` runs, its edition's: refused, `option-value`, when `--edition`
@@ -347,12 +435,13 @@ pub fn on_nextest(
 /// The editions whose builds `--edition` lets route the directory: the one it names, or every
 /// one without it.
 fn among(edition: Option<&str>) -> Result<&'static [Builds], Failure> {
-    // `--edition`'s choices are read before this, so it names one of the three.
+    // `--edition`'s choices are read before this, so it names one of the four.
     Ok(match edition {
         None => EDITIONS,
         Some("java") => &EDITIONS[..1],
         Some("rust") => &EDITIONS[1..2],
-        Some(_) => &EDITIONS[2..],
+        Some("swift") => &EDITIONS[2..3],
+        Some(_) => &EDITIONS[3..],
     })
 }
 
@@ -469,8 +558,11 @@ fn no_swift_library(package: &Path, here: &Path) -> Failure {
 /// The release of proptastic's Swift library a package is told to add.
 const SWIFT_VERSION: &str = "1.2.0";
 
-/// `Swift`, as a sentence names the edition `swift`.
+/// `Swift`, as a sentence names the edition `swift`; `C#` for `csharp`.
 fn title(edition: &str) -> String {
+    if edition == CSHARP.edition {
+        return "C#".to_string();
+    }
     let mut letters = edition.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
@@ -481,10 +573,10 @@ fn title(edition: &str) -> String {
 /// Rust, a Package.swift for Swift.
 fn no_edition_project(dir: &str, edition: &str, args: &[String]) -> Failure {
     let command = args.first().map_or("run", String::as_str);
-    let file = if edition == "swift" {
-        "a Package.swift"
-    } else {
-        "a Cargo.toml"
+    let file = match edition {
+        "swift" => "a Package.swift",
+        "csharp" => "a .slnx, .sln or .csproj",
+        _ => "a Cargo.toml",
     };
     Code::NoProject.with(format!(
         "there's no {} project {} for proptastic to run: --edition={edition} looks for {file} \
@@ -510,6 +602,7 @@ fn no_hosted_project(dir: &str, host: &str, args: &[String]) -> Failure {
             "Xcode project",
             "a .xcodeproj, .xcworkspace or Package.swift",
         ),
+        "dotnet" => ("C# solution or project", "a .slnx, .sln or .csproj"),
         _ => ("Rust project", "a Cargo.toml"),
     };
     Code::NoProject.with(format!(
@@ -536,7 +629,7 @@ fn no_project(dir: &str, here: &Path, args: &[String]) -> Failure {
     Code::NoProject.with(format!(
         "there's no project {} for proptastic to run.\nIt looked in {} and every directory \
          above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, Cargo.toml, \
-         Package.swift, .xcodeproj or .xcworkspace.\nGo to \
+         Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln or .csproj.\nGo to \
          your project, or name its directory:\n  {} {command} <project directory>",
         place(dir),
         here.display(),
@@ -614,6 +707,40 @@ mod tests {
             }
         }
         std::fs::canonicalize(dir).unwrap()
+    }
+
+    fn route(edition: &'static str, project: &str) -> routing::Route {
+        routing::Route {
+            edition,
+            project: PathBuf::from(project),
+            build: "",
+        }
+    }
+
+    /// Of a route in a folder and one below it, the one below is nearer; of two apart, the other
+    /// editions' is kept.
+    #[test]
+    fn the_nearer_route_of_csharps_and_anothers_is_taken() {
+        let taken = |other: &str, csharp: &str| {
+            nearer(Some(route("java", other)), Some(route("csharp", csharp)))
+                .unwrap()
+                .unwrap()
+                .edition
+        };
+        assert_eq!(taken("/a", "/a/tests"), "csharp");
+        assert_eq!(taken("/a/tests", "/a"), "java");
+        assert_eq!(taken("/a", "/b"), "java");
+    }
+
+    /// `--edition` lets the one edition it names route, and every one without it.
+    #[test]
+    fn the_edition_said_is_the_only_one_routed() {
+        for edition in ["java", "rust", "swift", "csharp"] {
+            let among = among(Some(edition)).unwrap();
+            let editions: Vec<&str> = among.iter().map(|builds| builds.edition).collect();
+            assert_eq!(editions, [edition]);
+        }
+        assert_eq!(among(None).unwrap().len(), 4);
     }
 
     fn args(text: &str) -> Vec<String> {

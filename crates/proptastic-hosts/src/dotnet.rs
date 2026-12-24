@@ -141,6 +141,12 @@ impl Dotnet {
 /// The solution or project in `dir` `dotnet test` runs: the first of each ending in [`BUILDS`]'s
 /// order, the first by name among several.
 pub fn build_in(dir: &Path) -> Option<String> {
+    routed(dir).map(|(name, _)| name)
+}
+
+/// The solution or project in `dir` `dotnet test` runs, as [`build_in`] chooses it, and the
+/// ending of [`BUILDS`] it has.
+pub fn routed(dir: &Path) -> Option<(String, &'static str)> {
     let names: BTreeSet<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
@@ -151,7 +157,7 @@ pub fn build_in(dir: &Path) -> Option<String> {
         names
             .iter()
             .find(|name| name.len() > ending.len() && name.ends_with(ending))
-            .cloned()
+            .map(|name| (name.clone(), *ending))
     })
 }
 
@@ -403,7 +409,7 @@ impl Host for Dotnet {
         _task: Option<&str>,
         _fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
     }
 }
 

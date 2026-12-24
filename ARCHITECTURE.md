@@ -10,7 +10,7 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | Crate | What it is | When |
 |---|---|---|
 | `proptastic-cli` | The binary, `proptastic`: the five commands, routing a directory to its edition, help, errors | Now: the front door |
-| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven, cargo, SwiftPM and Xcode | Now: Gradle, Maven, cargo, nextest, SwiftPM and Xcode |
+| `proptastic-hosts` | How to run the tests on each build tool, select one property, pass settings and read the exit: Gradle, Maven, cargo, SwiftPM, Xcode and dotnet | Now: Gradle, Maven, cargo, nextest, SwiftPM, Xcode and dotnet |
 | `proptastic-files` | Readers for what the library leaves: the manifest, the events, counterexamples and their ids, corpus entries, `.proptastic/proposals.yaml`; and the writers the Rust library leaves them with. No processes | Now: the readers and the library's writers |
 | `proptastic-pin` | Inserting, finding and removing a pinned `.example(…)` line in source, as text: where it goes in the chain, and what it refuses | Now: Java's chains, Rust's and Swift's |
 | `proptastic-search` | Fuzz's loop: budgets, rounds, the live block, Ctrl-C | Later: in `proptastic-cli`'s `fuzz` module for now |
@@ -60,16 +60,19 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   is, by every command; a Swift package that depends on proptastic's Swift library is run on
   SwiftPM; an `.xcworkspace` or an `.xcodeproj` is run on Xcode, as is a package that doesn't
   depend on it beside an Xcode project that does; and a Swift build where nothing depends on it
-  is refused (`no-library`). `--host` routes every command by its own host's build files alone,
+  is refused (`no-library`). A C# solution or project, the nearest `.slnx`, `.sln` or `.csproj`,
+  is run on dotnet, refused (`no-library`) when no project in it depends on the C# library; the
+  family's routing reads only whole file names, so `project.rs` finds C#'s itself, and the nearer
+  of it and another edition's build wins. `--host` routes every command by its own host's build files alone,
   Maven's beside Gradle's, Xcode's for a package with or without an Xcode project beside it, and
   says whether nextest runs a Rust project's tests: where it's installed, unless `--host=cargo`
   says otherwise (decision 132);
 - `failure.rs` holds the error codes, a closed list from the contract's `errors`, and writes the
   `run-failed` event;
-- `run.rs` runs a Gradle, Maven, cargo, SwiftPM or Xcode build's properties, the same way on each: the first run
-  runs every test and registers the properties; after, `select.rs` chooses them from the manifests,
-  by `--only`, `--at` and `--skip`, turning each `*` pattern into exact ids, so a host never sees one
-  (decision 200), and on a host that builds its tests apart, as cargo does, the build comes
+- `run.rs` runs a Gradle, Maven, cargo, SwiftPM, Xcode or dotnet build's properties, the same way
+  on each: the first run runs every test and registers the properties; after, `select.rs` chooses
+  them from the manifests, by `--only`, `--at` and `--skip`, turning each `*` pattern into exact
+  ids, so a host never sees one (decision 200), and on a host that builds its tests apart, as cargo does, the build comes
   first and only the properties whose binary it built run; the settings go as `PROPTASTIC_*`
   variables, `PROPTASTIC_COMMANDS=proptastic` among them; and the answer is made from the events
   that started since the CLI started the build, never from the build's output: `summary.rs`'s

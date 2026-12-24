@@ -1311,8 +1311,8 @@
     { "name": "--report", "kind": "repeated", "value": "KIND[:PATH]", "choices": ["json", "html", "sarif", "none"], "default": "json and html", "concept": "proptastic's own report of the run, beside the build's test report: json, html or sarif, each into report/ in proptastic's directory unless a path follows the kind, or none (decision 76)" },
     { "name": "--format", "kind": "value", "value": "FORMAT", "choices": ["full", "concise", "agent", "jsonl"], "default": "full on a terminal, concise elsewhere", "environment": ["PROPTASTIC_FORMAT", "PROPTASTIC_AGENT"], "concept": "how proptastic answers: agent for coding agents, jsonl for tools" },
     { "name": "--color", "kind": "value", "value": "WHEN", "choices": ["auto", "always", "never"], "default": "auto", "sets": "PROPTASTIC_COLOR", "environment": ["PROPTASTIC_COLOR", "NO_COLOR", "FORCE_COLOR"], "concept": "whether what proptastic and the properties print is in colour (decision 22)" },
-    { "name": "--edition", "kind": "value", "value": "EDITION", "choices": ["java", "rust", "swift"], "concept": "which edition's build to run, when DIR's build files could be either's" },
-    { "name": "--host", "kind": "value", "value": "HOST", "choices": ["gradle", "maven", "cargo", "nextest", "swiftpm", "xcode"], "default": "the edition's own choice, as its hosts binding says", "concept": "which host runs the tests, one of the edition's: cargo where nextest is installed, so a Rust project's doctests run, Maven beside a Gradle build (decision 132), or Xcode for a Swift package, alone or beside an Xcode project, where SwiftPM would run it; an Xcode project that depends on the library runs on Xcode without it" },
+    { "name": "--edition", "kind": "value", "value": "EDITION", "choices": ["java", "rust", "swift", "csharp"], "concept": "which edition's build to run, when DIR's build files could be either's" },
+    { "name": "--host", "kind": "value", "value": "HOST", "choices": ["gradle", "maven", "cargo", "nextest", "swiftpm", "xcode", "dotnet"], "default": "the edition's own choice, as its hosts binding says", "concept": "which host runs the tests, one of the edition's: cargo where nextest is installed, so a Rust project's doctests run, Maven beside a Gradle build (decision 132), or Xcode for a Swift package, alone or beside an Xcode project, where SwiftPM would run it; an Xcode project that depends on the library runs on Xcode without it; a C# solution or project runs on dotnet, its only host" },
     { "name": "--cover", "kind": "value", "value": "PACKAGES", "default": "the packages of the properties' test classes", "concept": "the packages coverage-guided fuzz adds coverage to, comma-separated, com/example or com.example" },
     { "name": "--workers", "kind": "value", "value": "N", "default": "1", "concept": "how many workers search at once, each on its own properties; coverage-guided fuzz only" },
     { "name": "--progress", "kind": "value", "value": "STYLE", "choices": ["auto", "bar", "counter", "none"], "default": "auto", "environment": ["PROPTASTIC_PROGRESS"], "concept": "how fuzz shows it's searching" },
@@ -1585,11 +1585,11 @@
     }
   },
   "schemas": {
-    "events": { "id": "proptastic.events/v1", "file": "contract/schemas/events/v1.json", "sha256": "ea217f93efdcaa5484f90b0a7a164990034495696f35f1ae5b2f9b3296b4ce73" },
+    "events": { "id": "proptastic.events/v1", "file": "contract/schemas/events/v1.json", "sha256": "a4019135da6f346b85580416bcba3be5817c56c0a900391eb97f798b54f250d4" },
     "explain": { "id": "proptastic.explain/v1", "file": "contract/schemas/explain/v1.json", "sha256": "8b707d54765593c44ec2d477f626170ec2d86eebf9a0fa812d8fa3c3799dea47" },
     "manifest": { "id": "proptastic.manifest/v1", "file": "contract/schemas/manifest/v1.json", "sha256": "adedb74018369a3eaa694a05edc8a9b50223c773f9a8a06199d24518ea2ff6b3" },
     "proposals": { "id": "proptastic.proposals/v1", "file": "contract/schemas/proposals/v1.json", "sha256": "c0c224887ebc383a827bc3ff2d270fb790dd7282783c1be90395cd89ccf99b8a" },
-    "report": { "id": "proptastic.report/v1", "file": "contract/schemas/report/v1.json", "sha256": "0b67f5accf933f7ef1f1de2c2d9f4c020b24208eafd45c2818a4c662c5e00a2a" }
+    "report": { "id": "proptastic.report/v1", "file": "contract/schemas/report/v1.json", "sha256": "2b846f2b25f876cfb0cbb4e95dd9f9cc3e1b317982c4154765976a3585183d59" }
   },
   "conformance": {
     "rule": "Properties written in words, each with the report every edition prints for it once masked (decision 113). Each edition with bindings writes every scenario as a test in its own language, takes the report after the check's own message, applies the masks in order, and compares it with `report`, line for line; a scenario its test hasn't passed yet is `pending` in its adoption.",

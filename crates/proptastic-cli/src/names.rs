@@ -6,7 +6,8 @@
 //! A property's edition is told from its id, as the manifests' ids differ: Java's has a `#`,
 //! `com.example.NestedTest$Inner#keepsSize()`; Rust's the binary id and a space,
 //! `bank tests::inner::keeps_size`, or a path or an `.id(…)` alone; Swift's a `/`,
-//! `LedgerTests.Outer.Inner/keepsSize()`.
+//! `LedgerTests.Outer.Inner/keepsSize()`; C#'s a `#` and no parenthesis,
+//! `Bank.AccountTests+Transfers#KeepsTotal`.
 
 use proptastic_files::escaping;
 use proptastic_files::manifest::Property;
@@ -19,6 +20,7 @@ enum Edition {
     Java,
     Rust,
     Swift,
+    Csharp,
 }
 
 impl Edition {
@@ -28,8 +30,10 @@ impl Edition {
 
     /// The edition whose manifest has the id `id`.
     fn of_id(id: &str) -> Self {
-        if id.contains('#') {
+        if id.contains('#') && id.ends_with(')') {
             Self::Java
+        } else if id.contains('#') {
+            Self::Csharp
         } else if id.contains(' ') || !id.contains('/') {
             Self::Rust
         } else {
@@ -60,6 +64,12 @@ pub fn header(property: &Property) -> String {
             Some((_, suites)) => format!("{suites}/{}", property.method),
             None => property.method.clone(),
         },
+        Edition::Csharp => {
+            let class = &property.class;
+            let outermost = class.find(['+', '`']).unwrap_or(class.len());
+            let namespace = class[..outermost].rfind('.').map_or(0, |dot| dot + 1);
+            format!("{}#{}", &class[namespace..], property.method)
+        }
     }
 }
 
@@ -90,6 +100,11 @@ pub fn innermost(property: &Property) -> String {
             }
             None => property.method.clone(),
         },
+        Edition::Csharp => {
+            let named = class.find('`').unwrap_or(class.len());
+            let last = class[..named].rfind(['.', '+']).map_or(0, |at| at + 1);
+            format!("{}#{}", &class[last..], property.method)
+        }
     }
 }
 
@@ -124,7 +139,8 @@ pub fn shown(property: &Named) -> String {
 
 /// `text` as `edition`'s string literal: quotes, backslashes, line feeds, tabs and returns by
 /// their short escapes, and each character a reader can't see escaped, as each edition escapes a
-/// drawn string: Java's `\u202e`, a UTF-16 unit each, Rust's and Swift's `\u{202e}`.
+/// drawn string: Java's `\u202e`, a UTF-16 unit each, Rust's and Swift's `\u{202e}`, C#'s
+/// `\u202e`, or `\U0001f600` past the basic plane.
 fn literal(text: &str, edition: Edition) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -146,6 +162,8 @@ fn literal(text: &str, edition: Edition) -> String {
 fn unicode(c: char, edition: Edition) -> String {
     match edition {
         Edition::Rust | Edition::Swift => format!("\\u{{{:x}}}", u32::from(c)),
+        Edition::Csharp if u32::from(c) > 0xffff => format!("\\U{:08x}", u32::from(c)),
+        Edition::Csharp => format!("\\u{:04x}", u32::from(c)),
         Edition::Java => {
             let mut units = [0_u16; 2];
             c.encode_utf16(&mut units)

@@ -203,6 +203,7 @@ fn a_solution_comes_before_a_project_and_the_platform_is_global_jsons() {
         ("other/global.json", r#"{"sdk": {"version": "10.0.100"}}"#),
     ]);
     assert_eq!(build_in(&dir).as_deref(), Some("A.slnx"));
+    assert_eq!(routed(&dir), Some(("A.slnx".to_string(), ".slnx")));
     assert_eq!(
         build_in(&dir.join("tests/Bank.Tests")).as_deref(),
         Some("Bank.Tests.csproj")
@@ -344,7 +345,7 @@ fn the_tests_are_compiled_by_building_the_solution() {
     assert_eq!(compile.args, ["build", "Bank.slnx"]);
     assert_eq!(
         bank(Platform::VsTest).test_runtime(&bank_module(), None, Path::new("/")),
-        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
     );
 }
 
