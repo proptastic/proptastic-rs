@@ -7,7 +7,7 @@
   "required": ["schema", "edition", "tool", "command", "project", "host", "ran", "started", "durationMs", "exitCode", "asked", "totals", "overridden", "warnings", "changes", "properties"],
   "properties": {
     "schema": { "const": "proptastic.report/v1" },
-    "edition": { "enum": ["java", "rust", "swift"], "description": "The edition the CLI ran." },
+    "edition": { "enum": ["java", "rust", "swift", "csharp"], "description": "The edition the CLI ran." },
     "tool": {
       "type": "object",
       "required": ["name", "version"],

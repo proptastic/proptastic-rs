@@ -1589,7 +1589,7 @@
     "explain": { "id": "proptastic.explain/v1", "file": "contract/schemas/explain/v1.json", "sha256": "8b707d54765593c44ec2d477f626170ec2d86eebf9a0fa812d8fa3c3799dea47" },
     "manifest": { "id": "proptastic.manifest/v1", "file": "contract/schemas/manifest/v1.json", "sha256": "adedb74018369a3eaa694a05edc8a9b50223c773f9a8a06199d24518ea2ff6b3" },
     "proposals": { "id": "proptastic.proposals/v1", "file": "contract/schemas/proposals/v1.json", "sha256": "c0c224887ebc383a827bc3ff2d270fb790dd7282783c1be90395cd89ccf99b8a" },
-    "report": { "id": "proptastic.report/v1", "file": "contract/schemas/report/v1.json", "sha256": "b66ec31738d7ab77e48815cbbc07371d1fe041e309bbac669abb7c1b9a81da53" }
+    "report": { "id": "proptastic.report/v1", "file": "contract/schemas/report/v1.json", "sha256": "0b67f5accf933f7ef1f1de2c2d9f4c020b24208eafd45c2818a4c662c5e00a2a" }
   },
   "conformance": {
     "rule": "Properties written in words, each with the report every edition prints for it once masked (decision 113). Each edition with bindings writes every scenario as a test in its own language, takes the report after the check's own message, applies the masks in order, and compares it with `report`, line for line; a scenario its test hasn't passed yet is `pending` in its adoption.",
