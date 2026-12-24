@@ -6,7 +6,7 @@
 //! Its front door: the five commands declared ([`declared`]), the line read as they say
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
-//! `run` runs a Gradle, Maven or cargo build's properties ([`run`]), the ones it chose
+//! `run` runs a Gradle, Maven, cargo or Swift build's properties ([`run`]), the ones it chose
 //! ([`select`]), and summarises them ([`summary`]); `explain` says what a run knows of each
 //! ([`explain`]); `corpus` keeps their inputs ([`corpus`]); `example` pins a counterexample
 //! ([`example`]); `fuzz` searches for longer ([`fuzz`]).

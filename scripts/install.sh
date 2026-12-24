@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `proptastic` command, for Gradle, Maven and cargo projects:
+# Installs the `proptastic` command, for Gradle, Maven, cargo and Swift projects:
 #   curl -fsSL https://proptastic.io/install.sh | sh
 # or, from a clone of proptastic-rs:
 #   sh scripts/install.sh
@@ -174,14 +174,18 @@ main() {
     ln -sf "$home/native-$VERSION/proptastic" "$bin/proptastic"
   fi
 
+  # The Swift library is for Apple's systems and Linux.
+  projects="Gradle, Maven, cargo or Swift"
+  if windows; then projects="Gradle, Maven or cargo"; fi
+
   say "installed $VERSION: $bin/proptastic$exe"
   say "your project needs the proptastic library too: https://docs.proptastic.io/getting-started/install/"
   case ":$PATH:" in
-    *":$bin:"*) say "next, in a Gradle, Maven or cargo project: proptastic run" ;;
+    *":$bin:"*) say "next, in a $projects project: proptastic run" ;;
     *)
       say "$bin isn't on your PATH: add it, then open a new terminal"
       path_line "$bin"
-      say "then, in a Gradle, Maven or cargo project: proptastic run"
+      say "then, in a $projects project: proptastic run"
       ;;
   esac
   if windows; then
