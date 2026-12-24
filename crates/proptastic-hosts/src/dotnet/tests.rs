@@ -411,3 +411,97 @@ fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(bin).ok();
 }
+
+#[test]
+fn a_class_alone_is_named_as_its_filter_takes_it() {
+    assert_eq!(full_name("Bank.Box`1[Int32]"), "Bank.Box<Int32>");
+}
+
+#[test]
+fn a_term_is_in_the_expression_once() {
+    let twice = ["Bank.A.K".to_string(), "Bank.A.K".to_string()];
+    assert_eq!(
+        selection(
+            Platform::VsTest,
+            &twice,
+            &["Bank.A".into(), "Bank.A".into()]
+        ),
+        [
+            "--filter",
+            "FullyQualifiedName=Bank.A.K|FullyQualifiedName~Bank.A."
+        ]
+    );
+}
+
+#[test]
+fn a_file_named_only_by_its_ending_or_no_folder_has_no_build() {
+    let dir = tree(&[(".csproj", ""), (".slnx", "")]);
+    assert_eq!(build_in(&dir), None);
+    assert_eq!(build_in(&dir.join("missing")), None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_project_is_looked_for_six_folders_down_and_no_further() {
+    let dir = tree(&[
+        ("1/2/3/4/5/6/Deep.csproj", ""),
+        ("1/2/3/4/5/6/7/Deeper.csproj", ""),
+        ("A/One.csproj", ""),
+        ("A/Two.csproj", ""),
+        ("A/bin/proptastic/properties.json", "{}"),
+    ]);
+    let names: Vec<String> = projects(&dir)
+        .iter()
+        .map(|project| project.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["Deep.csproj", "One.csproj", "Two.csproj"]);
+    let dotnet = Dotnet {
+        root: dir.clone(),
+        ..bank(XUNIT_ON_THE_PLATFORM)
+    };
+    let modules: Vec<PathBuf> = dotnet.registered().into_iter().map(|m| m.dir).collect();
+    assert_eq!(modules, [dir.join("A")], "a folder of two projects, once");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_namespace_is_read_however_its_line_is_laid_out() {
+    assert_eq!(namespace("    namespace Bank.Tests;\n"), Some("Bank.Tests"));
+    assert_eq!(namespace("namespace Bank{\n}"), Some("Bank"));
+    assert_eq!(namespace("namespace Bank\n{"), Some("Bank"));
+    assert_eq!(namespace("namespace ;"), None);
+    assert_eq!(namespace("class A {}"), None);
+}
+
+#[test]
+fn a_source_not_changed_since_or_in_a_hidden_folder_isnt_added() {
+    let dir = tree(&[
+        (
+            "Old.cs",
+            "namespace Bank; class Old { void K() => ForAll(I()); }",
+        ),
+        (
+            ".hidden/Hidden.cs",
+            "namespace Bank; class Hidden { void K() => ForAll(I()); }",
+        ),
+    ]);
+    let since = std::fs::metadata(dir.join("Old.cs"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let module = Module {
+        dir: dir.clone(),
+        files: dir.join(FILES),
+        path: String::new(),
+    };
+    let before = since - std::time::Duration::from_secs(60);
+    let dotnet = bank(XUNIT_ON_THE_PLATFORM);
+    let added: Vec<String> = dotnet
+        .added(&module, before)
+        .into_iter()
+        .map(|(class, _)| class)
+        .collect();
+    assert_eq!(added, ["Bank.Old"]);
+    assert!(dotnet.added(&module, since).is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}

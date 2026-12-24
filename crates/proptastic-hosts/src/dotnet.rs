@@ -214,12 +214,9 @@ pub fn library(root: &Path) -> bool {
 /// `Bank.AccountTests.KeepsTotal`, a nested class's after its `+` as .NET names it, and a generic
 /// class's as NUnit names it, `Bank.Box<Int32>.Keeps` for `Bank.Box`1[Int32]#Keeps`.
 pub fn full_name(id: &str) -> String {
-    let (class, method) = id.rsplit_once('#').unwrap_or((id, ""));
-    let class = generic(class);
-    if method.is_empty() {
-        class
-    } else {
-        format!("{class}.{method}")
+    match id.rsplit_once('#') {
+        Some((class, method)) => format!("{}.{method}", generic(class)),
+        None => generic(id),
     }
 }
 
