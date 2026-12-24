@@ -54,6 +54,7 @@ fn a_number_named_from_a_hundred_away_is_caught() {
         .env("PROPTASTIC_DIR", folder)
         .env("PROPTASTIC_CORPUS", "off")
         .env("PROPTASTIC_REPLAY", "false")
+        .env("PROPTASTIC_COLOR", "never")
         .output()
         .unwrap();
     let printed = String::from_utf8_lossy(&output.stderr);
