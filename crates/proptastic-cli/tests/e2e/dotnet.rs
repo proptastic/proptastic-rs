@@ -245,22 +245,25 @@ fn explain_lists_the_csharp_properties_by_their_names() {
 fn no_dotnet_on_the_path_is_said() {
     let dir = project("no-dotnet");
     std::fs::remove_file(dir.join("tools/dotnet")).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
-    command
-        .args(["run"])
-        .current_dir(&dir)
-        .env("PATH", dir.join("tools"));
-    let run = command.output().unwrap();
-    assert_eq!(run.status.code(), Some(2));
-    assert_eq!(
-        text(&run.stderr),
-        format!(
-            "proptastic: {} is a C# project, by its Sort.Tests.csproj, and there's no dotnet on \
-             the PATH to run its tests with. Install the .NET SDK, which puts dotnet on the PATH, \
-             and run again.\n",
-            dir.display()
-        )
-    );
+    for verb in ["run", "fuzz"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+        command
+            .args([verb])
+            .current_dir(&dir)
+            .env("PATH", dir.join("tools"));
+        let run = command.output().unwrap();
+        assert_eq!(run.status.code(), Some(2), "{verb}");
+        assert_eq!(
+            text(&run.stderr),
+            format!(
+                "proptastic: {} is a C# project, by its Sort.Tests.csproj, and there's no dotnet \
+                 on the PATH to run its tests with. Install the .NET SDK, which puts dotnet on the \
+                 PATH, and run again.\n",
+                dir.display()
+            ),
+            "{verb}"
+        );
+    }
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -310,6 +313,21 @@ fn fuzz_searches_each_property_unguided_in_its_test_app() {
     assert_eq!(armed[0], "Sort.Tests.SortTests#KeepsSize");
     assert!(armed[1].starts_with("0x"), "{armed:?}");
     assert_eq!(armed[2], "5000");
+    assert!(first.contains("proptastic: building "), "{first}");
+    // An agent's answer streams, with nothing else said on stderr.
+    let streamed = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+            "--format=jsonl",
+        ],
+        None,
+        &[],
+    );
+    let quiet = text(&streamed.stderr);
+    assert!(!quiet.contains("proptastic: building"), "{quiet}");
     std::fs::remove_dir_all(dir).ok();
 }
 
