@@ -191,7 +191,7 @@ const OPTIONS: &[CliOption] = &[
         value: "EDITION",
         kind: Kind::Value,
         group: "Which properties",
-        choices: &["java", "rust", "swift"],
+        choices: &["java", "rust", "swift", "csharp"],
         help: "Which edition's build to run, when DIR's build files could be either's",
         commands: EVERY,
         environment: "",
@@ -202,11 +202,13 @@ const OPTIONS: &[CliOption] = &[
         value: "HOST",
         kind: Kind::Value,
         group: "Which properties",
-        choices: &["gradle", "maven", "cargo", "nextest", "swiftpm", "xcode"],
+        choices: &[
+            "gradle", "maven", "cargo", "nextest", "swiftpm", "xcode", "dotnet",
+        ],
         help: "Which host runs the tests, one of the edition's, where proptastic would choose \
                another, and whose files are read: cargo where nextest is installed, so a Rust \
                project's doctests run, maven beside a Gradle build, or xcode beside a Swift \
-               package",
+               package; dotnet runs a C# solution or project",
         commands: EVERY,
         environment: "",
         example: "--host=cargo",

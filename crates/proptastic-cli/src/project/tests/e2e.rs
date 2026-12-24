@@ -278,8 +278,9 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         format!(
             "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
                  directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, \
-                 Cargo.toml, Package.swift, .xcodeproj or .xcworkspace.\nGo to your project, or \
-                 name its directory:\n  proptastic run <project directory>"
+                 Cargo.toml, Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln or \
+                 .csproj.\nGo to your project, or name its directory:\n  proptastic run <project \
+                 directory>"
         )
     );
     assert_eq!(

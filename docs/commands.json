@@ -251,7 +251,8 @@
       "choices": [
         "java",
         "rust",
-        "swift"
+        "swift",
+        "csharp"
       ],
       "help": "Which edition's build to run, when DIR's build files could be either's",
       "commands": [
@@ -292,9 +293,10 @@
         "cargo",
         "nextest",
         "swiftpm",
-        "xcode"
+        "xcode",
+        "dotnet"
       ],
-      "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package",
+      "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package; dotnet runs a C# solution or project",
       "commands": [
         "corpus",
         "example",

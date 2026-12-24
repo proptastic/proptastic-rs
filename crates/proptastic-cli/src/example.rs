@@ -25,6 +25,11 @@
 //! names under the module's `Tests` or `Sources`, a chain `swift format` kept on one line broken
 //! to take the pin ([`proptastic_pin::swift`]); SwiftPM builds the tests first, `swift build
 //! --build-tests`, so a pinned line that doesn't compile is taken out before anything runs.
+//!
+//! On a C# project the chain starts with `ForAll(…)`, in the file the manifest names from the test
+//! project's folder, the pin in C#'s casing, `.Example(…).Via(…)`, a chain kept on one line broken
+//! to take it ([`proptastic_pin::csharp`]); `dotnet build` builds the tests first, so a pinned
+//! line that doesn't compile is taken out before anything runs.
 
 use std::path::{Path, PathBuf};
 
@@ -475,6 +480,7 @@ fn inserted(
         Host::SwiftPM | Host::Xcode => {
             proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id)
         }
+        Host::Dotnet => proptastic_pin::csharp::insert(before, line, &pending.pin, &pending.id),
     }
 }
 
@@ -485,6 +491,7 @@ fn call(project: &Project) -> &'static str {
         Host::Cargo(_) => proptastic_pin::rust::CALL,
         Host::Gradle | Host::Maven => proptastic_pin::JAVA,
         Host::SwiftPM | Host::Xcode => proptastic_pin::swift::CALL,
+        Host::Dotnet => proptastic_pin::csharp::CALL,
     }
 }
 
@@ -781,6 +788,7 @@ fn removed(project: &Project, text: &str, id: &str) -> Option<(String, proptasti
         Host::Gradle | Host::Maven | Host::SwiftPM | Host::Xcode => {
             proptastic_pin::remove(text, id)
         }
+        Host::Dotnet => proptastic_pin::csharp::remove(text, id),
     }
 }
 

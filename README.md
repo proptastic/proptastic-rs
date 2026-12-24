@@ -18,11 +18,11 @@ This repository holds two things:
 - **The Rust library,** the crate `proptastic` in [crates/proptastic](crates/proptastic), with
   `proptastic-macros`, `proptastic-probes` and `proptastic-files` beside it. It's the Rust edition
   of proptastic, built to the one contract every edition keeps.
-- **The `proptastic` command,** which runs any edition's properties through the project's own
-  build: Rust's on cargo or nextest, Java's on Gradle or Maven, Swift's on SwiftPM or Xcode. It
-  makes the settings reach the tests, searches for longer when you ask, says what a run knows of
-  each property, and keeps a counterexample as an example once you say so. It changes your code
-  only then.
+- **The `proptastic` command,** which runs any edition's properties through the project's own build:
+  Rust's on cargo or nextest, Java's on Gradle or Maven, Swift's on SwiftPM or Xcode, C#'s on
+  dotnet. It makes the settings reach the tests, searches for longer when you ask, says what a run
+  knows of each property, and keeps a counterexample as an example once you say so. It changes your
+  code only then.
 
 **[Documentation](https://docs.proptastic.io/)** ·
 [Editions](https://docs.proptastic.io/editions/) ·
@@ -110,11 +110,12 @@ proptastic fuzz --for=30m           # search for longer
 On cargo, `fuzz` builds the tests with sanitizer coverage, on stable Rust, and steers its search
 toward inputs that reach new code. Where it can't, it runs rounds of the test binaries, and its
 first line says why. In a Gradle or Maven project the same commands run the Java library's
-properties, and in a Swift package or an Xcode project the Swift library's.
+properties, in a Swift package or an Xcode project the Swift library's, and in a C# solution or
+project the C# library's.
 
 ## What the command does
 
-It works on cargo, nextest, Gradle, Maven, SwiftPM and Xcode.
+It works on cargo, nextest, Gradle, Maven, SwiftPM, Xcode and dotnet.
 
 | Command | What it's for |
 |---|---|

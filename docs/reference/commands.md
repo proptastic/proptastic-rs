@@ -123,7 +123,7 @@ proptastic run --skip='*Slow*'
 
 ### `--edition`
 
-`--edition=EDITION`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which edition's build to run, when DIR's build files could be either's. One of `java`, `rust`, `swift`.
+`--edition=EDITION`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which edition's build to run, when DIR's build files could be either's. One of `java`, `rust`, `swift`, `csharp`.
 
 ```sh
 proptastic corpus --edition=java
@@ -135,7 +135,7 @@ proptastic run --edition=java
 
 ### `--host`
 
-`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package. One of `gradle`, `maven`, `cargo`, `nextest`, `swiftpm`, `xcode`.
+`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package; dotnet runs a C# solution or project. One of `gradle`, `maven`, `cargo`, `nextest`, `swiftpm`, `xcode`, `dotnet`.
 
 ```sh
 proptastic corpus --host=cargo

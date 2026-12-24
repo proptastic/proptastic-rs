@@ -2,8 +2,8 @@
 
 proptastic-rs builds proptastic's Rust library (`proptastic`, `proptastic-macros`,
 `proptastic-probes` and `proptastic-files`) and `proptastic`, the command line, which runs the Java
-edition's properties on Gradle and Maven, the Rust edition's on cargo and nextest, and the Swift
-edition's on SwiftPM and Xcode. Neither is
+edition's properties on Gradle and Maven, the Rust edition's on cargo and nextest, the Swift
+edition's on SwiftPM and Xcode, and the C# edition's on dotnet. Neither is
 released yet: the first release is 1.1.0, the two together. Read the [README](README.md) for what
 they do and [ARCHITECTURE.md](ARCHITECTURE.md) for how they're built. This file is the conventions
 the code is held to, and why. Some are enforced by CI; the rest are judgement, written down so
@@ -28,11 +28,11 @@ just run --help   # build proptastic, and run it with the words after it
 
 ## Linux first, but the library everywhere
 
-The CLI drives Gradle, Maven, cargo, nextest, SwiftPM and Xcode and reads the files the library
-writes. All but Xcode runs on Linux, so CI builds and tests the CLI there alone, but for Xcode's
-host: `xcodebuild` is macOS's alone, so `.github/workflows/xcode.yml` runs `just test-xcode` on
-macOS, only when the Xcode host or its fixture changes. A macOS job for the rest comes with the code
-that needs one, the terminal and Ctrl-C for `fuzz`, and runs only when that code changes, as
+The CLI drives Gradle, Maven, cargo, nextest, SwiftPM, Xcode and dotnet and reads the files the
+library writes. All but Xcode runs on Linux, so CI builds and tests the CLI there alone, but for
+Xcode's host: `xcodebuild` is macOS's alone, so `.github/workflows/xcode.yml` runs `just test-xcode`
+on macOS, only when the Xcode host or its fixture changes. A macOS job for the rest comes with the
+code that needs one, the terminal and Ctrl-C for `fuzz`, and runs only when that code changes, as
 mutastic-swift's does.
 
 The library, `proptastic` and `proptastic-macros`, is built by its users, on every system and with

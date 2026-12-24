@@ -1,0 +1,222 @@
+//! `proptastic` on a C# project, end to end, with a stand-in `dotnet` on the PATH, which writes
+//! the files a real run of `tests/fixtures/dotnet-sort` wrote (`tests/fixtures/dotnet-runs`), its
+//! events stamped as started now, and records the words and variables it was run with: what the
+//! CLI asks `dotnet test`, and what it reads back.
+#![cfg(unix)]
+#![expect(
+    clippy::unwrap_used,
+    reason = "a helper here asserts as the tests it serves do: a value that isn't there fails the test"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`.
+const DOTNET: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > dotnet-args.txt
+echo "$*" >> dotnet-calls.txt
+printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > dotnet-env.txt
+if [ -n "$FAKE_RUN" ] && [ "$1" = test ]; then
+  mkdir -p bin/proptastic
+  cp -R "$FAKE_RUN"/. bin/proptastic/
+  for event in bin/proptastic/events/*.json; do
+    [ -f "$event" ] || continue
+    sed 's/"started":"[^"]*"/"started":"2999-01-01T00:00:00.000Z"/' "$event" > "$event.new"
+    mv "$event.new" "$event"
+  done
+fi
+echo "Test run summary: ${FAKE_SAYS:-Passed!}"
+exit "${FAKE_EXIT:-0}"
+"#;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// A copy of the fixture's project of its own, called `name`, with a `tools` folder holding the
+/// stand-in `dotnet`: its folder.
+fn project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("proptastic-dotnet-{}-{name}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(dir.join("tools")).unwrap();
+    for entry in std::fs::read_dir(fixtures().join("dotnet-sort")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    script(&dir.join("tools/dotnet"), DOTNET);
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// Writes `text` to `file` as an executable script, by way of `sh`, so this process never holds
+/// the file open for writing, which would make exec'ing it from another thread's child fail.
+fn script(file: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(file)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writer.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    assert!(writer.wait().unwrap().success(), "couldn't write {file:?}");
+}
+
+/// `proptastic` run in `dir` with `args` and the stand-in first on the PATH, writing the files of
+/// the run `run` of `dotnet-runs`, with `env` beside; none of this process's `PROPTASTIC_*`
+/// variables or colour settings passed on.
+fn stand_in(dir: &Path, args: &[&str], run: Option<&str>, env: &[(&str, &str)]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command.args(args).current_dir(dir);
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("PROPTASTIC_")) {
+        command.env_remove(name);
+    }
+    for name in [
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CI",
+        "FAKE_RUN",
+        "FAKE_EXIT",
+        "FAKE_SAYS",
+    ] {
+        command.env_remove(name);
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::iter::once(dir.join("tools")).chain(std::env::split_paths(&path));
+    command.env("PATH", std::env::join_paths(dirs).unwrap());
+    if let Some(run) = run {
+        command.env("FAKE_RUN", fixtures().join("dotnet-runs").join(run));
+    }
+    command.envs(env.iter().copied());
+    command.output().unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn lines(file: PathBuf) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Each line of `stdout` as JSON.
+fn json_lines(stdout: &[u8]) -> Vec<serde_json::Value> {
+    text(stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// The failing run's words: `dotnet test` exits 2 when a test fails.
+const FAILING: [(&str, &str); 2] = [("FAKE_EXIT", "2"), ("FAKE_SAYS", "Failed!")];
+
+#[test]
+fn a_first_run_tests_the_project_and_reads_what_the_csharp_edition_wrote() {
+    let dir = project("first");
+    let first = stand_in(&dir, &["run", "--format=jsonl"], Some("first"), &FAILING);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        ["test", "--project", "Sort.Tests.csproj"]
+    );
+    assert_eq!(lines(dir.join("dotnet-env.txt")), ["proptastic", "", ""]);
+    let events = json_lines(&first.stdout);
+    assert_eq!(events[0]["reason"], "run-started");
+    assert_eq!(events[0]["edition"], "csharp");
+    assert_eq!(events[0]["host"], "dotnet");
+    assert_eq!(
+        events[0]["command"],
+        "dotnet test --project Sort.Tests.csproj"
+    );
+    let failed: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["reason"] == "property-failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "{events:#?}");
+    assert_eq!(failed[0]["property"], "SortTests#Reverses");
+    assert_eq!(failed[0]["edition"], "csharp");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_rerun_line_selects_the_one_test_by_its_full_name_with_the_seed() {
+    let dir = project("only");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let again = stand_in(
+        &dir,
+        &[
+            "run",
+            "--only=Sort.Tests.SortTests#Reverses",
+            "--seed=0x2ca310bf6277ed17",
+        ],
+        Some("first"),
+        &FAILING,
+    );
+    assert_eq!(again.status.code(), Some(1), "{}", text(&again.stderr));
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        [
+            "test",
+            "--project",
+            "Sort.Tests.csproj",
+            "--filter-method",
+            "Sort.Tests.SortTests.Reverses",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+    assert_eq!(
+        lines(dir.join("dotnet-env.txt")),
+        ["proptastic", "0x2ca310bf6277ed17", ""]
+    );
+    let said = text(&again.stdout);
+    assert!(said.contains("SortTests#Reverses"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn explain_lists_the_csharp_properties_by_their_names() {
+    let dir = project("explain");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let explained = stand_in(&dir, &["explain"], None, &[]);
+    assert_eq!(
+        explained.status.code(),
+        Some(0),
+        "{}",
+        text(&explained.stderr)
+    );
+    let said = text(&explained.stdout);
+    assert!(said.contains("SortTests#KeepsSize"), "{said}");
+    assert!(said.contains("SortTests#Reverses"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn no_dotnet_on_the_path_is_said() {
+    let dir = project("no-dotnet");
+    std::fs::remove_file(dir.join("tools/dotnet")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command
+        .args(["run"])
+        .current_dir(&dir)
+        .env("PATH", dir.join("tools"));
+    let run = command.output().unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    assert_eq!(
+        text(&run.stderr),
+        format!(
+            "proptastic: {} is a C# project, by its Sort.Tests.csproj, and there's no dotnet on \
+             the PATH to run its tests with. Install the .NET SDK, which puts dotnet on the PATH, \
+             and run again.\n",
+            dir.display()
+        )
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

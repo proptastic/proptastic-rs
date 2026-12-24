@@ -11,6 +11,7 @@ mod e2e {
     mod cargo;
     mod contract;
     mod corpus;
+    mod dotnet;
     mod example;
     mod explain;
     mod front;

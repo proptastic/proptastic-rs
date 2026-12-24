@@ -26,6 +26,7 @@ use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
 use proptastic_hosts::cargo::Cargo;
+use proptastic_hosts::dotnet::Dotnet;
 use proptastic_hosts::gradle::Gradle;
 use proptastic_hosts::maven::Maven;
 use proptastic_hosts::process::{self, Output, Ran, Variable};
@@ -111,6 +112,10 @@ pub fn run(
         project::Host::Xcode => {
             let xcode = xcode_of(project, environment, &line.build)?;
             hosted(&xcode, &asked, &|_| Vec::new())
+        }
+        project::Host::Dotnet => {
+            let dotnet = dotnet(project, environment)?;
+            hosted(&dotnet, &asked, &|_| Vec::new())
         }
     }
 }
@@ -198,6 +203,19 @@ pub(crate) fn swiftpm(project: &Project, environment: &Environment) -> Result<Sw
              its tests with. Put Swift's toolchain on the PATH, as swift.org's installer or Xcode \
              does, and run again.",
             project.dir.display()
+        ))
+    })
+}
+
+/// The C# solution or project `project` is, run by the `dotnet` on the PATH: none there is said.
+pub(crate) fn dotnet(project: &Project, environment: &Environment) -> Result<Dotnet, Failure> {
+    let files = environment.get("PROPTASTIC_DIR");
+    Dotnet::at(&project.dir, environment.get("PATH"), files).ok_or_else(|| {
+        Code::Other.with(format!(
+            "{} is a C# project, by its {}, and there's no dotnet on the PATH to run its tests \
+             with. Install the .NET SDK, which puts dotnet on the PATH, and run again.",
+            project.dir.display(),
+            proptastic_hosts::dotnet::build_in(&project.dir).unwrap_or_default()
         ))
     })
 }
@@ -842,6 +860,7 @@ pub(crate) fn host(
         project::Host::Cargo(workspace) => Ok(Box::new(cargo(workspace, project, environment))),
         project::Host::SwiftPM => Ok(Box::new(swiftpm(project, environment)?)),
         project::Host::Xcode => Ok(Box::new(xcode_of(project, environment, &[])?)),
+        project::Host::Dotnet => Ok(Box::new(dotnet(project, environment)?)),
     }
 }
 

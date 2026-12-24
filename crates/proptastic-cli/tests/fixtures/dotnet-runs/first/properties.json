@@ -1,0 +1,4 @@
+{"schema":"proptastic.manifest/v1","edition":"csharp","properties":[
+{"id":"Sort.Tests.SortTests#KeepsSize","class":"Sort.Tests.SortTests","method":"KeepsSize","signature":"KeepsSize","key":"Sort.Tests.SortTests#KeepsSize","domains":"Lists(Integers()[-2147483648,2147483647])[0,100]","seed":"0xa19f1c4ae3f88709","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"SortTests.cs","line":10},"task":null,"displayName":null},
+{"id":"Sort.Tests.SortTests#Reverses","class":"Sort.Tests.SortTests","method":"Reverses","signature":"Reverses","key":"Sort.Tests.SortTests#Reverses","domains":"Lists(Integers()[-2147483648,2147483647])[0,100]","seed":"0x2ca310bf6277ed17","seeded":"random","tries":100,"budget":null,"profile":"local","at":{"path":"SortTests.cs","line":13},"task":null,"displayName":null}
+]}
