@@ -69,6 +69,27 @@ fn an_amount_moves_to_the_next_number() {
     );
 }
 
+/// A long list has very many pairs, so a turn that none of them helps stops at its share, and the
+/// rest of the budget is still there for the passes after it.
+#[test]
+fn a_turn_of_moving_amounts_stops_at_its_share() {
+    let ones = vec![
+        Choice {
+            value: 1,
+            bound: 255
+        };
+        200
+    ];
+    let mut source = Source::spanned(&ones);
+    for _ in &ones {
+        source.draw_in(Label::Draw, &integers::<u8>());
+    }
+    let mut test = async |_: &[Choice]| None;
+    let mut shrinker = Shrinker::new(source.drawn(), &mut test, 2_000);
+    crate::checker::now(shrinker.move_amounts());
+    assert_eq!((shrinker.runs, shrinker.budget), (100, 2_000));
+}
+
 #[test]
 fn neighbouring_runs_swap_where_that_puts_the_smaller_first() {
     let three = (integers::<u8>(), integers::<u8>(), integers::<u8>()).into_domain();

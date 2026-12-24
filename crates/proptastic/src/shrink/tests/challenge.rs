@@ -290,6 +290,27 @@ fn difference() {
     });
 }
 
+/// Not one of the challenge's: a sum past the most, which spent every run before an amount was
+/// moved from one number to the next (decision 212).
+#[test]
+fn a_sum_past_the_most() {
+    every(
+        ("overflow", "(1, 18446744073709551615)"),
+        20,
+        (integers::<u64>(), integers::<u64>()),
+        |(a, b): &(u64, u64)| a.checked_add(*b).is_some(),
+    );
+    every(
+        ("overflow, a list", "[1, 9223372036854775807]"),
+        3,
+        lists(integers::<i64>()),
+        |list: &Vec<i64>| {
+            let sum: i128 = list.iter().copied().map(i128::from).sum();
+            sum <= i128::from(i64::MAX)
+        },
+    );
+}
+
 #[test]
 fn distinct() {
     let numbers = || lists(integers::<i32>());
