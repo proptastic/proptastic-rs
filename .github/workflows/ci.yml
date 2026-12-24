@@ -53,6 +53,11 @@ jobs:
       # TLC, pinned by its checksum, for the tests that follow a TLA+ spec and dump its graph:
       # they skip where it isn't given, and here it is, so they never skip. Java is the runner's.
       - run: echo "PROPTASTIC_TEST_TLC=$(sh scripts/tlc.sh "$RUNNER_TEMP/tlc")" >> "$GITHUB_ENV"
+      # The contract's models as a program, pinned by its checksum in contract/serve: in CI on Linux
+      # the tests that compare with it fail without it, so here they never skip.
+      - run: |
+          serve=$(sh scripts/fetch-serve.sh contract/serve/SHA256SUMS)
+          echo "PROPTASTIC_TEST_SERVE=$serve" >> "$GITHUB_ENV"
       # The format, every lint, each test held to its tier (`cargo xtask tiers`: no unit test
       # starts a process, opens a connection or waits on the clock, and each end-to-end test
       # does), then the tests measured with every feature, failing below the coverage floor. The tests of `run` on nextest skip where it isn't installed, and those of a
