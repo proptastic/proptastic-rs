@@ -610,15 +610,17 @@ impl Run {
         Ok(())
     }
 
-    /// Whether the budget ran out before the next try, as the pass then says; never once nothing is
-    /// left to try: every value ran, or, with no tries asked for, every entry did.
+    /// Whether the budget ran out before the next try, as the pass then says; never before a try has
+    /// run, as a pass must have checked something (decision 213), nor once nothing is left to try:
+    /// every value ran, or, with no tries asked for, every entry did.
     fn out_of_time(&self, tries: &mut Tries, entries: &[Entry]) -> bool {
         // Every value runs after the entries, so once every value ran, so did they.
         let nothing_left = match &tries.every {
             Some(every) => tries.of_every >= every.len(),
             None => self.tries == 0 && tries.next >= entries.len(),
         };
-        tries.ran_out = !nothing_left && spent(self.budget, self.clock.elapsed());
+        tries.ran_out =
+            tries.count.tried > 0 && !nothing_left && spent(self.budget, self.clock.elapsed());
         tries.ran_out
     }
 
