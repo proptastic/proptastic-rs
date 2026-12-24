@@ -9,6 +9,319 @@ for it in `release-notes/`.
 What's merged since the last release waits in [`changes/`](changes/), one file for each entry,
 until the next release gathers it here.
 
+## 1.3.0 (2026-12-24)
+
+### Additions
+
+- **A property whose Lean model isn't built is skipped, not failed, off CI.** Where Lean isn't
+  installed or `lake build` hasn't run, a property following `lean(…)` makes no tries and writes
+  no event, so `run` lists it among those that didn't run. libtest can't skip a test once it has
+  started, so the test passes, and one line naming the model, its program and `lake build` goes
+  to the process's stderr, past libtest's capture, where `cargo test` shows it beside the test's
+  `ok`. Under `CI` it fails as before, so a pipeline can't go green with a model unchecked;
+  `PROPTASTIC_MODEL_UNAVAILABLE_SKIP=on` or `off` chooses either way. A model that starts and
+  then goes wrong, and a `command(…)` model that can't start, still fail.
+- **The commands show the name a test is shown by.** Where a Java test has JUnit's `@DisplayName`
+  or a TestNG `@Test`'s `description`, or a Swift test `@Test("…")`, `explain`, `example`, `corpus`
+  and the reports show it after the property's name, quoted as a string of the test's language:
+  `SortTest#keepsSizeNamed ("sorting keeps every element")`. `--only` and `explain` take it as a
+  property's name. The manifest and the events carry it as `displayName`, a field added within
+  v1; libtest gives a Rust test none (decision 180). proptastic-files reads it with
+  `manifest::read_display_names` and `events::read_display_name`, rather than as a field of
+  `manifest::Property` or `events::Stamp`: code using the crate may build those structs whole,
+  and a new field would break that build within 1.x.
+- **`PROPTASTIC_BUDGET` takes ISO-8601's durations, as Java's does.** `PT2S`, `PT1M30S`, `P1DT2H`
+  and `PT0.5S` are budgets now, in any case, beside `500ms`, `2s`, `1m` and `1h`, so a budget set
+  for a Java build works on a Rust one. A duration below zero is refused, as no budget can be.
+- **`fuzz --for` and `PROPTASTIC_HEARTBEAT` take ISO-8601's durations, as the budget does.**
+  `--for=PT30M` and `PROPTASTIC_HEARTBEAT=PT30S` read as `30m` and `30s` do, in any case, as Java
+  reads them, so one duration works for every edition and every setting that takes one. A duration
+  of no time or below zero is refused, as `0m` was; `PROPTASTIC_HEARTBEAT=0` is still none.
+- **The API reference shows each word at work.** On docs.rs, each word of the vocabulary has an
+  `# Examples` section where it's declared, from `for_all` and `.check` to the domains, their
+  bounds and sizes, the identifiers and the internet's, run as a doctest by `cargo test`, and the
+  crate's page opens with a quick start. A doc comment's link to an item that isn't there fails
+  `cargo doc` (D9).
+- **The API reference says when a function panics, and what its errors mean.** Each public
+  function of `proptastic` and `proptastic-files` that can panic has a `# Panics` section, and each
+  that returns a `Result` an `# Errors` section, as docs.rs readers look for them: a bound that
+  leaves nothing to draw, an id that isn't one, a lock a panicking thread poisoned, a file that
+  can't be read. Clippy's `missing_panics_doc` and `missing_errors_doc` hold every new one to it.
+- **A spec with no graph is followed by TLC traces (decision 110).** Where a spec has more states
+  than a graph holds, `BigCounter.tla` beside its config and no `BigCounter.dot`, `.follows(spec)`
+  keeps each run's steps, and once the runs are done sends each distinct step to TLC in one job.
+  If TLC doesn't allow one, the runs are run again, each step judged as it's taken, so the first
+  run that took it fails there and shrinks as any failure does, saying what the spec allowed,
+  what the code did and which invariants its state keeps, as a graph's failure does. A pass says
+  `followed spec BigCounter sha256:685ac333 on 1,000 runs (TLC traces: 7,228 steps, 19 distinct)`,
+  then the actions and the share that left the model. The state must give every variable the
+  spec declares, and a number past TLC's 32-bit integers leaves the model. Without
+  `PROPTASTIC_TLC` the steps are counted but not judged, and the pass says so.
+- **docs.rs links running examples of following a model.** `.follows(model, answer)`, `command`
+  and `lean` link an integration test each that follows a model as a project of yours would: a
+  model in any language, a binary of the package's, and a Lean model Lake built. A model starts a
+  process, which a doctest doesn't, so these run as tests, in CI, Lean's where Lean is installed.
+- **A failure shows the line it failed on.** `assert_eq!` says `left` and `right`, not what they
+  were, so a failure said what was compared but not what was asserted. A failure now leads with
+  the line of your test the check panicked on, read from its source, then the panic's own
+  message: `↳ assert_eq!(sort(&xs).len(), xs.len())   sort.rs:19`. A statement over several lines
+  reads as one, and one too wide for the output is cut with `…`. A panic in another crate's code
+  or the standard library's adds nothing, and nor does a file that can't be read (decision 191).
+- **A failure leaves out what didn't matter, and says how its draws relate.** A shrunk
+  counterexample is small, but small isn't relevant: `Trade { symbol: "", side: Side::Buy,
+  quantity: 2, price_in_cents: 0x4000_0000 }` doesn't say the symbol and side played no part. The
+  explain phase now draws each field of a struct or tuple and each element of a list afresh, as it
+  draws each value, and leaves out those the failure holds for any of: `Trade { quantity: 2,
+  price_in_cents: 0x4000_0000, .. }`, `[_, _, 0]` (decision 192). A named draw that follows an
+  earlier one of its type, equal, one more, one less or negated, is said by it where the failure
+  holds whatever the earlier one is: `a = 0, b = a + 1` (decision 193). Shrinking brings two draws
+  drawn alike together where that still fails and is smaller, so `a = i32::MAX, b = i32::MIN`
+  shrinks on to `a = 0, b = 1`. The pin line keeps every value, and `PROPTASTIC_REDRAWS=0` turns
+  both checks off.
+- **You can see that a search covers what you meant.** After the line that says which search it
+  runs, `fuzz` says how many of your properties it searches and what ends each one's search:
+  `searching 6 of 214 properties, 5m each`.
+- **Search or run some of your properties without listing them.** `--only='*RoundTrip*'` chooses
+  every property with an id or a name the pattern matches, where `*` is any run of characters, and
+  `--skip='*Slow*'` leaves properties out, whatever `--only` and `--at` choose. Both work on `run`,
+  `fuzz` and `corpus`, on every edition. A property called exactly what you typed still wins, and a
+  pattern that matches nothing, or a `--skip` that leaves nothing, is an error. Quote a pattern, as
+  a shell reads `*` itself.
+- **`run` says when a `require` label's share couldn't be told.** A property passes when its tries
+  can't tell whether a label came up often enough, and only the library's own output said so. Now
+  the pass's line in the summary names the label, a line below gives its count and which way it
+  leans, the agent format says the same in a `note:`, and `run-finished` lists the properties
+  under `incomplete`.
+- **`explain --format=jsonl` has a [schema](https://docs.proptastic.io/reference/schemas/#explain).**
+  Each line says `proptastic.explain/v1`. For a test renamed since its last run, `event` is `null`
+  and `replacedBy` names the test at its line now, so a tool never reads an old pass as a last run.
+- **`PROPTASTIC_NUMBERS=decimal` writes every number in decimal.** A failure names a number at its
+  type's bound, `u64::MAX`, and writes one near a power of two in hex. To compare a failure with
+  another tool's, or with numbers you've written down, ask for decimal: the counterexample reads
+  `18446744073709551615` and the pin `18446744073709551615_u64`. The default is `named`, as before
+  (decision 206).
+- **`recursive(…)` draws values that hold others like them,** such as JSON, folders and expressions.
+  Give it a domain for the leaves and a closure that makes a value from its branches:
+  `recursive(numbers, |inner| domain_of((inner.clone(), inner), add))`. Every draw ends, and stays
+  small. Where a branch depends on where it is, tell it: `recursive_from(height, |left, inner| …)`
+  draws each branch from `inner(left - 1)`, so a balanced tree comes out balanced. A failure shrinks
+  further than the same tree drawn by hand: its shape can change, a level lower or a branch in place
+  of another, and the rest of the tree stays as it was (decision 207).
+- **A test on threads can follow a model:** `.threads(2).follows(|| Box::new(Plain::new()))`, and
+  on tasks, `.tasks(2).follows(…)` and `.follows_async(…).await`. Steps on threads were compared
+  with the same steps taken one at a time on the code, so a step that's wrong on one thread as well
+  passed. Give a plain version of the state, with no locks, and what each step recorded must also
+  fit some order of the steps on it. Races are found and said as before, and a failure that only
+  the model shows says it isn't one (decision 209).
+
+### Changes
+
+- **The `slow` warning names the work that's slow.** Drawing is seldom slow for its sizes: it's
+  usually costly work in a `map`, `filter` or `flat_map`, such as hashing a password, which each
+  try and each shrink candidate pays again. The warning said only to bound the sizes. It's now laid
+  out as `nondeterministic`'s, with the seed and the rerun line, and says to look for that work
+  first: do it once, outside the domain, or in the check. Bounding the sizes comes second.
+- **A property in a nested module is named from its outermost one.** An event's `property`, a
+  report's `name` and the commands named `tests::inner::keeps_size_deep` as
+  `inner::keeps_size_deep`, so two `inner` modules in different outer ones shared a name; they now
+  name it by its whole path within its test binary. `--only` and `explain` take that form, and
+  still take `inner::keeps_size_deep` and the function's name when one property has it. A Java
+  property is named from its outermost class, `NestedTest$Inner#keepsSize`, and a Swift one from
+  its outermost suite, `Outer.Inner/keepsSize()`. Only that text changes: the id, what a seed
+  draws, saved counterexamples and the corpus are as they were (decision 180).
+- **A failure only a few inputs cause shrinks to the nearest one.** `for_all(dates::<Date>())`
+  failing on the month ends `+ 1.month()` clamps shrank to 2001-01-29 from about two seeds in three,
+  and stopped at a 31 May from the rest; a year failing every 400th stopped at 1200, 2000 or 2800
+  about two times in three. Both now reach 2001-01-29 and 400 from every seed tried, at about 20%
+  more shrink runs (decision 182). A seed draws the same inputs as before, but the counterexample it
+  shrinks to, its pin line and the counterexample it saves can differ: a rerun line printed before
+  this release finds the same failure and may report a smaller one.
+- **A failure under a strict filter shrinks to the least value the filter keeps.**
+  `integers::<i32>().filter(|n| n % 10 == 0)` failing over 100 shrank to `110` from 22 of 300
+  seeds; it stopped at `150` and the like from some and past 10,000 from about two in three, as a
+  value the filter rejects read to the shrinker as a pass. Once the other passes are stuck, each
+  value a filter drew is now lowered by a binary search whose candidates draw the filter's attempt
+  again after them, one higher each time, so one run finds the least value at or above a candidate
+  the filter keeps. It reaches `110` from all 300, alone or in a list (decision 183). A filter that
+  keeps fewer than one value in a hundred can still stop short. A seed draws the same inputs as
+  before, but under a filter the counterexample it shrinks to, its pin line and the counterexample
+  it saves can differ.
+- **A stateful property makes 500 tries for each step it can take, and at least 1,000.** A bug in
+  a stateful test needs a few steps in an order, and 100 tries seldom drew them: the guides' race
+  of three orders comes up about once in 300 tries, and 100 tries found it from 84 of seeds 1 to
+  300; at the 2,000 its four steps now make, from every one (decision 185). Steps of an enum,
+  `steps_of(…)`, are one step, so they make 1,000. A property that says `.tries(n)`
+  and `PROPTASTIC_TRIES` win as before, the `nightly` profile makes ten times the
+  new default, steps on threads or tasks keep 100, and a property of values keeps 100. What a seed
+  draws is unchanged: a stateful property's first 100 tries are the ones it drew before, so every
+  printed rerun line still reproduces its failure; the tries after them are new, and a property
+  that calls `target()` begins its targeted tries later, a quarter of the way into its new count. A
+  `.follows(spec(…))` pass now says it followed the spec on its new count of runs.
+- **A draw with no name says which of how many it is, and how to name it.** Where a failure named
+  a draw it has no name for by its place, `value 2`, under `fails for any:`, in the `sizes` table
+  and in events, it now says `value 2 of 3`, so you needn't count the counterexample's values to
+  find it. A failure of two or more draws, one with no name, ends with a line saying how to name
+  one: the first with no name that `fails for any:` names, else the first with no name, `! value
+  2 of 3 has no name: put #[proptastic::property] beside #[test] to name each by the check's
+  parameters, or name its domain with .named("…")`. Under the attribute, where the check's
+  parameters bind the draw to `_` or a pattern that isn't a name, it says `name it in the check's
+  parameters, or name its domain with .named("…")` (decision 190). A stateful test, a property
+  of one draw and one whose draws all have names print no such line. What a seed draws is
+  unchanged, so every printed rerun line still reproduces its failure (decision 187).
+- **A number at its type's bound reads as the bound's name.** A whole number at its type's largest
+  or least value, or 99 or fewer from it, prints as Rust names it, `u64::MAX`, `i32::MIN + 2`,
+  `usize::MAX`, on the counterexample line and the pin line alike, where it printed
+  `18446744073709551615`. One within one of a power of two from 2^17 prints in hex, its digits in
+  capitals and in fours: a `u64` of 2^32 − 1 is `0xFFFF_FFFF`, pinned as `0xFFFF_FFFF_u64`. A
+  number of five digits or fewer prints as before, so an `i8`, a `u8`, an `i16` and a `u16` never
+  change, and an event's `values` keep every number in decimal. The pin line still compiles to the
+  value that failed. What a seed draws is unchanged (decision 188).
+- **`fails for any` tries each draw's simplest value first.** A draw that fails only from some
+  threshold up was named by `fails for any` though it mattered: five waits of 0 to 100 ms that must
+  add up to less than 9 ms shrank to `[0, 0, 0, 0, 9]` and said `fails for any: waits`, as hardly a
+  fresh five adds up to less. Each draw is now tried at its simplest value, five 0s here, before
+  it's drawn afresh, so the waits mattered, and the failure prints `waits = [_, _, _, _, 9]`
+  (decision 197). It costs one try more for each draw. A seed draws the same inputs and shrinks to
+  the same counterexample as before, and its pin line is unchanged; only the `fails for any` fact,
+  and the parts it no longer hides, can differ.
+- **A night of fuzzing no longer ends at its first bug, and a bug it finds fails every run until
+  it's fixed.** With `--for` or `--tries`, a find ends its own property's search and the others
+  go on, sharing the time it left; the exit is still 1. Each find goes into the property's corpus,
+  which every run replays, so a pull request with that corpus fails on it too;
+  `PROPTASTIC_CORPUS_RECORD=false` keeps finds out. A property that already fails, on a pinned
+  example, its saved counterexample or an input in its corpus, is said and not searched: with
+  nothing new found, `fuzz` exits 3. `report.json` lists both, as `fuzz.found` and
+  `fuzz.alreadyFailing`. With neither `--for` nor `--tries`, the first find still ends the search.
+- **Failures shrink further where two things must change at once.** Numbers one apart, `(59, 60)`,
+  reach `(10, 9)`; an index into a list drops with the element before it, `[0, 5, 0, 0, 0, 1]` to
+  `[1, 0]`; an amount moves from one number to the next; and a tree's branches swap. The public
+  [shrinking challenge](https://github.com/jlink/shrinking-challenge)'s eleven failures now each
+  end at one answer, from every one of 300 seeds. Such a failure's counterexample changes, and so
+  does its id (decisions 193 and 202).
+- **Two lists or records that depend on each other shrink the same in every edition.** From `[1]` and
+  `[2]`, which must stay one apart, Java reached `[0]` and `[1]` where Rust and Swift stopped; for two
+  records it could be the other way round. Each now tries both ways. Such a failure's counterexample
+  can change, and so its id (decision 193).
+- **More failures shrink to the smallest, in fewer runs.** Numbers that only have to stay in order,
+  such as a search tree's keys, drop to `1`, `2`, `3` in one step, where each went down a notch at a
+  time. A number can also go down as a later one goes up, so a failure that needs `b = a + 1` ends at
+  `a = 0`, not `a = -1`. A failure near a clock change ends at the same date from almost every
+  seed. Such a failure's counterexample changes, and so does its id (decision 203).
+- **A failure in one module no longer hides the others.** Gradle and Maven stop at the first module
+  that fails, so `proptastic run` left the properties after it unrun, and on a fresh machine unknown
+  to `fuzz`. Where several modules or test tasks run, it now passes Gradle `--continue` and Maven
+  `--fail-at-end`. Maven still leaves out a module that depends on the one that failed. Cargo and
+  Swift already ran them all.
+- **Failures in nested structures, such as a parser's terms, shrink further.** Deleting one part can
+  leave a number after it off by one, such as a variable that counts the scopes around it. Shrinking
+  now deletes the part and moves that number by one together, where each alone made the failure go
+  away. Such a failure's counterexample changes, and so does its id (decision 204).
+- **The `pr` profile makes each property's own tries.** It ran the corpus and then 10 random tries,
+  whatever the property said, and 10 is too few: over 278 pairs of a property and a planted bug,
+  10 tries found 45% and 100 found 74%. Now it runs every corpus entry and then the property's
+  tries: `.tries(…)`, else 100, and 500 a step for a stateful property (decision 208). To keep a
+  pull request's run as short as it was, set `PROPTASTIC_TRIES=10`; to hold back only the slow
+  properties, set `PROPTASTIC_BUDGET`, `2s` say.
+
+### Fixes
+
+- **A bound after `.excluding(…)` keeps what it left out.** A domain such as
+  `integers::<i32>().excluding([0]).at_least(-5)` could draw 0, and shrink to it: a bound written
+  after `.excluding(…)` built the range again and dropped the values it left out, without a word.
+  It now keeps them, one outside the range before as well, so it draws what
+  `integers::<i32>().at_least(-5).excluding([0])` draws, and a bound that leaves no value is
+  refused, naming the domain as written. *Draws change* for integers bounded after
+  `.excluding(…)`: the same seed draws other values. Bounds written first draw as before.
+- **A step on a thread whose precondition doesn't hold draws no arguments.** Where the steps draw
+  as the run goes, as they do when one draws handles or `from_state(…)`, a first step's
+  precondition was checked once it was picked, and one that didn't hold drew nothing, but a step
+  on a thread or a task drew its arguments anyway: a `from_state(…)` domain that relied on the
+  precondition, such as `1..=balance` behind `.when(|account| account.balance() > 0)`, could be
+  asked on a state it refuses. A thread's step is now checked as it's drawn too, on the state it's
+  drawn on, and when its precondition doesn't hold it draws no arguments and isn't placed on its
+  thread, so no failure, pin or step number shows it (decisions 106 and 109); a step that is
+  placed is checked again when it's taken, as before. *Draws change* for steps on threads or tasks
+  that draw as the run goes and have a precondition: the same seed draws other steps and values.
+  Steps that draw only from domains draw as before.
+- **A crash in a round of a Swift search is a find.** Where `proptastic fuzz` searches a Swift
+  package by rounds of `swift test`, as on macOS, a try that trapped ended the round with no event,
+  and fuzz said the build failed in a round, and no property did. fuzz now runs the crashed test
+  once more, so the library replays the try in child processes, shrinks it and saves it, and
+  reports it as the search's find, exit 1, with a line saying it crashed in a round.
+- **A property that follows a model shrinks to the smallest failure.** An answer the model doesn't
+  give printed both answers, so a shorter input that failed too said a message of another shape, or
+  reached another outcome, and shrinking took it for another bug: the counter in Lean's guide
+  stopped at 30 operations. Such a failure is now keyed on the model it follows, as Java's and
+  Swift's are, and shrinks to Java's 4. A seed draws the same inputs as before, but the
+  counterexample it shrinks to, its pin line and the counterexample it saves can be smaller.
+- **A chain split over lines shows from its start.** A failure in a chain of calls rustfmt splits
+  over lines showed only the last call on the line it failed on, `↳ expect("overflow")`. It now
+  shows the chain from its receiver, `↳ price.checked_add(fee).expect("overflow")`, and so does a
+  chain on one line after a `let` or in a closure.
+- **An email at a long host stays within 254 characters.** `emails_at(hosts)` kept one character
+  of local part however long the host, so at a host of 253 characters, which
+  `domains_under(top_level)` and a test's own hosts can give, it drew an email of 255. Such a host
+  now loses its leading labels, as `domains_under` drops them, until one local character fits
+  (decision 194). It draws nothing more: a seed draws the same choices, and only an email
+  at such a host is drawn differently, at a shorter host under the same domain.
+- **A double prints as every edition prints it.** A failure wrote a finite `f64` or `f32` as Rust's
+  `Debug` does, `1e-5`, `0.0001`, `10000000.0`, `5e-324`, where Java and the contract write
+  `1.0E-5`, `1.0E-4`, `1.0E7` and `4.9E-324`, and rounded a tie up, `0.00024414063` for the `f32`
+  2^-12, where Java takes the even digit, `2.4414062E-4`. The counterexample, `fails for any` and
+  an event's `text` now write it as JDK 19's `Double.toString` does (decision 195); the pin line
+  keeps Rust's literal, `1e-5_f64`. What a seed draws doesn't change, nor do counterexample ids,
+  which come from the choices.
+- **The `.exhaustively()` hint counts ways, not values.** A random pass over few enough draws
+  hinted `this draws 258 values: .exhaustively() checks them all` for `one_of` a byte or one of
+  its ends, though a byte has 256 values: it counts the choice sequences `.exhaustively()` would
+  run, and two can draw one value. It now says `this draws 258 ways`, `1 way` for one (decision
+  196).
+- **A pass of every value counts ways, as the hint does.** `.exhaustively()` printed
+  `passed every value, all 258` for `one_of` a byte or one of its ends, though a byte has 256
+  values: it counts the choice sequences it ran, and two can draw one value. It now says
+  `passed all 258 ways it draws`, `the 1 way it draws` for one (decision 198).
+- **The help no longer says `CI` picks the `pr` profile.** `proptastic run --help` said a run in CI
+  uses `pr` when no profile is given. It never did: the profile is `local` unless you set
+  `--profile` or `PROPTASTIC_PROFILE`. The help now says so.
+- **A download that meets a busy server is tried again.** GitHub or Maven Central answering with a
+  429 or a 5xx for a moment ended the installers, `install.sh` and `install.ps1`, and the fetch of
+  the agent `proptastic fuzz` guides Java with. Each now asks up to three more times, a second or
+  more apart, before it says it couldn't.
+- **`corpus --merge` copies in only the properties chosen.** `corpus --merge=DIR --only=NAME` copied
+  every property's inputs. It now leaves out those of the properties `--only` or `--skip` does.
+- **A step that takes a map can follow a TLA+ spec.** A `HashMap` or a `BTreeMap` given to a step
+  never matched the function or the record in the spec's `last`, so the spec allowed no such step.
+  It now matches by its keys' text and each key's value, and an empty map matches `<<>>`, which is
+  how TLC prints an empty function.
+- **`example` pins two counterexamples in one file without a run between.** A pin moves every
+  property below it down a line, and `example` looked for the next one on the line its last run
+  recorded, so it refused with "that line has no forAll( now". It now allows for the lines its own
+  pins added, and `--accept` and `--prune` do the same for a proposal. Code moved by hand is still
+  refused.
+
+### Internal
+
+- **A release waits for its API reference.** Once the crates are on crates.io, the release
+  workflow asks docs.rs for the version's reference, at the address the contract names, longer
+  apart each time, and fails after an hour without it (D7).
+- **Each word is held to an example.** The contract test fails on a word of the contract's that
+  has no example under `# Examples` in the doc comment of a public declaration spelling it, in a
+  block rustdoc runs, and the doctests deny warnings but dead code (D9).
+- **A release's GitHub notes are written for the reader.** They were its section of CHANGELOG.md,
+  every change in the words of someone working on proptastic. Each release now publishes
+  `release-notes/X.Y.Z.md` instead, a few highlights written in the release commit, benefit first
+  and with no pull request or decision numbers, then a link to the changelog's section.
+  `scripts/changelog.sh notes` fails without them, so the release workflow stops a tag before
+  anything is built; RELEASING.md's "Release notes" says how to write them.
+- **A pull request's mutants run in shares.** A crate with many mutants on a change's lines runs
+  them in up to 6 jobs side by side, each held to the crate's baseline, and one `mutants` check
+  passes when they all do, so a large change fits each job's 30 minutes. The jobs' caches no
+  longer mix one crate's build with another's whose name starts with it. The Lean models' tests
+  take turns on the models they build, as tests run in processes of their own raced each other.
+- **The API reference no longer cites decisions by number.** Its pages said "(decision 120)" and
+  "(E27)", from a contract docs.rs has no link to. The reasons stay and the numbers are gone, and
+  CI reads the built pages so they don't come back.
+
 ## 1.2.1 (2026-12-18)
 
 ### Additions
