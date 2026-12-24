@@ -1,0 +1,27 @@
+# AS0's spike: async properties, async steps and task interleavings, proved on real tokio and
+# actix-web before AS1–AS4 build them into the library. Its own workspace, as RS1's and RS2's are,
+# so the library's builds, coverage and mutants never see it, and tokio and actix reach no
+# Cargo.lock but this one. It never merges into the library: see README.md.
+[workspace]
+
+[package]
+name = "as0-async"
+version = "0.0.0"
+edition = "2024"
+# No `rust-version`: resolver 3 would then hold every dependency to it, and actix-web's releases
+# that fix its advisories need 1.89. The prototypes in `src` build on 1.85, the library's MSRV
+# (`run.sh` checks), using only what it has: async closures and `Waker::noop`.
+publish = false
+
+[dependencies]
+# Domains and their choices, from the library as it is. The prototypes need no runtime: the
+# point of AS1's design is that proptastic depends on none.
+proptastic = { path = "../../crates/proptastic" }
+
+[dev-dependencies]
+# `example`'s pin inserter, to check it pins a chain inside an async test as it does a sync one.
+proptastic-pin = { path = "../../crates/proptastic-pin" }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "test-util"] }
+actix-web = { version = "4", default-features = false, features = ["macros"] }
+actix = "0.13"
+actix-rt = "2"
