@@ -1,0 +1,411 @@
+//! .NET, as the C# edition's `hosts` binding (E19) has it: `dotnet test` over the solution or
+//! project the CLI routed to, a `.slnx`, `.sln` or `.csproj`, every test on a first run; after, each
+//! property selected by its test's full name, `Bank.AccountTests.KeepsTotal`. How a test is
+//! selected is the test platform's: on the Microsoft Testing Platform, which a `global.json`'s
+//! `test.runner` turns on, xUnit v3 takes `--filter-method` and `--filter-class`, as the library's
+//! rerun line writes it (E3), and MSTest and NUnit take `--filter`; on VSTest, every framework takes
+//! `--filter 'FullyQualifiedName=…'`. `dotnet test` runs every test project of a solution whichever
+//! fails (decision 201), and runs each test however up to date its build is, so nothing is forced.
+//! On the testing platform, a test project none of whose tests is chosen runs none, which it calls
+//! a failure, exit code 8: that one is ignored, `--ignore-exit-code 8`. The settings reach the
+//! tests as variables, which both platforms pass on.
+//!
+//! proptastic's files are in each test project's `bin/proptastic`, beside its `.csproj`, or
+//! `PROPTASTIC_DIR`'s, a relative one read from the project's folder, as the library reads it
+//! (E4). Each test project with a manifest is a [`Module`].
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use proptastic_files::manifest::{self, Property};
+
+use crate::{Host, Invocation, Module, Whole};
+
+/// Where proptastic writes, in a test project's folder, unless `PROPTASTIC_DIR` says.
+pub const FILES: &str = "bin/proptastic";
+
+/// The endings of the files `dotnet test` runs, in the order one is chosen where a folder has
+/// several: a solution, in either of its formats, before a project.
+pub const BUILDS: &[&str] = &[".slnx", ".sln", ".csproj"];
+
+/// The library's package, as a project's `PackageReference` names it, and its project's file, as a
+/// `ProjectReference` to its source names it.
+pub const LIBRARY: &str = "Proptastic";
+
+/// The value of a `global.json`'s `test.runner` that turns the Microsoft Testing Platform on for
+/// `dotnet test`.
+pub const TESTING_PLATFORM: &str = "Microsoft.Testing.Platform";
+
+/// xUnit v3's package, whose tests take `--filter-method` on the testing platform.
+const XUNIT: &str = "xunit.v3";
+
+/// The testing platform's exit code for a test project that ran no test: one whose tests none
+/// chosen are in.
+const ZERO_TESTS: &str = "8";
+
+/// `dotnet`, as the PATH finds it.
+const PROGRAM: &str = "dotnet";
+
+/// The call a C# property starts with.
+const FOR_ALL: &str = "ForAll(";
+
+/// Folders no test project is in, or that are a project's own output.
+const NOT_PROJECTS: &[&str] = &["bin", "obj", "node_modules", "artifacts", "TestResults"];
+
+/// How deep under the routed folder a test project is looked for.
+const DEPTH: usize = 6;
+
+/// How `dotnet test` runs the tests, and so how it selects one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    /// The Microsoft Testing Platform, `global.json`'s `test.runner`; `xunit` where a test
+    /// project's tests are xUnit v3's, which takes `--filter-method`.
+    Testing {
+        /// Whether a test project's tests are xUnit v3's.
+        xunit: bool,
+    },
+    /// VSTest, `dotnet test`'s own without a `global.json` that says otherwise: `--filter`.
+    VsTest,
+}
+
+/// A C# solution's or project's tests, run by `dotnet test` in its folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dotnet {
+    /// The folder the solution or project is in.
+    pub root: PathBuf,
+    /// The solution or project file in it `dotnet test` runs, by its name: `Bank.slnx`.
+    pub build: String,
+    /// How the tests run.
+    pub platform: Platform,
+    /// `PROPTASTIC_DIR`, where it's set.
+    pub files: Option<String>,
+}
+
+impl Dotnet {
+    /// The solution or project in `root`, run by `dotnet` on `path`, the PATH's value; `files` is
+    /// `PROPTASTIC_DIR`'s. `None` when there's no `dotnet` on the PATH, or nothing in `root` for it
+    /// to run.
+    pub fn at(root: &Path, path: Option<&str>, files: Option<&str>) -> Option<Dotnet> {
+        crate::on_path(PROGRAM, path?)?;
+        let build = build_in(root)?;
+        let platform = if on_testing_platform(root) {
+            let xunit = projects(root).iter().any(|project| {
+                std::fs::read_to_string(project).is_ok_and(|text| text.contains(XUNIT))
+            });
+            Platform::Testing { xunit }
+        } else {
+            Platform::VsTest
+        };
+        Some(Dotnet {
+            root: root.to_path_buf(),
+            build,
+            platform,
+            files: files.map(str::to_string),
+        })
+    }
+
+    /// `dotnet test` on the solution or project, then `args`, in its folder.
+    fn test(&self, args: Vec<String>, build: &[String]) -> Invocation {
+        let mut words = vec!["test".to_string()];
+        match self.platform {
+            Platform::Testing { .. } => {
+                let option = if self.build.ends_with(".csproj") {
+                    "--project"
+                } else {
+                    "--solution"
+                };
+                words.extend([option.to_string(), self.build.clone()]);
+            }
+            Platform::VsTest => words.push(self.build.clone()),
+        }
+        words.extend(args);
+        words.extend(build.iter().cloned());
+        Invocation {
+            program: vec![PROGRAM.to_string()],
+            args: words,
+            dir: self.root.clone(),
+            elsewhere: crate::xcode::IN,
+        }
+    }
+
+    /// The test project in `dir` as a module.
+    fn module(&self, dir: &Path) -> Module {
+        Module {
+            dir: dir.to_path_buf(),
+            files: crate::files_of(dir, self.files.as_deref(), FILES),
+            path: String::new(),
+        }
+    }
+}
+
+/// The solution or project in `dir` `dotnet test` runs: the first of each ending in [`BUILDS`]'s
+/// order, the first by name among several.
+pub fn build_in(dir: &Path) -> Option<String> {
+    let names: BTreeSet<String> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    BUILDS.iter().find_map(|ending| {
+        names
+            .iter()
+            .find(|name| name.len() > ending.len() && name.ends_with(ending))
+            .cloned()
+    })
+}
+
+/// Whether `dotnet test` runs on the Microsoft Testing Platform in `dir`: the nearest
+/// `global.json` in it or above it says so, by its `test.runner`.
+pub fn on_testing_platform(dir: &Path) -> bool {
+    dir.ancestors()
+        .map(|dir| dir.join("global.json"))
+        .find(|file| file.is_file())
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|global| global["test"]["runner"] == TESTING_PLATFORM)
+}
+
+/// The C# projects in `root` or below it, by their `.csproj`, in order of their paths: not in a
+/// hidden folder, nor a project's output.
+pub fn projects(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    look(root, 0, &mut found);
+    found.sort();
+    found
+}
+
+/// Looks in `dir`, `depth` below the root, for `.csproj` files.
+fn look(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let skipped = name.starts_with('.') || NOT_PROJECTS.contains(&name.as_str());
+            if !skipped && depth < DEPTH {
+                look(&path, depth + 1, found);
+            }
+        } else if name.ends_with(".csproj") {
+            found.push(path);
+        }
+    }
+}
+
+/// Whether `project`, a `.csproj`'s text, depends on the library: a `PackageReference` to
+/// `Proptastic`, or a `ProjectReference` to its `Proptastic.csproj`.
+pub fn depends(project: &str) -> bool {
+    project.contains(&format!("\"{LIBRARY}\""))
+        || project.contains(&format!("{LIBRARY}.csproj\""))
+        || project.contains(&format!("/{LIBRARY}.csproj"))
+        || project.contains(&format!("\\{LIBRARY}.csproj"))
+}
+
+/// Whether a project in `root` or below it depends on the library.
+pub fn library(root: &Path) -> bool {
+    projects(root)
+        .iter()
+        .any(|project| std::fs::read_to_string(project).is_ok_and(|text| depends(&text)))
+}
+
+/// The test's full name the filters take, from a manifest's `id`, `Bank.AccountTests#KeepsTotal`:
+/// `Bank.AccountTests.KeepsTotal`, a nested class's after its `+` as .NET names it, and a generic
+/// class's as NUnit names it, `Bank.Box<Int32>.Keeps` for `Bank.Box`1[Int32]#Keeps`.
+pub fn full_name(id: &str) -> String {
+    match id.rsplit_once('#') {
+        Some((class, method)) => format!("{}.{method}", generic(class)),
+        None => generic(id),
+    }
+}
+
+/// A class the id names, its generics' arity and bracketed arguments, `Box`1[Int32;String]`, as
+/// NUnit names them, `Box<Int32,String>`.
+fn generic(class: &str) -> String {
+    let mut out = String::new();
+    let mut rest = class;
+    while let Some(tick) = rest.find('`') {
+        out.push_str(&rest[..tick]);
+        let after = &rest[tick + 1..];
+        let digits = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
+        rest = &after[digits..];
+        if let Some(arguments) = rest.strip_prefix('[') {
+            let end = arguments.find(']').unwrap_or(arguments.len());
+            out.push('<');
+            out.push_str(&arguments[..end].replace(';', ","));
+            out.push('>');
+            rest = arguments.get(end + 1..).unwrap_or("");
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The words that select `properties` and every test of the classes `classes`, by `platform`:
+/// xUnit v3's `--filter-method` or `--filter-class` on the testing platform, each once, where it
+/// selects only one kind, as xUnit keeps only the tests both kinds select; else one `--filter`
+/// expression, which xUnit v3 takes too, `FullyQualifiedName=` a property's full name, `~` a
+/// class's and a dot, any of them.
+pub fn selection(platform: Platform, properties: &[String], classes: &[String]) -> Vec<String> {
+    if platform == (Platform::Testing { xunit: true })
+        && (properties.is_empty() || classes.is_empty())
+    {
+        let methods = properties.iter().map(|name| ("--filter-method", name));
+        let classes = classes.iter().map(|name| ("--filter-class", name));
+        let mut words: Vec<String> = Vec::new();
+        let mut seen: BTreeSet<(&str, &String)> = BTreeSet::new();
+        for (option, name) in methods.chain(classes) {
+            if seen.insert((option, name)) {
+                words.extend([option.to_string(), name.clone()]);
+            }
+        }
+        return words;
+    }
+    let methods = properties
+        .iter()
+        .map(|name| format!("FullyQualifiedName={name}"));
+    let classes = classes
+        .iter()
+        .map(|name| format!("FullyQualifiedName~{name}."));
+    let mut terms: Vec<String> = Vec::new();
+    for term in methods.chain(classes) {
+        if !terms.contains(&term) {
+            terms.push(term);
+        }
+    }
+    vec!["--filter".to_string(), terms.join("|")]
+}
+
+/// The C# classes, `Bank.AccountTests`, written in a source in `dir` or below it changed since
+/// `since` that calls `ForAll(`: each file's namespace and its name, as a class is named for its
+/// file.
+fn changed(dir: &Path, since: std::time::SystemTime, found: &mut BTreeSet<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            if !name.starts_with('.') && !NOT_PROJECTS.contains(&name.as_str()) {
+                changed(&path, since, found);
+            }
+            continue;
+        }
+        let newer = path
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified > since);
+        let Some(stem) = name.strip_suffix(".cs").filter(|_| newer) else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if text.contains(FOR_ALL) {
+            found.insert(match namespace(&text) {
+                Some(space) => format!("{space}.{stem}"),
+                None => stem.to_string(),
+            });
+        }
+    }
+}
+
+/// The namespace a C# source declares, file-scoped, `namespace Bank;`, or in a block,
+/// `namespace Bank {`: its first.
+pub fn namespace(source: &str) -> Option<&str> {
+    source.lines().find_map(|line| {
+        let named = line.trim_start().strip_prefix("namespace ")?;
+        let end = named
+            .find(|c: char| c == ';' || c == '{' || c.is_whitespace())
+            .unwrap_or(named.len());
+        Some(&named[..end]).filter(|name| !name.is_empty())
+    })
+}
+
+impl Host for Dotnet {
+    fn name(&self) -> &'static str {
+        "dotnet"
+    }
+
+    /// The test projects in the routed folder or below it with a manifest, in order of their
+    /// folders.
+    fn registered(&self) -> Vec<Module> {
+        let mut dirs: Vec<PathBuf> = projects(&self.root)
+            .iter()
+            .filter_map(|project| project.parent().map(Path::to_path_buf))
+            .collect();
+        dirs.dedup();
+        dirs.iter()
+            .map(|dir| self.module(dir))
+            .filter(|module| module.files.join(manifest::FILE).is_file())
+            .collect()
+    }
+
+    /// `PROPTASTIC_DIR` from the routed folder, else its `bin/proptastic`.
+    fn files(&self) -> PathBuf {
+        crate::files_of(&self.root, self.files.as_deref(), FILES)
+    }
+
+    /// Every test of the solution or project: `dotnet test`, and the build's words.
+    fn everything(&self, build: &[String]) -> Invocation {
+        self.test(Vec::new(), build)
+    }
+
+    /// `dotnet test` selecting each property chosen, and every test of each class in `whole`; on
+    /// the testing platform, a test project with none of them passes.
+    fn only(
+        &self,
+        chosen: &[(&Module, &Property)],
+        whole: &[Whole],
+        build: &[String],
+    ) -> Invocation {
+        let properties: Vec<String> = chosen
+            .iter()
+            .map(|(_, property)| full_name(&property.id))
+            .collect();
+        let classes: Vec<String> = whole.iter().map(|class| generic(&class.class)).collect();
+        let mut args = selection(self.platform, &properties, &classes);
+        if matches!(self.platform, Platform::Testing { .. }) {
+            args.extend(["--ignore-exit-code".to_string(), ZERO_TESTS.to_string()]);
+        }
+        self.test(args, build)
+    }
+
+    /// The classes with a source in `module` changed since `since` that calls `ForAll(`, to run
+    /// whole.
+    fn added(&self, module: &Module, since: std::time::SystemTime) -> Vec<(String, String)> {
+        let mut found = BTreeSet::new();
+        changed(&module.dir, since, &mut found);
+        found
+            .into_iter()
+            .map(|class| (class, String::new()))
+            .collect()
+    }
+
+    /// The solution or project built and not run, `dotnet build`, so a pinned line that doesn't
+    /// compile is told from a property that fails.
+    fn compile(&self, _chosen: &[(&Module, &Property)]) -> Option<Invocation> {
+        Some(Invocation {
+            program: vec![PROGRAM.to_string()],
+            args: vec!["build".to_string(), self.build.clone()],
+            dir: self.root.clone(),
+            elsewhere: crate::xcode::IN,
+        })
+    }
+
+    fn test_runtime(
+        &self,
+        _module: &Module,
+        _task: Option<&str>,
+        _fallback: &Path,
+    ) -> Result<crate::runtime::TestRuntime, String> {
+        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;

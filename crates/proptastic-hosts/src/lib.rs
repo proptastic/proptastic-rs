@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use proptastic_files::manifest::{self, Property};
 
 pub mod cargo;
+pub mod dotnet;
 pub mod gradle;
 pub mod maven;
 pub mod process;
