@@ -133,6 +133,71 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
         }
     }
 
+    /// Runs it now, as [`check`](Self::check) does, and checks each step's answer against a model
+    /// too: some order of the steps, one at a time on a state `model` gives, must end every step as
+    /// it ended on the code. The model is of the state's own type, plain and with no locks, as only
+    /// one thread uses it, so the state is a trait's object, `Box<dyn Tickets>`, that both the code
+    /// and the model are. It finds what the threads can't: a step that's wrong on one thread as
+    /// well.
+    ///
+    /// Only the steps' answers are compared with the model's, so a step has to
+    /// [`record`](crate::record) what it saw.
+    ///
+    /// # Panics
+    ///
+    /// When a schedule goes wrong, or its answers aren't the model's, with the shrunk steps and
+    /// their interleaving.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::atomic::{AtomicU64, Ordering};
+    ///
+    /// use proptastic::{for_all, record, shared_steps};
+    ///
+    /// trait Tickets: Send + Sync {
+    ///     fn sell(&self) -> u64;
+    /// }
+    ///
+    /// struct Booth(std::sync::Mutex<u64>);
+    ///
+    /// impl Tickets for Booth {
+    ///     fn sell(&self) -> u64 {
+    ///         let mut sold = self.0.lock().unwrap();
+    ///         *sold += 1;
+    ///         *sold
+    ///     }
+    /// }
+    ///
+    /// /// The model: only one thread uses it, so it needs no lock.
+    /// struct Tally(AtomicU64);
+    ///
+    /// impl Tickets for Tally {
+    ///     fn sell(&self) -> u64 {
+    ///         self.0.store(self.0.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+    ///         self.0.load(Ordering::Relaxed)
+    ///     }
+    /// }
+    ///
+    /// let booth = shared_steps(|| Box::new(Booth(0.into())) as Box<dyn Tickets>)
+    ///     .step("sell", (), |tickets, ()| record(tickets.sell()));
+    /// for_all(booth)
+    ///     .threads(2)
+    ///     .id("sells_as_a_tally_does")
+    ///     .tries(10)
+    ///     .follows(|| Box::new(Tally(0.into())));
+    /// ```
+    #[track_caller]
+    pub fn follows(&mut self, model: impl Fn() -> S + 'static) {
+        self.taken().following(model).check();
+    }
+
+    /// This property, its steps following `model`.
+    pub(crate) fn following(mut self, model: impl Fn() -> S + 'static) -> Self {
+        self.domain = self.domain.clone().following(model);
+        self
+    }
+
     /// The steps on threads run under `settings`: what a pass claims and how sure it is, pointing
     /// to the guide unless `pointed` says it has been; or what it failed with.
     pub(crate) fn played(
@@ -279,8 +344,13 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     /// ```
     #[track_caller]
     pub fn check_async(&mut self) -> impl Future<Output = ()> {
+        self.taken().checked()
+    }
+
+    /// The steps run within the runtime that awaits this, printing what a pass claims.
+    fn checked(self) -> impl Future<Output = ()> {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
-        let awaited = self.taken().awaited(settings, &how_sure::POINTED);
+        let awaited = self.awaited(settings, &how_sure::POINTED);
         // On the heap: a run's future holds every part of the run, and a test's thread may be
         // small.
         Box::pin(async move {
@@ -289,6 +359,36 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
                 Err(failure) => panic!("{failure}"),
             }
         })
+    }
+
+    /// Runs it now, as [`check`](Self::check) does, and checks each step's answer against a model
+    /// too, as [steps on threads](Property#method.follows) do: some order of the steps, one at a
+    /// time on a state `model` gives, must end every step as it ended on the code.
+    ///
+    /// # Panics
+    ///
+    /// When [`check`](Self::check) does, and when the steps' answers aren't the model's.
+    #[track_caller]
+    pub fn follows(&mut self, model: impl Fn() -> S + 'static) {
+        self.taken().following(model).check();
+    }
+
+    /// Runs it as [`follows`](Self::follows) does, as a future for the test's runtime to await, as
+    /// [`check_async`](Self::check_async) is.
+    ///
+    /// # Panics
+    ///
+    /// The future panics when [`check_async`](Self::check_async)'s does, and when the steps'
+    /// answers aren't the model's.
+    #[track_caller]
+    pub fn follows_async(&mut self, model: impl Fn() -> S + 'static) -> impl Future<Output = ()> {
+        self.taken().following(model).checked()
+    }
+
+    /// This property, its steps following `model`.
+    pub(crate) fn following(mut self, model: impl Fn() -> S + 'static) -> Self {
+        self.domain = self.domain.clone().following(model);
+        self
     }
 
     /// The steps on tasks run under `settings`, played alone: what a pass claims and how sure it

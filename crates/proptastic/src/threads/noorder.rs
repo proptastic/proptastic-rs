@@ -26,6 +26,13 @@ const SHOWN: usize = 4;
 
 const THEY_SAW: &str = "they saw:";
 const ONE_AT_A_TIME: &str = "one at a time:";
+const ON_THE_MODEL: &str = "on the model:";
+
+/// Why a failure on the model is no race: the threads' answers fit an order of the steps on the
+/// code, and no order on the model gives them, so that order differs from the model with no thread
+/// but one.
+const NOT_A_RACE: &str =
+    "not a race: one at a time, the code gives these answers too, and the model doesn't";
 
 /// The reason, its lines no wider than `width` where they can break: every order the search tried,
 /// and an overlap of `focus`, the step that stopped fitting first, when there's one.
@@ -49,20 +56,25 @@ fn lines<S: 'static>(
     let many = linearizer.on.many();
     let left = format!("the {many} left:");
     let key = key(ended.then_some(left.as_str()));
-    let mut lines = vec![format!(
-        "no order of the {many}' steps, one at a time, gives what they saw"
-    )];
+    let (heading, taken) = if linearizer.on_model {
+        let heading = "no order of the steps, one at a time on the model, gives what they saw";
+        (heading.to_string(), ON_THE_MODEL)
+    } else {
+        let heading = format!("no order of the {many}' steps, one at a time, gives what they saw");
+        (heading, ONE_AT_A_TIME)
+    };
+    let mut lines = vec![heading];
     lines.extend(keyed(THEY_SAW, &saw_by_thread(linearizer), key));
     let room = width.saturating_sub(2 + key);
-    lines.extend(keyed(
-        ONE_AT_A_TIME,
-        &listed(&shown, orders.len(), room),
-        key,
-    ));
+    lines.extend(keyed(taken, &listed(&shown, orders.len(), room), key));
     if ended {
         lines.extend(keyed(&left, &[linearizer.shared()], key));
     }
-    lines.extend(wrapped(&overlap(linearizer, focus), width));
+    if linearizer.on_model {
+        lines.push(format!("  {NOT_A_RACE}"));
+    } else {
+        lines.extend(wrapped(&overlap(linearizer, focus), width));
+    }
     lines.join("\n")
 }
 
@@ -86,19 +98,21 @@ fn keyed(label: &str, values: &[String], key: usize) -> Vec<String> {
         .collect()
 }
 
-/// `thread 1: withdraw(1) → true`: each thread's steps as they ended, in its order.
+/// `thread 1: withdraw(1) → true`: each thread's steps as they ended, in its order; and before
+/// them, where they're searched too, the first steps', `first: withdraw(1) → true`.
 fn saw_by_thread<S: 'static>(linearizer: &Linearizer<'_, S>) -> Vec<String> {
     // A thread's steps return in the order it takes them, as it takes one at a time.
-    let mut by_thread: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut by_part: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     for (index, call) in linearizer.calls.iter().enumerate() {
         let said = linearizer.said(index);
-        by_thread.entry(call.thread).or_default().push(said);
+        by_part.entry(call.part()).or_default().push(said);
     }
-    by_thread
+    let one = linearizer.on.one();
+    by_part
         .into_iter()
-        .map(|(thread, steps)| {
-            let one = linearizer.on.one();
-            format!("{one} {}: {}", thread + 1, steps.join(", "))
+        .map(|(part, steps)| match part {
+            0 => format!("first: {}", steps.join(", ")),
+            thread => format!("{one} {thread}: {}", steps.join(", ")),
         })
         .collect()
 }

@@ -125,6 +125,8 @@ impl Wake for Woken {
 /// A stateful test's steps on tasks, `for_all(steps).tasks(n)`: the domain of its tries' runs.
 pub struct Tasks<S> {
     steps: SharedSteps<S>,
+    /// The steps on the model they follow, when they follow one (decision 209).
+    model: Option<SharedSteps<S>>,
     count: usize,
     /// How wide the lines saying why no order fits may be.
     width: usize,
@@ -134,6 +136,7 @@ impl<S> Clone for Tasks<S> {
     fn clone(&self) -> Self {
         Self {
             steps: self.steps.clone(),
+            model: self.model.clone(),
             count: self.count,
             width: self.width,
         }
@@ -161,9 +164,18 @@ impl<S: 'static> Tasks<S> {
         }
         Ok(Self {
             steps,
+            model: None,
             count,
             width: WIDTH_BY_DEFAULT,
         })
+    }
+
+    /// These steps, whose answers some order of them on `model`'s state must give too.
+    pub(crate) fn following(self, model: impl Fn() -> S + 'static) -> Self {
+        Self {
+            model: Some(self.steps.on(model)),
+            ..self
+        }
     }
 
     /// These steps, saying why no order fits in lines no wider than `width`.
@@ -204,6 +216,7 @@ impl<S: 'static> Tasks<S> {
         let mut checked = HashSet::new();
         let judge = Judge {
             steps: &self.steps,
+            model: self.model.as_ref(),
             run: &run,
             width: self.width,
             on: On::Tasks,
@@ -267,7 +280,13 @@ impl<S: 'static> Tasks<S> {
     /// `passed on 2 tasks, 100 runs (every schedule with up to 2 preemptions: 4,812) · no
     /// deadlock · held "…"`: what a pass searched and checked, as threads' says it.
     pub(crate) fn claim(&self, searched: &Searched) -> String {
-        claim(&self.steps, On::Tasks, self.count, searched)
+        claim(
+            &self.steps,
+            On::Tasks,
+            self.count,
+            searched,
+            self.model.is_some(),
+        )
     }
 }
 

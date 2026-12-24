@@ -56,6 +56,17 @@ pub(crate) struct Call {
     pub took: Took,
 }
 
+impl Call {
+    /// The `thread` of a step taken before the threads.
+    pub(crate) const FIRST: usize = usize::MAX;
+
+    /// The part of the run it's of, as the steps are drawn: 0 for the steps taken first, else its
+    /// thread's number.
+    pub(crate) fn part(&self) -> usize {
+        self.thread.wrapping_add(1)
+    }
+}
+
 /// How a schedule ended before every thread was done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Ended {

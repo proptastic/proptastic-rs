@@ -46,6 +46,9 @@ pub(crate) struct Linearizer<'a, S> {
     collected: Option<Vec<Tried>>,
     /// Whether the steps ran on threads or tasks, as what it says names them.
     pub on: On,
+    /// Whether the steps are taken one at a time on a model, not on the code (decision 209): only
+    /// how each step ended is compared then, not the state they left.
+    pub on_model: bool,
     /// How a step is taken one at a time: alone, or within the runtime.
     mode: Mode,
 }
@@ -96,7 +99,21 @@ impl<'a, S: 'static> Linearizer<'a, S> {
             closest: Closest::default(),
             collected: None,
             on: On::Threads,
+            on_model: false,
             mode: Mode::Alone,
+        }
+    }
+
+    /// The search over `calls`, the first steps' among them, on the model `steps` start from.
+    pub(crate) fn on_model(
+        steps: &'a SharedSteps<S>,
+        run: &'a Threaded<S>,
+        calls: &'a [Call],
+        shared: &'a S,
+    ) -> Self {
+        Self {
+            on_model: true,
+            ..Self::new(steps, run, &[], calls, shared)
         }
     }
 
@@ -216,9 +233,10 @@ impl<'a, S: 'static> Linearizer<'a, S> {
     }
 
     /// Whether `order`, every step placed, leaves the state the threads left, when states are
-    /// compared.
+    /// compared; a model's isn't.
     async fn ends_the_same(&mut self, order: &[usize]) -> Result<bool, String> {
-        let Some(compared) = self.steps.compared.clone() else {
+        let compared = self.steps.compared.clone();
+        let Some(compared) = compared.filter(|_| !self.on_model) else {
             return Ok(true);
         };
         let ended = self.replay(order, &Pool::default()).await?;
@@ -250,11 +268,16 @@ impl<'a, S: 'static> Linearizer<'a, S> {
     }
 
     /// Takes `call`'s step on `state`, one at a time, its handles from `pool`: `Waits` when it
-    /// waits for a wake that never comes.
+    /// waits for a wake that never comes. A first step keeps its handles there.
     async fn take(&self, call: &Call, state: &S, pool: &Pool) -> Took {
-        let drawn = &self.run.threads[call.thread][call.number - 1];
-        let job = self.steps.waiting(drawn, pool);
-        driven(job(state), self.mode).await.unwrap_or(Took::Waits)
+        let job = self.steps.waiting(self.run.drawn(call), pool);
+        let taking = driven(job(state), self.mode);
+        let took = if call.thread == Call::FIRST {
+            within(&mut pool.taking_polls(), taking).await
+        } else {
+            taking.await
+        };
+        took.unwrap_or(Took::Waits)
     }
 
     /// The order searched as far as `order`, stopped at the step `call`, which got `got`, or with
@@ -302,11 +325,7 @@ impl<'a, S: 'static> Linearizer<'a, S> {
 
     /// `withdraw(60)`: the step at `index`.
     pub(crate) fn shown(&self, index: usize) -> String {
-        let call = &self.calls[index];
-        self.run.threads[call.thread][call.number - 1]
-            .said
-            .shown
-            .flat()
+        self.run.drawn(&self.calls[index]).said.shown.flat()
     }
 
     /// The state the threads left, as the steps show it when they're compared.
