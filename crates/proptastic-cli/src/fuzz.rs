@@ -279,9 +279,10 @@ fn searched_on(
             }
             Err(failure) => Err(failure),
         },
-        (None, Some(swift)) => match swift::search(plan, swift, asked)? {
-            armed::Guided::Searched(searched) => Ok(*searched),
-            armed::Guided::Rounds(why) => in_rounds(why),
+        (None, Some(swift)) => match swift::search(plan, swift, asked) {
+            Ok(armed::Guided::Searched(searched)) => Ok(*searched),
+            Ok(armed::Guided::Rounds(why)) => in_rounds(why),
+            Err(failure) => Err(failure),
         },
         (None, None) => match guided::ready(plan, host, asked) {
             Ok(workers) => guided::search(plan, workers, asked),
