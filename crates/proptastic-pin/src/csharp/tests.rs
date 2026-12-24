@@ -77,6 +77,8 @@ fn a_java_cased_pin_is_neither_found_nor_removed() {
     assert_eq!(remove(java, "cda70c181"), None);
     let changed = "        .Example([0, 2]).Via(\"proptastic: cda70c181\") // kept\n";
     assert_eq!(find(changed, "cda70c181"), None);
+    let joined = "        ForAll(Integers()).Example(1).Via(\"proptastic: c1\")\n";
+    assert_eq!(find(joined, "c1"), None, "not alone on its line");
 }
 
 #[test]
