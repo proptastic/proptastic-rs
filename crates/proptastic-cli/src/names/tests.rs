@@ -139,3 +139,10 @@ fn a_csharp_display_name_is_a_csharp_literal() {
         "AccountTests#KeepsTotal (\"tab\\there \\u202e\u{1f600}\\U000e0001\")"
     );
 }
+
+/// C#'s `\u` takes four hex digits, so a character past U+FFFF is `\U` and eight.
+#[test]
+fn a_csharp_escape_past_four_digits_is_its_long_form() {
+    assert_eq!(unicode('\u{ffff}', Edition::Csharp), "\\uffff");
+    assert_eq!(unicode('\u{10000}', Edition::Csharp), "\\U00010000");
+}

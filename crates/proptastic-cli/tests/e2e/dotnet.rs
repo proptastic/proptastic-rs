@@ -11,11 +11,16 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`.
+/// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`; a
+/// build that passes unless `FAKE_BUILD_EXIT` says.
 const DOTNET: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > dotnet-args.txt
 echo "$*" >> dotnet-calls.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > dotnet-env.txt
+if [ "$1" = build ]; then
+  echo "Build succeeded."
+  exit "${FAKE_BUILD_EXIT:-0}"
+fi
 if [ -n "$FAKE_RUN" ] && [ "$1" = test ]; then
   mkdir -p bin/proptastic
   cp -R "$FAKE_RUN"/. bin/proptastic/
@@ -217,6 +222,60 @@ fn no_dotnet_on_the_path_is_said() {
              and run again.\n",
             dir.display()
         )
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn example_pins_a_csharp_counterexample_and_takes_it_out() {
+    let dir = project("example");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let source = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    let pinned = stand_in(&dir, &["example", "cda70c181"], Some("first"), &FAILING);
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{said}{}",
+        text(&pinned.stderr)
+    );
+    assert!(
+        said.contains(".Example([0, 1]).Via(\"proptastic: cda70c181\")"),
+        "{said}"
+    );
+    let calls = lines(dir.join("dotnet-calls.txt"));
+    assert!(
+        calls.contains(&"build Sort.Tests.csproj".to_string()),
+        "{calls:?}"
+    );
+    let with_pin = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    assert!(with_pin.contains("proptastic: cda70c181"), "{with_pin}");
+    let removed = stand_in(&dir, &["example", "cda70c181", "--remove"], None, &[]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert!(text(&removed.stdout).starts_with("took out the line pinning cda70c181"));
+    // The chain the pin broke over two lines stays broken: only the pin's line goes.
+    let without = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    assert!(!without.contains("proptastic: cda70c181"), "{without}");
+    assert_eq!(without.replace("\n        .Check(", ".Check("), source);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_command_that_reads_the_files_says_when_theres_no_dotnet() {
+    let dir = project("explain-no-dotnet");
+    std::fs::remove_file(dir.join("tools/dotnet")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+    command
+        .args(["explain"])
+        .current_dir(&dir)
+        .env("PATH", dir.join("tools"));
+    let explained = command.output().unwrap();
+    assert_eq!(explained.status.code(), Some(2));
+    assert!(
+        text(&explained.stderr).contains("there's no dotnet on the PATH"),
+        "{}",
+        text(&explained.stderr)
     );
     std::fs::remove_dir_all(dir).ok();
 }
