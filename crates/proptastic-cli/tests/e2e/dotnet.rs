@@ -393,6 +393,75 @@ fn fuzz_searches_a_covered_copy_of_each_test_app() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// An agent's answer streams, with nothing else said on stderr, the rewrite too; and the copy
+/// is made new, nothing of a search before left in it.
+#[test]
+fn fuzz_rewrites_quietly_for_an_agent() {
+    let dir = project("fuzz-covered-quiet");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let stale = dir.join("bin/proptastic-cover/Stale.dll");
+    std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    std::fs::write(&stale, "from a search before").unwrap();
+    let streamed = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=50",
+            "--format=jsonl",
+        ],
+        None,
+        &[("FAKE_COVER", "1")],
+    );
+    let quiet = text(&streamed.stderr);
+    assert_eq!(streamed.status.code(), Some(0), "{quiet}");
+    assert!(dir.join("bin/proptastic-cover/Sort.Tests.dll").is_file());
+    assert!(!quiet.contains("proptastic: rewriting"), "{quiet}");
+    assert!(!stale.exists(), "the copy is made new");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An app that can't be copied whole is searched as built, unguided, saying why.
+#[cfg(unix)]
+#[test]
+fn fuzz_searches_unguided_where_the_app_cant_be_copied() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("fuzz-uncopied");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let unread = dir.join("bin/Debug/net10.0/Locked.dll");
+    std::fs::create_dir_all(unread.parent().unwrap()).unwrap();
+    std::fs::write(&unread, "locked").unwrap();
+    std::fs::set_permissions(&unread, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&unread).is_ok() {
+        // Run as root, every file reads, and there's nothing to see.
+        std::fs::remove_dir_all(dir).ok();
+        return;
+    }
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=50",
+        ],
+        None,
+        &[("FAKE_COVER", "1")],
+    );
+    let first = text(&fuzz.stderr);
+    assert_eq!(fuzz.status.code(), Some(0), "{first}");
+    assert!(
+        first.contains(&format!(
+            "a test app drawing at random, as couldn't copy {} to {}",
+            dir.join("bin/Debug/net10.0").display(),
+            dir.join("bin/proptastic-cover").display()
+        )),
+        "{first}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// Where `proptastic-cover` refuses, fuzz searches the apps as built, unguided, saying why.
 #[test]
 fn fuzz_searches_unguided_where_the_app_cant_be_covered() {
@@ -419,6 +488,9 @@ fn fuzz_searches_unguided_where_the_app_cant_be_covered() {
         )),
         "{first}"
     );
+    let copy = dir.join("bin/proptastic-cover");
+    let said = format!("proptastic: rewriting {} to count", copy.display());
+    assert!(first.contains(&said), "{first}");
     assert_eq!(
         lines(dir.join("dotnet-args.txt"))[0],
         dir.join("bin/Debug/net10.0/Sort.Tests.dll")

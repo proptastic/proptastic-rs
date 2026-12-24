@@ -205,19 +205,20 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
         );
     }
     let shown = covering.shown(&asked.environment.cwd);
-    let (ran, said) = process::read(&covering, &[], Output::Kept)
-        .map_err(|error| format!("couldn't run {shown}: {error}"))?;
-    if !ran.passed() {
-        let last = ran
-            .tail
-            .last()
-            .map_or("it said nothing", |line| line.trim());
-        return Err(format!(
-            "proptastic-cover couldn't rewrite {}: {last}",
-            copy.display()
-        ));
+    match process::read(&covering, &[], Output::Kept) {
+        Ok((ran, said)) if ran.passed() => Ok((copy.join(file), rewritten(&said))),
+        Ok((ran, _)) => {
+            let last = ran
+                .tail
+                .last()
+                .map_or("it said nothing", |line| line.trim());
+            Err(format!(
+                "proptastic-cover couldn't rewrite {}: {last}",
+                copy.display()
+            ))
+        }
+        Err(error) => Err(format!("couldn't run {shown}: {error}")),
     }
-    Ok((copy.join(file), rewritten(&said)))
 }
 
 /// The assemblies `proptastic-cover` said it rewrote, with a probe or more: each line
@@ -246,16 +247,17 @@ fn listed(names: &BTreeSet<String>) -> String {
     }
 }
 
-/// `from`'s files and folders copied into `into`, made new.
+/// `from`'s files and folders copied into `into`, made new. A folder or file that can't be read
+/// fails it, as a copy missing one wouldn't run.
 fn copied(from: &Path, into: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(into)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let to = into.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copied(&entry.path(), &to)?;
+    for path in std::fs::read_dir(from)?.map(|entry| entry.map(|entry| entry.path())) {
+        let path = path?;
+        let to = into.join(path.file_name().unwrap_or_default());
+        if path.is_dir() {
+            copied(&path, &to)?;
         } else {
-            std::fs::copy(entry.path(), to)?;
+            std::fs::copy(&path, to)?;
         }
     }
     Ok(())
@@ -337,6 +339,33 @@ mod tests {
         assert_eq!(read("App.dll"), "app");
         assert_eq!(read("runtimes/linux/native.so"), "native");
         assert!(copied(&dir.join("nowhere"), &dir.join("into")).is_err());
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        let under_a_file = dir.join("App.dll/into");
+        std::fs::write(dir.join("App.dll"), "").unwrap();
+        assert!(copied(&dir.join("empty"), &under_a_file).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A folder or file in the app that can't be read fails the copy, as a copy missing it
+    /// wouldn't run.
+    #[cfg(unix)]
+    #[test]
+    fn what_cant_be_read_fails_the_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("proptastic-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shut = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        std::fs::create_dir_all(dir.join("folder/runtimes")).unwrap();
+        shut(&dir.join("folder/runtimes"), 0o000);
+        std::fs::create_dir_all(dir.join("file")).unwrap();
+        std::fs::write(dir.join("file/App.dll"), "app").unwrap();
+        shut(&dir.join("file/App.dll"), 0o000);
+        let readable = std::fs::read_dir(dir.join("folder/runtimes")).is_ok();
+        assert!(readable || copied(&dir.join("folder"), &dir.join("into1")).is_err());
+        assert!(readable || copied(&dir.join("file"), &dir.join("into2")).is_err());
+        shut(&dir.join("folder/runtimes"), 0o755);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

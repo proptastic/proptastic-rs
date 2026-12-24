@@ -419,3 +419,9 @@ fn a_replayed_crash_the_property_already_had_is_no_find() {
     assert_eq!(searched.notes, [""; 0]);
     assert!(!covered.shared.stop.load(Ordering::Relaxed));
 }
+
+#[test]
+fn one_test_app_is_a_worker_and_more_are_workers() {
+    assert_eq!(apps(1), ("worker", "a test app"));
+    assert_eq!(apps(2), ("workers", "each a test app"));
+}
