@@ -88,3 +88,15 @@ fn a_csharp_pin_above_a_line_moves_it_as_a_java_one_does() {
     assert_eq!(crate::now_at(SORT, 7, is_it), 7);
     assert_eq!(crate::now_at(&pinned.text, 7, is_it), 8);
 }
+
+#[test]
+fn a_csharp_pin_line_is_pasted_in_csharp() {
+    assert_eq!(
+        crate::pinned(".Example([0, 1])", "c1"),
+        ".Example([0, 1]).Via(\"proptastic: c1\")"
+    );
+    assert_eq!(
+        crate::pinned(".example(List.of(0))", "c1"),
+        ".example(List.of(0)).via(\"proptastic: c1\")"
+    );
+}

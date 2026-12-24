@@ -37,8 +37,12 @@ pub fn via(id: &str) -> String {
     format!("proptastic: {id}")
 }
 
-/// The pin line's code, without its indent: the failure's pin line, then `.via(…)` with the id.
+/// The pin line's code, without its indent: the failure's pin line, then `.via(…)` with the id, or
+/// C#'s `.Via(…)` after a C# pin line, `.Example(…)`, so a line to paste is in its language.
 pub fn pinned(pin: &str, id: &str) -> String {
+    if pin.starts_with(".Example") {
+        return csharp::pinned(pin, id);
+    }
     format!("{pin}.via(\"{}\")", via(id))
 }
 
