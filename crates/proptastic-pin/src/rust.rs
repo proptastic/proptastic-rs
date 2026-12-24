@@ -55,6 +55,7 @@ pub fn insert(
     let chain = Chain {
         call: CALL,
         after: &[THREADS],
+        examples: crate::EXAMPLES,
     };
     let source = broken.as_deref().unwrap_or(source);
     inserted(source, at, &chain, |indent| {
