@@ -475,6 +475,19 @@ fn the_api_reference_is_docs_rs_s_for_each_release() {
     assert!(readme.contains("(https://docs.rs/proptastic)"), "{readme}");
 }
 
+/// D10: CI builds the API reference with the script that reads its pages and fails on one that
+/// cites the contract by number, which no reader can look up.
+#[test]
+fn the_reference_build_refuses_a_contract_number() {
+    let github = crate_dir().join("../../.github");
+    let ci = read(&github.join("workflows/ci.yml"));
+    assert!(ci.contains("run: sh .github/crates-docs.sh\n"), "{ci}");
+    let script = read(&github.join("crates-docs.sh"));
+    let refusal = script.split_once("if [ -n \"$cited\" ]; then").unwrap().1;
+    assert!(script.contains(r"\bdecisions? \d+"), "{script}");
+    assert!(refusal.contains("exit 1"), "{refusal}");
+}
+
 /// A pending entry nothing here holds has none of its items built, so a planned name isn't built
 /// before its entry says so.
 #[test]
