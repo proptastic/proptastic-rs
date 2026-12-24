@@ -721,15 +721,15 @@ mod tests {
     /// editions' is kept.
     #[test]
     fn the_nearer_route_of_csharps_and_anothers_is_taken() {
-        let routed = |other: &str, csharp: &str| {
+        let taken = |other: &str, csharp: &str| {
             nearer(Some(route("java", other)), Some(route("csharp", csharp)))
                 .unwrap()
                 .unwrap()
                 .edition
         };
-        assert_eq!(routed("/a", "/a/tests"), "csharp");
-        assert_eq!(routed("/a/tests", "/a"), "java");
-        assert_eq!(routed("/a", "/b"), "java");
+        assert_eq!(taken("/a", "/a/tests"), "csharp");
+        assert_eq!(taken("/a/tests", "/a"), "java");
+        assert_eq!(taken("/a", "/b"), "java");
     }
 
     /// `--edition` lets the one edition it names route, and every one without it.
