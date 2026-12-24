@@ -195,6 +195,7 @@ fn a_solution_comes_before_a_project_and_the_platform_is_global_jsons() {
         ("other/global.json", r#"{"sdk": {"version": "10.0.100"}}"#),
     ]);
     assert_eq!(build_in(&dir).as_deref(), Some("A.slnx"));
+    assert_eq!(routed(&dir), Some(("A.slnx".to_string(), ".slnx")));
     assert_eq!(
         build_in(&dir.join("tests/Bank.Tests")).as_deref(),
         Some("Bank.Tests.csproj")
