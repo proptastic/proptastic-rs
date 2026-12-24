@@ -298,10 +298,7 @@ pub fn find(
 /// build, its file's ending.
 fn csharp_route(here: &Path) -> Option<routing::Route> {
     here.ancestors().find_map(|dir| {
-        let name = dotnet::build_in(dir)?;
-        let build = dotnet::BUILDS
-            .iter()
-            .find(|ending| name.ends_with(**ending))?;
+        let (_, build) = dotnet::routed(dir)?;
         Some(routing::Route {
             edition: CSHARP.edition,
             project: dir.to_path_buf(),
@@ -710,6 +707,40 @@ mod tests {
             }
         }
         std::fs::canonicalize(dir).unwrap()
+    }
+
+    fn route(edition: &'static str, project: &str) -> routing::Route {
+        routing::Route {
+            edition,
+            project: PathBuf::from(project),
+            build: "",
+        }
+    }
+
+    /// Of a route in a folder and one below it, the one below is nearer; of two apart, the other
+    /// editions' is kept.
+    #[test]
+    fn the_nearer_route_of_csharps_and_anothers_is_taken() {
+        let routed = |other: &str, csharp: &str| {
+            nearer(Some(route("java", other)), Some(route("csharp", csharp)))
+                .unwrap()
+                .unwrap()
+                .edition
+        };
+        assert_eq!(routed("/a", "/a/tests"), "csharp");
+        assert_eq!(routed("/a/tests", "/a"), "java");
+        assert_eq!(routed("/a", "/b"), "java");
+    }
+
+    /// `--edition` lets the one edition it names route, and every one without it.
+    #[test]
+    fn the_edition_said_is_the_only_one_routed() {
+        for edition in ["java", "rust", "swift", "csharp"] {
+            let among = among(Some(edition)).unwrap();
+            let editions: Vec<&str> = among.iter().map(|builds| builds.edition).collect();
+            assert_eq!(editions, [edition]);
+        }
+        assert_eq!(among(None).unwrap().len(), 4);
     }
 
     fn args(text: &str) -> Vec<String> {
