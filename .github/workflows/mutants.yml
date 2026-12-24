@@ -44,6 +44,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   MUTASTIC_NATIVE_VERSION: 1.5.0
+  # The tests that ask the contract's model draw 130,000 numbers for every mutant they reach. The
+  # unit tests hold the same code, so here those are skipped.
+  PROPTASTIC_TEST_SERVE: "off"
 
 # A pull request's new push cancels the run for its last one, which no one will read. A merge
 # queue entry has a group of its own, so it is never cancelled nor kept waiting. The whole runs of

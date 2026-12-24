@@ -12,6 +12,11 @@ contract is kept here as a copy:
 - [`contract.mjs`](contract.mjs) and [`docs-check.mjs`](docs-check.mjs): the two scripts every
   edition runs against the contract, its adoption and release rule and the docs it asks of every
   edition, exactly as they are at the pinned commit. Never edit them either.
+- [`serve/SHA256SUMS`](serve/SHA256SUMS): the release of
+  [proptastic-contract](https://github.com/proptastic/proptastic-contract) this edition follows,
+  the rules that are also programs. `scripts/fetch-serve.sh` fetches the one for your system, and
+  `crates/proptastic/tests/bound_names.rs` compares with it. To follow another release, replace
+  the file with that release's `SHA256SUMS`.
 - [`pin.json`](pin.json): the commit, its date, and each copy's SHA-256, which the test checks.
 
 ```sh
