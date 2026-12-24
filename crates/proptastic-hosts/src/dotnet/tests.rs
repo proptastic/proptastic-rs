@@ -1,0 +1,413 @@
+use super::*;
+use proptastic_files::manifest::{Profile, Seeded};
+
+static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A directory with `files`, each with its text.
+fn tree(files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "proptastic-dotnet-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, text) in files {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// A property of the manifest's, by its id.
+fn property(id: &str) -> Property {
+    let (class, method) = id.rsplit_once('#').unwrap();
+    Property {
+        id: id.into(),
+        class: class.into(),
+        method: method.into(),
+        signature: method.into(),
+        key: id.into(),
+        domains: String::new(),
+        seed: "0x1".into(),
+        seeded: Seeded::Random,
+        tries: 100,
+        budget: None,
+        profile: Profile::Local,
+        at: None,
+        task: None,
+    }
+}
+
+/// The solution `Bank.slnx` at `/work/bank`, its tests run on `platform`.
+fn bank(platform: Platform) -> Dotnet {
+    Dotnet {
+        root: PathBuf::from("/work/bank"),
+        build: "Bank.slnx".into(),
+        platform,
+        files: None,
+    }
+}
+
+const XUNIT_ON_THE_PLATFORM: Platform = Platform::Testing { xunit: true };
+
+#[test]
+fn a_full_name_is_the_ids_with_a_dot_and_a_generic_as_nunit_names_it() {
+    assert_eq!(
+        full_name("Bank.AccountTests#KeepsTotal"),
+        "Bank.AccountTests.KeepsTotal"
+    );
+    assert_eq!(
+        full_name("Bank.AccountTests+Transfers#KeepsTotal"),
+        "Bank.AccountTests+Transfers.KeepsTotal"
+    );
+    assert_eq!(
+        full_name("Bank.Box`1[Int32]#Keeps"),
+        "Bank.Box<Int32>.Keeps"
+    );
+    assert_eq!(
+        full_name("Bank.Pair`2[Int32;String]+Inner#Keeps"),
+        "Bank.Pair<Int32,String>+Inner.Keeps"
+    );
+    assert_eq!(full_name("Global#Keeps"), "Global.Keeps");
+}
+
+#[test]
+fn the_first_run_tests_the_solution_on_its_platform() {
+    let everything = bank(XUNIT_ON_THE_PLATFORM).everything(&["-c".into(), "Release".into()]);
+    assert_eq!(everything.program, ["dotnet"]);
+    assert_eq!(
+        everything.args,
+        ["test", "--solution", "Bank.slnx", "-c", "Release"]
+    );
+    assert_eq!(
+        everything.shown(Path::new("/work/bank")),
+        "dotnet test --solution Bank.slnx -c Release"
+    );
+    assert_eq!(
+        everything.shown(Path::new("/work")),
+        "cd bank && dotnet test --solution Bank.slnx -c Release"
+    );
+    let project = Dotnet {
+        build: "Bank.Tests.csproj".into(),
+        ..bank(XUNIT_ON_THE_PLATFORM)
+    };
+    assert_eq!(
+        project.everything(&[]).args,
+        ["test", "--project", "Bank.Tests.csproj"]
+    );
+    assert_eq!(
+        bank(Platform::VsTest).everything(&[]).args,
+        ["test", "Bank.slnx"]
+    );
+}
+
+#[test]
+fn xunit_on_the_platform_selects_by_method_and_class_and_lets_a_project_run_none() {
+    let module = Module {
+        dir: PathBuf::from("/work/bank/tests"),
+        files: PathBuf::from("/work/bank/tests/bin/proptastic"),
+        path: String::new(),
+    };
+    let keeps = property("Bank.AccountTests#KeepsTotal");
+    let boxed = property("Bank.Box`1[Int32]#Keeps");
+    let whole = Whole {
+        module: module.clone(),
+        class: "Bank.NewTests".into(),
+        task: None,
+    };
+    let chosen = [(&module, &keeps), (&module, &boxed), (&module, &keeps)];
+    let only = bank(XUNIT_ON_THE_PLATFORM).only(&chosen, &[whole], &[]);
+    assert_eq!(
+        only.args,
+        [
+            "test",
+            "--solution",
+            "Bank.slnx",
+            "--filter-method",
+            "Bank.AccountTests.KeepsTotal",
+            "--filter-method",
+            "Bank.Box<Int32>.Keeps",
+            "--filter-class",
+            "Bank.NewTests",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+}
+
+#[test]
+fn elsewhere_one_filter_expression_selects_them() {
+    let module = Module {
+        dir: PathBuf::from("/work/bank"),
+        files: PathBuf::from("/work/bank/bin/proptastic"),
+        path: String::new(),
+    };
+    let keeps = property("Bank.AccountTests#KeepsTotal");
+    let whole = Whole {
+        module: module.clone(),
+        class: "Bank.NewTests".into(),
+        task: None,
+    };
+    let only = bank(Platform::VsTest).only(&[(&module, &keeps)], std::slice::from_ref(&whole), &[]);
+    assert_eq!(
+        only.args,
+        [
+            "test",
+            "Bank.slnx",
+            "--filter",
+            "FullyQualifiedName=Bank.AccountTests.KeepsTotal|FullyQualifiedName~Bank.NewTests."
+        ]
+    );
+    assert_eq!(
+        only.shown(Path::new("/work/bank")),
+        "dotnet test Bank.slnx --filter \
+         'FullyQualifiedName=Bank.AccountTests.KeepsTotal|FullyQualifiedName~Bank.NewTests.'"
+    );
+    let mstest = bank(Platform::Testing { xunit: false }).only(&[(&module, &keeps)], &[], &[]);
+    assert_eq!(
+        mstest.args,
+        [
+            "test",
+            "--solution",
+            "Bank.slnx",
+            "--filter",
+            "FullyQualifiedName=Bank.AccountTests.KeepsTotal",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+}
+
+#[test]
+fn a_solution_comes_before_a_project_and_the_platform_is_global_jsons() {
+    let dir = tree(&[
+        ("Bank.csproj", ""),
+        ("Bank.sln", ""),
+        ("Bank.slnx", ""),
+        ("A.slnx", ""),
+        (
+            "tests/global.json",
+            r#"{"test": {"runner": "Microsoft.Testing.Platform"}}"#,
+        ),
+        ("tests/Bank.Tests/Bank.Tests.csproj", ""),
+        ("other/global.json", r#"{"sdk": {"version": "10.0.100"}}"#),
+    ]);
+    assert_eq!(build_in(&dir).as_deref(), Some("A.slnx"));
+    assert_eq!(
+        build_in(&dir.join("tests/Bank.Tests")).as_deref(),
+        Some("Bank.Tests.csproj")
+    );
+    assert_eq!(build_in(&dir.join("tests")), None);
+    assert!(on_testing_platform(&dir.join("tests/Bank.Tests")));
+    assert!(!on_testing_platform(&dir.join("other")));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_project_depends_on_the_library_by_its_package_or_its_project() {
+    assert!(depends(
+        r#"<PackageReference Include="Proptastic" Version="1.4.0" />"#
+    ));
+    assert!(depends(
+        r#"<ProjectReference Include="../../src/Proptastic/Proptastic.csproj" />"#
+    ));
+    assert!(depends(
+        r#"<ProjectReference Include="..\Proptastic\Proptastic.csproj" />"#
+    ));
+    assert!(!depends(
+        r#"<PackageReference Include="Proptastic.Extras" />"#
+    ));
+    assert!(!depends(r#"<PackageReference Include="xunit.v3" />"#));
+}
+
+#[test]
+fn each_test_project_with_a_manifest_is_a_module_and_output_is_never_looked_in() {
+    let manifest = r#"{"schema":"proptastic.manifest/v1","edition":"csharp","properties":[]}"#;
+    let dir = tree(&[
+        ("Bank.slnx", ""),
+        (
+            "global.json",
+            r#"{"test": {"runner": "Microsoft.Testing.Platform"}}"#,
+        ),
+        ("src/Bank/Bank.csproj", ""),
+        (
+            "src/Bank.Tests/Bank.Tests.csproj",
+            r#"<PackageReference Include="xunit.v3" />"#,
+        ),
+        ("src/Bank.Tests/bin/proptastic/properties.json", manifest),
+        ("src/Bank.Tests/bin/Debug/Copy.csproj", ""),
+        ("tests/Ledger.Tests/Ledger.Tests.csproj", ""),
+        (
+            "tests/Ledger.Tests/bin/proptastic/properties.json",
+            manifest,
+        ),
+        (".hidden/Hidden.csproj", ""),
+    ]);
+    let found: Vec<PathBuf> = projects(&dir)
+        .into_iter()
+        .map(|project| project.strip_prefix(&dir).unwrap().to_path_buf())
+        .collect();
+    assert_eq!(
+        found,
+        [
+            PathBuf::from("src/Bank/Bank.csproj"),
+            PathBuf::from("src/Bank.Tests/Bank.Tests.csproj"),
+            PathBuf::from("tests/Ledger.Tests/Ledger.Tests.csproj"),
+        ]
+    );
+    let dotnet = Dotnet {
+        root: dir.clone(),
+        build: "Bank.slnx".into(),
+        platform: XUNIT_ON_THE_PLATFORM,
+        files: None,
+    };
+    let modules: Vec<PathBuf> = dotnet
+        .registered()
+        .into_iter()
+        .map(|module| module.files)
+        .collect();
+    assert_eq!(
+        modules,
+        [
+            dir.join("src/Bank.Tests/bin/proptastic"),
+            dir.join("tests/Ledger.Tests/bin/proptastic"),
+        ]
+    );
+    assert_eq!(dotnet.files(), dir.join("bin/proptastic"));
+    let elsewhere = Dotnet {
+        files: Some("out/files".into()),
+        ..dotnet
+    };
+    assert_eq!(elsewhere.files(), dir.join("out/files"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_class_is_added_by_its_files_namespace_and_name_when_it_calls_for_all() {
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let dir = tree(&[
+        (
+            "AccountTests.cs",
+            "namespace Bank.Tests;\n\npublic class AccountTests { void K() => ForAll(Integers()); }",
+        ),
+        (
+            "Nested/LedgerTests.cs",
+            "namespace Bank.Ledgers\n{\n    class LedgerTests { void K() => ForAll(Integers()); }\n}",
+        ),
+        ("Plain.cs", "namespace Bank.Tests;\nclass Plain {}"),
+        (
+            "NoSpace.cs",
+            "class NoSpace { void K() => ForAll(Integers()); }",
+        ),
+        (
+            "obj/Generated.cs",
+            "namespace X; class Generated { void K() => ForAll(I()); }",
+        ),
+    ]);
+    let module = Module {
+        dir: dir.clone(),
+        files: dir.join(FILES),
+        path: String::new(),
+    };
+    let dotnet = bank(XUNIT_ON_THE_PLATFORM);
+    let added: Vec<String> = dotnet
+        .added(&module, before)
+        .into_iter()
+        .map(|(class, _)| class)
+        .collect();
+    assert_eq!(
+        added,
+        [
+            "Bank.Ledgers.LedgerTests",
+            "Bank.Tests.AccountTests",
+            "NoSpace"
+        ]
+    );
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    assert!(dotnet.added(&module, later).is_empty());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_tests_are_compiled_by_building_the_solution() {
+    let compile = bank(Platform::VsTest).compile(&[]).unwrap();
+    assert_eq!(compile.args, ["build", "Bank.slnx"]);
+    assert_eq!(
+        bank(Platform::VsTest).test_runtime(&bank_module(), None, Path::new("/")),
+        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+    );
+}
+
+fn bank_module() -> Module {
+    Module {
+        dir: PathBuf::from("/work/bank"),
+        files: PathBuf::from("/work/bank/bin/proptastic"),
+        path: String::new(),
+    }
+}
+
+/// A directory holding an executable `dotnet`, as the PATH would.
+#[cfg(unix)]
+fn with_dotnet() -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = tree(&[("dotnet", "#!/bin/sh\n")]);
+    let program = bin.join("dotnet");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+#[cfg(unix)]
+#[test]
+fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
+    let bin = with_dotnet();
+    let path = bin.display().to_string();
+    let xunit = r#"<PackageReference Include="xunit.v3" />"#;
+    let dir = tree(&[
+        ("Bank.slnx", ""),
+        (
+            "global.json",
+            r#"{"test": {"runner": "Microsoft.Testing.Platform"}}"#,
+        ),
+        ("tests/Bank.Tests/Bank.Tests.csproj", xunit),
+        ("vstest/Bank.Tests.csproj", xunit),
+        (
+            "mstest/global.json",
+            r#"{"test": {"runner": "Microsoft.Testing.Platform"}}"#,
+        ),
+        (
+            "mstest/Bank.Tests.csproj",
+            r#"<PackageReference Include="MSTest" />"#,
+        ),
+    ]);
+    std::fs::write(dir.join("vstest/global.json"), "{}").unwrap();
+    std::fs::create_dir(dir.join("empty")).unwrap();
+    let found = Dotnet::at(&dir, Some(&path), Some("out")).unwrap();
+    assert_eq!(found.name(), "dotnet");
+    assert_eq!(
+        found,
+        Dotnet {
+            root: dir.clone(),
+            build: "Bank.slnx".into(),
+            platform: XUNIT_ON_THE_PLATFORM,
+            files: Some("out".into()),
+        }
+    );
+    let vstest = Dotnet::at(&dir.join("vstest"), Some(&path), None).unwrap();
+    assert_eq!(vstest.platform, Platform::VsTest);
+    let mstest = Dotnet::at(&dir.join("mstest"), Some(&path), None).unwrap();
+    assert_eq!(mstest.platform, Platform::Testing { xunit: false });
+    assert_eq!(Dotnet::at(&dir.join("empty"), Some(&path), None), None);
+    assert_eq!(Dotnet::at(&dir, Some("/nowhere"), None), None);
+    assert_eq!(Dotnet::at(&dir, None, None), None);
+    assert!(!library(&dir));
+    std::fs::write(
+        dir.join("tests/Bank.Tests/Bank.Tests.csproj"),
+        r#"<PackageReference Include="Proptastic" />"#,
+    )
+    .unwrap();
+    assert!(library(&dir));
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(bin).ok();
+}
