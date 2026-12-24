@@ -186,9 +186,9 @@ pub(crate) use reshape::reshaped;
 pub(crate) use together::together;
 
 /// How many runs go by between rounds of passes before the property's draws are brought together,
-/// and an amount moved from a number to the next, though the passes aren't stuck: two draws that
-/// must stay one apart, or whose sum must stay above some limit, go down a little each round, and
-/// spent the whole budget on the way, where these take some 20 runs, or 100.
+/// an amount moved from a number to the next, and each edge drawn plainly, though the passes aren't
+/// stuck: two draws that must stay one apart, or whose sum must stay above some limit, go down a
+/// little each round, and spent the whole budget on the way, where these take some 20 runs, or 100.
 const RELATED_EVERY: u32 = 500;
 
 /// The smallest failing choices found from `start`, which fail the property, within `budget`
@@ -202,7 +202,8 @@ pub(crate) async fn shrink(start: Typed, test: &mut impl Test, budget: u32) -> S
 
 /// [`shrink`], the numbers ranked before the first round and after each (decision 203), and the
 /// property's draws brought together (decision 193), then an amount moved between numbers
-/// (decision 212), after the round in which each [`RELATED_EVERY`] runs have gone by.
+/// (decision 212), then each edge drawn plainly (decision 215), after the round in which each
+/// [`RELATED_EVERY`] runs have gone by.
 pub(crate) async fn shrink_relating(start: Typed, test: &mut impl Test, budget: u32) -> Shrunk {
     let mut shrinker = Shrinker::new(start, test, budget);
     let mut next = RELATED_EVERY;
@@ -212,6 +213,7 @@ pub(crate) async fn shrink_relating(start: Typed, test: &mut impl Test, budget: 
         if shrinker.runs >= next {
             while shrinker.relate_draws().await {}
             shrinker.move_amounts().await;
+            shrinker.plainer().await;
             next = shrinker.runs + RELATED_EVERY;
         }
     }
