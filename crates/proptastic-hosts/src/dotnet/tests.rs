@@ -104,7 +104,7 @@ fn the_first_run_tests_the_solution_on_its_platform() {
 }
 
 #[test]
-fn xunit_on_the_platform_selects_by_method_and_class_and_lets_a_project_run_none() {
+fn xunit_on_the_platform_selects_by_method_and_lets_a_project_run_none() {
     let module = Module {
         dir: PathBuf::from("/work/bank/tests"),
         files: PathBuf::from("/work/bank/tests/bin/proptastic"),
@@ -118,7 +118,7 @@ fn xunit_on_the_platform_selects_by_method_and_class_and_lets_a_project_run_none
         task: None,
     };
     let chosen = [(&module, &keeps), (&module, &boxed), (&module, &keeps)];
-    let only = bank(XUNIT_ON_THE_PLATFORM).only(&chosen, &[whole], &[]);
+    let only = bank(XUNIT_ON_THE_PLATFORM).only(&chosen, &[], &[]);
     assert_eq!(
         only.args,
         [
@@ -129,8 +129,16 @@ fn xunit_on_the_platform_selects_by_method_and_class_and_lets_a_project_run_none
             "Bank.AccountTests.KeepsTotal",
             "--filter-method",
             "Bank.Box<Int32>.Keeps",
-            "--filter-class",
-            "Bank.NewTests",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+    let with_new = bank(XUNIT_ON_THE_PLATFORM).only(&chosen, &[whole], &[]);
+    assert_eq!(
+        with_new.args[3..],
+        [
+            "--filter",
+            "FullyQualifiedName=Bank.AccountTests.KeepsTotal|FullyQualifiedName=Bank.Box<Int32>.Keeps|FullyQualifiedName~Bank.NewTests.",
             "--ignore-exit-code",
             "8"
         ]
@@ -410,6 +418,30 @@ fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
     assert!(library(&dir));
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(bin).ok();
+}
+
+/// xUnit v3 keeps only the tests both `--filter-method` and `--filter-class` select, so a run
+/// of properties and a new class takes one `--filter` expression, which selects any of them.
+#[test]
+fn xunit_selects_properties_and_classes_together_by_one_expression() {
+    let xunit = Platform::Testing { xunit: true };
+    let properties = ["Bank.A.K".to_string()];
+    let classes = ["Bank.B".to_string()];
+    assert_eq!(
+        selection(xunit, &properties, &classes),
+        [
+            "--filter",
+            "FullyQualifiedName=Bank.A.K|FullyQualifiedName~Bank.B."
+        ]
+    );
+    assert_eq!(
+        selection(xunit, &properties, &[]),
+        ["--filter-method", "Bank.A.K"]
+    );
+    assert_eq!(
+        selection(xunit, &[], &classes),
+        ["--filter-class", "Bank.B"]
+    );
 }
 
 #[test]
