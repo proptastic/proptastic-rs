@@ -233,7 +233,7 @@ fn the_manifest_says_the_seed_s_source_the_tries_and_the_budget() {
     assert_eq!((line.tries, line.profile), (70, manifest::Profile::Nightly));
     assert_eq!(line.budget.as_deref(), Some("1500ms"));
     let line = ran(&[("PROPTASTIC_PROFILE", "pr")]);
-    assert_eq!((line.tries, line.profile), (10, manifest::Profile::Pr));
+    assert_eq!((line.tries, line.profile), (7, manifest::Profile::Pr));
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn in_the_pr_profile_or_a_replay_every_entry_runs_then_the_tries() {
     let dir = scratch();
     keep(&dir, &digits_shape(), &["7/9", "8/9"]);
     let (seen, _) = checked(&dir, &[("PROPTASTIC_PROFILE", "pr")], |_| false);
-    assert_eq!((seen.len(), &seen[..2]), (12, &[7, 8][..]));
+    assert_eq!((seen.len(), &seen[..2]), (7, &[7, 8][..]));
     let (seen, _) = checked(&dir, &[("PROPTASTIC_TRIES", "0")], |_| false);
     assert_eq!(seen, [7, 8]);
     let passed = passed(&dir);

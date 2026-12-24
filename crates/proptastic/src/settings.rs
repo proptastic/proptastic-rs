@@ -33,9 +33,6 @@ pub(crate) fn stateful_tries(steps: usize) -> u32 {
     STATEFUL_TRIES_AT_LEAST.max(TRIES_FOR_EACH_STEP.saturating_mul(steps))
 }
 
-/// Random tries in the `pr` profile, unless `PROPTASTIC_TRIES` says.
-const PR_TRIES: u32 = 10;
-
 /// How many times a property's tries the `nightly` profile makes.
 const NIGHTLY_FACTOR: u32 = 10;
 
@@ -206,11 +203,10 @@ impl Settings {
     }
 
     /// The tries a property whose chain says `chain` makes: `PROPTASTIC_TRIES` over the profile's,
-    /// which are the chain's, ten for `pr`, or ten times the chain's for `nightly`.
+    /// which are the chain's, or ten times the chain's for `nightly`.
     pub(crate) fn tries(&self, chain: u32) -> u32 {
         self.tries.unwrap_or(match self.profile {
-            Profile::Local => chain,
-            Profile::Pr => PR_TRIES,
+            Profile::Local | Profile::Pr => chain,
             Profile::Nightly => chain.saturating_mul(NIGHTLY_FACTOR),
         })
     }
