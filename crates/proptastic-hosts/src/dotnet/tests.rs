@@ -336,7 +336,7 @@ fn the_tests_are_compiled_by_building_the_solution() {
     assert_eq!(compile.args, ["build", "Bank.slnx"]);
     assert_eq!(
         bank(Platform::VsTest).test_runtime(&bank_module(), None, Path::new("/")),
-        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
     );
 }
 

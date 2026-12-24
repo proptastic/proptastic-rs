@@ -399,7 +399,7 @@ impl Host for Dotnet {
         _task: Option<&str>,
         _fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        Err("dotnet runs a test assembly, with no JVM or class path".to_string())
+        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
     }
 }
 
