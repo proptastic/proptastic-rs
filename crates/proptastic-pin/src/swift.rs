@@ -9,7 +9,7 @@
 //! two spaces in from the statement, its indentation's unit, with the pin before it. `--remove`
 //! finds the pin by its `.via(…)`, as Java's is ([`crate::remove`]).
 
-use crate::{Chain, Pinned, Refused, closing, indent_of, inserted, pinned};
+use crate::{Chain, EXAMPLES, Pinned, Refused, inserted, pinned};
 
 /// The call a Swift chain starts with.
 pub const CALL: &str = "forAll";
@@ -24,46 +24,13 @@ pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Re
     let chain = Chain {
         call: CALL,
         after: &[],
+        examples: EXAMPLES,
     };
     let line = |indent: &str| vec![format!("{indent}{}", pinned(pin, id))];
     match inserted(source, at, &chain, line) {
-        Err(Refused::OneLine) => broken(source, at, pin, id),
+        Err(Refused::OneLine) => crate::broken(source, at, CALL, CONTINUED, &pinned(pin, id)),
         inserted => inserted,
     }
-}
-
-/// `source` with the chain on line `at`, which goes on past its `forAll(…)` on that line, broken
-/// before its next call, and `pin` put in the break: the call's line kept to `forAll(…)`, then the
-/// pin and the rest each on a line of its own, two spaces in from the statement. Refused when
-/// nothing of the chain follows `forAll(…)` on its line.
-fn broken(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Refused> {
-    let ending = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let mut lines: Vec<&str> = source.lines().collect();
-    let first = lines[at - 1];
-    let call = first.find(&format!("{CALL}(")).unwrap_or(0);
-    let close = call + closing(&first[call..]).unwrap_or(0) + 1;
-    let rest = first[close..].trim_start();
-    if !rest.starts_with('.') {
-        return Err(Refused::OneLine);
-    }
-    let indent = format!("{}{CONTINUED}", indent_of(first));
-    let inserted = format!("{indent}{}", pinned(pin, id));
-    let rest = format!("{indent}{rest}");
-    let head = first[..close].trim_end();
-    lines.splice(at - 1..at, [head, inserted.as_str(), rest.as_str()]);
-    let mut text = lines.join(ending);
-    if source.ends_with('\n') {
-        text.push_str(ending);
-    }
-    Ok(Pinned {
-        text,
-        line: at + 1,
-        inserted,
-    })
 }
 
 #[cfg(test)]

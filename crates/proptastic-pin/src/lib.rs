@@ -19,12 +19,16 @@
 //!
 //! Swift's chains, which start with `forAll(…)` as Java's do, are [`swift`]'s: the same edit, a
 //! chain `swift format` kept on one line broken to take it.
+//!
+//! C#'s chains, which start with `ForAll(…)`, are [`csharp`]'s: the same edit in C#'s casing,
+//! `.Example(…).Via("proptastic: c4f1a2b9e")`, a chain kept on one line broken to take it.
 #![expect(
     clippy::missing_errors_doc,
     reason = "published nowhere, so no reader looks for `# Errors` on docs.rs: \
               the CLI is its one caller, and says each refusal to the person"
 )]
 
+pub mod csharp;
 pub mod rust;
 pub mod swift;
 
@@ -111,18 +115,23 @@ pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Re
     let chain = Chain {
         call: JAVA,
         after: &[],
+        examples: EXAMPLES,
     };
     inserted(source, at, &chain, |indent| {
         vec![format!("{indent}{}", pinned(pin, id))]
     })
 }
 
-/// A language's chains: the call one starts with, and the calls of it that a pin goes after, as
-/// well as after its examples.
+/// A language's chains: the call one starts with, the calls of it that a pin goes after, as well
+/// as after its examples, and its examples' calls.
 struct Chain<'a> {
     call: &'a str,
     after: &'a [&'a str],
+    examples: &'a [&'a str],
 }
+
+/// The calls that give a chain its examples, in Java, Rust and Swift.
+const EXAMPLES: &[&str] = &[".example(", ".examples(", ".example_abc("];
 
 /// `source` with the lines `pin` gives, from the indent of the chain's line after its call, put in
 /// the chain of `chain`'s language whose call is on line `at` (from 1).
@@ -177,8 +186,7 @@ fn chain_end(lines: &[&str], at: usize, chain: &Chain) -> Result<usize, Refused>
             break;
         }
         let trimmed = line.trim_start();
-        let examples = [".example(", ".examples(", ".example_abc("];
-        if examples.iter().any(|call| trimmed.starts_with(call)) {
+        if chain.examples.iter().any(|call| trimmed.starts_with(call)) {
             if !closes(&trimmed[trimmed.find('(').unwrap_or(0)..]) {
                 return Err(Refused::ExampleSpans(index + 1));
             }
@@ -255,11 +263,17 @@ pub struct Found {
 /// The line proptastic pinned for `id` in `source`, as it inserted it: an `.example(…)` alone on
 /// its line, closed there, then `.via("proptastic: <id>")` and nothing after it.
 pub fn find(source: &str, id: &str) -> Option<Found> {
-    let ending = format!(".via(\"{}\")", via(id));
+    found(source, id, ".example", ".via")
+}
+
+/// The line proptastic pinned for `id` in `source`, its calls named `example` and `via`: an
+/// example alone on its line, closed there, then `via` with `proptastic: <id>` and nothing after.
+fn found(source: &str, id: &str, example: &str, via_call: &str) -> Option<Found> {
+    let ending = format!("{via_call}(\"{}\")", via(id));
     source.lines().enumerate().find_map(|(index, line)| {
         let trimmed = line.trim();
         let pin = trimmed.strip_suffix(&ending)?;
-        let call = pin.strip_prefix(".example")?;
+        let call = pin.strip_prefix(example)?;
         let unchanged = call.starts_with('(') && closing(call) == Some(call.len() - 1);
         unchanged.then(|| Found {
             line: index + 1,
@@ -288,16 +302,17 @@ pub fn now_at(source: &str, at: usize, is_it: impl Fn(&str) -> bool) -> usize {
 }
 
 /// The most lines the pins in `lines` can have added: each its own, from its `.example` to its
-/// `.via`, and one more for a chain kept on one line, which a pin breaks.
+/// `.via`, and one more for a chain kept on one line, which a pin breaks. C#'s `.Example` and
+/// `.Via` are read as theirs.
 fn pinned_above(lines: &[&str]) -> usize {
     let vias = lines
         .iter()
         .enumerate()
-        .filter(|(_, line)| line.contains(".via(\"proptastic: "));
+        .filter(|(_, line)| line.to_ascii_lowercase().contains(".via(\"proptastic: "));
     vias.map(|(via, _)| {
         let example = lines[..=via]
             .iter()
-            .rposition(|line| line.contains(".example"))
+            .rposition(|line| line.to_ascii_lowercase().contains(".example"))
             .unwrap_or(via);
         via - example + 2
     })
@@ -312,7 +327,11 @@ pub fn mentions(source: &str, id: &str) -> bool {
 /// `source` without the line proptastic pinned for `id`, and the line taken out; `None` when it
 /// isn't there as inserted.
 pub fn remove(source: &str, id: &str) -> Option<(String, Found)> {
-    let found = find(source, id)?;
+    without(source, find(source, id)?)
+}
+
+/// `source` without the line `found`, and it.
+fn without(source: &str, found: Found) -> Option<(String, Found)> {
     let ending = if source.contains("\r\n") {
         "\r\n"
     } else {
@@ -325,6 +344,46 @@ pub fn remove(source: &str, id: &str) -> Option<(String, Found)> {
         text.push_str(ending);
     }
     Some((text, found))
+}
+
+/// `source` with the chain on line `at`, which goes on past its `call(…)` on that line, broken
+/// before its next call, and `pin`, the line's code, put in the break: the call's line kept to
+/// `call(…)`, then the pin and the rest each on a line of its own, `continued` in from the
+/// statement. Refused when nothing of the chain follows `call(…)` on its line.
+fn broken(
+    source: &str,
+    at: usize,
+    call: &str,
+    continued: &str,
+    pin: &str,
+) -> Result<Pinned, Refused> {
+    let ending = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<&str> = source.lines().collect();
+    let first = lines[at - 1];
+    let start = first.find(&format!("{call}(")).unwrap_or(0);
+    let close = start + closing(&first[start..]).unwrap_or(0) + 1;
+    let rest = first[close..].trim_start();
+    if !rest.starts_with('.') {
+        return Err(Refused::OneLine);
+    }
+    let indent = format!("{}{continued}", indent_of(first));
+    let inserted = format!("{indent}{pin}");
+    let rest = format!("{indent}{rest}");
+    let head = first[..close].trim_end();
+    lines.splice(at - 1..at, [head, inserted.as_str(), rest.as_str()]);
+    let mut text = lines.join(ending);
+    if source.ends_with('\n') {
+        text.push_str(ending);
+    }
+    Ok(Pinned {
+        text,
+        line: at + 1,
+        inserted,
+    })
 }
 
 #[cfg(test)]
