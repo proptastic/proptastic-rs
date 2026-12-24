@@ -71,12 +71,13 @@ impl<T: Test> Shrinker<'_, T> {
     /// midpoints are negative ones, which pass, and the search goes up where it should go down.
     async fn halve_alike(&mut self, at: usize, value: Limbs) -> Limbs {
         let zero = vec![0; value.len()];
-        let odd = value.last().map_or(0, |limb| limb & 1);
+        let odd = value[value.len() - 1] & 1;
         let one = twice(&zero, 1);
+        let mut half = midpoint(&zero, &value);
         if odd == 1 && value != one && self.try_wide(at, &one).await {
-            return one;
+            // Nothing odd is below 1, so there's nothing left to halve.
+            half = zero;
         }
-        let half = midpoint(&zero, &value);
         twice(&self.halve_wide(at, half, Some(odd)).await, odd)
     }
 
