@@ -349,7 +349,13 @@ fn searched_one(
             let said = binaries::overran_note(target, share.unwrap_or_default(), &talk.dir);
             guided::note(&covered.shared, said);
         }
-        Heard::Ended { started } => ended(covered, target, ran, started, shown),
+        Heard::Ended { started } => {
+            let crashed = started
+                .then(|| guided::left_since(&target.module.files, "crash", began))
+                .flatten();
+            let input = crashed.map(|file| (crate::fuzz::shown(&file, &talk.cwd), file));
+            ended(covered, target, ran, started, (shown, input));
+        }
     }
     Went::Over
 }
@@ -360,7 +366,7 @@ const HUNG: i32 = 3;
 /// Whether `job`'s binary, which `began` its search then and ended with [`HUNG`], left the input
 /// that hung: met as the search's end.
 fn found_hang((job, target): (&Job, &Target<'_>), covered: &Covered, began: SystemTime) -> bool {
-    let Some(file) = guided::hang_since(&target.module.files, began) else {
+    let Some(file) = guided::left_since(&target.module.files, "hang", began) else {
         return false;
     };
     let mut searched = covered
@@ -523,8 +529,15 @@ fn not_ready(covered: &Covered, job: &Job, why: String) {
 }
 
 /// A test binary ended without saying how its search ended: stopped by Ctrl-C, a property it
-/// never armed, or a failure of its own, which ends the search.
-fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown: String) {
+/// never armed, or a failure of its own, which ends the search: run as `shown`, on the `input` it
+/// wrote as it crashed, if it did, said with its file.
+fn ended(
+    covered: &Covered,
+    target: &Target<'_>,
+    ran: Ran,
+    started: bool,
+    (shown, input): (String, Option<(String, PathBuf)>),
+) {
     if tastic_terminal::stopping() {
         return;
     }
@@ -537,10 +550,14 @@ fn ended(covered: &Covered, target: &Target<'_>, ran: Ran, started: bool, shown:
         .searched
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let what = format!(
-        "the test binary of {} failed",
-        select::header(target.property)
-    );
+    let header = select::header(target.property);
+    let mut what = format!("the test binary of {header} failed");
+    if let Some((file, path)) = input {
+        what += &format!(
+            " on an input of its search, which is in {file}, its choices in the corpus's form"
+        );
+        searched.crashes.push(path);
+    }
     searched.host_failed.get_or_insert((what, ran.tail));
     searched.ran = shown;
     covered.shared.stop.store(true, Ordering::Relaxed);
