@@ -12,6 +12,7 @@ mod e2e {
     mod contract;
     mod corpus;
     mod dotnet;
+    mod dotnet_searches;
     mod example;
     mod explain;
     mod front;
