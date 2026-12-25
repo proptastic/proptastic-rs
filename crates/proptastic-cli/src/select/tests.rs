@@ -503,6 +503,38 @@ fn a_pattern_chooses_every_property_it_matches_in_each_editions_names() {
     assert_eq!(both.unwrap(), [swift, header, nested]);
 }
 
+/// A Swift property, from 1.2.0 named by its suites as its events' `property` is (decision 180),
+/// is still chosen by the names it had: its test's alone, as the manifest's `method` has it, the
+/// parentheses Swift Testing's carries included, and its innermost suite's.
+#[test]
+fn a_swift_property_is_chosen_by_its_suites_its_innermost_one_or_its_test_alone() {
+    let swift = |class: &str, method: &str| {
+        let mut property = property(class, method, None);
+        property.id = format!("{class}/{method}");
+        (module(""), property)
+    };
+    let known = vec![
+        swift("LedgerTests.Outer.Inner", "keepsSize()"),
+        swift("LedgerTests.LedgerCase", "testTotalOfOne"),
+    ];
+    let by = |name: &str| selects(&known, &format!("run|--only={name}"));
+    let nested = "LedgerTests.Outer.Inner/keepsSize()";
+    let xctest = "LedgerTests.LedgerCase/testTotalOfOne";
+    for name in [
+        nested,
+        "Outer.Inner/keepsSize()",
+        "Inner/keepsSize()",
+        "keepsSize()",
+    ] {
+        assert_eq!(by(name).unwrap(), [nested], "{name}");
+    }
+    for name in [xctest, "LedgerCase/testTotalOfOne", "testTotalOfOne"] {
+        assert_eq!(by(name).unwrap(), [xctest], "{name}");
+    }
+    let said = by("keepsSize").unwrap_err();
+    assert!(said.contains("There's one called keepsSize()."), "{said}");
+}
+
 #[test]
 fn a_name_that_is_exactly_one_wins_over_the_pattern_it_would_be() {
     let mut starred = property("codec.StarTest", "stars", None);

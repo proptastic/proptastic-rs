@@ -866,9 +866,9 @@ fn swiftpm_runs_the_properties_the_cli_chose() {
         })
         .collect();
     assert_eq!(reasons.len(), 3, "{events:?}");
-    assert!(reasons.contains(&("sharesAreFair()", "property-failed")));
-    assert!(reasons.contains(&("keepsTheTotal()", "property-passed")));
-    assert!(reasons.contains(&("testTotalOfOne", "property-passed")));
+    assert!(reasons.contains(&("Balances/sharesAreFair()", "property-failed")));
+    assert!(reasons.contains(&("Balances/keepsTheTotal()", "property-passed")));
+    assert!(reasons.contains(&("LedgerCase/testTotalOfOne", "property-passed")));
     let only = ["run", "--only=testTotalOfOne", "--format=jsonl"];
     let alone = swift(&dir, &only);
     assert_eq!(alone.status.code(), Some(0), "{}", text(&alone.stderr));
@@ -877,7 +877,7 @@ fn swiftpm_runs_the_properties_the_cli_chose() {
         .iter()
         .filter_map(|event| event["property"].as_str())
         .collect();
-    assert_eq!(ran, ["testTotalOfOne"]);
+    assert_eq!(ran, ["LedgerCase/testTotalOfOne"]);
     let failing = ["run", "--only=sharesAreFair()", "--format=jsonl"];
     let replayed = swift(&dir, &failing);
     assert_eq!(
@@ -918,7 +918,7 @@ fn swiftpm_runs_a_crashed_test_once_more_and_the_library_replays_it() {
     let events = json_lines(&crashing.stdout);
     let crashed = events
         .iter()
-        .find(|event| event["property"] == "namesEveryDay()")
+        .find(|event| event["property"] == "Days/namesEveryDay()")
         .unwrap_or_else(|| panic!("no event of the crashed property: {events:?}"));
     assert_eq!(crashed["reason"], "property-failed");
     assert_eq!(crashed["pin"], ".example(7)");
