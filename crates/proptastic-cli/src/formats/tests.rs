@@ -129,6 +129,24 @@ fn an_agent_is_told_once_of_a_property_whose_binary_wasnt_made() {
 }
 
 #[test]
+fn an_agent_is_told_of_a_property_that_ended_before_its_tries() {
+    let report = Report {
+        ran: "cargo test".into(),
+        missing: vec!["bank a".into(), "bank gone".into()],
+        ended: vec!["bank a".into()],
+        ..Report::default()
+    };
+    assert_eq!(
+        notes(&report),
+        [
+            "bank a gave no result: it started, but failed a health check, gave up or was stopped \
+             before its tries were done. The build's output says which.",
+            "didn't run, though the manifest has them: bank gone",
+        ]
+    );
+}
+
+#[test]
 fn an_agent_is_told_the_runner_selected_no_test_for_a_property_named() {
     let report = |named: bool| Report {
         ran: "cargo test".into(),

@@ -213,7 +213,7 @@ fn the_page_says_what_the_build_overrode_what_changed_and_each_kind_of_property(
         "<dt>fails for any</dt><dd><code>bobHas</code></dd>",
         "after 1 try",
         "<summary>proptastic's report, as the test printed it</summary><pre>a\nb</pre>",
-        "the build ran no test by that name",
+        "it wrote no result: the build ran no test by its name, or its test ended before",
         "3 inputs kept",
     ] {
         assert!(page.contains(said), "{said}");

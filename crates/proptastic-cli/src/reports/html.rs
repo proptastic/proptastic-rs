@@ -204,7 +204,9 @@ fn card(property: &Value) -> String {
         "passed" => passed(event, &mut rows, &mut extra),
         _ => rows.push((
             "why",
-            "the manifest has it, but the build ran no test by that name".to_string(),
+            "it wrote no result: the build ran no test by its name, or its test ended before its \
+             tries were done"
+                .to_string(),
         )),
     }
     rows.push(("corpus", format!("{} inputs kept", property["corpus"])));
