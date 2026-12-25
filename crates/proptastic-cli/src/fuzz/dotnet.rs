@@ -243,8 +243,12 @@ fn listed(names: &BTreeSet<String>) -> String {
 /// fails it, as a copy missing one wouldn't run.
 fn copied(from: &Path, into: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(into)?;
-    for path in std::fs::read_dir(from)?.map(|entry| entry.map(|entry| entry.path())) {
-        let path = path?;
+    let paths: Vec<PathBuf> = std::fs::read_dir(from).and_then(|entries| {
+        entries
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect()
+    })?;
+    for path in paths {
         let to = into.join(path.file_name().unwrap_or_default());
         if path.is_dir() {
             copied(&path, &to)?;
