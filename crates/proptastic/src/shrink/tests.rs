@@ -1398,6 +1398,7 @@ fn an_element_ending_inside_another_isn_t_merged() {
     assert_eq!(trace.candidates.len(), 297);
 }
 
+mod amounts;
 mod challenge;
 mod evaluating;
 mod filtered;

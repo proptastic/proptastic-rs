@@ -2,6 +2,7 @@
 //! draw's span starts and ends, and, where a draw found an edge, the other ways to draw the same
 //! values, so a counterexample is ordered by its values, not by how they were found.
 
+use std::any::TypeId;
 use std::cmp::Ordering;
 
 use proptastic_files::choices::{Choice, Choices};
@@ -18,9 +19,31 @@ pub(crate) struct Typed {
     pub plain: Option<Vec<Choice>>,
     /// The same values, each a plain path drew that is an edge drawn as that edge; none if none.
     pub as_edges: Option<Vec<Choice>>,
+    /// Where each whole number that can trade an amount is, and with which others, in order.
+    pub amounts: Vec<(usize, Amount)>,
+}
+
+/// Which others a whole number drawn from 0 or more trades an amount with: those of its type whose
+/// domain has the same most, though their bounds differ (decision 216).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Amount {
+    pub of: TypeId,
+    /// The key of its domain's most.
+    pub most: u128,
 }
 
 impl Typed {
+    /// Whether an amount can move from the choice at `first` to the one at `next`: they're drawn
+    /// under one bound, so mean alike, or are whole numbers that trade.
+    pub(crate) fn share_amounts(&self, first: usize, next: usize) -> bool {
+        let amount = |at: usize| {
+            let found = self.amounts.binary_search_by_key(&at, |&(place, _)| place);
+            found.ok().map(|index| self.amounts[index].1)
+        };
+        self.choices[first].bound == self.choices[next].bound
+            || amount(first).is_some_and(|one| amount(next) == Some(one))
+    }
+
     /// Choices whose draws aren't known: no spans and no other forms.
     #[cfg(test)]
     pub(crate) fn bare(choices: Vec<Choice>) -> Self {

@@ -66,13 +66,13 @@ impl<T: Test> Shrinker<'_, T> {
         self.first(left.flat_map(lowered_by_one)).await
     }
 
-    /// An amount taken off each number and added to the next, where they're drawn under one
-    /// bound, so mean alike: by twos, which keep a number's sign, then by ones.
+    /// An amount taken off each number and added to the next, where they mean alike, as
+    /// under one bound, or two ranges of a type with one most, from 0 up: by twos, which keep a number's sign, then by ones.
     async fn move_to_next(&mut self) -> bool {
         let numbers: Vec<usize> = (0..self.len()).filter(|&at| self.bound(at) > 1).collect();
         for pair in numbers.windows(2) {
             let (first, next) = (pair[0], pair[1]);
-            if self.bound(first) != self.bound(next) {
+            if !self.current.share_amounts(first, next) {
                 continue;
             }
             if self.move_between(first, next, 2).await || self.move_between(first, next, 1).await {

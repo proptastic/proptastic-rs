@@ -1,15 +1,17 @@
 //! `integers::<T>()`, every integer type from `i8` to `u128`, bounded by the words of decision 8.
 
+use std::any::TypeId;
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 
 use super::whole::Whole;
 use super::written_range::WrittenRange;
+use crate::typed::Amount;
 use crate::{Domain, Source};
 
 /// An integer type `integers::<T>()` draws: `i8` to `i128`, `u8` to `u128`, `isize` and `usize`.
 /// Sealed: proptastic draws its own.
-pub trait Integer: Copy + Display + sealed::Keyed {}
+pub trait Integer: Copy + Display + sealed::Keyed + 'static {}
 
 mod sealed {
     /// An integer by its key: an unsigned 128-bit image of it that keeps its order.
@@ -329,7 +331,15 @@ impl<T: Integer> Integers<T> {
 
 impl<T: Integer> Domain<T> for Integers<T> {
     fn draw(&self, source: &mut Source) -> T {
-        T::from_key(self.whole.draw(source))
+        let at = source.mark();
+        let key = self.whole.draw(source);
+        let one_choice = source.mark() == at + 1;
+        // the lean is only a whole-number domain's own value's, never another domain's part
+        if one_choice && self.whole.leans_to_widths() && self.min.key() >= T::ZERO.key() {
+            let (of, most) = (TypeId::of::<T>(), self.max.key());
+            source.trades(at, Amount { of, most });
+        }
+        T::from_key(key)
     }
 
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
