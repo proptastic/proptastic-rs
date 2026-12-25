@@ -30,7 +30,7 @@ fn each_scenario_reports_what_the_contract_says() {
         manifests += usize::from(valid_files(id, &dir));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    assert_eq!(manifests, 7, "each scenario's manifest but the examples'");
+    assert_eq!(manifests, 8, "each scenario's manifest but the examples'");
 }
 
 /// The docs the contract asks of every edition hold as Rust's adoption says (decision 184):
