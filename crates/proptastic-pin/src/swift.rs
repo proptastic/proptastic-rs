@@ -28,7 +28,9 @@ pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Re
     };
     let line = |indent: &str| vec![format!("{indent}{}", pinned(pin, id))];
     match inserted(source, at, &chain, line) {
-        Err(Refused::OneLine) => crate::broken(source, at, CALL, CONTINUED, &pinned(pin, id)),
+        Err(Refused::OneLine) => {
+            crate::broken(source, at, (CALL, &[]), CONTINUED, &pinned(pin, id))
+        }
         inserted => inserted,
     }
 }

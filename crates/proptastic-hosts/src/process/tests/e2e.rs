@@ -163,3 +163,12 @@ fn a_program_that_isnt_there_is_an_error() {
     };
     assert!(run(&none, &[], Output::Kept).is_err());
 }
+
+#[test]
+fn a_kept_output_keeps_a_compilers_errors_under_its_warnings() {
+    let script = "echo 'A.cs(3,1): error CS0103: no Write'; i=0; while [ $i -lt 40 ]; do echo \"A.cs($i,1): warning CA1000: noise\"; i=$((i+1)); done";
+    let ran = run(&sh(script), &[], Output::Kept).unwrap();
+    assert_eq!(ran.tail.len(), TAIL);
+    assert_eq!(ran.tail[0], "A.cs(3,1): error CS0103: no Write");
+    assert_eq!(ran.tail[TAIL - 1], "A.cs(39,1): warning CA1000: noise");
+}

@@ -55,6 +55,9 @@ pub struct Pinned {
     pub line: usize,
     /// The pin's lines, as inserted, with their indent.
     pub inserted: String,
+    /// The `using static` a C# typed pin needed, where it went in with it: its line, from 1, and
+    /// its text.
+    pub using: Option<Found>,
 }
 
 /// The call a Java chain starts with.
@@ -163,6 +166,7 @@ fn inserted(
         text,
         line: place + 1,
         inserted,
+        using: None,
     })
 }
 
@@ -307,8 +311,16 @@ pub fn now_at(source: &str, at: usize, is_it: impl Fn(&str) -> bool) -> usize {
 
 /// The most lines the pins in `lines` can have added: each its own, from its `.example` to its
 /// `.via`, and one more for a chain kept on one line, which a pin breaks. C#'s `.Example` and
-/// `.Via` are read as theirs.
+/// `.Via` are read as theirs, and each `using static` a C# pin added counts two, with the blank
+/// line that may follow it.
 fn pinned_above(lines: &[&str]) -> usize {
+    let usings = lines.iter().filter(|line| csharp::is_marked(line)).count();
+    usings * 2 + pins_above(lines)
+}
+
+/// The most lines the pins in `lines` can have added, from each `.example` to its `.via`, and one
+/// more each for a chain a pin broke.
+fn pins_above(lines: &[&str]) -> usize {
     let vias = lines
         .iter()
         .enumerate()
@@ -352,12 +364,13 @@ fn without(source: &str, found: Found) -> Option<(String, Found)> {
 
 /// `source` with the chain on line `at`, which goes on past its `call(…)` on that line, broken
 /// before its next call, and `pin`, the line's code, put in the break: the call's line kept to
-/// `call(…)`, then the pin and the rest each on a line of its own, `continued` in from the
-/// statement. Refused when nothing of the chain follows `call(…)` on its line.
+/// `call(…)` and any of `after`'s calls straight after it, then the pin and the rest each on a
+/// line of its own, `continued` in from the statement. Refused when nothing of the chain follows
+/// those on its line.
 fn broken(
     source: &str,
     at: usize,
-    call: &str,
+    (call, after): (&str, &[&str]),
     continued: &str,
     pin: &str,
 ) -> Result<Pinned, Refused> {
@@ -369,7 +382,14 @@ fn broken(
     let mut lines: Vec<&str> = source.lines().collect();
     let first = lines[at - 1];
     let start = first.find(&format!("{call}(")).unwrap_or(0);
-    let close = start + closing(&first[start..]).unwrap_or(0) + 1;
+    let mut close = start + closing(&first[start..]).unwrap_or(0) + 1;
+    while let Some(next) = after
+        .iter()
+        .find(|next| first[close..].trim_start().starts_with(*next))
+    {
+        let from = close + first[close..].find(next).unwrap_or(0);
+        close = from + closing(&first[from..]).unwrap_or(0) + 1;
+    }
     let rest = first[close..].trim_start();
     if !rest.starts_with('.') {
         return Err(Refused::OneLine);
@@ -387,6 +407,7 @@ fn broken(
         text,
         line: at + 1,
         inserted,
+        using: None,
     })
 }
 
