@@ -6,11 +6,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use proptastic::{booleans, doubles, floats, for_all, integers, lists, strings};
+use proptastic::{
+    assume, booleans, doubles, floats, for_all, integers, lists, step, steps, strings,
+};
 use regex::Regex;
 
 /// Each scenario's id, and its property's test here.
-pub const SCENARIOS: [(&str, &str); 10] = [
+pub const SCENARIOS: [(&str, &str); 11] = [
     ("C1", "conformance::c1"),
     ("C2", "conformance::c2"),
     ("C3", "conformance::c3"),
@@ -21,6 +23,7 @@ pub const SCENARIOS: [(&str, &str); 10] = [
     ("C8", "conformance::c8"),
     ("C9", "conformance::c9"),
     ("C10", "conformance::c10"),
+    ("C11", "conformance::c11"),
 ];
 
 /// The masks this edition applies, in the contract's order: a new one fails until it's here.
@@ -121,6 +124,22 @@ fn c10() {
         });
 }
 
+/// C11: a step whose assume doesn't hold is skipped, and the run goes on past it.
+#[test]
+#[ignore = "a conformance scenario, run by the contract test in a child process"]
+fn c11() {
+    let adding = steps(|| 0_i32)
+        .step("add", integers::<i32>(), |counter: &mut i32, amount| {
+            assume(amount > 0);
+            *counter += amount;
+        })
+        .invariant("stays below 2", |counter| *counter < 2);
+    for_all(adding)
+        .example([step("add", 0_i32), step("add", 1_i32), step("add", 1_i32)])
+        .seed(1)
+        .check();
+}
+
 /// The report the scenario `test` prints when it fails alone in a child process, its files in
 /// `dir`: what its panic says after the check's own message.
 pub fn reported(test: &str, dir: &Path) -> String {
@@ -164,8 +183,8 @@ pub fn masked(report: &str) -> Vec<String> {
     let name = Regex::new(r"(?<before>counterexample: |, )(?<name>[a-z][A-Za-z0-9_]*) = ").unwrap();
     let pin = Regex::new(r"^(?<key> *pin it: ).*$").unwrap();
     let dropped = Regex::new(r"^ *(?<key>rerun|failed at|saved): .*$").unwrap();
-    report
-        .lines()
+    unstacked(report)
+        .iter()
         .filter(|line| !dropped.is_match(line))
         .map(|line| {
             let line = test.replace(line, "<test> failed ");
@@ -175,6 +194,27 @@ pub fn masked(report: &str) -> Vec<String> {
             pin.replace(&line, "${key}<pin>").into_owned()
         })
         .collect()
+}
+
+/// `report`'s lines, each stacked fact's value, the lines indented under its key, put on the
+/// key's line, as a fact that fits is printed: so the masks see a fact one way, stacked or not.
+fn unstacked(report: &str) -> Vec<String> {
+    let stacked = Regex::new(r"^(?<indent> *)(?<key>pin it|rerun|failed at|saved):$").unwrap();
+    let mut lines: Vec<String> = Vec::new();
+    let mut stacked_at: Option<usize> = None;
+    for line in report.lines() {
+        let indent = line.len() - line.trim_start().len();
+        if let (Some(at), Some(last)) = (stacked_at, lines.last_mut()) {
+            if indent > at {
+                last.push(' ');
+                last.push_str(line.trim());
+                continue;
+            }
+        }
+        stacked_at = stacked.captures(line).map(|found| found["indent"].len());
+        lines.push(line.to_string());
+    }
+    lines
 }
 
 /// A fresh directory for the scenario `id`'s files.
