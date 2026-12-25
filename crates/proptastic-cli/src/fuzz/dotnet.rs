@@ -105,7 +105,8 @@ fn built(building: &Invocation, shown: &str, asked: &Asked<'_>) -> Result<(), St
     Err(format!("the build failed: {last}"))
 }
 
-/// Each property chosen's project's text and its test app, as built; or why one can't run, its
+/// Each property chosen's project's text, with the `Directory.Build.props` above it, and its test
+/// app, as built; or why one can't run, its
 /// project having made no app.
 fn apps(plan: &Plan<'_>) -> Result<Vec<(String, PathBuf)>, String> {
     plan.chosen
@@ -113,6 +114,7 @@ fn apps(plan: &Plan<'_>) -> Result<Vec<(String, PathBuf)>, String> {
         .map(|(module, _)| {
             dotnet::project_in(&module.dir)
                 .and_then(|file| std::fs::read_to_string(file).ok())
+                .map(|project| project + &dotnet::build_props(&module.dir))
                 .zip(dotnet::app(&module.dir))
                 .ok_or_else(|| {
                     format!(
@@ -181,11 +183,12 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
     })?;
     let covering = Invocation {
         program: vec![PROGRAM.to_string()],
-        args: vec![
-            tool.display().to_string(),
-            copy.display().to_string(),
-            tests.to_string_lossy().into_owned(),
-        ],
+        args: covering_args(
+            &tool,
+            &copy,
+            &tests.to_string_lossy(),
+            asked.line.value("cover"),
+        ),
         dir: dotnet.root.clone(),
         elsewhere: proptastic_hosts::xcode::IN,
     };
@@ -211,6 +214,30 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
         }
         Err(error) => Err(format!("couldn't run {shown}: {error}")),
     }
+}
+
+/// What `proptastic-cover` is given: the tool, the copy to rewrite, the test assembly's name, and
+/// the assemblies `cover`, `--cover`'s value, names.
+fn covering_args(tool: &Path, copy: &Path, tests: &str, cover: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        tool.display().to_string(),
+        copy.display().to_string(),
+        tests.to_string(),
+    ];
+    args.extend(named(cover));
+    args
+}
+
+/// The assemblies `--cover` names, comma-separated, for `proptastic-cover` to rewrite in place
+/// of the code under test it finds itself: none when it isn't given.
+fn named(cover: Option<&str>) -> Vec<String> {
+    cover
+        .into_iter()
+        .flat_map(|names| names.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// The assemblies `proptastic-cover` said it rewrote, with a probe or more: each line
@@ -310,6 +337,33 @@ mod tests {
     }
 
     /// Assemblies are listed as a person lists them.
+    #[test]
+    fn the_assemblies_cover_names_are_each_given_to_the_tool() {
+        let (tool, copy) = (
+            Path::new("/t/cover.dll"),
+            Path::new("/p/bin/proptastic-cover"),
+        );
+        assert_eq!(
+            covering_args(
+                tool,
+                copy,
+                "Bank.Tests",
+                Some("Humanizer, Humanizer.Extra,")
+            ),
+            [
+                "/t/cover.dll",
+                "/p/bin/proptastic-cover",
+                "Bank.Tests",
+                "Humanizer",
+                "Humanizer.Extra"
+            ]
+        );
+        assert_eq!(
+            covering_args(tool, copy, "Bank.Tests", None),
+            ["/t/cover.dll", "/p/bin/proptastic-cover", "Bank.Tests"]
+        );
+    }
+
     #[test]
     fn assemblies_are_listed_as_a_person_lists_them() {
         let names = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect();

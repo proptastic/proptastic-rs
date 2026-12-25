@@ -722,6 +722,22 @@ fn a_property_alone_is_selected_as_its_projects_framework_selects() {
         alone(r#"<PackageReference Include="xunit.v3" />"#, id),
         ["-method", "Bank.AccountTests.KeepsTotal"]
     );
+    let platform = r#"<PackageReference Include="xunit.v3" />
+        <UseMicrosoftTestingPlatformRunner> true </UseMicrosoftTestingPlatformRunner>"#;
+    assert_eq!(
+        alone(platform, id),
+        ["--filter-method", "Bank.AccountTests.KeepsTotal"]
+    );
+    let not = r#"<PackageReference Include="xunit.v3" />
+        <UseMicrosoftTestingPlatformRunner>false</UseMicrosoftTestingPlatformRunner>"#;
+    assert_eq!(alone(not, id), ["-method", "Bank.AccountTests.KeepsTotal"]);
+    // Only the property's own value counts, not another's before it.
+    let other = r#"<IsTestProject>true</IsTestProject><PackageReference Include="xunit.v3" />
+        <UseMicrosoftTestingPlatformRunner>false</UseMicrosoftTestingPlatformRunner>"#;
+    assert_eq!(
+        alone(other, id),
+        ["-method", "Bank.AccountTests.KeepsTotal"]
+    );
     assert_eq!(
         alone(r#"<PackageReference Include="MSTest" />"#, id),
         [
@@ -745,4 +761,17 @@ fn a_folders_project_is_its_first_csproj() {
     assert_eq!(project_in(&dir), Some(dir.join("P00.csproj")));
     assert_eq!(project_in(&tree(&[("A.txt", "")])), None);
     assert_eq!(project_in(&dir.join("nowhere")), None);
+}
+
+/// The `Directory.Build.props` a project imports are read from its folder up, nearest first.
+#[test]
+fn a_projects_build_props_are_read_from_its_folder_up() {
+    let root = std::env::temp_dir().join(format!("pt-props-{}", std::process::id()));
+    let tests = root.join("tests/Bank.Tests");
+    std::fs::create_dir_all(&tests).unwrap();
+    std::fs::write(root.join("Directory.Build.props"), "<Root />").unwrap();
+    std::fs::write(root.join("tests/Directory.Build.props"), "<Tests />").unwrap();
+    let read = build_props(&tests);
+    assert!(read.find("<Tests />").unwrap() < read.find("<Root />").unwrap());
+    std::fs::remove_dir_all(root).ok();
 }
