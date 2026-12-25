@@ -658,7 +658,13 @@ fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
     let event = events::read(&module.files, &property.id)
         .map_err(disk)?
         .filter(|event| event.started_since(start));
+    let ended = run::ended_since(module, &property.id, start).map_err(disk)?;
     let verdict = match event {
+        _ if let Some(ended) = &ended => Some(format!(
+            "and {ran} passes on it, but the property {}{}",
+            crate::summary::NO_COUNTEREXAMPLE,
+            first_line(&ended.rendered)
+        )),
         Some(Event::Passed(_)) => Some(format!(
             "and {ran} passes with it: the fix is in, and it stays checked first every run."
         )),
@@ -676,6 +682,14 @@ fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
         ran,
         tail: output.tail,
     })
+}
+
+/// The first line of `said` after a colon; nothing where it has none.
+fn first_line(said: &str) -> String {
+    match said.lines().next().map(str::trim) {
+        Some(line) if !line.is_empty() => format!(": {line}"),
+        _ => String::new(),
+    }
 }
 
 /// Where `host` compiles a property's tests apart, `known`'s compiled: how it failed, when it

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use proptastic_files::events::Model;
 
 use super::*;
-use crate::following::{Again, Floor, Followed};
+use crate::following::{Again, Floor, Followed, Unmet, unmet};
 use crate::search::armed::Armed;
 
 /// A floor that judges the digits the tries checked once they all ran, refusing `refused`.
@@ -18,6 +18,8 @@ struct Judging {
     /// What judging says in place of what the digits do, when it isn't theirs: an error, or a
     /// failure though no digit is refused.
     said: Option<Result<bool, String>>,
+    /// An outcome that never came up, which the floor fails on.
+    unmet: Option<&'static str>,
     /// Whether each digit is judged as it's checked.
     on: Cell<bool>,
     /// Each time the run turned judging on or off.
@@ -27,7 +29,10 @@ struct Judging {
 }
 
 impl Floor for Judging {
-    fn floor(&self, _again: &Again) -> Result<Followed, String> {
+    fn floor(&self, _again: &Again) -> Result<Followed, Unmet> {
+        if let Some(name) = self.unmet {
+            return Err(unmet(name, format!("{name} never came up")));
+        }
         let model = Model {
             name: "Digits".into(),
             version: None,
@@ -194,13 +199,44 @@ fn a_failure_once_judged_that_no_try_run_again_fails_is_flaky() {
         discarded: None,
         failing: None,
     };
-    let failed = judged(&scratch(), &[], &judging, &nothing).unwrap_err();
+    let dir = scratch();
+    let failed = judged(&dir, &[], &judging, &nothing).unwrap_err();
+    assert_eq!(inconclusive(&dir, &failed), ("flaky".into(), vec![], 5));
     assert!(
         failed.contains(&format!(
             ": a step its runs took failed once they all ran, but no run fails when run again: {}",
             report::FLAKY
         )),
         "{failed}"
+    );
+}
+
+/// The event of a property that failed with no counterexample, which says `failed` whole: why, the
+/// names it's about, and the tries that passed.
+fn inconclusive(dir: &Path, failed: &str) -> (String, Vec<String>, u64) {
+    let event = events::read_inconclusive(&dir.join("out"), &id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.rendered, failed);
+    (event.why, event.names, event.tries)
+}
+
+#[test]
+fn an_outcome_that_never_came_up_is_written_in_place_of_the_pass() {
+    let judging = Rc::new(Judging {
+        unmet: Some("ten"),
+        ..Judging::default()
+    });
+    let nothing = Checking {
+        discarded: None,
+        failing: None,
+    };
+    let dir = scratch();
+    let failed = judged(&dir, &[], &judging, &nothing).unwrap_err();
+    assert_eq!(failed, "ten never came up");
+    assert_eq!(
+        inconclusive(&dir, &failed),
+        ("outcomes".into(), vec!["ten".into()], 5)
     );
 }
 

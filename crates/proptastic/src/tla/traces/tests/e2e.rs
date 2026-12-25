@@ -218,7 +218,7 @@ fn an_action_the_spec_hasn_t_got_is_refused_and_one_said_unreachable_must_not_co
     assert!(traces.floor(&again()).is_ok());
     ran(&traces, &["reset"], &[0]).unwrap();
     assert_eq!(
-        traces.floor(&again()).err().unwrap(),
+        traces.floor(&again()).err().unwrap().message,
         "spec BigCounter's action Reset came up 1 time (seed 0x5eed), but .unreachable said: it \
          never resets\n  rerun: PROPTASTIC_SEED=0x5eed cargo test"
     );

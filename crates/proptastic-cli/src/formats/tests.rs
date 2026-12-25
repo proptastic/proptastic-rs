@@ -192,3 +192,40 @@ fn an_agent_is_told_to_run_each_failure_again_on_the_host_typed() {
         assert!(text.contains(&said), "{said}\n{text}");
     }
 }
+
+#[test]
+fn an_agent_reads_a_failure_with_no_counterexample_after_those_with_one() {
+    let line =
+        include_str!("../../../proptastic-files/tests/fixtures/events/failed-a-health-check.json");
+    let ended = events::inconclusive(line.trim()).unwrap().unwrap();
+    let report = Report {
+        failed: vec![("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE))],
+        inconclusive: vec![("SortTest#evens()".into(), ended)],
+        ..Report::default()
+    };
+    let text = agent(&report, "0badc0de");
+    assert!(text.starts_with("proptastic: FAIL · 2 failed, 0 passed of 2 properties\n"));
+    assert!(
+        text.contains(
+            "\n2. failed SortTest#evens(): no counterexample\n   \
+             message: evens failed a health check (seed 0x5eed)\n       \
+             filter: 91 of the first 100 tries were discarded, over 3 in 4\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "   reproduce: PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'\n   \
+             done when: proptastic run --only='SortTest#evens()' passes\n\
+             <<end proptastic-data 0badc0de>>\n"
+        ),
+        "{text}"
+    );
+    let last = jsonl(&report, 1);
+    let last: serde_json::Value = serde_json::from_str(last.lines().last().unwrap()).unwrap();
+    assert_eq!(last["failed"], 2);
+    assert_eq!(
+        last["inconclusive"],
+        serde_json::json!(["SortTest#evens()"])
+    );
+}

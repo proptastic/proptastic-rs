@@ -23,7 +23,7 @@ proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 
 **Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
-**Exit status:** 0 when every property passed; 1 when a property has a counterexample; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
+**Exit status:** 0 when every property passed; 1 when a property has a counterexample, or failed without one; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
 
 ## fuzz
 
@@ -323,7 +323,7 @@ proptastic fuzz --for=30m --progress=counter
 ## Exit codes
 
 - **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
-- **1**: A property has a counterexample, for fuzz a new one, or a refusal that did nothing, or a pinned line that didn't compile.
+- **1**: A property failed, for fuzz with a new counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
 - **3**: The build, or a test that isn't a property, failed before any property ran; for fuzz, it found nothing new, and a property already fails, on a pinned example, its saved counterexample or an input in its corpus, or an input hung.
 - **4**: proptastic itself went wrong.

@@ -10,6 +10,7 @@
 //!   are. Each failure ends in what to run: `reproduce:`, `done when:`, and `or propose:`, as the
 //!   agent format offers only `--propose` (decision 55).
 
+use proptastic_files::events::Inconclusive;
 use serde_json::{Value, json};
 
 use crate::summary::{Report, thousands};
@@ -43,7 +44,7 @@ pub fn finished(report: &Report, exit: u8) -> Value {
         "reason": "run-finished",
         "edition": report.edition,
         "passed": report.passed.len(),
-        "failed": report.failed.len(),
+        "failed": report.failures(),
         "missing": missing,
         "registered": report.registered,
         "overridden": report.overridden.iter().map(|o| o.event()).collect::<Vec<_>>(),
@@ -55,6 +56,10 @@ pub fn finished(report: &Report, exit: u8) -> Value {
     let incomplete = crate::incomplete::ids(report);
     if !incomplete.is_empty() {
         event["incomplete"] = json!(incomplete);
+    }
+    if !report.inconclusive.is_empty() {
+        let ids: Vec<&String> = report.inconclusive.iter().map(|(id, _)| id).collect();
+        event["inconclusive"] = json!(ids);
     }
     event
 }
@@ -73,8 +78,8 @@ pub fn jsonl(report: &Report, exit: u8) -> String {
 /// The agent answer: the verdict, notes and command, then on a failure the rules and the
 /// failures, fenced as data under `token`.
 pub fn agent(report: &Report, token: &str) -> String {
-    let total = report.passed.len() + report.failed.len();
-    let verdict = if report.failed.is_empty() {
+    let total = report.passed.len() + report.failures();
+    let verdict = if report.failures() == 0 {
         "PASS"
     } else {
         "FAIL"
@@ -82,7 +87,7 @@ pub fn agent(report: &Report, token: &str) -> String {
     let noun = if total == 1 { "property" } else { "properties" };
     let mut out = format!(
         "proptastic: {verdict} · {} failed, {} passed of {} {noun}\n",
-        thousands(report.failed.len() as u64),
+        thousands(report.failures() as u64),
         thousands(report.passed.len() as u64),
         thousands(total as u64)
     );
@@ -93,7 +98,7 @@ pub fn agent(report: &Report, token: &str) -> String {
     if !report.reports.is_empty() {
         out.push_str(&format!("reports: {}\n", report.reports.join(" · ")));
     }
-    if report.failed.is_empty() {
+    if report.failures() == 0 {
         return out;
     }
     out.push_str(RULES);
@@ -106,6 +111,11 @@ pub fn agent(report: &Report, token: &str) -> String {
     for (n, (id, failed)) in report.failed.iter().enumerate() {
         out.push('\n');
         out.push_str(&entry(n + 1, id, failed, &report.only(id)));
+    }
+    for (n, (id, ended)) in report.inconclusive.iter().enumerate() {
+        out.push('\n');
+        let number = report.failed.len() + n + 1;
+        out.push_str(&ended_entry(number, id, ended, &report.only(id)));
     }
     out.push_str(&format!("<<end proptastic-data {token}>>\n"));
     out
@@ -141,6 +151,20 @@ fn notes(report: &Report) -> Vec<String> {
         ));
     }
     notes
+}
+
+/// One failure with no counterexample, numbered: its message, and what to run, `only` the command
+/// that runs it alone.
+fn ended_entry(n: usize, id: &str, ended: &Inconclusive, only: &str) -> String {
+    let mut out = format!("{n}. failed {id}: no counterexample\n");
+    for (at, line) in ended.rendered.lines().enumerate() {
+        let lead = if at == 0 { "   message: " } else { "     " };
+        out.push_str(&format!("{lead}{line}\n"));
+    }
+    let reproduce = ended.rerun.as_deref().unwrap_or(only);
+    out.push_str(&format!("   reproduce: {reproduce}\n"));
+    out.push_str(&format!("   done when: {only} passes\n"));
+    out
 }
 
 /// One failure, numbered: what failed, where, the input, the message, the pin line, and what to

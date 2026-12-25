@@ -200,6 +200,7 @@ fn card(property: &Value) -> String {
     }
     let mut extra = String::new();
     match verdict {
+        "failed" if super::inconclusive(event) => inconclusive(event, &mut rows, &mut extra),
         "failed" => failed(event, property, &mut rows, &mut extra),
         "passed" => passed(event, &mut rows, &mut extra),
         _ => rows.push((
@@ -279,6 +280,22 @@ fn failed(event: &Value, property: &Value, rows: &mut Vec<(&str, String)>, extra
             escaped(rendered)
         ));
     }
+}
+
+/// A failure with no counterexample: the tries before it, its message and how to rerun it.
+fn inconclusive(event: &Value, rows: &mut Vec<(&str, String)>, extra: &mut String) {
+    let tries = event["tries"].as_u64().unwrap_or_default();
+    let noun = if tries == 1 { "try" } else { "tries" };
+    let seed = code(text(&event["seed"]));
+    rows.push(("failed", "with no counterexample".to_string()));
+    rows.push((
+        "after",
+        format!("{} {noun}, seed {seed}", crate::summary::thousands(tries)),
+    ));
+    if let Some(rerun) = event["rerun"].as_str() {
+        rows.push(("rerun", code(rerun)));
+    }
+    extra.push_str(&format!("<pre>{}</pre>", escaped(text(&event["rendered"]))));
 }
 
 /// How a counterexample was found: after how many tries, or its saved one failing again.

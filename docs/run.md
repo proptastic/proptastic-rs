@@ -96,6 +96,17 @@ proptastic run
     Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 ```
 
+## When it fails with no counterexample
+
+A property can fail though no input broke its check:
+
+- it failed a health check, or gave up as most tries were discarded;
+- a label `require` asked for was too rare;
+- an outcome of the model it follows never came up.
+
+Its card says `failed with no counterexample`, then the property's own message, which says what to
+change. There's no input to pin, and `run` still exits 1.
+
 ## On Maven
 
 Maven's runs read the same. The first runs `./mvnw test` (`mvn` without a wrapper), and `verify`
@@ -455,7 +466,7 @@ again, compiling included, which is slower, but the tests run: checked on Gradle
 | Exit | When |
 |---|---|
 | 0 | Every property it ran passed |
-| 1 | A property has a counterexample |
+| 1 | A property failed |
 | 2 | A mistake in the command, or nothing it could run |
 | 3 | The build failed and no property did: the build itself, or a test that isn't a property |
 

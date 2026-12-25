@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use proptastic_files::events;
 
-use crate::following::{Again, Followed};
+use crate::following::{Again, Followed, Unmet, unmet};
 use crate::run::{counted, grouped};
 
 /// A spec's actions, in the order it has them, and those `.unreachable` says can't come up, each
@@ -68,28 +68,34 @@ impl Actions<'_> {
         taken: &HashMap<String, u64>,
         runs: u64,
         again: &Again,
-    ) -> Result<Followed, String> {
+    ) -> Result<Followed, Unmet> {
         let name = self.name;
         for action in self.actions {
             let count = taken.get(action).copied().unwrap_or(0);
             match (self.why(action), count) {
                 (Some(said), 1..) => {
-                    return Err(format!(
-                        "spec {name}'s action {action} came up {}{}, but .unreachable said: \
+                    return Err(unmet(
+                        action,
+                        format!(
+                            "spec {name}'s action {action} came up {}{}, but .unreachable said: \
                          {said}{}",
-                        counted(count, "time", "times"),
-                        again.seed,
-                        again.rerun
+                            counted(count, "time", "times"),
+                            again.seed,
+                            again.rerun
+                        ),
                     ));
                 }
                 (None, 0) => {
-                    return Err(format!(
-                        "spec {name}'s action {action} never came up in {}{}, so following it \
+                    return Err(unmet(
+                        action,
+                        format!(
+                            "spec {name}'s action {action} never came up in {}{}, so following it \
                          said nothing of that step: widen the steps, or say why it can't with \
                          .unreachable(\"{action}\", \"…\"){}",
-                        counted(runs, "run", "runs"),
-                        again.seed,
-                        again.rerun
+                            counted(runs, "run", "runs"),
+                            again.seed,
+                            again.rerun
+                        ),
                     ));
                 }
                 _ => {}

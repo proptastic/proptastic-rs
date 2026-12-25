@@ -127,10 +127,10 @@
             { "type": "null" }
           ]
         },
-        "verdict": { "enum": ["passed", "failed", "didntRun"], "description": "What this run found of it." },
+        "verdict": { "enum": ["passed", "failed", "didntRun"], "description": "What this run found of it: `failed` with or without a counterexample, as its event says (decision 218)." },
         "event": {
           "type": ["object", "null"],
-          "description": "Its event this run, as the library wrote it: a `property-passed` or `property-failed` of `proptastic.events/v1`, with everything the library knows (how sure, the model and its outcomes, classify's counts, targets, the counterexample, `fails for any`, the pin and rerun lines); `null` when it didn't run."
+          "description": "Its event this run, as the library wrote it: a `property-passed`, `property-failed` or `property-inconclusive` of `proptastic.events/v1`, with everything the library knows (how sure, the model and its outcomes, classify's counts, targets, the counterexample, `fails for any`, the pin and rerun lines); `null` when it didn't run."
         },
         "counterexample": {
           "description": "The counterexample saved for it after the run, which the library replays first; `null` when none is saved.",

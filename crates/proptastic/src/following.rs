@@ -74,12 +74,27 @@ pub(crate) struct Again {
     pub rerun: String,
 }
 
+/// An outcome, or a spec's action, that never came up, or that came up though it was said to be
+/// unreachable: its name, and what the run fails with.
+#[derive(Debug)]
+pub(crate) struct Unmet {
+    pub name: String,
+    pub message: String,
+}
+
+pub(crate) fn unmet(name: &str, message: String) -> Unmet {
+    Unmet {
+        name: name.to_string(),
+        message,
+    }
+}
+
 /// What a run follows checks after the tries, before a pass says it passed: a model's outcomes, or
 /// a spec's actions.
 pub(crate) trait Floor {
     /// What the pass's event says of what was followed, or what the run fails with, saying how to
     /// see it `again`.
-    fn floor(&self, again: &Again) -> Result<Followed, String>;
+    fn floor(&self, again: &Again) -> Result<Followed, Unmet>;
 
     /// Whether the runs are judged once they all ran, as TLC judges a spec's steps where it has
     /// no graph (decision 110), so the tries that ran are kept to run again.
@@ -265,7 +280,7 @@ impl Floor for Following {
     /// Fails when an outcome the model names never came up and isn't said to be unreachable, or
     /// one said to be unreachable came up: either way the tries said less than a pass would
     /// claim. Else what the pass's event says of the model.
-    fn floor(&self, again: &Again) -> Result<Followed, String> {
+    fn floor(&self, again: &Again) -> Result<Followed, Unmet> {
         let running = self.running.borrow();
         let reached = self.reached.borrow();
         let tries: u64 = reached.counts.values().sum();
@@ -274,12 +289,15 @@ impl Floor for Following {
             let count = reached.counts.get(&outcome.name).copied().unwrap_or(0);
             match (self.why(&outcome.name), count) {
                 (Some(said), 1..) => {
-                    return Err(format!(
-                        "model {name}'s outcome {} came up {}{}, but .unreachable said: {said}{}",
-                        outcome.name,
-                        counted(count, "time", "times"),
-                        again.seed,
-                        again.rerun
+                    return Err(unmet(
+                        &outcome.name,
+                        format!(
+                            "model {name}'s outcome {} came up {}{}, but .unreachable said: {said}{}",
+                            outcome.name,
+                            counted(count, "time", "times"),
+                            again.seed,
+                            again.rerun
+                        ),
                     ));
                 }
                 (None, 0) => {
@@ -287,15 +305,18 @@ impl Floor for Following {
                         .about
                         .as_ref()
                         .map_or_else(String::new, |about| format!(" ({about})"));
-                    return Err(format!(
-                        "model {name}'s outcome {}{about} never came up in {}{}, so following it \
+                    return Err(unmet(
+                        &outcome.name,
+                        format!(
+                            "model {name}'s outcome {}{about} never came up in {}{}, so following it \
                          said nothing of that case: widen the domains, or say why it can't with \
                          .unreachable({}, \"…\"){}",
-                        outcome.name,
-                        counted(tries, "try", "tries"),
-                        again.seed,
-                        quoted(&outcome.name),
-                        again.rerun
+                            outcome.name,
+                            counted(tries, "try", "tries"),
+                            again.seed,
+                            quoted(&outcome.name),
+                            again.rerun
+                        ),
                     ));
                 }
                 _ => {}
@@ -337,7 +358,7 @@ impl Run {
 
     /// The floor of the model the run follows, if it follows one: what its pass's event says of
     /// the model, or what the run fails with.
-    pub(crate) fn followed(&self) -> Result<Option<Followed>, String> {
+    pub(crate) fn followed(&self) -> Result<Option<Followed>, Unmet> {
         let Some(following) = &self.following else {
             return Ok(None);
         };
@@ -347,8 +368,7 @@ impl Run {
             seed: format!(" (seed {seed:#x})"),
             rerun: rerun.map_or_else(String::new, |line| format!("\n  rerun: {line}")),
         };
-        let followed = following.floor(&again);
-        followed.map(Some).map_err(|failure| self.painted(failure))
+        following.floor(&again).map(Some)
     }
 }
 

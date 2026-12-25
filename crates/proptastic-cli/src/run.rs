@@ -22,7 +22,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use proptastic_files::events::{self, Event};
+use proptastic_files::events::{self, Event, Inconclusive};
 use proptastic_files::manifest::{self, Property};
 use proptastic_files::time::Instant;
 use proptastic_hosts::cargo::Cargo;
@@ -475,6 +475,7 @@ fn crash_replayed(
 fn reported_since(module: &Module, property: &Property, start: Instant) -> bool {
     let event = events::read(&module.files, &property.id).ok().flatten();
     event.is_some_and(|event| event.started_since(start))
+        || ended_since(module, &property.id, start).is_ok_and(|event| event.is_some())
 }
 
 /// What a run says of the tries at `places` that crashed their test's process, replayed by `shown`.
@@ -585,24 +586,40 @@ pub(crate) fn known(modules: &[Module]) -> Result<Vec<Known>, Failure> {
 struct Found<'a> {
     known: &'a Known,
     event: Option<(Event, String)>,
+    /// Its event when it failed with no counterexample, which [`Event`] doesn't have.
+    inconclusive: Option<Inconclusive>,
 }
 
 fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Failure> {
     let mut found = Vec::new();
     for known in chosen {
         let (module, property) = known;
-        let event = events::read(&module.files, &property.id)
-            .map_err(|error| Code::Disk.with(format!("couldn't read an event: {error}")))?
-            .filter(|event| event.started_since(start));
+        let unread = |error| Code::Disk.with(format!("couldn't read an event: {error}"));
+        let event = events::read(&module.files, &property.id).map_err(unread)?;
         let line = event
             .as_ref()
             .and_then(|_| std::fs::read_to_string(events::file(&module.files, &property.id)).ok());
+        let inconclusive = ended_since(module, &property.id, start).map_err(unread)?;
         found.push(Found {
             known,
-            event: event.zip(line.map(|line| line.trim().to_string())),
+            event: event
+                .filter(|event| inconclusive.is_some() || event.started_since(start))
+                .zip(line.map(|line| line.trim().to_string())),
+            inconclusive,
         });
     }
     Ok(found)
+}
+
+/// The event of the property `id` of `module`, when it failed with no counterexample and started
+/// since `start`.
+pub(crate) fn ended_since(
+    module: &Module,
+    id: &str,
+    start: Instant,
+) -> Result<Option<Inconclusive>, proptastic_files::Error> {
+    let event = events::read_inconclusive(&module.files, id)?;
+    Ok(event.filter(|event| event.stamp.started().is_some_and(|began| began >= start)))
 }
 
 /// Each property found, put with the passes, the failures or those that didn't run, its event's
@@ -611,6 +628,11 @@ fn sorted(found: &[Found<'_>], report: &mut Report) {
     for found in found {
         let id = found.known.1.id.clone();
         match &found.event {
+            Some((_, line)) if let Some(inconclusive) = &found.inconclusive => {
+                report.events.insert(id.clone(), line.clone());
+                report.inconclusive.push((id, inconclusive.clone()));
+                report.lines.push(line.clone());
+            }
             Some((Event::Passed(passed), line)) => {
                 report.events.insert(id.clone(), line.clone());
                 report.passed.push((id, (**passed).clone()));
@@ -636,7 +658,7 @@ fn ran_with<'a>(after: &'a [Known], report: &Report) -> Vec<(&'a Property, bool)
             let id = &property.id;
             let failed = report.failed.iter().find(|(had, _)| had == id);
             let replayed = failed.is_some_and(|(_, failed)| failed.tries == Some(0));
-            let ran = failed.is_some() || report.passed.iter().any(|(had, _)| had == id);
+            let ran = report.events.contains_key(id);
             ran.then_some((property, replayed))
         })
         .collect()
@@ -646,14 +668,7 @@ fn ran_with<'a>(after: &'a [Known], report: &Report) -> Vec<(&'a Property, bool)
 fn rendered(report: &Report, said: Said<'_>, exit: u8) -> String {
     match said.format {
         "jsonl" => formats::jsonl(report, exit),
-        "agent" => {
-            let data: String = report
-                .failed
-                .iter()
-                .map(|(_, f)| f.rendered.as_str())
-                .collect();
-            formats::agent(report, &formats::token(&data))
-        }
+        "agent" => formats::agent(report, &formats::token(&report.printed())),
         _ => summary::render(
             report,
             Style {
@@ -684,14 +699,14 @@ fn answered(
     if asked.project.edition() == "rust" {
         report.overridden.retain(|overridden| overridden.chain);
     }
-    let failed_host = report.failed.is_empty() && !ran.passed();
-    if !failed_host && report.passed.is_empty() && report.failed.is_empty() {
+    let failed_host = report.failures() == 0 && !ran.passed();
+    if !failed_host && report.passed.is_empty() && report.failures() == 0 {
         return Err(nothing_ran(&report));
     }
     let exit = if failed_host {
         Code::HostFailed.exit()
     } else {
-        u8::from(!report.failed.is_empty())
+        u8::from(report.failures() > 0)
     };
     let wanted = std::mem::take(&mut report.asked_reports);
     let files = report.files.clone();
@@ -1006,7 +1021,11 @@ mod tests {
         let quiet: Vec<Found<'_>> = before
             .iter()
             .chain(&after[1..2])
-            .map(|known| Found { known, event: None })
+            .map(|known| Found {
+                known,
+                event: None,
+                inconclusive: None,
+            })
             .collect();
         assert_eq!(ended(&quiet, &before, &after), ["A#started", "A#first"]);
     }

@@ -107,6 +107,13 @@ impl Files {
         self.events && events::write(&self.dir, &self.id, event).is_ok()
     }
 
+    /// Writes the event of a property that failed with no counterexample, over the last.
+    pub(crate) fn inconclusive(&self, event: &events::Inconclusive) {
+        if self.events {
+            let _ = events::write_inconclusive(&self.dir, &self.id, event);
+        }
+    }
+
     /// The file the property's event goes to, when events are written.
     pub(crate) fn event_file(&self) -> Option<PathBuf> {
         self.events.then(|| events::file(&self.dir, &self.id))
