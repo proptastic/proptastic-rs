@@ -650,6 +650,8 @@ mod tests {
         assert_eq!(read_inconclusive(&dir, "a::b").unwrap(), Some(written));
         std::fs::write(file(&dir, "a::b"), "{").unwrap();
         assert!(read_inconclusive(&dir, "a::b").is_err());
+        std::fs::create_dir_all(file(&dir, "a folder")).unwrap();
+        assert!(read_inconclusive(&dir, "a folder").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

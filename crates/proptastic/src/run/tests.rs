@@ -247,6 +247,18 @@ fn with_events_off_no_event_or_manifest_line_is_written() {
 }
 
 #[test]
+fn with_events_off_a_failure_with_no_counterexample_writes_none() {
+    let dir = scratch();
+    let off = [("PROPTASTIC_EVENTS", "false")];
+    let ended = for_all(crate::integers::<u32>())
+        .tries(3)
+        .allow("filter", "this is the run that gives up")
+        .run(settings(&dir, &off), |_| crate::assume(false));
+    assert!(ended.unwrap_err().contains("gave up"));
+    assert!(!dir.join("out").join(events::DIR).exists());
+}
+
+#[test]
 fn a_failure_whose_event_can_t_be_written_doesn_t_say_it_was_saved() {
     let dir = scratch();
     let events = dir.join("out").join(events::DIR);

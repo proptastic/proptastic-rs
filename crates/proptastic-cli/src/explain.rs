@@ -25,7 +25,7 @@ use crate::line::Line;
 use crate::names;
 use crate::project::{self, Project, Words};
 use crate::select::{self, Known, Named};
-use crate::summary::{NO_COUNTEREXAMPLE, thousands};
+use crate::summary::{NO_COUNTEREXAMPLE, count, thousands};
 use crate::{Answer, Environment, run};
 
 /// How the answer is written: `--format`'s, and whether it's in colour.
@@ -72,7 +72,7 @@ pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
         // A property another has taken the place of has an event, from before, so isn't run.
         if found.event.is_none() {
             found.event = ran_once(chosen, asked)?;
-            found.ended = ended(chosen)?;
+            found.ended = ended(chosen);
         }
         if index > 0 && said.format != "jsonl" {
             out.push('\n');
@@ -135,7 +135,7 @@ impl<'a> Found<'a> {
         let project = reading.asked.project;
         let home = reading.host.home(module, property);
         let event = events::read(&module.files, &property.id).map_err(disk)?;
-        let ended = ended(known)?;
+        let ended = ended(known);
         let saved = counterexamples::read(&module.files, &property.id)
             .ok()
             .flatten();
@@ -210,9 +210,12 @@ impl<'a> Found<'a> {
     }
 }
 
-/// The last event of `known` when it failed with no counterexample.
-fn ended((module, property): &Known) -> Result<Option<Inconclusive>, Failure> {
-    events::read_inconclusive(&module.files, &property.id).map_err(disk)
+/// The last event of `known` when it failed with no counterexample; none where the file can't be
+/// read, which reading its event has said already.
+fn ended((module, property): &Known) -> Option<Inconclusive> {
+    events::read_inconclusive(&module.files, &property.id)
+        .ok()
+        .flatten()
 }
 
 /// The stamp of a property's last event, whichever kind it is.
@@ -639,10 +642,9 @@ pub(crate) fn share(count: u64, total: u64) -> String {
 
 /// A failure's facts when no input broke the check: how it ended, and its whole message.
 fn inconclusive_facts(ended: &Inconclusive) -> Vec<Fact> {
-    let noun = if ended.tries == 1 { "try" } else { "tries" };
     let run = [
         NO_COUNTEREXAMPLE.to_string(),
-        format!("after {} {noun}", thousands(ended.tries)),
+        format!("after {}", count(ended.tries, "try", "tries")),
         format!("seed {}", ended.seed),
     ];
     // Trimmed, as a line four spaces in is taken for the long form's.

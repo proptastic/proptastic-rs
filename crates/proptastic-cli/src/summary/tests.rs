@@ -379,7 +379,7 @@ fn a_failure_with_no_counterexample_has_a_card_of_its_message_and_counts() {
         "  ✗ SortTest#evens  failed with no counterexample\n    evens failed a health check (seed \
          0x5eed)\n      filter: 91 of the first 100 tries were discarded, over 3 in 4\n",
         "1 failed",
-        " Next: proptastic run --only='SortTest#evens()' --seed=0x5eed\n",
+        "\n\n Next: proptastic run --only='SortTest#evens()' --seed=0x5eed\n",
     ] {
         assert!(text.contains(said), "{said}\n{text}");
     }
@@ -415,4 +415,25 @@ fn a_host_typed_is_given_in_the_rerun_of_a_failure_with_no_counterexample() {
     let ended = &report.inconclusive[0].1;
     assert_eq!(ended.rerun.as_deref(), Some(now));
     assert!(ended.rendered.contains(&format!("rerun: {now}\n")));
+}
+
+#[test]
+fn a_failure_whose_message_has_no_rerun_line_has_one_under_it() {
+    let line = "proptastic run --only='SortTest#evens()' --seed=0x5eed";
+    let (id, said) = with_none(line);
+    let gave_up = Inconclusive {
+        rendered: "proptastic: evens gave up after 1,001 tries".into(),
+        ..said.clone()
+    };
+    let text = |ended: Inconclusive| {
+        let report = Report {
+            inconclusive: vec![(id.clone(), ended)],
+            ..Report::default()
+        };
+        render(&report, Style::default())
+    };
+    let under = format!("1,001 tries\n\n    rerun: {line}\n");
+    assert!(text(gave_up.clone()).contains(&under), "{}", text(gave_up));
+    // Once in the message, and once as what to run next.
+    assert_eq!(text(said).matches(line).count(), 2);
 }

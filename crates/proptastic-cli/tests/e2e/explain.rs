@@ -233,7 +233,14 @@ fn a_failure_with_no_counterexample_says_its_message() {
     ] {
         assert!(card.contains(said), "{said}\n{card}");
     }
+    // Once in the message, and once as a fact of its own.
+    assert_eq!(card.matches("rerun: PROPTASTIC_SEED").count(), 2, "{card}");
+    let failing = "calendar.CalendarTest_novemberHas30Days__-873013e2.json";
+    std::fs::remove_file(dir.join("build/proptastic/events").join(failing)).unwrap();
     let all = stdout(&proptastic(&dir, &["explain"], &[]));
+    let line = all.lines().find(|line| line.contains("november")).unwrap();
+    assert!(line.starts_with(" ○ "), "{line}");
+    assert!(line.contains("no last run"), "{line}");
     let line = all
         .lines()
         .find(|line| line.contains("everyMonthHas"))

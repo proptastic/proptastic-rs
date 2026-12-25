@@ -339,6 +339,11 @@ fn a_failed_health_check_is_the_propertys_failure() {
         )
         .stdout,
     );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["reason"] == "property-inconclusive")
+    );
     let last = events.last().unwrap();
     assert_eq!(last["exitCode"], 1);
     assert_eq!(last["inconclusive"][0], "SortTest#sortKeepsSize()");

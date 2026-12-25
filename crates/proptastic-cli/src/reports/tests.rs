@@ -394,3 +394,17 @@ fn sarif_puts_a_failure_with_no_counterexample_under_a_rule_of_its_own() {
     );
     assert!(result["locations"].is_array());
 }
+
+#[test]
+fn sarif_has_each_failure_under_its_own_rule_when_a_run_has_both() {
+    let mut report = golden();
+    let mut both = report["properties"].as_array().unwrap().clone();
+    both.extend(ended()["properties"].as_array().unwrap().iter().cloned());
+    report["properties"] = both.into();
+    let document = sarif::document(&report);
+    let run = &document["runs"][0];
+    assert_eq!(run["tool"]["driver"]["rules"].as_array().unwrap().len(), 2);
+    let results = run["results"].as_array().unwrap().iter();
+    let rules: Vec<&Value> = results.map(|result| &result["ruleId"]).collect();
+    assert_eq!(rules, [sarif::RULE, sarif::NO_COUNTEREXAMPLE]);
+}

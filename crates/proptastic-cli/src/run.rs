@@ -475,7 +475,7 @@ fn crash_replayed(
 fn reported_since(module: &Module, property: &Property, start: Instant) -> bool {
     let event = events::read(&module.files, &property.id).ok().flatten();
     event.is_some_and(|event| event.started_since(start))
-        || ended_since(module, &property.id, start).is_ok_and(|event| event.is_some())
+        || ended_since(module, &property.id, start).is_some()
 }
 
 /// What a run says of the tries at `places` that crashed their test's process, replayed by `shown`.
@@ -599,7 +599,7 @@ fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Fai
         let line = event
             .as_ref()
             .and_then(|_| std::fs::read_to_string(events::file(&module.files, &property.id)).ok());
-        let inconclusive = ended_since(module, &property.id, start).map_err(unread)?;
+        let inconclusive = ended_since(module, &property.id, start);
         found.push(Found {
             known,
             event: event
@@ -612,14 +612,13 @@ fn found<'a>(chosen: &[&'a Known], start: Instant) -> Result<Vec<Found<'a>>, Fai
 }
 
 /// The event of the property `id` of `module`, when it failed with no counterexample and started
-/// since `start`.
-pub(crate) fn ended_since(
-    module: &Module,
-    id: &str,
-    start: Instant,
-) -> Result<Option<Inconclusive>, proptastic_files::Error> {
-    let event = events::read_inconclusive(&module.files, id)?;
-    Ok(event.filter(|event| event.stamp.started().is_some_and(|began| began >= start)))
+/// since `start`; none where the file can't be read, which reading its event says.
+pub(crate) fn ended_since(module: &Module, id: &str, start: Instant) -> Option<Inconclusive> {
+    let event = events::read_inconclusive(&module.files, id)
+        .ok()
+        .flatten()?;
+    let began = event.stamp.started()?;
+    (began >= start).then_some(event)
 }
 
 /// Each property found, put with the passes, the failures or those that didn't run, its event's
@@ -990,6 +989,28 @@ mod tests {
             "budget": null, "profile": "local", "at": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn an_event_with_no_counterexample_is_this_runs_from_the_moment_it_started() {
+        let files = std::env::temp_dir().join(format!("proptastic-ended-{}", std::process::id()));
+        let line =
+            include_str!("../../proptastic-files/tests/fixtures/events/failed-a-health-check.json");
+        let file = events::file(&files, "A#a");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, line).unwrap();
+        let module = Module {
+            dir: files.clone(),
+            files: files.clone(),
+            path: String::new(),
+        };
+        let since = |text: &str| {
+            let start = Instant::parse(text).unwrap();
+            ended_since(&module, "A#a", start).is_some()
+        };
+        assert!(since("2026-12-03T03:56:14.945Z"));
+        assert!(!since("2026-12-03T03:56:14.946Z"));
+        std::fs::remove_dir_all(files).ok();
     }
 
     #[test]

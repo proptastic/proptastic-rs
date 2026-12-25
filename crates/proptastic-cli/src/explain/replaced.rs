@@ -21,7 +21,7 @@ pub(super) fn by<'a>(
     source: Option<&Path>,
 ) -> Option<&'a Property> {
     let at = property.at.as_ref()?;
-    let since = last?.started()?;
+    let since = last.and_then(Stamp::started)?;
     let text = std::fs::read_to_string(source?).ok()?;
     if named_in(&text, test_name(&property.method)) {
         return None;

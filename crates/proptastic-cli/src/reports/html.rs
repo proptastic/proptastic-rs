@@ -285,13 +285,10 @@ fn failed(event: &Value, property: &Value, rows: &mut Vec<(&str, String)>, extra
 /// A failure with no counterexample: the tries before it, its message and how to rerun it.
 fn inconclusive(event: &Value, rows: &mut Vec<(&str, String)>, extra: &mut String) {
     let tries = event["tries"].as_u64().unwrap_or_default();
-    let noun = if tries == 1 { "try" } else { "tries" };
+    let tries = crate::summary::count(tries, "try", "tries");
     let seed = code(text(&event["seed"]));
     rows.push(("failed", "with no counterexample".to_string()));
-    rows.push((
-        "after",
-        format!("{} {noun}, seed {seed}", crate::summary::thousands(tries)),
-    ));
+    rows.push(("after", format!("{tries}, seed {seed}")));
     if let Some(rerun) = event["rerun"].as_str() {
         rows.push(("rerun", code(rerun)));
     }
