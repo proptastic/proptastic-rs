@@ -310,6 +310,50 @@ fn a_try_that_trapped_since_is_found_by_its_running_files_mark() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Swift Build, SwiftPM's build from Swift 6.4, makes a program for each test target on Linux,
+/// `<Target>-test-runner`, beside the target's library, and no `….xctest`.
+#[test]
+fn fuzz_starts_the_test_runner_of_each_propertys_own_target() {
+    let dir = tree(&[
+        (
+            ".build/proptastic-coverage/debug/LedgerTests-test-runner",
+            "",
+        ),
+        (".build/proptastic-coverage/debug/LedgerTests.so", ""),
+        (
+            ".build/proptastic-coverage/debug/OtherTests-test-runner",
+            "",
+        ),
+        (".build/proptastic-coverage/debug/OtherTests.so", ""),
+        (
+            ".build/proptastic-coverage/debug/LedgerTests_test_runner.swiftmodule/x",
+            "",
+        ),
+        (".build/proptastic-coverage/release/Gone-test-runner", ""),
+        (".build/proptastic-coverage/debug/Dir-test-runner/x", ""),
+    ]);
+    let swift = SwiftPM {
+        root: dir.clone(),
+        files: None,
+    };
+    let debug = dir.join(".build/proptastic-coverage/debug");
+    assert_eq!(
+        swift.covered_binary("LedgerTests"),
+        Some(debug.join("LedgerTests-test-runner"))
+    );
+    assert_eq!(
+        swift.covered_binary("OtherTests"),
+        Some(debug.join("OtherTests-test-runner"))
+    );
+    assert_eq!(
+        swift.covered_binary("Gone"),
+        Some(dir.join(".build/proptastic-coverage/release/Gone-test-runner"))
+    );
+    assert_eq!(swift.covered_binary("Dir"), None, "a directory isn't one");
+    assert_eq!(swift.covered_binary("Missing"), None);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn fuzz_builds_the_tests_with_counters_in_a_scratch_path_and_runs_each_alone() {
     let dir = tree(&[
@@ -338,16 +382,16 @@ fn fuzz_builds_the_tests_with_counters_in_a_scratch_path_and_runs_each_alone() {
     assert_eq!(build.args[4..12], *COVERAGE_FLAGS);
     assert_eq!(build.args[12..], ["-j", "2"]);
     assert_eq!(
-        swift.covered_binary(),
+        swift.covered_binary("LedgerTests"),
         Some(dir.join(".build/proptastic-coverage/debug/ledgerPackageTests.xctest"))
     );
     std::fs::remove_dir_all(dir.join(".build/proptastic-coverage/debug")).unwrap();
     assert_eq!(
-        swift.covered_binary(),
+        swift.covered_binary("LedgerTests"),
         Some(dir.join(".build/proptastic-coverage/release/other.xctest"))
     );
     std::fs::remove_dir_all(dir.join(".build")).unwrap();
-    assert_eq!(swift.covered_binary(), None);
+    assert_eq!(swift.covered_binary("LedgerTests"), None);
     assert_eq!(
         alone("LedgerTests.Balances/sharesAreFair()"),
         [

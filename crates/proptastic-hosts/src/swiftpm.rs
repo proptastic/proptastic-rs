@@ -59,6 +59,11 @@ const STAMPED_EARLY: std::time::Duration = std::time::Duration::from_secs(1);
 /// its own, so the plain build is never replaced (E21).
 pub const COVERAGE: &str = ".build/proptastic-coverage";
 
+/// How the program Swift Build makes for a test target on Linux ends, after the target's name:
+/// `LedgerTests-test-runner`, one for each target, where SwiftPM's own build made one `….xctest`
+/// for the package.
+pub const TEST_RUNNER: &str = "-test-runner";
+
 /// The flags that build the tests with sanitizer coverage, as proptastic-swift's `just probes`
 /// builds its own (E22): inline 8-bit counters, the PC table and trace-compares, given to the
 /// frontend so the driver links no libFuzzer.
@@ -124,12 +129,18 @@ impl SwiftPM {
         self.invocation(args)
     }
 
-    /// The test binary the build with coverage counters made: the package's `….xctest` in
-    /// [`COVERAGE`]'s `debug`, else its `release`, a program, as on Linux; `None` when there's
-    /// none, as on macOS, where it's a bundle `xctest` loads.
-    pub fn covered_binary(&self) -> Option<PathBuf> {
+    /// The test binary the build with coverage counters made that holds `module`'s tests, in
+    /// [`COVERAGE`]'s `debug`, else its `release`: `module`'s own [`TEST_RUNNER`], as Swift Build
+    /// makes one for each test target on Linux from Swift 6.4, else the package's one `….xctest`,
+    /// a program, as SwiftPM's own build makes it on Linux before; `None` when there's neither, as
+    /// on macOS, where a test target is a bundle `xctest` loads.
+    pub fn covered_binary(&self, module: &str) -> Option<PathBuf> {
         ["debug", "release"].iter().find_map(|configuration| {
             let dir = self.root.join(COVERAGE).join(configuration);
+            let runner = dir.join(format!("{module}{TEST_RUNNER}"));
+            if runner.is_file() {
+                return Some(runner);
+            }
             let tests: BTreeSet<PathBuf> = std::fs::read_dir(dir)
                 .ok()?
                 .filter_map(Result::ok)

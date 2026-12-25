@@ -4,8 +4,9 @@
 //! its own, `.build/proptastic-coverage`, with the flags proptastic-swift's `just probes` uses and
 //! `PROPTASTIC_INSTRUMENTED` set, which leaves the library's macros out of the build.
 //!
-//! Each property then runs in a process of its own, the package's test binary started as `swift
-//! test` starts it on Linux, for that test alone ([`swiftpm::alone`]), in the package's root:
+//! Each property then runs in a process of its own, its test binary started as `swift test`
+//! starts it on Linux, for that test alone ([`swiftpm::alone`]), in the package's root: the
+//! package's one `….xctest`, or from Swift 6.4 its test target's own `<Target>-test-runner`;
 //! `PROPTASTIC_FUZZ` its id, `PROPTASTIC_FUZZ_SEED` the next seed of its worker's stream,
 //! `PROPTASTIC_FUZZ_COVER` the modules whose branches count, `PROPTASTIC_BUDGET` its share of
 //! `--for`, `PROPTASTIC_TRIES` under `--tries`, and `STOP` on its stdin when the search ends early.
@@ -47,14 +48,14 @@ pub fn search(plan: &Plan<'_>, swift: &SwiftPM, asked: &Asked<'_>) -> Result<Gui
     if tastic_terminal::stopping() {
         return Ok(Guided::Searched(Box::new(searched)));
     }
-    let Some(binary) = swift.covered_binary() else {
+    let Some(binaries) = binaries(plan, swift) else {
         return Ok(Guided::Rounds(format!(
             "{shown} made no test binary fuzz can start, in {}: on macOS a test target is a \
              bundle xctest loads, which fuzz doesn't start yet",
             swiftpm::COVERAGE
         )));
     };
-    let targets = targets(plan, swift, &binary.display().to_string());
+    let targets = targets(plan, swift, &binaries);
     let talk = Talk {
         streams: streams(asked),
         cwd: asked.environment.cwd.clone(),
@@ -94,17 +95,29 @@ fn built(building: &Invocation, shown: &str, asked: &Asked<'_>) -> Result<(), St
     Err(format!("the build with coverage counters failed: {last}"))
 }
 
-/// How each property chosen runs alone in `binary`, the package's test binary with coverage
-/// counters, in the package's root, its search covering `plan`'s modules.
-fn targets<'a>(plan: &Plan<'a>, swift: &SwiftPM, binary: &str) -> Vec<Target<'a>> {
+/// The test binary with coverage counters that holds each property chosen, in `plan`'s order:
+/// the package's one, or its test target's own, as Swift Build makes them from Swift 6.4; `None`
+/// when a property has none.
+fn binaries(plan: &Plan<'_>, swift: &SwiftPM) -> Option<Vec<String>> {
+    plan.chosen
+        .iter()
+        .map(|(_, property)| swift.covered_binary(test_module(&property.class)))
+        .map(|binary| binary.map(|path| path.display().to_string()))
+        .collect()
+}
+
+/// How each property chosen runs alone in its test binary with coverage counters, `binaries`' in
+/// the same place, in the package's root, its search covering `plan`'s modules.
+fn targets<'a>(plan: &Plan<'a>, swift: &SwiftPM, binaries: &[String]) -> Vec<Target<'a>> {
     let cover = Variable::Set("PROPTASTIC_FUZZ_COVER".to_string(), plan.cover.clone());
     plan.chosen
         .iter()
-        .map(|(module, property)| Target {
+        .zip(binaries)
+        .map(|((module, property), binary)| Target {
             module,
             property,
             invocation: Invocation {
-                program: vec![binary.to_string()],
+                program: vec![binary.clone()],
                 args: swiftpm::alone(&property.id),
                 dir: swift.root.clone(),
                 elsewhere: "",
@@ -121,7 +134,7 @@ fn targets<'a>(plan: &Plan<'a>, swift: &SwiftPM, binary: &str) -> Vec<Target<'a>
 pub fn modules(chosen: &[&crate::select::Known]) -> String {
     let mut modules: Vec<String> = Vec::new();
     for (_, property) in chosen {
-        let module = property.class.split('.').next().unwrap_or_default();
+        let module = test_module(&property.class);
         let tested = module.strip_suffix("Tests").unwrap_or_default();
         for name in [module, tested] {
             if !name.is_empty() && !modules.iter().any(|had| had == name) {
@@ -130,6 +143,12 @@ pub fn modules(chosen: &[&crate::select::Known]) -> String {
         }
     }
     modules.join(",")
+}
+
+/// The test module a property's `class` is in: its part before the first `.`, `LedgerTests` of
+/// `LedgerTests.Balances`.
+fn test_module(class: &str) -> &str {
+    class.split('.').next().unwrap_or_default()
 }
 
 /// Whether the answer streams, as an agent's or JSON lines, with nothing else said on stderr.
