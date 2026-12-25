@@ -203,16 +203,21 @@ fn said_first(plan: &Plan<'_>, workers: usize, whole_binaries: bool) -> String {
 /// The first line of a search that counts no branches: that it's unguided, in the test
 /// processes, and why.
 fn unguided_first(plan: &Plan<'_>, workers: usize) -> String {
-    let (noun, each) = if workers == 1 {
-        ("worker", "a test app")
-    } else {
-        ("workers", "each a test app")
-    };
+    let (noun, each) = apps(workers);
     format!(
         "fuzz: unguided, in the test processes: {workers} {noun}, {each} drawing at random, as \
          the C# edition counts no branches yet{}",
         plan.seed_said()
     )
+}
+
+/// What `workers` are, and what each runs: test apps.
+fn apps(workers: usize) -> (&'static str, &'static str) {
+    if workers == 1 {
+        ("worker", "a test app")
+    } else {
+        ("workers", "each a test app")
+    }
 }
 
 /// What `held` holds, taken out.
