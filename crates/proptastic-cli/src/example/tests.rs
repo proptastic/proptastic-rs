@@ -116,3 +116,155 @@ fn a_pin_that_doesnt_compile_says_the_builds_errors_once_each() {
     );
     assert!(build_errors(&tail[..1]).is_empty());
 }
+
+#[test]
+fn a_failed_build_is_quoted_by_its_errors_else_its_last_lines() {
+    let lines = |said: &[&str]| {
+        said.iter()
+            .map(|line| (*line).to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(build_said(&[]), "");
+    assert_eq!(
+        build_said(&lines(&["warning CA1000: noise", "", "Build FAILED."])),
+        " Its last lines:\n  warning CA1000: noise\n  Build FAILED.\n"
+    );
+    assert_eq!(
+        build_said(&lines(&[
+            "A.cs(9,13): error CS0103: no Write",
+            "Build FAILED."
+        ])),
+        " Its errors:\n  A.cs(9,13): error CS0103: no Write\n"
+    );
+}
+
+#[test]
+fn a_typed_pins_line_to_paste_notes_its_using() {
+    assert_eq!(
+        pasted(".Example(Write([0]))", "c1", Some("Bank.WrittenStep")),
+        ".Example(Write([0])).Via(\"proptastic: c1\")  // using static Bank.WrittenStep;"
+    );
+    assert_eq!(
+        pasted(".Example(1)", "c1", None),
+        ".Example(1).Via(\"proptastic: c1\")"
+    );
+}
+
+/// A C# test project in a folder of its own under `root`, with `files` written in it: its folder.
+fn csharp_project(root: &Path, files: &[(&str, &str)]) -> PathBuf {
+    let dir = root.join("tests/Bank.Tests");
+    for (name, text) in files {
+        let file = dir.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    dir
+}
+
+/// A folder of its own under the system's temporary folder, for one test.
+fn fresh(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("proptastic-usings-{}-{name}", std::process::id()));
+    std::fs::remove_dir_all(&folder).ok();
+    folder
+}
+
+/// Test projects' files, each case named, and whether they give every file the using.
+#[expect(
+    clippy::type_complexity,
+    reason = "a table of cases, read where it's written"
+)]
+const GLOBAL_CASES: [(&str, &[(&str, &str)], bool); 10] = [
+    (
+        "global",
+        &[("Usings.cs", "  global using static Bank.WrittenStep;\n")],
+        true,
+    ),
+    (
+        "local",
+        &[("A.cs", "using static Bank.WrittenStep;\n")],
+        false,
+    ),
+    (
+        "other",
+        &[(
+            "Usings.cs",
+            "global using Xunit;\nusing static Bank.WrittenStep;\n",
+        )],
+        false,
+    ),
+    (
+        "nested",
+        &[("Steps/Usings.cs", "global using static Bank.WrittenStep;\n")],
+        true,
+    ),
+    (
+        "bin",
+        &[("bin/Usings.cs", "global using static Bank.WrittenStep;\n")],
+        false,
+    ),
+    (
+        "hidden",
+        &[(".git/Usings.cs", "global using static Bank.WrittenStep;\n")],
+        false,
+    ),
+    (
+        "obj",
+        &[("obj/Usings.cs", "global using static Bank.WrittenStep;\n")],
+        false,
+    ),
+    (
+        "text",
+        &[("Usings.txt", "global using static Bank.WrittenStep;\n")],
+        false,
+    ),
+    (
+        "csproj",
+        &[(
+            "Bank.Tests.csproj",
+            "<Using Include=\"Bank.WrittenStep\" Static=\"true\" />\n",
+        )],
+        true,
+    ),
+    (
+        "unstatic",
+        &[(
+            "Bank.Tests.csproj",
+            "<Using Include=\"Bank.WrittenStep\" />\n<Using Include=\"Xunit\" Static=\"true\" />\n",
+        )],
+        false,
+    ),
+];
+
+#[test]
+fn a_projects_global_usings_are_read_from_its_files() {
+    let owner = "Bank.WrittenStep";
+    let cases = GLOBAL_CASES;
+    for (name, files, global) in cases {
+        let project = fresh(name);
+        let dir = csharp_project(&project, files);
+        assert_eq!(global_using(&dir, &project, owner), global, "{name}");
+        std::fs::remove_dir_all(project).ok();
+    }
+}
+
+#[test]
+fn a_projects_global_usings_are_read_from_its_props_up_to_the_root() {
+    let owner = "Bank.WrittenStep";
+    let root = fresh("props-root");
+    let props = root.join("props");
+    let dir = csharp_project(&props, &[("A.cs", "")]);
+    let item = "<Using Include=\"Bank.WrittenStep\" Static=\"true\" />\n";
+    std::fs::write(props.join("tests/Directory.Build.props"), item).unwrap();
+    std::fs::write(props.join("Bank.Tests.props"), item).unwrap();
+    assert!(global_using(&dir, &props, owner), "a props file above it");
+    std::fs::remove_file(props.join("tests/Directory.Build.props")).unwrap();
+    std::fs::write(root.join("Directory.Build.props"), item).unwrap();
+    assert!(
+        !global_using(&dir, &props, owner),
+        "no props above the root"
+    );
+    std::fs::write(dir.join("Usings.props"), item).unwrap();
+    assert!(!global_using(&dir, &props, owner), "only a .csproj");
+    std::fs::remove_dir_all(root).ok();
+}

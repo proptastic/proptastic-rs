@@ -52,6 +52,8 @@ pub fn insert(
         examples: EXAMPLES,
     };
     let line = |indent: &str| vec![format!("{indent}{}", pinned(pin, id))];
+    let split = threads_split(source, at);
+    let source = split.as_str();
     let pinned = match inserted(source, at, &chain, line) {
         Err(Refused::OneLine) => {
             crate::broken(source, at, (CALL, AFTER), CONTINUED, &pinned(pin, id))?
@@ -62,6 +64,46 @@ pub fn insert(
         Some(owner) if !has_using(source, owner) => with_using(pinned, owner, id),
         _ => pinned,
     })
+}
+
+/// `source` with the line of the chain on line `at` that starts with `.Threads(…)` and goes on past
+/// it, `.Threads(2).Tries(50).Check();`, broken after it, the rest on a line of its own at its
+/// indent, so the pin can go between; else `source` as it is.
+fn threads_split(source: &str, at: usize) -> String {
+    let lines: Vec<&str> = source.lines().collect();
+    let chained = lines
+        .iter()
+        .enumerate()
+        .skip(at)
+        .take_while(|(_, line)| line.trim_start().starts_with('.'));
+    let found = chained.into_iter().find_map(|(index, line)| {
+        let trimmed = line.trim_start();
+        let close = trimmed.strip_prefix(".Threads").and_then(crate::closing)?;
+        let end = line.len() - trimmed.len() + ".Threads".len() + close + 1;
+        line[end..]
+            .trim_start()
+            .starts_with('.')
+            .then_some((index, end))
+    });
+    let Some((index, end)) = found else {
+        return source.to_string();
+    };
+    let line = lines[index];
+    let indent = crate::indent_of(line);
+    let head = line[..end].to_string();
+    let rest = format!("{indent}{}", line[end..].trim_start());
+    let mut split: Vec<&str> = lines.clone();
+    split.splice(index..=index, [head.as_str(), rest.as_str()]);
+    let ending = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut text = split.join(ending);
+    if source.ends_with('\n') {
+        text.push_str(ending);
+    }
+    text
 }
 
 /// The type whose `using static` a failure's typed pin needs, as the note after its `pin it:`

@@ -368,11 +368,17 @@ impl<'a> Pending<'a> {
 
     /// The line to paste, with the `using static` a C# typed pin needs as its note.
     fn line_to_paste(&self) -> String {
-        let line = proptastic_pin::pinned(&self.pin, &self.id);
-        match &self.using {
-            Some(owner) => format!("{line}  // using static {owner};"),
-            None => line,
-        }
+        pasted(&self.pin, &self.id, self.using.as_deref())
+    }
+}
+
+/// The line to paste for `pin`, pinning `id`, with `using static <owner>;` as its note where a C#
+/// typed pin needs one.
+fn pasted(pin: &str, id: &str, owner: Option<&str>) -> String {
+    let line = proptastic_pin::pinned(pin, id);
+    match owner {
+        Some(owner) => format!("{line}  // using static {owner};"),
+        None => line,
     }
 }
 
@@ -699,22 +705,7 @@ fn uncompiled(
 }
 
 fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failure {
-    let errors = build_errors(&checked.tail);
-    let (said, lines) = if errors.is_empty() {
-        ("Its last lines", checked.tail.clone())
-    } else {
-        ("Its errors", errors)
-    };
-    let tail = if lines.is_empty() {
-        String::new()
-    } else {
-        let lines: Vec<String> = lines
-            .iter()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| format!("  {line}"))
-            .collect();
-        format!(" {said}:\n{}\n", lines.join("\n"))
-    };
+    let tail = build_said(&checked.tail);
     Code::PinNotCompiling.with(format!(
         "the line pinning {} in {shown} didn't compile, or the build failed before the property \
          ran, so it was taken out again.{tail}To see why, pin it yourself and run:\n  {}\n  {}",
@@ -722,6 +713,26 @@ fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failu
         pending.line_to_paste(),
         checked.ran
     ))
+}
+
+/// What a build that failed said, as a refusal quotes it after a sentence: the compiler's errors
+/// where its last lines, `tail`, hold some, else those lines; nothing where there are none.
+fn build_said(tail: &[String]) -> String {
+    let errors = build_errors(tail);
+    let (said, lines) = if errors.is_empty() {
+        ("Its last lines", tail.to_vec())
+    } else {
+        ("Its errors", errors)
+    };
+    if lines.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| format!("  {line}"))
+        .collect();
+    format!(" {said}:\n{}\n", lines.join("\n"))
 }
 
 /// The compiler's errors among a build's last lines, each once, in order: what says why a pin

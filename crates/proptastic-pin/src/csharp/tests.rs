@@ -253,19 +253,39 @@ fn a_pins_using_counts_among_the_lines_pins_moved() {
 }
 
 #[test]
-fn a_pin_of_steps_on_threads_goes_after_threads_on_its_own_line() {
+fn a_pin_of_steps_on_threads_breaks_a_line_that_goes_on_past_threads() {
     let source = "        ForAll(Steps(() => new Cache()).Step(\"hit\", cache => cache.Hit()))\n            \
                   .Threads(2).Tries(50).Check();\n";
     let pin = ".Example(Thread(Step(\"hit\")), Thread(Step(\"hit\")))";
     let pinned = insert(source, 1, pin, "c1", None).unwrap();
     assert_eq!(pinned.line, 3);
+    let lines: Vec<&str> = pinned.text.lines().collect();
     assert_eq!(
-        pinned.text.lines().nth(2),
-        Some(
-            "            .Example(Thread(Step(\"hit\")), Thread(Step(\"hit\"))).Via(\"proptastic: \
-             c1\")"
-        )
+        lines[1..],
+        [
+            "            .Threads(2)",
+            "            .Example(Thread(Step(\"hit\")), Thread(Step(\"hit\"))).Via(\"proptastic: c1\")",
+            "            .Tries(50).Check();",
+        ]
     );
+    let (removed, _) = remove(&pinned.text, "c1").unwrap();
+    assert_eq!(
+        removed.replace("(2)\n            .Tries", "(2).Tries"),
+        source,
+        "the break stays, and compiles"
+    );
+}
+
+#[test]
+fn a_pin_of_steps_on_threads_goes_after_threads_alone_on_its_line() {
+    let source = "        ForAll(hits)\n            .Threads(2)\n            .Tries(50)\n            \
+                  .Check();\n";
+    let pinned = insert(source, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(pinned.line, 3);
+    assert_eq!(pinned.text.lines().nth(3), Some("            .Tries(50)"));
+    let spaced = "        ForAll(hits)\n            .Threads( 2 )  .Check();\n";
+    let pinned = insert(spaced, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(pinned.text.lines().nth(3), Some("            .Check();"));
 }
 
 #[test]
@@ -273,12 +293,12 @@ fn a_pin_of_steps_on_threads_goes_after_threads_on_the_forall_line() {
     let source = "        ForAll(hits).Threads(2)\n            .Tries(50)\n            .Check();\n";
     let pinned = insert(source, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
     assert_eq!(pinned.line, 2, "after the ForAll line, Threads and all");
-    let joined = "        ForAll(hits).Threads(2).Check();\n";
+    let joined = "        ForAll(hits).Threads(2).Tries(50).Check();\n";
     let pinned = insert(joined, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
     assert_eq!(
         pinned.text,
         "        ForAll(hits).Threads(2)\n            .Example(Thread(), Thread()).Via(\"proptastic: \
-         c1\")\n            .Check();\n"
+         c1\")\n            .Tries(50).Check();\n"
     );
     let ended = "        ForAll(hits).Threads(2);\n";
     assert_eq!(
@@ -387,4 +407,15 @@ fn a_using_statement_in_a_method_is_no_directive() {
 fn a_types_name_may_hold_underscores() {
     let note = "  pin it: .Example(1)  // using static _Bank.My_Steps;";
     assert_eq!(using_of(note).as_deref(), Some("_Bank.My_Steps"));
+}
+
+#[test]
+fn a_line_broken_after_threads_keeps_the_files_line_endings() {
+    let source = "        ForAll(hits)\r\n            .Threads(2).Check();";
+    let pinned = insert(source, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(
+        pinned.text,
+        "        ForAll(hits)\r\n            .Threads(2)\r\n            .Example(Thread(), \
+         Thread()).Via(\"proptastic: c1\")\r\n            .Check();"
+    );
 }
