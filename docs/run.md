@@ -218,7 +218,7 @@ proptastic run --seed=0x5eed
 ```text
  Failed ────────────────────────────────────────────────────────────────
 
-  ✗ aBasketCostsUnderAThousand()  counterexample c7936e9ef
+  ✗ ReadingTests/aBasketCostsUnderAThousand()  counterexample c7936e9ef
     Expectation failed: (basket.total → 1000) < (1_000 → 1000)
 
     aBasketCostsUnderAThousand() failed after 1 try (seed 0x5eed)

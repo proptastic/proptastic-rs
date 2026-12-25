@@ -12,7 +12,7 @@ let package = Package(
   dependencies: [
     .package(
       url: "https://github.com/proptastic/proptastic-swift.git",
-      revision: "7547b2756b69673076b25fd83efb392036402909")
+      revision: "4260b541e8d1f1b84f4746255b7b2c7b613de828")
   ],
   targets: [
     .target(name: "Codec"),
