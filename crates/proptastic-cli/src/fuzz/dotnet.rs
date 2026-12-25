@@ -181,13 +181,15 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
             copy.display()
         )
     })?;
+    let mut args = vec![
+        tool.display().to_string(),
+        copy.display().to_string(),
+        tests.to_string_lossy().into_owned(),
+    ];
+    args.extend(named(asked.line.value("cover")));
     let covering = Invocation {
         program: vec![PROGRAM.to_string()],
-        args: vec![
-            tool.display().to_string(),
-            copy.display().to_string(),
-            tests.to_string_lossy().into_owned(),
-        ],
+        args,
         dir: dotnet.root.clone(),
         elsewhere: proptastic_hosts::xcode::IN,
     };
@@ -213,6 +215,18 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
         }
         Err(error) => Err(format!("couldn't run {shown}: {error}")),
     }
+}
+
+/// The assemblies `--cover` names, comma-separated, for `proptastic-cover` to rewrite in place
+/// of the code under test it finds itself: none when it isn't given.
+fn named(cover: Option<&str>) -> Vec<String> {
+    cover
+        .into_iter()
+        .flat_map(|names| names.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// The assemblies `proptastic-cover` said it rewrote, with a probe or more: each line
@@ -312,6 +326,15 @@ mod tests {
     }
 
     /// Assemblies are listed as a person lists them.
+    #[test]
+    fn the_assemblies_cover_names_are_each_given_to_the_tool() {
+        assert_eq!(
+            named(Some("Humanizer, Humanizer.Extra,")),
+            ["Humanizer", "Humanizer.Extra"]
+        );
+        assert!(named(None).is_empty());
+    }
+
     #[test]
     fn assemblies_are_listed_as_a_person_lists_them() {
         let names = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect();

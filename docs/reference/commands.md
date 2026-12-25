@@ -181,7 +181,7 @@ proptastic fuzz --for=30m
 
 ### `--cover`
 
-`--cover=PACKAGES`, for [`fuzz`](#fuzz). The packages coverage-guided fuzz counts branches in, comma-separated; the properties' test classes' packages when not given.
+`--cover=PACKAGES`, for [`fuzz`](#fuzz). The packages coverage-guided fuzz counts branches in, comma-separated, or on C# the assemblies; the properties' test classes' packages when not given, or on C# the projects the tests reference.
 
 ```sh
 proptastic fuzz --for=30m --cover=com/example/codec

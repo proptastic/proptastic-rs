@@ -267,8 +267,9 @@ const OPTIONS: &[CliOption] = &[
         kind: Kind::Value,
         group: "Settings",
         choices: &[],
-        help: "The packages coverage-guided fuzz counts branches in, comma-separated; the \
-               properties' test classes' packages when not given",
+        help: "The packages coverage-guided fuzz counts branches in, comma-separated, or on \
+               C# the assemblies; the properties' test classes' packages when not given, or on \
+               C# the projects the tests reference",
         commands: &["fuzz"],
         environment: "",
         example: "proptastic fuzz --for=30m --cover=com/example/codec",
