@@ -73,6 +73,35 @@ fn a_full_name_is_the_ids_with_a_dot_and_a_generic_as_nunit_names_it() {
     assert_eq!(full_name("Global#Keeps"), "Global.Keeps");
 }
 
+/// NUnit names a generic fixture's arguments as it names the fixture, so a property of
+/// `Deep<Int32,List<String>>`, or of `Box<Int32[]>`, is selected by that name.
+#[test]
+fn a_generic_argument_is_named_as_nunit_names_it_too() {
+    assert_eq!(
+        full_name("Bank.Deep`2[Int32;List`1[String]]#Nests"),
+        "Bank.Deep<Int32,List<String>>.Nests"
+    );
+    assert_eq!(
+        full_name("Bank.Box`1[Int32[]]#Keeps"),
+        "Bank.Box<Int32[]>.Keeps"
+    );
+    assert_eq!(
+        full_name("Bank.Box`1[Int32[;]]#Keeps"),
+        "Bank.Box<Int32[,]>.Keeps"
+    );
+    assert_eq!(
+        selection(
+            Platform::Testing { xunit: false },
+            &[full_name("Bank.Box`1[Int32]#Keeps")],
+            &[full_name("Bank.Deep`2[Int32;List`1[String]]")]
+        ),
+        [
+            "--filter",
+            "FullyQualifiedName=Bank.Box<Int32>.Keeps|FullyQualifiedName~Bank.Deep<Int32,List<String>>."
+        ]
+    );
+}
+
 #[test]
 fn the_first_run_tests_the_solution_on_its_platform() {
     let everything = bank(XUNIT_ON_THE_PLATFORM).everything(&["-c".into(), "Release".into()]);
