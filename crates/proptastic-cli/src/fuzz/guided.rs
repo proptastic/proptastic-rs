@@ -717,11 +717,11 @@ fn ended(worker: &mut Worker, job: &Job, shared: &Shared) {
     }
 }
 
-/// The newest input that hung written under `files`, proptastic's directory, since `since`, or
-/// stamped a little before it, as a file system's clock lags the system's.
-pub(super) fn hang_since(files: &Path, since: SystemTime) -> Option<PathBuf> {
+/// The newest input written as `fuzz/<kind>-…`, a hang's or a crash's, under `files`,
+/// proptastic's directory, since `since`, or stamped a little before it, as a file system's clock lags the system's.
+pub(super) fn left_since(files: &Path, kind: &str, since: SystemTime) -> Option<PathBuf> {
     let since = since.checked_sub(swiftpm::STAMPED_EARLY).unwrap_or(since);
-    newest(&files.join("fuzz"), "hang").filter(|file| {
+    newest(&files.join("fuzz"), kind).filter(|file| {
         let modified = file.metadata().and_then(|metadata| metadata.modified());
         modified.is_ok_and(|modified| modified.duration_since(since).is_ok())
     })

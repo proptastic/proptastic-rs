@@ -114,6 +114,26 @@ fn only_an_input_written_since_and_an_exit_of_3_are_a_hang() {
 }
 
 #[test]
+fn a_binary_that_crashed_and_left_its_input_names_it() {
+    let left = "echo 7/9 > \"$PROPTASTIC_DIR/fuzz/crash-1a2b3c4d\"; echo why >&2; exit 134";
+    let searched = left_a_hang("crashed", &format!("printf 'STARTED\\tx\\t40\\n'; {left}"));
+    let [file] = &searched.crashes[..] else {
+        panic!("{:?}", searched.crashes)
+    };
+    assert_eq!(file.file_name().unwrap(), "crash-1a2b3c4d");
+    let (what, tail) = searched.host_failed.unwrap();
+    let start = "the test binary of keeps failed on an input of its search, which is in ";
+    let end = "crash-1a2b3c4d, its choices in the corpus's form";
+    assert!(what.starts_with(start) && what.ends_with(end), "{what}");
+    assert_eq!(tail, ["why"]);
+    // One that never started its search ran no input of it.
+    let searched = left_a_hang("unsearched", &format!("printf 'running 1\\n'; {left}"));
+    assert!(searched.crashes.is_empty(), "{:?}", searched.crashes);
+    let (what, _) = searched.host_failed.unwrap();
+    assert_eq!(what, "the test binary of keeps failed");
+}
+
+#[test]
 fn a_failed_binary_keeps_its_last_lines() {
     let covered = covered(1);
     let script = "i=0; while [ $i -lt 25 ]; do echo out $i; i=$((i+1)); done; exit 1";
