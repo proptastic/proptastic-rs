@@ -210,6 +210,20 @@ fn a_line_is_the_forall_on_it_by_a_path_ending_in_the_manifests() {
 }
 
 #[test]
+fn a_line_without_a_forall_in_c_sharp_says_its_word() {
+    let mut property = known()[0].clone();
+    if let Some(at) = property.1.at.as_mut() {
+        at.path = "Sorting/SortTests.cs".to_string();
+        at.line = 20;
+    }
+    let error = chosen(&[property], &[], &["SortTests.cs:22"], &[]).unwrap_err();
+    assert_eq!(
+        error.message,
+        "no property's ForAll is on line 22 of SortTests.cs. There's one on line 20."
+    );
+}
+
+#[test]
 fn a_line_without_a_forall_names_the_lines_or_files_with_one() {
     let known = known();
     let typed = "src/test/java/com/example/SortTest.java:40";
