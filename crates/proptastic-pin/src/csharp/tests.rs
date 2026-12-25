@@ -251,3 +251,38 @@ fn a_pins_using_counts_among_the_lines_pins_moved() {
     let is_it = |line: &str| line.trim_start().starts_with("public void Writes");
     assert_eq!(crate::now_at(&pinned.text, 10, is_it), 11);
 }
+
+#[test]
+fn a_pin_of_steps_on_threads_goes_after_threads_on_its_own_line() {
+    let source = "        ForAll(Steps(() => new Cache()).Step(\"hit\", cache => cache.Hit()))\n            \
+                  .Threads(2).Tries(50).Check();\n";
+    let pin = ".Example(Thread(Step(\"hit\")), Thread(Step(\"hit\")))";
+    let pinned = insert(source, 1, pin, "c1", None).unwrap();
+    assert_eq!(pinned.line, 3);
+    assert_eq!(
+        pinned.text.lines().nth(2),
+        Some(
+            "            .Example(Thread(Step(\"hit\")), Thread(Step(\"hit\"))).Via(\"proptastic: \
+             c1\")"
+        )
+    );
+}
+
+#[test]
+fn a_pin_of_steps_on_threads_goes_after_threads_on_the_forall_line() {
+    let source = "        ForAll(hits).Threads(2)\n            .Tries(50)\n            .Check();\n";
+    let pinned = insert(source, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(pinned.line, 2, "after the ForAll line, Threads and all");
+    let joined = "        ForAll(hits).Threads(2).Check();\n";
+    let pinned = insert(joined, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(
+        pinned.text,
+        "        ForAll(hits).Threads(2)\n            .Example(Thread(), Thread()).Via(\"proptastic: \
+         c1\")\n            .Check();\n"
+    );
+    let ended = "        ForAll(hits).Threads(2);\n";
+    assert_eq!(
+        insert(ended, 1, ".Example(Thread())", "c1", None),
+        Err(Refused::OneLine)
+    );
+}

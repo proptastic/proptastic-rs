@@ -99,3 +99,20 @@ fn a_pin_on_several_lines_is_shown_as_the_source_has_it_two_spaces_in() {
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+#[test]
+fn a_pin_that_doesnt_compile_says_the_builds_errors_once_each() {
+    let tail: Vec<String> = [
+        "A.cs(3,1): warning CA1000: noise",
+        "A.cs(9,13): error CS0103: The name 'Write' does not exist",
+        "Build FAILED.",
+        "  A.cs(9,13): error CS0103: The name 'Write' does not exist",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    assert_eq!(
+        build_errors(&tail),
+        ["A.cs(9,13): error CS0103: The name 'Write' does not exist"]
+    );
+    assert!(build_errors(&tail[..1]).is_empty());
+}

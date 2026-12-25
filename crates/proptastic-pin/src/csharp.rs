@@ -23,6 +23,10 @@ pub const CALL: &str = "ForAll";
 /// The calls that give a C# chain its examples.
 const EXAMPLES: &[&str] = &[".Example(", ".Examples("];
 
+/// The calls a pin goes after as well as after the examples: `.Threads(…)`, as an example of
+/// steps on threads is `Thread(…)`s, which only the chain after it takes.
+const AFTER: &[&str] = &[".Threads("];
+
 /// How far in from its statement a chain's line after the first goes: C#'s indentation's unit,
 /// four spaces.
 const CONTINUED: &str = "    ";
@@ -44,12 +48,14 @@ pub fn insert(
 ) -> Result<Pinned, Refused> {
     let chain = Chain {
         call: CALL,
-        after: &[],
+        after: AFTER,
         examples: EXAMPLES,
     };
     let line = |indent: &str| vec![format!("{indent}{}", pinned(pin, id))];
     let pinned = match inserted(source, at, &chain, line) {
-        Err(Refused::OneLine) => crate::broken(source, at, CALL, CONTINUED, &pinned(pin, id))?,
+        Err(Refused::OneLine) => {
+            crate::broken(source, at, (CALL, AFTER), CONTINUED, &pinned(pin, id))?
+        }
         inserted => inserted?,
     };
     Ok(match owner {

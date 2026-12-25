@@ -699,16 +699,21 @@ fn uncompiled(
 }
 
 fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failure {
-    let tail = if checked.tail.is_empty() {
+    let errors = build_errors(&checked.tail);
+    let (said, lines) = if errors.is_empty() {
+        ("Its last lines", checked.tail.clone())
+    } else {
+        ("Its errors", errors)
+    };
+    let tail = if lines.is_empty() {
         String::new()
     } else {
-        let lines: Vec<String> = checked
-            .tail
+        let lines: Vec<String> = lines
             .iter()
             .filter(|line| !line.trim().is_empty())
             .map(|line| format!("  {line}"))
             .collect();
-        format!(" Its last lines:\n{}\n", lines.join("\n"))
+        format!(" {said}:\n{}\n", lines.join("\n"))
     };
     Code::PinNotCompiling.with(format!(
         "the line pinning {} in {shown} didn't compile, or the build failed before the property \
@@ -717,6 +722,17 @@ fn not_compiling(pending: &Pending<'_>, shown: &str, checked: &Checked) -> Failu
         pending.line_to_paste(),
         checked.ran
     ))
+}
+
+/// The compiler's errors among a build's last lines, each once, in order: what says why a pin
+/// didn't compile, where a build's warnings would bury it.
+fn build_errors(tail: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    tail.iter()
+        .filter(|line| proptastic_hosts::process::is_error(line))
+        .map(|line| line.trim().to_string())
+        .filter(|line| seen.insert(line.clone()))
+        .collect()
 }
 
 /// Once pinned, the counterexample and any proposal for it are done with.

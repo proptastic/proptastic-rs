@@ -364,12 +364,13 @@ fn without(source: &str, found: Found) -> Option<(String, Found)> {
 
 /// `source` with the chain on line `at`, which goes on past its `call(…)` on that line, broken
 /// before its next call, and `pin`, the line's code, put in the break: the call's line kept to
-/// `call(…)`, then the pin and the rest each on a line of its own, `continued` in from the
-/// statement. Refused when nothing of the chain follows `call(…)` on its line.
+/// `call(…)` and any of `after`'s calls straight after it, then the pin and the rest each on a
+/// line of its own, `continued` in from the statement. Refused when nothing of the chain follows
+/// those on its line.
 fn broken(
     source: &str,
     at: usize,
-    call: &str,
+    (call, after): (&str, &[&str]),
     continued: &str,
     pin: &str,
 ) -> Result<Pinned, Refused> {
@@ -381,7 +382,14 @@ fn broken(
     let mut lines: Vec<&str> = source.lines().collect();
     let first = lines[at - 1];
     let start = first.find(&format!("{call}(")).unwrap_or(0);
-    let close = start + closing(&first[start..]).unwrap_or(0) + 1;
+    let mut close = start + closing(&first[start..]).unwrap_or(0) + 1;
+    while let Some(next) = after
+        .iter()
+        .find(|next| first[close..].trim_start().starts_with(*next))
+    {
+        let from = close + first[close..].find(next).unwrap_or(0);
+        close = from + closing(&first[from..]).unwrap_or(0) + 1;
+    }
     let rest = first[close..].trim_start();
     if !rest.starts_with('.') {
         return Err(Refused::OneLine);

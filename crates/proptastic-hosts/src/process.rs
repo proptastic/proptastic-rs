@@ -14,8 +14,24 @@ use std::thread::JoinHandle;
 
 use crate::Invocation;
 
-/// The lines of a kept output an error quotes: the last of them.
+/// The lines of a kept output an error quotes: the last of them, a compiler's errors kept
+/// before any other line, so a build's error isn't lost under its warnings.
 pub const TAIL: usize = 20;
+
+/// Whether `line` is a compiler's error, as MSBuild writes one: `File.cs(3,1): error CS0103: …`.
+pub fn is_error(line: &str) -> bool {
+    line.contains(": error ")
+}
+
+/// `line` added to `held`, the last [`TAIL`] lines: once it's full, the oldest that's no error
+/// goes, else the oldest.
+fn keep(held: &mut VecDeque<String>, line: String) {
+    if held.len() == TAIL {
+        let oldest = held.iter().position(|kept| !is_error(kept)).unwrap_or(0);
+        held.remove(oldest);
+    }
+    held.push_back(line);
+}
 
 /// What becomes of the build's output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,13 +106,13 @@ pub fn read(
         .stderr(errors)
         .output()?;
     let errors = String::from_utf8_lossy(&said.stderr);
-    let lines: Vec<&str> = errors.lines().collect();
+    let mut tail = VecDeque::with_capacity(TAIL);
+    for line in errors.lines() {
+        keep(&mut tail, line.to_string());
+    }
     let ran = Ran {
         exit: said.status.code(),
-        tail: lines[lines.len().saturating_sub(TAIL)..]
-            .iter()
-            .map(|line| (*line).to_string())
-            .collect(),
+        tail: tail.into_iter().collect(),
     };
     Ok((ran, String::from_utf8_lossy(&said.stdout).into_owned()))
 }
@@ -222,14 +238,11 @@ fn held(tail: &Mutex<VecDeque<String>>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Reads `stream` to its end, keeping its last [`TAIL`] lines in `tail`.
+/// Reads `stream` to its end, keeping its last [`TAIL`] lines in `tail`, errors first.
 fn hold(stream: Box<dyn Read + Send>, tail: &Mutex<VecDeque<String>>) {
     for line in BufReader::new(stream).lines().map_while(Result::ok) {
         if let Ok(mut held) = tail.lock() {
-            if held.len() == TAIL {
-                held.pop_front();
-            }
-            held.push_back(line);
+            keep(&mut held, line);
         }
     }
 }
