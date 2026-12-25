@@ -217,6 +217,61 @@ pub fn only_xunit(root: &Path) -> bool {
     !tests.is_empty() && tests.iter().all(|text| text.contains(XUNIT))
 }
 
+/// The test app `dotnet build` made of the test project in `dir`, on the testing platform: its
+/// `<name>.dll` in `bin/<configuration>/<framework>`, `<name>` the `.csproj`'s, the newest where
+/// several configurations or frameworks have one. `None` before a build, or where the project's
+/// assembly is named otherwise.
+pub fn app(dir: &Path) -> Option<PathBuf> {
+    let project = project_in(dir)?;
+    let name = format!("{}.dll", project.file_stem()?.to_str()?);
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for configuration in subfolders(&dir.join("bin")) {
+        for framework in subfolders(&configuration) {
+            let app = framework.join(&name);
+            if let Ok(modified) = app.metadata().and_then(|meta| meta.modified()) {
+                found.push((modified, app));
+            }
+        }
+    }
+    found.into_iter().max().map(|(_, app)| app)
+}
+
+/// The `.csproj` in `dir`, the first by name among several.
+pub fn project_in(dir: &Path) -> Option<PathBuf> {
+    let mut projects: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ending| ending == "csproj"))
+        .collect();
+    projects.sort();
+    projects.into_iter().next()
+}
+
+/// The folders in `dir`, none where there's no `dir`.
+fn subfolders(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .collect()
+        },
+    )
+}
+
+/// The words that select the property `id` alone in the test app of the project whose file reads
+/// `project`, started itself: an xUnit v3 app reads its own runner's words, `-method`, as it
+/// takes the testing platform's only from `dotnet test`; another's, the platform's `--filter`.
+pub fn alone(project: &str, id: &str) -> Vec<String> {
+    if project.contains(XUNIT) {
+        return vec!["-method".to_string(), full_name(id)];
+    }
+    selection(Platform::Testing { xunit: false }, &[full_name(id)], &[])
+}
+
 /// Whether `project`, a `.csproj`'s text, depends on the library: a `PackageReference` to
 /// `Proptastic`, or a `ProjectReference` to its `Proptastic.csproj`.
 pub fn depends(project: &str) -> bool {
@@ -426,7 +481,7 @@ impl Host for Dotnet {
         _task: Option<&str>,
         _fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
+        Err("the C# edition has no worker: fuzz searches in its test apps".to_string())
     }
 }
 

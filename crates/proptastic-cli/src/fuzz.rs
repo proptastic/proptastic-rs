@@ -11,6 +11,10 @@
 //!   properties' test targets with coverage counters, with proptastic as its wrapper, and each
 //!   property is searched in a process of its own, armed through its environment, counting
 //!   branches reached over branches loaded in the workspace's crates, proptastic's own left out;
+//! - **unguided in the test apps** ([`dotnet`]) on a C# project on the Microsoft Testing Platform:
+//!   dotnet builds the tests, and each property is searched in a process of its own, its test
+//!   project's app, armed through its environment, drawing at random, as the C# edition counts no
+//!   branches yet;
 //! - **rounds of the test binaries** ([`binaries`]) on a Rust project where that can't run: cargo
 //!   builds them once, plainly, and each round runs each property in a process of its own, with
 //!   its share of the round, and the first line says why it isn't coverage-guided.
@@ -35,6 +39,7 @@ use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::Seeded;
 use proptastic_hosts::Host;
 use proptastic_hosts::cargo::Cargo;
+use proptastic_hosts::dotnet::Dotnet;
 use proptastic_hosts::swiftpm::SwiftPM;
 use serde_json::{Value, json};
 use tastic_output::{glyphs, paint};
@@ -50,6 +55,7 @@ use crate::{Answer, Environment, formats, reports, run};
 pub mod already;
 pub mod armed;
 pub mod binaries;
+pub mod dotnet;
 pub mod guided;
 pub mod jars;
 pub mod live;
@@ -144,6 +150,9 @@ pub struct Searched {
     /// Branches reached, and loaded, in the covered packages; a worker's only.
     pub reached: Option<u64>,
     pub loaded: Option<u64>,
+    /// Whether the search counts no branches, unguided, each input drawn at random: the C#
+    /// edition's, in its test apps.
+    pub unguided: bool,
     /// Whether the branches are every probe of the test binaries, proptastic's own among them, as
     /// a binary's symbols couldn't be read to tell them apart (decision 165).
     pub whole_binaries: bool,
@@ -183,10 +192,16 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         project::Host::SwiftPM => Some(run::swiftpm(asked.project, asked.environment)?),
         _ => None,
     };
-    let host: Box<dyn Host> = match (&cargo, &swift) {
-        (Some(cargo), _) => Box::new(cargo.clone()),
-        (None, Some(swift)) => Box::new(swift.clone()),
-        (None, None) => run::host(asked.project, asked.environment, true)?,
+    // A C# project's test apps are built by dotnet, and run by fuzz itself.
+    let dotnet = match &asked.project.host {
+        project::Host::Dotnet => Some(run::dotnet(asked.project, asked.environment)?),
+        _ => None,
+    };
+    let host: Box<dyn Host> = match (&cargo, &swift, &dotnet) {
+        (Some(cargo), _, _) => Box::new(cargo.clone()),
+        (None, Some(swift), _) => Box::new(swift.clone()),
+        (None, None, Some(dotnet)) => Box::new(dotnet.clone()),
+        (None, None, None) => run::host(asked.project, asked.environment, true)?,
     };
     let known = run::owned(host.as_ref(), run::known(&host.registered())?);
     if known.is_empty() {
@@ -213,12 +228,12 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     // The first Ctrl-C stops the search, which says what it searched; a second ends it at once.
     tastic_terminal::catch_interrupts(true);
-    let searched = searched_on(
-        &plan,
-        (cargo.as_ref(), swift.as_ref()),
-        host.as_ref(),
-        asked,
-    );
+    let built = Built {
+        cargo: cargo.as_ref(),
+        swift: swift.as_ref(),
+        dotnet: dotnet.as_ref(),
+    };
+    let searched = searched_on(&plan, &built, host.as_ref(), asked);
     tastic_terminal::catch_interrupts(false);
     let mut searched = searched?;
     searched.stopped = tastic_terminal::stopping();
@@ -231,15 +246,32 @@ pub fn fuzz(asked: &Asked<'_>) -> Result<Answer, Failure> {
     )
 }
 
+/// The host whose tests fuzz builds and starts itself, where it's one of those.
+struct Built<'a> {
+    cargo: Option<&'a Cargo>,
+    swift: Option<&'a SwiftPM>,
+    dotnet: Option<&'a Dotnet>,
+}
+
 /// Searches `plan`'s properties on `host`: coverage-guided in the test binaries cargo or SwiftPM
-/// build, where `built` has the one, else by a worker; and where that can't be, in rounds.
+/// build, unguided in the test apps dotnet builds, where `built` has the one, else by a worker;
+/// and where that can't be, in rounds.
 fn searched_on(
     plan: &Plan<'_>,
-    built: (Option<&Cargo>, Option<&SwiftPM>),
+    built: &Built<'_>,
     host: &dyn Host,
     asked: &Asked<'_>,
 ) -> Result<Searched, Failure> {
-    match built {
+    let in_rounds = |why: String| {
+        fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
+    };
+    if let Some(dotnet) = built.dotnet {
+        return match dotnet::search(plan, dotnet, asked) {
+            armed::Guided::Searched(searched) => Ok(*searched),
+            armed::Guided::Rounds(why) => in_rounds(why),
+        };
+    }
+    match (built.cargo, built.swift) {
         (Some(cargo), _) => match armed::search(plan, cargo, asked) {
             Ok(armed::Guided::Searched(searched)) => Ok(*searched),
             Ok(armed::Guided::Rounds(why)) => {
@@ -249,16 +281,12 @@ fn searched_on(
         },
         (None, Some(swift)) => match swift::search(plan, swift, asked) {
             Ok(armed::Guided::Searched(searched)) => Ok(*searched),
-            Ok(armed::Guided::Rounds(why)) => {
-                fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
-            }
+            Ok(armed::Guided::Rounds(why)) => in_rounds(why),
             Err(failure) => Err(failure),
         },
         (None, None) => match guided::ready(plan, host, asked) {
             Ok(workers) => guided::search(plan, workers, asked),
-            Err(why) => {
-                fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
-            }
+            Err(why) => in_rounds(why),
         },
     }
 }

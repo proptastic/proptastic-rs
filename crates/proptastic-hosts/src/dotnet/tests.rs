@@ -345,7 +345,7 @@ fn the_tests_are_compiled_by_building_the_solution() {
     assert_eq!(compile.args, ["build", "Bank.slnx"]);
     assert_eq!(
         bank(Platform::VsTest).test_runtime(&bank_module(), None, Path::new("/")),
-        Err("the C# edition has no fuzz worker yet, so dotnet test runs each round".to_string())
+        Err("the C# edition has no worker: fuzz searches in its test apps".to_string())
     );
 }
 
@@ -561,4 +561,65 @@ fn a_source_not_changed_since_or_in_a_hidden_folder_isnt_added() {
     assert_eq!(added, ["Bank.Old"]);
     assert!(dotnet.added(&module, since).is_empty());
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// A test project's app is its `.dll` under `bin`, the newest of its configurations' and
+/// frameworks'; before a build there's none.
+#[test]
+fn a_test_projects_app_is_its_newest_build() {
+    let dir = tree(&[
+        ("Bank.Tests.csproj", ""),
+        ("bin/Debug/net8.0/Bank.Tests.dll", ""),
+        ("bin/Debug/net8.0/Other.dll", ""),
+    ]);
+    assert_eq!(app(&dir), Some(dir.join("bin/Debug/net8.0/Bank.Tests.dll")));
+    let file = std::fs::File::create(dir.join("bin/Release.dll")).unwrap();
+    drop(file);
+    let later = dir.join("bin/Release/net10.0/Bank.Tests.dll");
+    std::fs::create_dir_all(later.parent().unwrap()).unwrap();
+    std::fs::write(&later, "").unwrap();
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join("bin/Debug/net8.0/Bank.Tests.dll"))
+        .unwrap()
+        .set_modified(earlier)
+        .unwrap();
+    assert_eq!(app(&dir), Some(later));
+    assert_eq!(app(&tree(&[("Bank.Tests.csproj", "")])), None);
+    assert_eq!(app(&tree(&[("README.md", "")])), None);
+}
+
+/// A property alone in its own project's app: by xUnit's own `-method` in xUnit v3's, by the
+/// platform's filter in another's.
+#[test]
+fn a_property_alone_is_selected_as_its_projects_framework_selects() {
+    let id = "Bank.AccountTests#KeepsTotal";
+    assert_eq!(
+        alone(r#"<PackageReference Include="xunit.v3" />"#, id),
+        ["-method", "Bank.AccountTests.KeepsTotal"]
+    );
+    assert_eq!(
+        alone(r#"<PackageReference Include="MSTest" />"#, id),
+        [
+            "--filter",
+            "FullyQualifiedName=Bank.AccountTests.KeepsTotal"
+        ]
+    );
+}
+
+/// A folder's project is its `.csproj`, the first by name; none in a folder with none, or none.
+#[test]
+fn a_folders_project_is_its_first_csproj() {
+    // Many, made in a shuffled order with the first by name in the middle, so neither the order
+    // they were made in nor its reverse, as tmpfs lists them, nor a hash's puts it first.
+    let names: Vec<String> = (0..100)
+        .map(|number| format!("P{:02}.csproj", (number * 37 + 50) % 100))
+        .collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "")).collect();
+    files.extend([("Aardvark.fsproj", ""), ("A.txt", "")]);
+    let dir = tree(&files);
+    assert_eq!(project_in(&dir), Some(dir.join("P00.csproj")));
+    assert_eq!(project_in(&tree(&[("A.txt", "")])), None);
+    assert_eq!(project_in(&dir.join("nowhere")), None);
 }

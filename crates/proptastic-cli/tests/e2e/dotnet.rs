@@ -12,15 +12,38 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`; a
-/// build that passes unless `FAKE_BUILD_EXIT` says.
+/// build, which passes unless `FAKE_BUILD_EXIT` says, stopped as by Ctrl-C where
+/// `FAKE_BUILD_INTERRUPT` says, and its test app; and that app, armed,
+/// searching as the C# edition answers, `FAKE_FIND` the counterexample it finds.
 const DOTNET: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > dotnet-args.txt
 echo "$*" >> dotnet-calls.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_TRIES:-}" > dotnet-env.txt
 if [ "$1" = build ]; then
+  mkdir -p bin/Debug/net10.0
+  : > bin/Debug/net10.0/Sort.Tests.dll
+  [ -n "$FAKE_BUILD_INTERRUPT" ] && kill -INT "$PPID"
+  if [ -n "$FAKE_BUILD_EXIT" ]; then
+    echo "SortTests.cs(1,1): error CS1002: an earlier error"
+    echo "SortTests.cs(3,1): error CS0103: The name 'Sorted' does not exist"
+    echo "Build FAILED."
+    exit "$FAKE_BUILD_EXIT"
+  fi
   echo "Build succeeded."
-  exit "${FAKE_BUILD_EXIT:-0}"
+  exit 0
 fi
+case "$1" in *.dll)
+  printf '%s\n' "$PROPTASTIC_FUZZ" "$PROPTASTIC_FUZZ_SEED" "${PROPTASTIC_TRIES:-}" \
+    "${PROPTASTIC_BUDGET:-}" > dotnet-fuzz.txt
+  printf 'STARTED\t%s\t0\n' "$PROPTASTIC_FUZZ"
+  printf 'PROGRESS\t%s\t%s\t0\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  if [ -n "$FAKE_FIND" ]; then
+    printf 'FOUND\t%s\t17\n' "$FAKE_FIND"
+    exit 1
+  fi
+  printf 'SEARCHED\t%s\t%s\t0\t0\t0\n' "$PROPTASTIC_TRIES" "$PROPTASTIC_TRIES"
+  exit 0
+esac
 if [ -n "$FAKE_RUN" ] && [ "$1" = test ]; then
   mkdir -p bin/proptastic
   cp -R "$FAKE_RUN"/. bin/proptastic/
@@ -211,22 +234,134 @@ fn explain_lists_the_csharp_properties_by_their_names() {
 fn no_dotnet_on_the_path_is_said() {
     let dir = project("no-dotnet");
     std::fs::remove_file(dir.join("tools/dotnet")).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
-    command
-        .args(["run"])
-        .current_dir(&dir)
-        .env("PATH", dir.join("tools"));
-    let run = command.output().unwrap();
-    assert_eq!(run.status.code(), Some(2));
-    assert_eq!(
-        text(&run.stderr),
-        format!(
-            "proptastic: {} is a C# project, by its Sort.Tests.csproj, and there's no dotnet on \
-             the PATH to run its tests with. Install the .NET SDK, which puts dotnet on the PATH, \
-             and run again.\n",
-            dir.display()
-        )
+    for verb in ["run", "fuzz"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_proptastic"));
+        command
+            .args([verb])
+            .current_dir(&dir)
+            .env("PATH", dir.join("tools"));
+        let run = command.output().unwrap();
+        assert_eq!(run.status.code(), Some(2), "{verb}");
+        assert_eq!(
+            text(&run.stderr),
+            format!(
+                "proptastic: {} is a C# project, by its Sort.Tests.csproj, and there's no dotnet \
+                 on the PATH to run its tests with. Install the .NET SDK, which puts dotnet on the \
+                 PATH, and run again.\n",
+                dir.display()
+            ),
+            "{verb}"
+        );
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_searches_each_property_unguided_in_its_test_app() {
+    let dir = project("fuzz");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+            "--seed=0x5eed",
+        ],
+        None,
+        &[],
     );
+    let said = text(&fuzz.stdout);
+    assert_eq!(fuzz.status.code(), Some(0), "{said}{}", text(&fuzz.stderr));
+    let first = text(&fuzz.stderr);
+    assert!(
+        first.contains(
+            "\nfuzz: unguided, in the test processes: 1 worker, a test app drawing at random, \
+             as the C# edition counts no branches yet · seed 0x5eed\n"
+        ),
+        "{first}"
+    );
+    assert!(
+        said.contains("5,000 tries · seed 0x5eed · nothing found"),
+        "{said}"
+    );
+    assert!(!said.contains("branches in"), "{said}");
+    let app = dir.join("bin/Debug/net10.0/Sort.Tests.dll");
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        [
+            app.display().to_string().as_str(),
+            "-method",
+            "Sort.Tests.SortTests.KeepsSize"
+        ]
+    );
+    let armed = lines(dir.join("dotnet-fuzz.txt"));
+    assert_eq!(armed[0], "Sort.Tests.SortTests#KeepsSize");
+    assert!(armed[1].starts_with("0x"), "{armed:?}");
+    assert_eq!(armed[2], "5000");
+    assert!(first.contains("proptastic: building "), "{first}");
+    // An agent's answer streams, with nothing else said on stderr.
+    let streamed = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+            "--format=jsonl",
+        ],
+        None,
+        &[],
+    );
+    let quiet = text(&streamed.stderr);
+    assert!(!quiet.contains("proptastic: building"), "{quiet}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_says_what_its_test_app_found() {
+    let dir = project("fuzz-found");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=5000",
+        ],
+        None,
+        &[("FAKE_FIND", "c0ffee123")],
+    );
+    let said = text(&fuzz.stdout);
+    assert_eq!(fuzz.status.code(), Some(1), "{said}{}", text(&fuzz.stderr));
+    assert!(said.contains("found c0ffee123"), "{said}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn fuzz_on_vstest_runs_rounds_and_says_why() {
+    let dir = project("fuzz-vstest");
+    std::fs::remove_file(dir.join("global.json")).unwrap();
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let fuzz = stand_in(
+        &dir,
+        &[
+            "fuzz",
+            "--only=Sort.Tests.SortTests#KeepsSize",
+            "--tries=10",
+        ],
+        None,
+        &[],
+    );
+    let said = text(&fuzz.stdout);
+    assert!(
+        said.contains("not coverage-guided: on VSTest a test project isn't an app fuzz can start"),
+        "{said}{}",
+        text(&fuzz.stderr)
+    );
+    assert_eq!(lines(dir.join("dotnet-args.txt"))[0], "test");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -280,6 +415,57 @@ fn a_command_that_reads_the_files_says_when_theres_no_dotnet() {
         text(&explained.stderr).contains("there's no dotnet on the PATH"),
         "{}",
         text(&explained.stderr)
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A build that fails sends fuzz to rounds, saying the build's error; one stopped by Ctrl-C ends
+/// the search with nothing started; and a dotnet that can't start is said.
+#[cfg(unix)]
+#[test]
+fn fuzz_on_a_build_that_fails_stops_or_cant_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("fuzz-unbuilt");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let only = [
+        "fuzz",
+        "--only=Sort.Tests.SortTests#KeepsSize",
+        "--tries=10",
+    ];
+    let failed = stand_in(&dir, &only, Some("first"), &[("FAKE_BUILD_EXIT", "1")]);
+    let first = text(&failed.stderr);
+    assert!(
+        first.contains("the build failed: SortTests.cs(3,1): error CS0103"),
+        "{first}"
+    );
+    std::fs::remove_file(dir.join("dotnet-calls.txt")).unwrap();
+    let env = [("FAKE_BUILD_INTERRUPT", "1"), ("FAKE_BUILD_EXIT", "1")];
+    let stopped = stand_in(&dir, &only, None, &env);
+    assert_eq!(
+        stopped.status.code(),
+        Some(130),
+        "{}",
+        text(&stopped.stderr)
+    );
+    assert_eq!(
+        lines(dir.join("dotnet-calls.txt")),
+        ["build Sort.Tests.csproj"],
+        "the build alone"
+    );
+    let broken = dir.join("tools/dotnet");
+    std::fs::write(&broken, "#!/nonexistent/sh\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Only the stand-in: a real dotnet further on the PATH would run in its place.
+    let tools = dir.join("tools").display().to_string();
+    let unstarted = stand_in(&dir, &only, None, &[("PATH", tools.as_str())]);
+    let said = text(&unstarted.stderr);
+    assert_eq!(unstarted.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains(
+            "\nfuzz: host rounds, not coverage-guided: couldn't run dotnet build Sort.Tests.csproj: "
+        ),
+        "{said}"
     );
     std::fs::remove_dir_all(dir).ok();
 }
