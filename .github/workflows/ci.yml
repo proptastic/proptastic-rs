@@ -4,9 +4,16 @@
 #
 # The CLI on Linux: it drives Gradle, Maven, cargo, nextest and SwiftPM and reads their files, all of
 # which run there; the real swift runs in a job of its own, and the real xcodebuild in xcode.yml,
-# on macOS, when the Xcode host changes. A macOS job for the rest comes with the code that needs
+# on macOS, every night. A macOS job for the rest comes with the code that needs
 # one (fuzz's terminal and Ctrl-C). The library is built by its users on every system, with their
 # own toolchain, so its crates are also tested on macOS and Windows, and built on their MSRV.
+#
+# Macs are few and slow to come, so no pull request, merge queue entry or push takes one. Every
+# night, at 04:07 UTC, main runs every job, macOS among them, so a change that breaks only a Mac
+# shows by morning. By hand too, and on a release's commit before its tag, which release.yml checks
+# (RELEASING.md):
+#
+#   gh workflow run ci.yml --ref <branch>
 name: CI
 
 on:
@@ -16,6 +23,9 @@ on:
   # The merge queue: each pull request merged with main and those ahead of it, before it lands.
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: "7 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -77,20 +87,18 @@ jobs:
         run: sh .github/crates-publish.sh --dry-run
 
   # The library's crates, `proptastic-files` they write through, and `proptastic-probes`, with
-  # every feature, on the systems their users build on. The probes' end-to-end test builds a crate
-  # with sanitizer coverage on stable and checks its counters move, so each system's linker is
-  # checked here. The xtask's own tests run here too: they read the paths of a crate written to a
+  # every feature, on the systems their users build on: Windows always, macOS nightly and by
+  # hand. The probes' end-to-end test builds a crate with sanitizer coverage on stable and checks its
+  # counters move, so each system's linker is checked here. The xtask's own tests run here too: they read the paths of a crate written to a
   # temporary directory, and a path is written differently on Windows.
   library:
     name: Library on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - system: macOS
-            os: macos-latest
-          - system: Windows
-            os: windows-latest
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '[{"system":"macOS","os":"macos-latest"},{"system":"Windows","os":"windows-latest"}]'
+          || '[{"system":"Windows","os":"windows-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
