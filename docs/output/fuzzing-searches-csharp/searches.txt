@@ -180,13 +180,13 @@
         "seed": 1,
         "found": true,
         "reached": true,
-        "tries": 445338,
+        "tries": 2836,
         "first": [
-          2801,
-          27717,
-          226879,
-          445219,
-          445338
+          650,
+          1224,
+          1354,
+          2836,
+          2836
         ],
         "kept": [
           {
@@ -194,24 +194,20 @@
             "step": 0
           },
           {
-            "hex": "4F 01 FF 7B B7 80 2C 03 06 01 00",
+            "hex": "4F 01 FF 7B B7 80 2C 03 04 01 00",
             "step": 0
           },
           {
-            "hex": "CA 0C 7F 74 D8 3E 00 01 DE 02 20",
+            "hex": "CA 01 2C 01 03 01 01 01 01 00",
             "step": 1
           },
           {
-            "hex": "CA FE 7F 74 D8 3E",
+            "hex": "CA FE 2C 01 03 01 01 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA 3E 00 00",
+            "hex": "CA FE BA 01 00 00",
             "step": 3
-          },
-          {
-            "hex": "CA FE BA BE 04 00",
-            "step": 4
           }
         ],
         "counterexample": "bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]",
@@ -221,13 +217,13 @@
         "seed": 2,
         "found": true,
         "reached": true,
-        "tries": 479746,
+        "tries": 4767,
         "first": [
-          17155,
-          17811,
-          51347,
-          479746,
-          479746
+          57,
+          344,
+          2338,
+          4724,
+          4767
         ],
         "kept": [
           {
@@ -239,16 +235,20 @@
             "step": 0
           },
           {
-            "hex": "CA 24 8E FF 01 EB 00",
+            "hex": "CA 24 8E 63 03 FF EB 00 80",
             "step": 1
           },
           {
-            "hex": "CA FE 8E FF 01 EB EB 00 80",
+            "hex": "CA FE 8E 63 03 FF EB 00 01",
             "step": 2
           },
           {
-            "hex": "CA FE BA FF 00 CA 8E 00 80",
+            "hex": "CA FE BA 63 03 FF EB 00",
             "step": 3
+          },
+          {
+            "hex": "CA FE BA BE 03 FF",
+            "step": 4
           }
         ],
         "counterexample": "bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]",
@@ -258,13 +258,13 @@
         "seed": 3,
         "found": true,
         "reached": true,
-        "tries": 677815,
+        "tries": 4395,
         "first": [
           977,
-          164725,
-          439498,
-          677518,
-          677815
+          2023,
+          2910,
+          4302,
+          4395
         ],
         "kept": [
           {
@@ -280,15 +280,15 @@
             "step": 1
           },
           {
-            "hex": "CA FE 01 33 00 00 FE 33",
+            "hex": "CA FE 38 00 07 82 03 33",
             "step": 2
           },
           {
-            "hex": "CA FE BA 33 02 00 B9 01 01 B0 FF 6F",
+            "hex": "CA FE BA 00 07 82 03 03 33",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 02 00 B9 03 01 B0 FF 6F",
+            "hex": "CA FE BA BE 07 82 03 03 01 00",
             "step": 4
           }
         ],
@@ -299,13 +299,13 @@
         "seed": 4,
         "found": true,
         "reached": true,
-        "tries": 221059,
+        "tries": 9104,
         "first": [
           2897,
-          81785,
-          198301,
-          221059,
-          221059
+          5222,
+          8724,
+          9104,
+          9104
         ],
         "kept": [
           {
@@ -317,11 +317,11 @@
             "step": 1
           },
           {
-            "hex": "CA FE 93 01 00 00",
+            "hex": "CA FE 93 5E 00 89 FF 03 01 01 01 01",
             "step": 2
           },
           {
-            "hex": "CA FE BA 01 00 00",
+            "hex": "CA FE BA 5E 00 89 FF 03 01",
             "step": 3
           }
         ],
@@ -332,13 +332,13 @@
         "seed": 5,
         "found": true,
         "reached": true,
-        "tries": 119931,
+        "tries": 2525,
         "first": [
-          7969,
-          15547,
-          37593,
-          119407,
-          119931
+          186,
+          479,
+          792,
+          1788,
+          2525
         ],
         "kept": [
           {
@@ -346,23 +346,23 @@
             "step": 0
           },
           {
-            "hex": "02 A1 03 7F 4A FF 7A 12 9D 00 62",
+            "hex": "02 A1 03 7F 4A FF CA 12 9D FF 62",
             "step": 0
           },
           {
-            "hex": "CA 92 20 80 01 03 AC 99",
+            "hex": "CA 00 7A 01 12 01 7A 12 9D",
             "step": 1
           },
           {
-            "hex": "CA FE 01 7A 01 99",
+            "hex": "CA FE 7A 01 7A 01 7A 12 9D",
             "step": 2
           },
           {
-            "hex": "CA FE BA 7A 01 99",
+            "hex": "CA FE BA 01 7A 01 7A 12 9D FF 62",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE FE BA",
+            "hex": "CA FE BA BE 7A 01 7A 12 9D 00",
             "step": 4
           }
         ],
@@ -373,13 +373,13 @@
         "seed": 6,
         "found": true,
         "reached": true,
-        "tries": 467864,
+        "tries": 2562,
         "first": [
-          1880,
-          88795,
-          390647,
-          467626,
-          467864
+          61,
+          1315,
+          1701,
+          2562,
+          2562
         ],
         "kept": [
           {
@@ -387,24 +387,20 @@
             "step": 0
           },
           {
-            "hex": "69 03 06 00 00 00",
+            "hex": "69 03 69 00 00 00",
             "step": 0
           },
           {
-            "hex": "CA 03 32 D9 00 00",
+            "hex": "CA 00 00 00 00 00",
             "step": 1
           },
           {
-            "hex": "CA FE 32 D9 00 CA 32 00",
+            "hex": "CA FE 00 D9 21 DA 11 02",
             "step": 2
           },
           {
-            "hex": "CA FE BA D9 CA FE D9",
+            "hex": "CA FE BA 00 00 00",
             "step": 3
-          },
-          {
-            "hex": "CA FE BA BE CA FE D9",
-            "step": 4
           }
         ],
         "counterexample": "bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]",
@@ -414,13 +410,13 @@
         "seed": 7,
         "found": true,
         "reached": true,
-        "tries": 369844,
+        "tries": 3926,
         "first": [
           1777,
-          6107,
-          368087,
-          369781,
-          369844
+          2455,
+          3894,
+          3926,
+          3926
         ],
         "kept": [
           {
@@ -432,16 +428,12 @@
             "step": 1
           },
           {
-            "hex": "CA FE 00 FE 0F BE 5E 02 00 02 F2 FE",
+            "hex": "CA FE 00 FF 0F BE 01 01 F2 FE",
             "step": 2
           },
           {
-            "hex": "CA FE BA 04 0F BE 5E 02 00 02 F2 FE",
+            "hex": "CA FE BA 00 00 00",
             "step": 3
-          },
-          {
-            "hex": "CA FE BA BE 01 5E 02 00 BE 5E 02 00",
-            "step": 4
           }
         ],
         "counterexample": "bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]",
@@ -451,13 +443,13 @@
         "seed": 8,
         "found": true,
         "reached": true,
-        "tries": 84623,
+        "tries": 6793,
         "first": [
-          12065,
-          12075,
-          53464,
-          84572,
-          84623
+          96,
+          1885,
+          2872,
+          5880,
+          6793
         ],
         "kept": [
           {
@@ -469,19 +461,19 @@
             "step": 0
           },
           {
-            "hex": "CA 7F 96 D9 C0 03 89 61 19 02 FF 4E",
+            "hex": "CA 02 10 8F 02 1F 02 01 02 01 21 80",
             "step": 1
           },
           {
-            "hex": "CA FE 96 D9 C0 03 89 61 19 02 FF 4E",
+            "hex": "CA FE 10 8F 02 1F 02 01 02 01 21 80",
             "step": 2
           },
           {
-            "hex": "CA FE BA 03 01 89 61 19 02 FF 4E FF",
+            "hex": "CA FE BA 8F 10 8F 02 01 01 01 01 01",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 01 89 61 19 BE 89 61 19",
+            "hex": "CA FE BA BE 10 8F 02 01 01 01",
             "step": 4
           }
         ],
@@ -492,13 +484,13 @@
         "seed": 9,
         "found": true,
         "reached": true,
-        "tries": 275861,
+        "tries": 13940,
         "first": [
           9937,
-          253700,
-          275340,
-          275746,
-          275861
+          10107,
+          11575,
+          13786,
+          13940
         ],
         "kept": [
           {
@@ -510,15 +502,15 @@
             "step": 1
           },
           {
-            "hex": "CA FE 06 CA 02 00 03 01 01 FF 19 7F",
+            "hex": "CA FE 02 00 00 00",
             "step": 2
           },
           {
-            "hex": "CA FE BA CA 02 00 01 FF 19 7F",
+            "hex": "CA FE BA FE 02 00",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 02 FE BE 00 01 FF 19 7F",
+            "hex": "CA FE BA BE 02 00",
             "step": 4
           }
         ],
@@ -529,13 +521,13 @@
         "seed": 10,
         "found": true,
         "reached": true,
-        "tries": 795104,
+        "tries": 2864,
         "first": [
-          3705,
-          16637,
-          353663,
-          795103,
-          795104
+          582,
+          1365,
+          2158,
+          2425,
+          2864
         ],
         "kept": [
           {
@@ -547,19 +539,19 @@
             "step": 0
           },
           {
-            "hex": "CA 06 F0 01 01 01 00",
+            "hex": "CA 09 00 02 02 A6 DA F0 01 3F",
             "step": 1
           },
           {
-            "hex": "CA FE 00 06 01 F0 01 7F",
+            "hex": "CA FE 00 02 02 53 DA F0 01 7F",
             "step": 2
           },
           {
-            "hex": "CA FE BA 06 01 F0 00 7F",
+            "hex": "CA FE BA 02 02 01 01 01 01 00",
             "step": 3
           },
           {
-            "hex": "CA FE BA BE 01 F0 01 7F",
+            "hex": "CA FE BA BE 02 53 00 F0 01 7F",
             "step": 4
           }
         ],
@@ -574,33 +566,33 @@
     "each": [
       {
         "seed": 1,
-        "found": false,
-        "reached": false,
-        "tries": 50000
+        "found": true,
+        "reached": true,
+        "tries": 563
       },
       {
         "seed": 2,
-        "found": false,
-        "reached": false,
-        "tries": 50000
+        "found": true,
+        "reached": true,
+        "tries": 525
       },
       {
         "seed": 3,
-        "found": false,
-        "reached": false,
-        "tries": 50000
+        "found": true,
+        "reached": true,
+        "tries": 1635
       },
       {
         "seed": 4,
-        "found": false,
-        "reached": false,
-        "tries": 50000
+        "found": true,
+        "reached": true,
+        "tries": 455
       },
       {
         "seed": 5,
-        "found": false,
-        "reached": false,
-        "tries": 50000
+        "found": true,
+        "reached": true,
+        "tries": 1094
       }
     ]
   },
