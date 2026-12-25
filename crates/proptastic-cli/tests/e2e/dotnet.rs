@@ -30,6 +30,7 @@ if [ "$1" = build ]; then
   fi
   [ -n "$FAKE_BUILD_INTERRUPT" ] && kill -INT "$PPID"
   if [ -n "$FAKE_BUILD_EXIT" ]; then
+    echo "SortTests.cs(1,1): error CS1002: an earlier error"
     echo "SortTests.cs(3,1): error CS0103: The name 'Sorted' does not exist"
     echo "Build FAILED."
     exit "$FAKE_BUILD_EXIT"
@@ -653,6 +654,12 @@ fn fuzz_on_a_build_that_fails_stops_or_cant_start() {
     let tools = dir.join("tools").display().to_string();
     let unstarted = stand_in(&dir, &only, None, &[("PATH", tools.as_str())]);
     let said = text(&unstarted.stderr);
-    assert!(said.contains("couldn't run dotnet build"), "{said}");
+    assert_eq!(unstarted.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains(
+            "\nfuzz: host rounds, not coverage-guided: couldn't run dotnet build Sort.Tests.csproj: "
+        ),
+        "{said}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
