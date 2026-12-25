@@ -311,6 +311,55 @@ fn a_sum_past_the_most() {
     );
 }
 
+/// Not one of the challenge's: a number of two choices, whose halving went up from each negative
+/// number it tried, and spent every run stepping down two at a time (decision 215).
+#[test]
+fn a_big_number_past_a_limit() {
+    every(
+        ("big number", "1000"),
+        20,
+        integers::<i128>(),
+        |number: &i128| *number < 1000,
+    );
+}
+
+/// Not one of the challenge's: a decimal found at an edge, beside two numbers, one about twice the
+/// other, that go down a step a round, still with further to go when the runs are spent. It's drawn
+/// plainly before then, so it has shrunk past the edges (decision 215).
+#[cfg(feature = "rust_decimal")]
+#[test]
+fn an_edge_beside_numbers_still_going_down() {
+    use rust_decimal::Decimal;
+
+    let limit = Decimal::new(25, 1);
+    let near = || integers::<i32>().at_least(0).at_most(10_000);
+    let domain = (near(), near(), crate::decimals()).into_domain();
+    let mut check = Synchronous(|(low, high, price): (i32, i32, Decimal)| {
+        if (2 * low - high).abs() <= 1 && low >= 100 && price > limit {
+            Err("fails")
+        } else {
+            Ok(())
+        }
+    });
+    let edge = (0..10_000)
+        .map(Source::random)
+        .find_map(|mut source| {
+            let price = crate::decimals().draw(&mut source);
+            (price > limit && source.drawn().plain.is_some()).then(|| source.choices())
+        })
+        .unwrap();
+    let start = Choices::parse(&format!("4000/10000 8000/10000 {edge}")).unwrap();
+    let Outcome::Failed(failure) = now(tried(&mut Source::replay(&start), &domain, &mut check))
+    else {
+        panic!("the start doesn't fail");
+    };
+    let start = found_by(start, failure, 0);
+    let shrunk = now(shrunk(start, (true, None), &domain, &mut check));
+    let ((low, _, price), _) = replayed(&domain, &shrunk.choices).unwrap();
+    assert!(low > 100, "the runs weren't spent: {low}");
+    assert_eq!(price, Decimal::from(3));
+}
+
 #[test]
 fn distinct() {
     let numbers = || lists(integers::<i32>());
