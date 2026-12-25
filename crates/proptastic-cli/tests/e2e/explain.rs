@@ -245,6 +245,12 @@ fn a_failure_with_no_counterexample_says_its_message() {
     assert!(gave_up.contains("it said: evens gave up\n"), "{gave_up}");
     let rerun = "rerun: PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'\n";
     assert!(gave_up.contains(rerun), "{gave_up}");
+    let line = r#""rerun":"PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'","#;
+    let no_line = std::fs::read_to_string(&written).unwrap().replace(line, "");
+    std::fs::write(&written, no_line).unwrap();
+    let no_line = stdout(&proptastic(&dir, &args, &[]));
+    assert!(no_line.contains("it said: evens gave up\n"), "{no_line}");
+    assert!(!no_line.contains("rerun:"), "{no_line}");
     let failing = "calendar.CalendarTest_novemberHas30Days__-873013e2.json";
     std::fs::remove_file(dir.join("build/proptastic/events").join(failing)).unwrap();
     let all = stdout(&proptastic(&dir, &["explain"], &[]));
