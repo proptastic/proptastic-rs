@@ -367,6 +367,27 @@ fn with_dotnet() -> PathBuf {
     bin
 }
 
+/// `dotnet test` passes a solution's options to each test project, and MSTest's stops at
+/// `--filter-method`, so a solution of xUnit v3's and MSTest's tests is selected by `--filter`;
+/// a project that runs no tests, the library's own, doesn't count.
+#[test]
+fn only_a_solution_whose_test_projects_are_all_xunits_selects_by_method() {
+    let xunit = r#"<PackageReference Include="xunit.v3" />"#;
+    let library = r#"<PackageReference Include="System.Memory" />"#;
+    let alone = tree(&[("A/A.csproj", xunit), ("Lib/Lib.csproj", library)]);
+    assert!(only_xunit(&alone));
+    for other in [
+        r#"<PackageReference Include="MSTest" />"#,
+        r#"<PackageReference Include="NUnit" />"#,
+        r#"<PackageReference Include="TUnit" />"#,
+        "<IsTestProject>true</IsTestProject>",
+    ] {
+        let mixed = tree(&[("A/A.csproj", xunit), ("B/B.csproj", other)]);
+        assert!(!only_xunit(&mixed), "{other}");
+    }
+    assert!(!only_xunit(&tree(&[("Lib/Lib.csproj", library)])));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
@@ -394,15 +415,18 @@ fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
     std::fs::create_dir(dir.join("empty")).unwrap();
     let found = Dotnet::at(&dir, Some(&path), Some("out")).unwrap();
     assert_eq!(found.name(), "dotnet");
+    // The MSTest project below it makes the solution's test projects mixed.
     assert_eq!(
         found,
         Dotnet {
             root: dir.clone(),
             build: "Bank.slnx".into(),
-            platform: XUNIT_ON_THE_PLATFORM,
+            platform: Platform::Testing { xunit: false },
             files: Some("out".into()),
         }
     );
+    let xunit_only = Dotnet::at(&dir.join("tests/Bank.Tests"), Some(&path), None).unwrap();
+    assert_eq!(xunit_only.platform, XUNIT_ON_THE_PLATFORM);
     let vstest = Dotnet::at(&dir.join("vstest"), Some(&path), None).unwrap();
     assert_eq!(vstest.platform, Platform::VsTest);
     let mstest = Dotnet::at(&dir.join("mstest"), Some(&path), None).unwrap();
