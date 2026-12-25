@@ -53,7 +53,7 @@ const CRASHED: &str = "crashed";
 /// How far a file's written time may lag the clock it's compared with: Linux stamps a file with a
 /// clock that moves a tick at a time, 4 ms at 250 Hz, so a file written just after `since` was
 /// read can be stamped before it, and some file systems keep whole seconds.
-const STAMPED_EARLY: std::time::Duration = std::time::Duration::from_secs(1);
+pub const STAMPED_EARLY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Where `fuzz` builds the tests with coverage counters, in the package's root: a scratch path of
 /// its own, so the plain build is never replaced (E21).

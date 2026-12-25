@@ -13,6 +13,7 @@ use proptastic_files::choices::{Choice, Choices};
 use crate::attempt::caught;
 use crate::branches::{self, Branches};
 use crate::domains::Whole;
+use crate::search::hang::Noted;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
 use crate::typed::{Amount, Forms, Typed};
@@ -67,6 +68,9 @@ pub struct Source {
     holes: Vec<Hole>,
     /// The part being drawn afresh now, if one is: its span, and the replay to go on with.
     inside: Option<Inside>,
+    /// Where each choice is noted as it's drawn, for a search that may have to say what an input
+    /// that hangs has drawn.
+    noted: Option<Noted>,
 }
 
 /// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
@@ -119,6 +123,14 @@ impl Source {
         Self::from(Origin::Random(SplitMix64(seed)))
     }
 
+    /// This source, noting each choice it draws in `noted` too.
+    pub(crate) fn noting(self, noted: Noted) -> Self {
+        Self {
+            noted: Some(noted),
+            ..self
+        }
+    }
+
     /// Choices read back from `choices`, as a saved counterexample or a corpus entry replays them.
     /// A value past the bound it's drawn under now is clamped to that bound, and every choice past
     /// the last is 0, so choices from older domains still draw an input.
@@ -155,6 +167,7 @@ impl Source {
         Self {
             origin,
             drawn: Vec::new(),
+            noted: None,
             spans: None,
             plainly: Forms::default(),
             as_edges: Forms::default(),
@@ -668,7 +681,14 @@ impl Source {
     }
 
     fn record(&mut self, value: u64, bound: u64) -> u64 {
-        self.drawn.push(Choice { value, bound });
+        let choice = Choice { value, bound };
+        self.drawn.push(choice);
+        if let Some(noted) = &self.noted {
+            noted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(choice);
+        }
         value
     }
 }

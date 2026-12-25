@@ -325,6 +325,13 @@ fn searched_one(
         running.kill();
     }
     let (ran, killed) = running.finish(slot.timing.ending);
+    if heard.ended_mid_search()
+        && ran.exit == Some(HUNG)
+        && found_hang((job, target), covered, began)
+    {
+        guided::set_now(&covered.shared, slot.index, Now::default());
+        return Went::Over;
+    }
     let crash = Crash { job, killed, last };
     let found = heard.ended_mid_search()
         && found_crash(&crash, slot.index, covered, || {
@@ -345,6 +352,25 @@ fn searched_one(
         Heard::Ended { started } => ended(covered, target, ran, started, shown),
     }
     Went::Over
+}
+
+/// What a binary ends with when an input of its search ran past its limit, as a worker does.
+const HUNG: i32 = 3;
+
+/// Whether `job`'s binary, which `began` its search then and ended with [`HUNG`], left the input
+/// that hung: met as the search's end.
+fn found_hang((job, target): (&Job, &Target<'_>), covered: &Covered, began: SystemTime) -> bool {
+    let Some(file) = guided::hang_since(&target.module.files, began) else {
+        return false;
+    };
+    let mut searched = covered
+        .shared
+        .searched
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let met = Met::Hung(job.id.clone(), file);
+    covered.shared.met(&mut searched, met);
+    true
 }
 
 /// What `slot`'s binary last said of its search: its last progress.

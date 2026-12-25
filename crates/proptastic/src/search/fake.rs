@@ -143,6 +143,7 @@ pub(crate) fn armed(
     let arming = Arming {
         property: property.to_string(),
         seed: Some(seed),
+        limit: super::hang::LIMIT,
     };
     Armed {
         root,

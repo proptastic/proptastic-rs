@@ -101,6 +101,20 @@ pub fn write(dir: &Path, search: &Searched<'_>, cap: usize) -> Result<(), Error>
     Ok(())
 }
 
+/// Writes `choices`, an input that ran past its limit, under `files`, proptastic's directory, as
+/// `fuzz/hang-<hash>`, the hash the first 8 hex digits of its SHA-256: the file, which holds the
+/// choices' text and a line's end, as the Java edition's worker writes it (decision 70).
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
+pub fn write_hang(files: &Path, choices: &Choices) -> Result<PathBuf, Error> {
+    let hash = file_name(choices);
+    let file = files.join("fuzz").join(format!("hang-{}", &hash[..8]));
+    crate::replace(&file, &format!("{}\n", choices.text()))?;
+    Ok(file)
+}
+
 /// The search's inputs by their files' names, each once, the most useful first: the most features
 /// first reached, then the shortest choices' text, then the earliest kept.
 fn most_useful_first<'a>(search: &Searched<'a>) -> Vec<(String, &'a Choices)> {
@@ -173,6 +187,17 @@ mod tests {
 
     fn choices(text: &str) -> Choices {
         Choices::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_hang_is_written_as_javas_worker_writes_it() {
+        let files = property_dir();
+        let file = write_hang(&files, &choices("202/255 254/255")).unwrap();
+        assert_eq!(file, files.join("fuzz/hang-27e6b597"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "202/255 254/255\n");
+        // A file where the directory would go: the error names what couldn't be written.
+        let error = write_hang(&file, &choices("1/1")).unwrap_err();
+        assert!(error.to_string().contains("hang-"), "{error}");
     }
 
     /// The choices kept in `dir`, as their text, in order of their files' names.

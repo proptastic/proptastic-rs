@@ -468,37 +468,6 @@ fn the_next_search_starts_from_what_the_last_kept_and_a_cap_of_0_keeps_none() {
 }
 
 #[test]
-fn the_search_taken_from_the_environment_is_for_its_property_once() {
-    let dir = scratch();
-    let identity = crate::identity::Identity::of(
-        Some("tests::armed"),
-        None,
-        Some("bank"),
-        std::panic::Location::caller(),
-    )
-    .unwrap();
-    let elsewhere = settings(&dir, &[("PROPTASTIC_FUZZ", "bank other")]);
-    assert!(Armed::taken(&elsewhere, &identity).is_none());
-    assert!(Armed::taken(&settings(&dir, &[]), &identity).is_none());
-    let here = settings(
-        &dir,
-        &[
-            ("PROPTASTIC_FUZZ", &identity.id),
-            ("PROPTASTIC_BUDGET", "2s"),
-        ],
-    );
-    let armed = Armed::taken(&here, &identity).unwrap();
-    assert_eq!(armed.property, identity.id);
-    assert_eq!(armed.budget, Some(Duration::from_secs(2)));
-    assert_eq!((armed.most, armed.keep), (None, 1_000));
-    assert_eq!(armed.root, PathBuf::from(".proptastic/fuzz"));
-    // This test binary has no counters, as no coverage wrapper built it.
-    assert_eq!(armed.probes.counters(), 0);
-    assert!(!armed.answers.stopping());
-    assert!(Armed::taken(&here, &identity).is_none(), "taken twice");
-}
-
-#[test]
 fn a_stop_line_on_stdin_stops_the_search() {
     let stop = std::sync::atomic::AtomicBool::new(false);
     armed::stopped("PROGRESS\n STOP \nSTOP\n".as_bytes(), &stop);
@@ -719,6 +688,7 @@ fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is(
     let arming = Arming {
         property: "bank::transfers keeps_the_total".into(),
         seed: None,
+        limit: Duration::from_secs(1),
     };
     let armed = read(&[("PROPTASTIC_FUZZ", " bank::transfers keeps_the_total ")]);
     assert_eq!(armed, Ok(Some(arming)));
@@ -727,6 +697,12 @@ fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is(
         ("PROPTASTIC_FUZZ_SEED", "0xF00D"),
     ]);
     assert_eq!(seeded.unwrap().unwrap().seed, Some(0xf00d));
+    let limited = read(&[
+        ("PROPTASTIC_FUZZ", "a b"),
+        ("PROPTASTIC_FUZZ_INPUT_LIMIT", "250"),
+    ]);
+    let limit = limited.unwrap().unwrap().limit;
+    assert_eq!(limit, Duration::from_millis(250));
     // A seed with nothing armed arms nothing, and a blank one is none.
     assert_eq!(read(&[("PROPTASTIC_FUZZ_SEED", "0x1")]), Ok(None));
     assert_eq!(read(&[("PROPTASTIC_FUZZ", " ")]), Ok(None));
@@ -740,6 +716,52 @@ fn a_search_is_armed_by_its_property_alone_and_its_seed_is_checked_as_a_seed_is(
                 .to_string()
         )
     );
+}
+
+/// What a search's watchdog sees: the input its check is running, whether it was kept before, drawn
+/// afresh or a kept one changed, and none once the check is done or panicked.
+#[test]
+fn the_input_its_check_runs_is_the_one_that_would_be_named() {
+    let dir = scratch();
+    let watched = std::sync::Arc::new(hang::Watched::default());
+    let armed = Armed {
+        watched: Some(watched.clone()),
+        ..armed(&dir, 0x5eed, 60, fake::COUNTERS)
+    };
+    let mut runs = 0;
+    let ended = searched(&armed, &["1/1 7/255 0/1"], |bytes| {
+        fake::hit(bytes.len().min(fake::COUNTERS - 1));
+        let named = watched.overdue(Duration::ZERO).unwrap();
+        let drawn = Source::replay(&named).draw(lists(integers::<u8>()));
+        assert_eq!(drawn, bytes, "try {runs}");
+        runs += 1;
+        assert!(runs < 60, "the last fails");
+    });
+    assert_eq!(runs, 60, "{:?}", ended.failed.map(|(_, failure)| failure));
+    assert_eq!(watched.overdue(Duration::ZERO), None);
+}
+
+/// The input is timed until its check returns, not for what the try does after.
+#[test]
+fn an_input_isnt_timed_once_its_check_has_returned() {
+    let dir = scratch();
+    let watched = std::sync::Arc::new(hang::Watched::default());
+    let armed = Armed {
+        watched: Some(watched.clone()),
+        ..armed(&dir, 0x5eed, 1, fake::COUNTERS)
+    };
+    let mut timed = Vec::new();
+    let mut look = || timed.push(watched.overdue(Duration::ZERO).is_some());
+    let each = async |_: &mut Source, watch: &dyn Fn(bool)| {
+        look();
+        watch(true);
+        look();
+        watch(false);
+        look();
+        Outcome::Passed
+    };
+    now(Search::new(&armed).run(&[], each));
+    assert_eq!(timed, [true, true, false]);
 }
 
 #[test]

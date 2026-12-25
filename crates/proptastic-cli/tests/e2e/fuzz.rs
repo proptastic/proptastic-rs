@@ -581,7 +581,7 @@ fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
     assert_eq!(hang.status.code(), Some(3), "{}", stderr(&hang));
     assert!(
         stderr(&hang).contains(
-            "ran past its limit, so the worker stopped; it's in build/proptastic/fuzz/hang-1a2b3c4d"
+            "ran past its limit, so its search ended there; it's in build/proptastic/fuzz/hang-1a2b3c4d"
         ),
         "{}",
         stderr(&hang)

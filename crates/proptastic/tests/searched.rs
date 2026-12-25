@@ -27,12 +27,20 @@ const WRAPPING: &str = "PROPTASTIC_SEARCHED_TEST_WRAPPING";
 type Check = fn(&Path) -> Result<(), String>;
 
 /// The checks, each run on the one build. Each name starts `e2e::`, as the end-to-end tier's do.
-const CHECKS: [(&str, Check); 3] = [
+const CHECKS: [(&str, Check); 5] = [
     (
         "e2e::an_armed_search_finds_what_random_tries_miss_and_saves_it",
         found,
     ),
     ("e2e::an_armed_search_runs_until_it_is_stopped", stopped),
+    (
+        "e2e::an_input_that_hangs_is_written_and_ends_it_with_3",
+        hung,
+    ),
+    (
+        "e2e::steps_on_threads_longer_than_the_limit_dont_hang",
+        own_deadline,
+    ),
     ("e2e::an_unarmed_property_runs_its_random_tries", unarmed),
 ];
 
@@ -40,6 +48,9 @@ const CHECKS: [(&str, Check); 3] = [
 const HEADER_READER: &str = "search-fixture::header a_header_never_breaks_the_reader";
 const UNTIL_STOPPED: &str =
     "search-fixture::header a_reader_with_no_bug_is_searched_until_it_is_stopped";
+
+const HANGS: &str = "search-fixture::header a_reader_that_never_returns_hangs";
+const THREADED: &str = "search-fixture::header steps_that_take_a_while_are_no_hang";
 
 /// The most a search here may take; one that takes it has failed.
 const BUDGET: &str = "120s";
@@ -309,6 +320,55 @@ fn held(checks: &[(bool, &str)], output: &Output) -> Result<(), String> {
         Some((_, what)) => Err(format!("not so: {what}\n{}", said(output))),
         None => Ok(()),
     }
+}
+
+fn hung(binary: &Path) -> Result<(), String> {
+    let project = project("hung")?;
+    let armed = [
+        ("PROPTASTIC_FUZZ", HANGS),
+        ("PROPTASTIC_FUZZ_SEED", "0x5eed"),
+        ("PROPTASTIC_FUZZ_INPUT_LIMIT", "300"),
+        ("PROPTASTIC_BUDGET", BUDGET),
+    ];
+    let test = "a_reader_that_never_returns_hangs";
+    let output = property(binary, test, &project, &armed)
+        .output()
+        .map_err(|error| error.to_string())?;
+    let written: Vec<PathBuf> = std::fs::read_dir(project.join("out/fuzz"))
+        .map_err(|error| format!("{error}\n{}", said(&output)))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    let [file] = &written[..] else {
+        return Err(format!("not one hang: {written:?}"));
+    };
+    let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+    let choices = proptastic_files::choices::Choices::parse(text.trim_end())?;
+    let bytes =
+        proptastic::Source::replay(&choices).draw(proptastic::lists(proptastic::integers::<u8>()));
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let checks = [
+        (output.status.code() == Some(3), "it ends with 3"),
+        (name.starts_with("hang-") && name.len() == 13, "its name"),
+        (text.ends_with('\n'), "a line"),
+        (bytes.len() >= 3, "the input written is the one that hangs"),
+    ];
+    held(&checks, &output)
+}
+
+fn own_deadline(binary: &Path) -> Result<(), String> {
+    let project = project("threaded")?;
+    let armed = [
+        ("PROPTASTIC_FUZZ", THREADED),
+        ("PROPTASTIC_FUZZ_SEED", "0x5eed"),
+        ("PROPTASTIC_FUZZ_INPUT_LIMIT", "200"),
+        ("PROPTASTIC_TRIES", "2"),
+    ];
+    let test = "steps_that_take_a_while_are_no_hang";
+    let output = property(binary, test, &project, &armed)
+        .output()
+        .map_err(|error| error.to_string())?;
+    answer(&answers(&output), "SEARCHED").map_err(|why| format!("{why}\n{}", said(&output)))?;
+    held(&[(output.status.success(), "it passes")], &output)
 }
 
 fn unarmed(binary: &Path) -> Result<(), String> {

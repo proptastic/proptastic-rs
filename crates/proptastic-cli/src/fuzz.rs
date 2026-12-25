@@ -607,12 +607,12 @@ fn colon(said: &str) -> String {
     }
 }
 
-/// An input of `property` ran past its limit: the file the worker wrote it to, and how to run it
+/// An input of `property` ran past its limit: the file it was written to, and how to run it
 /// again.
 fn hung(property: &str, hang: &Path, asked: &Asked<'_>) -> Failure {
     let file = shown(hang, &asked.environment.cwd);
     Code::InputHung.with(format!(
-        "an input of {property} ran past its limit, so the worker stopped; it's in {file}, its \
+        "an input of {property} ran past its limit, so its search ended there; it's in {file}, its \
          choices in the corpus's form. To search again, the hang aside:\n  proptastic fuzz{}",
         dir_word(asked.words)
     ))
