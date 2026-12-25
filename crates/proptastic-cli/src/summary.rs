@@ -3,6 +3,8 @@
 //! command that runs the first failure again; then the facts, aligned on their names. It's made
 //! from the events the run wrote alone, never from the build's output.
 
+use std::collections::BTreeMap;
+
 use proptastic_files::events::{Failed, Passed};
 use tastic_output::{glyphs, paint};
 
@@ -131,11 +133,13 @@ fn in_json(text: &str) -> String {
 /// How the CLI's rerun line begins, as the library writes it under `PROPTASTIC_COMMANDS`.
 const CLI_RUN: &str = "proptastic run";
 
-/// How the summary is written: in colour or not, and concise, without a line for each pass.
+/// How the summary is written: in colour or not, concise, without a line for each pass, and with
+/// what `Classify` counted, as `--statistics` asks.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Style {
     pub color: bool,
     pub concise: bool,
+    pub statistics: bool,
 }
 
 /// How wide a section's rule is drawn, its name included.
@@ -147,6 +151,9 @@ pub fn render(report: &Report, style: Style) -> String {
     if !style.concise && !report.passed.is_empty() {
         out.push_str(&passes(report, style));
         out.push('\n');
+    }
+    if style.statistics {
+        out.push_str(&classified(report));
     }
     if !report.failed.is_empty() {
         let name = " Failed ";
@@ -218,6 +225,61 @@ fn passes(report: &Report, style: Style) -> String {
             said.join(" · ")
         ));
     }
+    out
+}
+
+/// What `Classify` counted for each property, from its event, pass or fail: a section, as the
+/// test's own output, where the library prints it, is hidden on a pass by most hosts. Nothing
+/// where no property counted anything.
+fn classified(report: &Report) -> String {
+    let counted: Vec<(&str, &BTreeMap<String, u64>, u64)> = report
+        .passed
+        .iter()
+        .map(|(_, passed)| {
+            (
+                passed.stamp.property.as_str(),
+                &passed.statistics,
+                passed.tries,
+            )
+        })
+        .chain(report.failed.iter().filter_map(|(_, failed)| {
+            let statistics = failed.statistics.as_ref()?;
+            Some((
+                failed.stamp.property.as_str(),
+                statistics,
+                failed.tries.unwrap_or(0),
+            ))
+        }))
+        .filter(|(_, statistics, _)| !statistics.is_empty())
+        .collect();
+    if counted.is_empty() {
+        return String::new();
+    }
+    let width = counted
+        .iter()
+        .map(|(name, _, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let name = " Classified ";
+    let mut out = format!(
+        "{name}{}\n\n",
+        glyphs::RULE.repeat(RULE - name.chars().count())
+    );
+    for (property, statistics, tries) in counted {
+        let pad = " ".repeat(width - property.chars().count());
+        let cases: Vec<String> = statistics
+            .iter()
+            .map(|(label, count)| {
+                format!(
+                    "{label} {} ({})",
+                    thousands(*count),
+                    crate::explain::share(*count, tries)
+                )
+            })
+            .collect();
+        out.push_str(&format!("  {property}{pad}  {}\n", cases.join(" · ")));
+    }
+    out.push('\n');
     out
 }
 

@@ -47,9 +47,20 @@ use crate::{formats, overridden, reports};
 pub struct Said<'a> {
     pub format: &'a str,
     pub color: bool,
+    /// Whether `--statistics` asked for what `Classify` counted.
+    pub statistics: bool,
 }
 
-impl Said<'_> {
+impl<'a> Said<'a> {
+    /// The answer `line` asks for, in `format`, in colour or not.
+    pub fn asked(format: &'a str, color: bool, line: &Line) -> Self {
+        Said {
+            format,
+            color,
+            statistics: line.flag("statistics"),
+        }
+    }
+
     /// Whether the answer is for a tool or an agent, as lines of JSON.
     fn streams(&self) -> bool {
         matches!(self.format, "agent" | "jsonl")
@@ -623,6 +634,7 @@ fn rendered(report: &Report, said: Said<'_>, exit: u8) -> String {
             Style {
                 color: said.color,
                 concise: said.format == "concise",
+                statistics: said.statistics,
             },
         ),
     }
@@ -715,6 +727,7 @@ fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
             Style {
                 color: said.color,
                 concise: said.format == "concise",
+                statistics: said.statistics,
             },
         ),
     };

@@ -597,7 +597,7 @@ fn outcome_share(outcome: &Outcome, total: u64) -> String {
 }
 
 /// `count` of `total` as a percentage, to one place below 10%: `36%`, `0.4%`.
-fn share(count: u64, total: u64) -> String {
+pub(crate) fn share(count: u64, total: u64) -> String {
     if total == 0 {
         return "0%".to_string();
     }
