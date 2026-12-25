@@ -219,7 +219,7 @@ impl Form {
     }
 
     /// The part `way` leads to, item by item, as [`differs`](Self::differs) says a way.
-    fn part(&self, way: &[usize]) -> Option<&Form> {
+    pub(crate) fn part(&self, way: &[usize]) -> Option<&Form> {
         let Some((&first, rest)) = way.split_first() else {
             return Some(self);
         };

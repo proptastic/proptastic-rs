@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use proptastic::{
-    assume, booleans, doubles, floats, for_all, integers, lists, step, steps, strings,
+    assume, booleans, domain_of, doubles, floats, for_all, integers, lists, step, steps, strings,
 };
 use regex::Regex;
 
 /// Each scenario's id, and its property's test here.
-pub const SCENARIOS: [(&str, &str); 11] = [
+pub const SCENARIOS: [(&str, &str); 12] = [
     ("C1", "conformance::c1"),
     ("C2", "conformance::c2"),
     ("C3", "conformance::c3"),
@@ -24,6 +24,7 @@ pub const SCENARIOS: [(&str, &str); 11] = [
     ("C9", "conformance::c9"),
     ("C10", "conformance::c10"),
     ("C11", "conformance::c11"),
+    ("C12", "conformance::c12"),
 ];
 
 /// The masks this edition applies, in the contract's order: a new one fails until it's here.
@@ -138,6 +139,21 @@ fn c11() {
         .example([step("add", 0_i32), step("add", 1_i32), step("add", 1_i32)])
         .seed(1)
         .check();
+}
+
+/// C12: a version is made from a major and a minor number, so it's kept where only the minor
+/// didn't matter.
+#[test]
+#[ignore = "a conformance scenario, run by the contract test in a child process"]
+fn c12() {
+    let part = || integers::<i32>().at_least(0).at_most(5);
+    let versions = domain_of((part(), part()), |(major, minor)| {
+        format!("{major}.{minor}")
+    });
+    for_all(lists(versions)).seed(1).check(|versions| {
+        let all = versions.iter().all(|version| version.starts_with('0'));
+        assert!(all, "a major above 0");
+    });
 }
 
 /// The report the scenario `test` prints when it fails alone in a child process, its files in

@@ -5,6 +5,11 @@
 //! value as the failure shows it, didn't matter, and the counterexample leaves it out:
 //! `Order { quantity: 11, .. }`, `[_, _, 0]`. Parts that each didn't matter alone are drawn afresh
 //! together once more, and are left out only if the failure holds for any of them at once.
+//!
+//! What's left out has to be the part's alone (decision 217). `lists(versions)`, each version made
+//! from a major and a minor number, shows one item for both: where only the minor didn't matter,
+//! `[_]` would say any version fails. So everything beside the part is drawn afresh as well, and
+//! an item that changes then is kept.
 
 use proptastic_files::choices::{Choice, Choices};
 
@@ -21,6 +26,9 @@ use crate::spans::{Label, Spans};
 
 /// Mixed into the run's seed for the streams a part is drawn afresh from.
 const PARTS: u64 = 0x7061_7274_735F_6F66;
+
+/// Mixed into the run's seed for the streams what's beside a part is drawn afresh from.
+const BESIDE: u64 = 0x6265_7369_6465_7331;
 
 /// Mixed into the run's seed for the stream the parts are drawn afresh from together.
 const TOGETHER: u64 = 0x746F_6765_7468_6572;
@@ -48,17 +56,15 @@ pub(crate) async fn parts<T>(
         let Some(span) = candidates.open(at, &spans, &left_out) else {
             continue;
         };
-        let hole = Hole {
-            from: spans.from(span),
-            to: spans.to(span),
-            label: spans.label(span),
-            depth: spans.depth(span),
-            seed: None,
-        };
+        let hole = hole(&spans, span);
         let stream = SplitMix64(mixed(seed ^ PARTS).wrapping_add(span as u64));
         let part = Part { hole, stream };
         if let Some(found) = free_part(property, shrunk.choices(), &forms, part, redraws).await {
-            left_out.push(found);
+            let stream = SplitMix64(mixed(seed ^ BESIDE).wrapping_add(span as u64));
+            let beside = Beside::of(&spans, candidates.beside(&spans, span), (stream, redraws));
+            if beside.keeps(property.domain, shrunk.choices(), &forms, &found) {
+                left_out.push(found);
+            }
         }
     }
     if left_out.len() > 1 && !together(property, shrunk.choices(), &left_out, seed, redraws).await {
@@ -108,6 +114,8 @@ impl Ways {
 struct Candidates {
     spans: Vec<usize>,
     free: Vec<usize>,
+    /// The record the property's draws make, when there are several.
+    draws: Option<usize>,
 }
 
 impl Candidates {
@@ -116,6 +124,7 @@ impl Candidates {
         Self {
             spans: candidates(spans, several),
             free: free_draws(spans, several, free),
+            draws: draws(spans, several),
         }
     }
 
@@ -130,6 +139,101 @@ impl Candidates {
         let inside_free = self.free.iter().any(|&draw| spans.holds(draw, span));
         let inside_part = left_out.iter().any(|(_, found)| found.holds(spans, span));
         (!inside_free && !inside_part).then_some(span)
+    }
+
+    /// The spans beside `span` in its draw, in the order drawn: at each span it's inside, up to its
+    /// draw's own, the others that one holds.
+    fn beside(&self, spans: &Spans, span: usize) -> Vec<usize> {
+        let around: Vec<usize> =
+            std::iter::successors(spans.parent(span), |&outer| spans.parent(outer))
+                .take_while(|&outer| Some(outer) != self.draws)
+                .collect();
+        (0..spans.len())
+            .filter(|&other| {
+                spans
+                    .parent(other)
+                    .is_some_and(|outer| around.contains(&outer))
+            })
+            .filter(|other| *other != span && !around.contains(other))
+            .collect()
+    }
+}
+
+/// The span `span` as a hole, drawn as its simplest value.
+fn hole(spans: &Spans, span: usize) -> Hole {
+    Hole {
+        from: spans.from(span),
+        to: spans.to(span),
+        label: spans.label(span),
+        depth: spans.depth(span),
+        seed: None,
+    }
+}
+
+/// What's beside a part, to draw afresh `redraws` times, and the stream it's drawn from.
+struct Beside {
+    holes: Vec<Hole>,
+    stream: SplitMix64,
+    redraws: u32,
+}
+
+impl Beside {
+    fn of(spans: &Spans, beside: Vec<usize>, (stream, redraws): (SplitMix64, u32)) -> Self {
+        let holes = beside.into_iter().map(|span| hole(spans, span)).collect();
+        Self {
+            holes,
+            stream,
+            redraws,
+        }
+    }
+
+    /// Whether the item `found` changed is its alone: with everything beside it drawn afresh,
+    /// `redraws` times, the item reads as in `forms` each time, at least half of them drawn. The
+    /// check isn't run: only what the draws make is asked.
+    fn keeps<T>(
+        mut self,
+        domain: &impl Showing<T>,
+        shrunk: &[Choice],
+        forms: &[Form],
+        found: &(usize, Found),
+    ) -> bool {
+        let mut read = Vec::new();
+        for _ in 0..self.redraws {
+            read.push(holed_forms(domain, shrunk, self.afresh()));
+        }
+        self.same(forms, &read, found)
+    }
+
+    /// Each hole, seeded with the stream's next.
+    fn afresh(&mut self) -> Vec<Hole> {
+        self.holes
+            .iter()
+            .map(|hole| Hole {
+                seed: Some(self.stream.next()),
+                ..*hole
+            })
+            .collect()
+    }
+
+    /// Whether the item `found` changed reads as in `forms` in each of `read` that was drawn.
+    fn same(&self, forms: &[Form], read: &[Option<Vec<Form>>], found: &(usize, Found)) -> bool {
+        let shown = found.1.item(forms, found.0);
+        let read = read.iter().flatten();
+        read.clone()
+            .all(|forms| found.1.item(forms, found.0) == shown)
+            && enough(
+                u32::try_from(read.count()).unwrap_or(u32::MAX),
+                self.redraws,
+            )
+    }
+}
+
+/// The record the property's draws make when there are `several`.
+fn draws(spans: &Spans, several: bool) -> Option<usize> {
+    if several {
+        spans.inside(Some(0), &[Label::Record]).first().copied()
+    } else {
+        None
     }
 }
 
@@ -189,6 +293,12 @@ impl Found {
     fn holds(&self, spans: &Spans, span: usize) -> bool {
         self.hole.from <= spans.from(span) && spans.to(span) <= self.hole.to
     }
+
+    /// This part's item in the form of the draw `draw` among `forms`; none where there's no such
+    /// item, as a value of another shape has others.
+    fn item<'a>(&self, forms: &'a [Form], draw: usize) -> Option<&'a Form> {
+        forms.get(draw)?.part(&self.way)
+    }
 }
 
 /// Each draw's form and the spans of the choices `choices` draw, as a try draws them; none if they
@@ -229,11 +339,7 @@ fn free_draws(spans: &Spans, several: bool, free: &[usize]) -> Vec<usize> {
 /// a map's entries and a string's characters aren't, as their order or their text isn't theirs
 /// alone to change.
 fn candidates(spans: &Spans, several: bool) -> Vec<usize> {
-    let draws = if several {
-        spans.inside(Some(0), &[Label::Record]).first().copied()
-    } else {
-        None
-    };
+    let draws = draws(spans, several);
     let part = |span: usize| match (spans.label(span), spans.parent(span)) {
         (Label::Field, Some(record)) => {
             spans.label(record) == Label::Record && Some(record) != draws
@@ -349,6 +455,17 @@ async fn redrawn<T>(
         }
         _ => Redrawn::Passed,
     }
+}
+
+/// Each draw's form of the values `shrunk` draws with `holes` drawn afresh; none if they don't draw.
+fn holed_forms<T>(
+    domain: &impl Showing<T>,
+    shrunk: &[Choice],
+    holes: Vec<Hole>,
+) -> Option<Vec<Form>> {
+    let mut source = Source::holed(shrunk, holes);
+    let value = caught(|| source.draw_for_check_in(Label::Draw, domain)).ok()?;
+    Some(domain.showing(&value).forms().to_vec())
 }
 
 /// Each draw's form, as the failure shows the value `choices` draw; none if they don't draw.

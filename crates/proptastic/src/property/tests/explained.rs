@@ -3,7 +3,7 @@
 //! (decision 193). The pin line keeps every value.
 
 use super::settings;
-use crate::{Domain, IntoDomain, for_all, integers, lists, sets, strings};
+use crate::{Domain, IntoDomain, domain_of, for_all, integers, lists, sets, strings};
 
 /// What a property over `domain`, its draws named `names`, seeded `seed`, fails with where
 /// `fails` says, under the variables `variables`.
@@ -150,6 +150,48 @@ fn a_tuple_s_field_that_didn_t_matter_is_left_out() {
         xs.first().is_some_and(|&(_, b)| b >= 6)
     });
     assert_eq!(counterexample(&said), "[(_, 6)]", "{said}");
+}
+
+/// A version, `1.0`, made from two numbers that it shows as one item.
+fn versions() -> impl Domain<String> {
+    let part = || integers::<u8>().at_most(5);
+    domain_of((part(), part()), |(major, minor)| {
+        format!("{major}.{minor}")
+    })
+}
+
+#[test]
+fn an_item_made_from_a_part_that_mattered_is_kept() {
+    // Only the minor didn't matter, but `[_]` would say that `["0.0"]` fails too (decision 217).
+    let above_0 = |all: &Vec<String>| all.iter().any(|each| !each.starts_with('0'));
+    let said = failure(lists(versions()), &[], &[], above_0);
+    assert_eq!(counterexample(&said), "[\"1.0\"]", "{said}");
+    // The same with another draw beside it.
+    let two = (lists(versions()), integers::<u8>()).into_domain();
+    let said = failure(two, &AB, &[], |(all, _): &(Vec<String>, u8)| above_0(all));
+    assert_eq!(counterexample(&said), "a = [\"1.0\"], b = 0", "{said}");
+}
+
+#[test]
+fn an_item_made_from_parts_that_all_didn_t_matter_is_left_out() {
+    let two = (lists(versions()), integers::<u8>()).into_domain();
+    let any = |(all, _): &(Vec<String>, u8)| !all.is_empty();
+    let said = failure(two, &AB, &[], any);
+    assert_eq!(counterexample(&said), "a = [_], b = 0", "{said}");
+}
+
+#[test]
+fn another_draw_is_not_beside_an_item() {
+    // Nearly every fresh `b` is rejected. Only its own draw's parts could change an item of `a`,
+    // so `b` isn't drawn afresh to ask whether `a`'s element is its alone.
+    let zero = integers::<i32>().at_least(0).at_most(9).map(|b| {
+        crate::assume(b == 0);
+        b
+    });
+    let two = (lists(integers::<i32>()), zero).into_domain();
+    let any = |(all, _): &(Vec<i32>, i32)| !all.is_empty();
+    let said = failure(two, &AB, &[], any);
+    assert_eq!(counterexample(&said), "a = [_], b = 0", "{said}");
 }
 
 #[test]
@@ -325,15 +367,16 @@ fn a_part_whose_redraws_change_another_item_is_kept() {
 
 #[test]
 fn a_part_whose_redraws_change_different_items_is_kept_alone() {
-    // Past 5, the first field is shown second, so its redraws change one item, then another:
-    // it's kept, while the second field, which didn't matter, is left out.
-    let said = failure(
-        shown_past_five(|a, b| (b, a)),
-        &[Some("pair")],
-        &[],
-        |&(a, b): &(i32, i32)| a.min(b) == 0,
-    );
-    assert_eq!(counterexample(&said), "pair = (0, _)", "{said}");
+    // Past 5, the first number is shown second, so its redraws change one item, then another: it's
+    // kept, as is the second item, which the first number can change too (decision 217). The
+    // third, its number's alone, is left out.
+    let digit = || integers::<i32>().at_least(0).at_most(9);
+    let swapped = (digit(), digit(), digit())
+        .into_domain()
+        .map(|(a, b, c)| if a > 5 { (b, a, c) } else { (a, b, c) });
+    let zero = |&(a, b, _): &(i32, i32, i32)| a.min(b) == 0;
+    let said = failure(swapped, &[Some("three")], &[], zero);
+    assert_eq!(counterexample(&said), "three = (0, 0, _)", "{said}");
 }
 
 /// Five waits of 0 to 100 ms and a count of retries.
