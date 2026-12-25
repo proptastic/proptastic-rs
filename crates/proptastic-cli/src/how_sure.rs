@@ -64,6 +64,33 @@ impl Unit {
     }
 }
 
+/// How an edition cases the words the long form's advice names: `.edges(…)` in Java, Rust and
+/// Swift, `.Edges(…)` in C#, as each language cases a method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Casing {
+    Camel,
+    Pascal,
+}
+
+impl Casing {
+    /// The casing the edition `edition`, as a manifest names it, spells its words in.
+    pub fn of(edition: &str) -> Casing {
+        if edition == "csharp" {
+            Casing::Pascal
+        } else {
+            Casing::Camel
+        }
+    }
+
+    /// The advice to add a value the domains don't draw, its words cased as the edition's.
+    fn edges(self) -> &'static str {
+        match self {
+            Casing::Camel => INPUT_EDGES,
+            Casing::Pascal => INPUT_EDGES_PASCAL,
+        }
+    }
+}
+
 /// The `how sure:` line's words after its label: `0 of 100 tries failed, so under 3% of inputs
 /// drawn this way fail it (95% confidence)`.
 pub fn said(passed: u64, unit: Unit) -> String {
@@ -77,8 +104,8 @@ pub fn said(passed: u64, unit: Unit) -> String {
 
 /// The long form, a fact a line or more, each four spaces in and wrapped at 80 columns: what was
 /// counted, how the bound is worked out, what "drawn this way" covers and doesn't, and why
-/// shrinking has no part in it.
-pub fn explained(passed: u64, unit: Unit) -> Vec<String> {
+/// shrinking has no part in it. Its advice names the edition's words, cased as `casing`.
+pub fn explained(passed: u64, unit: Unit, casing: Casing) -> Vec<String> {
     let each = match unit {
         Unit::Tries => "",
         Unit::Runs => " each a whole sequence of steps,",
@@ -107,7 +134,7 @@ pub fn explained(passed: u64, unit: Unit) -> Vec<String> {
     ));
     lines.extend(fact(
         "edge cases",
-        if inputs { INPUT_EDGES } else { STEP_EDGES },
+        if inputs { casing.edges() } else { STEP_EDGES },
     ));
     lines.extend(fact(
         "shrinking",
@@ -149,6 +176,9 @@ const DRAWN_INPUTS: &str = "from this property's domains, which draw small value
 
 const INPUT_EDGES: &str = "a value outside the domains, or one they seldom draw, may never have \
      been tried: widen them, or add it with .edges(…) or .example(…).";
+
+const INPUT_EDGES_PASCAL: &str = "a value outside the domains, or one they seldom draw, may never \
+     have been tried: widen them, or add it with .Edges(…) or .Example(…).";
 
 const DRAWN_STEPS: &str = "steps and their arguments as this property draws them. The bound says \
      nothing of sequences it never draws, nor of how often real use takes any.";
@@ -316,18 +346,37 @@ mod tests {
     edge cases: a value outside the domains, or one they seldom draw, may never
       have been tried: widen them, or add it with .edges(…) or .example(…).
     shrinking: only runs after a failure, so it has no part in a pass.";
-        assert_eq!(explained(1_000, Unit::Tries).join("\n"), expected);
+        assert_eq!(
+            explained(1_000, Unit::Tries, Casing::Camel).join("\n"),
+            expected
+        );
+    }
+
+    /// C# cases a method as Pascal does, so its advice names `.Edges(…)` and `.Example(…)`.
+    #[test]
+    fn the_advice_is_cased_as_the_edition_cases_it() {
+        let csharp = explained(1_000, Unit::Tries, Casing::of("csharp")).join("\n");
+        assert!(
+            csharp.ends_with(
+                "      have been tried: widen them, or add it with .Edges(…) or .Example(…).
+    shrinking: only runs after a failure, so it has no part in a pass."
+            ),
+            "{csharp}"
+        );
+        for edition in ["java", "rust", "swift"] {
+            assert_eq!(Casing::of(edition), Casing::Camel, "{edition}");
+        }
     }
 
     #[test]
     fn runs_on_threads_say_the_schedules_were_searched() {
-        let lines = explained(5, Unit::ThreadedRuns).join("\n");
+        let lines = explained(5, Unit::ThreadedRuns, Casing::Camel).join("\n");
         assert!(lines.starts_with("    the runs: 5, drawn at random, each a sequence of steps"));
         assert!(lines.contains("    the schedules: every schedule"));
         assert!(lines.contains("all 5 runs would pass"));
         assert!(!lines.contains("rule of three"));
         assert!(lines.contains("drawn this way: steps and their arguments"));
-        let one = explained(1, Unit::Runs).join("\n");
+        let one = explained(1, Unit::Runs, Casing::Pascal).join("\n");
         assert!(one.contains("the one run would pass"), "{one}");
     }
 }

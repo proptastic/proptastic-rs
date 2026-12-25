@@ -182,6 +182,10 @@ fn a_rerun_line_selects_the_one_test_by_its_full_name_with_the_seed() {
     );
     let said = text(&again.stdout);
     assert!(said.contains("SortTests#Reverses"), "{said}");
+    let card = stand_in(&dir, &["explain", "SortTests#KeepsSize"], None, &[]);
+    assert_eq!(card.status.code(), Some(0), "{}", text(&card.stderr));
+    let card = text(&card.stdout);
+    assert!(card.contains(".Edges(…) or .Example(…)"), "{card}");
     std::fs::remove_dir_all(dir).ok();
 }
 
