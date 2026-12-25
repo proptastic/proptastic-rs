@@ -25,7 +25,7 @@ use crate::line::Line;
 use crate::names;
 use crate::project::{self, Project, Words};
 use crate::select::{self, Known, Named};
-use crate::summary::{NO_COUNTEREXAMPLE, count, thousands};
+use crate::summary::{NO_COUNTEREXAMPLE, count, rerun_unsaid, thousands};
 use crate::{Answer, Environment, run};
 
 /// How the answer is written: `--format`'s, and whether it's in colour.
@@ -640,7 +640,8 @@ pub(crate) fn share(count: u64, total: u64) -> String {
     }
 }
 
-/// A failure's facts when no input broke the check: how it ended, and its whole message.
+/// A failure's facts when no input broke the check: how it ended, its whole message, and its rerun
+/// line where the message has none.
 fn inconclusive_facts(ended: &Inconclusive) -> Vec<Fact> {
     let run = [
         NO_COUNTEREXAMPLE.to_string(),
@@ -659,8 +660,8 @@ fn inconclusive_facts(ended: &Inconclusive) -> Vec<Fact> {
                 .collect(),
         ),
     ];
-    if let Some(rerun) = &ended.rerun {
-        facts.push(("rerun", vec![rerun.clone()]));
+    if let Some(rerun) = rerun_unsaid(ended) {
+        facts.push(("rerun", vec![rerun.to_string()]));
     }
     facts
 }

@@ -233,8 +233,24 @@ fn a_failure_with_no_counterexample_says_its_message() {
     ] {
         assert!(card.contains(said), "{said}\n{card}");
     }
-    // Once in the message, and once as a fact of its own.
-    assert_eq!(card.matches("rerun: PROPTASTIC_SEED").count(), 2, "{card}");
+    // The message has the line, so it isn't a fact of its own too.
+    assert_eq!(card.matches("PROPTASTIC_SEED").count(), 1, "{card}");
+    let written = dir.join("build/proptastic/events").join(name);
+    let event = std::fs::read_to_string(&written).unwrap();
+    let (before, _) = event.split_once(r#""rendered":"#).unwrap();
+    let gave_up = format!(r#"{before}"rendered":"evens gave up"}}"#);
+    std::fs::write(&written, gave_up).unwrap();
+    let args = ["explain", "everyMonthHasAtLeast28Days"];
+    let gave_up = stdout(&proptastic(&dir, &args, &[]));
+    assert!(gave_up.contains("it said: evens gave up\n"), "{gave_up}");
+    let rerun = "rerun: PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'\n";
+    assert!(gave_up.contains(rerun), "{gave_up}");
+    let line = r#""rerun":"PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'","#;
+    let no_line = std::fs::read_to_string(&written).unwrap().replace(line, "");
+    std::fs::write(&written, no_line).unwrap();
+    let no_line = stdout(&proptastic(&dir, &args, &[]));
+    assert!(no_line.contains("it said: evens gave up\n"), "{no_line}");
+    assert!(!no_line.contains("rerun:"), "{no_line}");
     let failing = "calendar.CalendarTest_novemberHas30Days__-873013e2.json";
     std::fs::remove_file(dir.join("build/proptastic/events").join(failing)).unwrap();
     let all = stdout(&proptastic(&dir, &["explain"], &[]));

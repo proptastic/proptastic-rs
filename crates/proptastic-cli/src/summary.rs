@@ -354,12 +354,17 @@ fn card(report: &Report, id: &str, failed: &Failed, style: Style) -> String {
 /// How a property failed when no input broke its check.
 pub const NO_COUNTEREXAMPLE: &str = "failed with no counterexample";
 
+/// The rerun line of a failure with no counterexample, where its message doesn't have it already.
+pub(crate) fn rerun_unsaid(ended: &Inconclusive) -> Option<&str> {
+    let line = ended.rerun.as_deref()?;
+    (!ended.rendered.contains(line)).then_some(line)
+}
+
 /// The card of a failure with no counterexample: what failed, its whole message, and its rerun line
 /// where the message has none, as one that gave up doesn't.
 fn ended_card(ended: &Inconclusive, style: Style) -> String {
-    let rerun = ended.rerun.as_ref();
-    let rerun = rerun.filter(|line| !ended.rendered.contains(*line));
-    let rerun = rerun.map_or_else(String::new, |line| format!("\n    rerun: {line}\n"));
+    let rerun =
+        rerun_unsaid(ended).map_or_else(String::new, |line| format!("\n    rerun: {line}\n"));
     format!(
         "  {} {}  {NO_COUNTEREXAMPLE}\n{}{rerun}",
         paint::paint(style.color, paint::RED, glyphs::FAIL),
