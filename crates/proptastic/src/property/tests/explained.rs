@@ -181,6 +181,20 @@ fn an_item_made_from_parts_that_all_didn_t_matter_is_left_out() {
 }
 
 #[test]
+fn another_draw_is_not_beside_an_item() {
+    // Nearly every fresh `b` is rejected. Only its own draw's parts could change an item of `a`,
+    // so `b` isn't drawn afresh to ask whether `a`'s element is its alone.
+    let zero = integers::<i32>().at_least(0).at_most(9).map(|b| {
+        crate::assume(b == 0);
+        b
+    });
+    let two = (lists(integers::<i32>()), zero).into_domain();
+    let any = |(all, _): &(Vec<i32>, i32)| !all.is_empty();
+    let said = failure(two, &AB, &[], any);
+    assert_eq!(counterexample(&said), "a = [_], b = 0", "{said}");
+}
+
+#[test]
 fn parts_that_only_don_t_matter_one_at_a_time_are_kept() {
     // Either element may be anything, but not both: one of them has to be 0.
     let one_zero = |xs: &Vec<u16>| xs.len() == 2 && (xs[0] == 0 || xs[1] == 0);
