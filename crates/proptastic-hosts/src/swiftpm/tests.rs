@@ -298,6 +298,14 @@ fn a_try_that_trapped_since_is_found_by_its_running_files_mark() {
     let both = crashed(&dir, first.min(last));
     assert_eq!(both.len(), 2, "a file written at `since` is since");
     assert!(!crashed(&dir, at_last).is_empty());
+    let tick = std::time::Duration::from_millis(4);
+    assert_eq!(
+        crashed(&dir, first.max(last) + tick).len(),
+        2,
+        "a file stamped a tick before `since` by a coarse clock is since"
+    );
+    let past_lag = STAMPED_EARLY + std::time::Duration::from_millis(1);
+    assert!(crashed(&dir, first.max(last) + past_lag).is_empty());
     assert!(crashed(&dir.join("nowhere"), since).is_empty());
     std::fs::remove_dir_all(dir).ok();
 }

@@ -50,6 +50,11 @@ pub const RUNNING: &str = "running";
 /// trapped.
 const CRASHED: &str = "crashed";
 
+/// How far a file's written time may lag the clock it's compared with: Linux stamps a file with a
+/// clock that moves a tick at a time, 4 ms at 250 Hz, so a file written just after `since` was
+/// read can be stamped before it, and some file systems keep whole seconds.
+const STAMPED_EARLY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Where `fuzz` builds the tests with coverage counters, in the package's root: a scratch path of
 /// its own, so the plain build is never replaced (E21).
 pub const COVERAGE: &str = ".build/proptastic-coverage";
@@ -219,13 +224,15 @@ fn named(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// The places, `LedgerTests/Days.swift:11`, of the properties whose try trapped since `since`, by
-/// the running files in proptastic's directory `files`: each written since, and marked `crashed`,
+/// the running files in proptastic's directory `files`: each written since, or stamped at most
+/// [`STAMPED_EARLY`] before it, as a file system's clock lags the system's, and marked `crashed`,
 /// its `at=` line naming the place; in order of the files' names. A running file without the mark
 /// was a try running beside the one that trapped, or one killed otherwise.
 pub fn crashed(files: &Path, since: std::time::SystemTime) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(files.join(RUNNING)) else {
         return Vec::new();
     };
+    let since = since.checked_sub(STAMPED_EARLY).unwrap_or(since);
     let running: BTreeSet<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
