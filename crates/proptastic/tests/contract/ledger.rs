@@ -588,7 +588,7 @@ pub const HELD: &[(&str, &str)] = &[
     ),
     (
         "R15",
-        "src/search/tests.rs#the_search_taken_from_the_environment_is_for_its_property_once",
+        "src/search/tests/e2e.rs#the_search_taken_from_the_environment_is_for_its_property_once",
     ),
     (
         "R26",
