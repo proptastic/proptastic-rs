@@ -181,15 +181,14 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
             copy.display()
         )
     })?;
-    let mut args = vec![
-        tool.display().to_string(),
-        copy.display().to_string(),
-        tests.to_string_lossy().into_owned(),
-    ];
-    args.extend(named(asked.line.value("cover")));
     let covering = Invocation {
         program: vec![PROGRAM.to_string()],
-        args,
+        args: covering_args(
+            &tool,
+            &copy,
+            &tests.to_string_lossy(),
+            asked.line.value("cover"),
+        ),
         dir: dotnet.root.clone(),
         elsewhere: proptastic_hosts::xcode::IN,
     };
@@ -215,6 +214,18 @@ fn cover(app: &Path, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<(PathBuf, Vec
         }
         Err(error) => Err(format!("couldn't run {shown}: {error}")),
     }
+}
+
+/// What `proptastic-cover` is given: the tool, the copy to rewrite, the test assembly's name, and
+/// the assemblies `cover`, `--cover`'s value, names.
+fn covering_args(tool: &Path, copy: &Path, tests: &str, cover: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        tool.display().to_string(),
+        copy.display().to_string(),
+        tests.to_string(),
+    ];
+    args.extend(named(cover));
+    args
 }
 
 /// The assemblies `--cover` names, comma-separated, for `proptastic-cover` to rewrite in place
@@ -328,11 +339,29 @@ mod tests {
     /// Assemblies are listed as a person lists them.
     #[test]
     fn the_assemblies_cover_names_are_each_given_to_the_tool() {
-        assert_eq!(
-            named(Some("Humanizer, Humanizer.Extra,")),
-            ["Humanizer", "Humanizer.Extra"]
+        let (tool, copy) = (
+            Path::new("/t/cover.dll"),
+            Path::new("/p/bin/proptastic-cover"),
         );
-        assert!(named(None).is_empty());
+        assert_eq!(
+            covering_args(
+                tool,
+                copy,
+                "Bank.Tests",
+                Some("Humanizer, Humanizer.Extra,")
+            ),
+            [
+                "/t/cover.dll",
+                "/p/bin/proptastic-cover",
+                "Bank.Tests",
+                "Humanizer",
+                "Humanizer.Extra"
+            ]
+        );
+        assert_eq!(
+            covering_args(tool, copy, "Bank.Tests", None),
+            ["/t/cover.dll", "/p/bin/proptastic-cover", "Bank.Tests"]
+        );
     }
 
     #[test]

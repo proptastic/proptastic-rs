@@ -731,6 +731,13 @@ fn a_property_alone_is_selected_as_its_projects_framework_selects() {
     let not = r#"<PackageReference Include="xunit.v3" />
         <UseMicrosoftTestingPlatformRunner>false</UseMicrosoftTestingPlatformRunner>"#;
     assert_eq!(alone(not, id), ["-method", "Bank.AccountTests.KeepsTotal"]);
+    // Only the property's own value counts, not another's before it.
+    let other = r#"<IsTestProject>true</IsTestProject><PackageReference Include="xunit.v3" />
+        <UseMicrosoftTestingPlatformRunner>false</UseMicrosoftTestingPlatformRunner>"#;
+    assert_eq!(
+        alone(other, id),
+        ["-method", "Bank.AccountTests.KeepsTotal"]
+    );
     assert_eq!(
         alone(r#"<PackageReference Include="MSTest" />"#, id),
         [
