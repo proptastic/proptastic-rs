@@ -50,6 +50,11 @@ function filled(text, docs) {
     .replaceAll('{reference}', docs.reference.split('{version}')[0]);
 }
 
+/** `text` with each character a regular expression reads as syntax escaped. */
+function escaped(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * A Markdown file read line by line: the lines outside fenced code, so a `#` in code isn't a
  * heading, and each fence that opens a block, with its language and the line above it, blank
@@ -97,14 +102,20 @@ export function filesProblems(contract, exists) {
     .map((file) => `there's no ${file}`);
 }
 
-/** D2: the README's headings and links. */
-export function readmeProblems(contract, docs, readme) {
+/**
+ * D2: the README's headings and links. A link to one of the repository's files, `CHANGELOG.md`, may
+ * be the file's address in the repository, `<repository>/blob/main/CHANGELOG.md`, as a README a
+ * package registry shows away from the repository needs.
+ */
+export function readmeProblems(contract, docs, readme, repository = undefined) {
   const { headings: wanted, links } = requirement(contract, 'D2');
   const have = headings(readme);
   const found = wanted.map((heading) => filled(heading, docs)).filter((heading) => !have.includes(heading)).map((heading) => `README.md has no heading "${heading}"`);
   const targets = [...readme.matchAll(/\]\((?<target>[^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]]+\]:\s*(?<reference>\S+)/gm)].map((m) => m.groups.target ?? m.groups.reference);
   for (const link of links.map((link) => filled(link, docs))) {
-    if (!targets.some((target) => target === link || target.startsWith(link))) found.push(`README.md doesn't link ${link}`);
+    const linked = (target) =>
+      target === link || target.startsWith(link) || (repository !== undefined && !link.includes(':') && new RegExp(`^${escaped(repository)}/blob/[^/]+/${escaped(link)}$`).test(target));
+    if (!targets.some(linked)) found.push(`README.md doesn't link ${link}`);
   }
   return found;
 }
@@ -174,7 +185,7 @@ export function check(contract, edition, repo) {
   const readme = repo.read('README.md') ?? '';
   return {
     D1: filesProblems(contract, (file) => repo.read(file) !== undefined),
-    D2: readmeProblems(contract, docs, readme),
+    D2: readmeProblems(contract, docs, readme, contract.editions[edition].repository),
     D3: heldProblems(docs, readme),
     D4: contributingProblems(contract, repo.read('CONTRIBUTING.md') ?? ''),
     D5: changelogProblems(repo.read('CHANGELOG.md') ?? '', repo.latest),

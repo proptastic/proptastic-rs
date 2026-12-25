@@ -304,6 +304,10 @@ pub const HELD: &[(&str, &str)] = &[
         "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
     ),
     (
+        "C11",
+        "tests/contract/e2e.rs#each_scenario_reports_what_the_contract_says",
+    ),
+    (
         "E1",
         "src/settings/tests.rs#the_settings_read_the_contracts_variables",
     ),
