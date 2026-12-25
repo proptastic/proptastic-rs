@@ -8,8 +8,8 @@ use super::{STEPS, Shrinker, Test};
 type Limbs = Vec<u64>;
 
 impl<T: Test> Shrinker<'_, T> {
-    /// Each run of two or more full 64-bit choices lowered as one number: by halving, then by
-    /// stepping down a few.
+    /// Each run of two or more full 64-bit choices lowered as one number: by halving, then among
+    /// the numbers of its parity, then by stepping down a few (decision 215).
     pub(super) async fn lower_wide_each(&mut self) -> bool {
         let mut progress = false;
         let mut at = 0;
@@ -29,8 +29,8 @@ impl<T: Test> Shrinker<'_, T> {
             .count()
     }
 
-    /// The `count` choices from `at` lowered as one number: to 0, else by binary search, then by
-    /// stepping down a few at a time from the least failing value it found.
+    /// The `count` choices from `at` lowered as one number: to 0, else by halving, then among the
+    /// numbers of its parity, then by stepping down a few, each step halved again.
     async fn lower_wide(&mut self, at: usize, count: usize) -> bool {
         let value: Limbs = self.current.choices[at..at + count]
             .iter()
@@ -40,26 +40,56 @@ impl<T: Test> Shrinker<'_, T> {
         if value == zero || self.try_wide(at, &zero).await {
             return value != zero;
         }
-        let (mut low, mut high) = (zero, value.clone());
+        let mut least = value.clone();
+        let mut lower = Some(value.clone());
+        while let Some(from) = lower {
+            let halved = self.halve_wide(at, from, None).await;
+            least = self.halve_alike(at, halved).await;
+            lower = self.step_wide(at, &least).await;
+        }
+        least < value
+    }
+
+    /// The least number a binary search between 0 and `high` finds that fails, each tried as it is,
+    /// or, given a `parity`, as twice it and that.
+    async fn halve_wide(&mut self, at: usize, mut high: Limbs, parity: Option<u64>) -> Limbs {
+        let mut low = vec![0; high.len()];
         while more_than_one_apart(&low, &high) && !self.spent() {
             let mid = midpoint(&low, &high);
-            if self.try_wide(at, &mid).await {
+            let tried = parity.map_or_else(|| mid.clone(), |odd| twice(&mid, odd));
+            if self.try_wide(at, &tried).await {
                 high = mid;
             } else {
                 low = mid;
             }
         }
-        let mut step = 1;
-        while step <= STEPS && !self.spent() {
-            match less(&high, step) {
-                Some(lower) if self.try_wide(at, &lower).await => {
-                    high = lower;
-                    step = 1;
-                }
-                _ => step += 1,
+        high
+    }
+
+    /// [`Self::halve_wide`] among the odd numbers alone where `value` is odd, the even where it's
+    /// even: a whole number's choices step between the signs, so half of a positive number's
+    /// midpoints are negative ones, which pass, and the search goes up where it should go down.
+    async fn halve_alike(&mut self, at: usize, value: Limbs) -> Limbs {
+        let zero = vec![0; value.len()];
+        let odd = value[value.len() - 1] & 1;
+        let one = twice(&zero, 1);
+        let mut half = midpoint(&zero, &value);
+        if odd == 1 && value != one && self.try_wide(at, &one).await {
+            // Nothing odd is below 1, so there's nothing left to halve.
+            half = zero;
+        }
+        twice(&self.halve_wide(at, half, Some(odd)).await, odd)
+    }
+
+    /// The first number a step or a few below `value` that still fails, if one does.
+    async fn step_wide(&mut self, at: usize, value: &[u64]) -> Option<Limbs> {
+        for step in 1..=STEPS {
+            let lower = less(value, step)?;
+            if !self.spent() && self.try_wide(at, &lower).await {
+                return Some(lower);
             }
         }
-        high < value
+        None
     }
 
     /// The best with the choices from `at` written as `limbs`, if they're all still in it.
@@ -97,6 +127,18 @@ fn midpoint(low: &[u64], high: &[u64]) -> Limbs {
     half
 }
 
+/// Twice `number`, and `odd`, 0 or 1, more; `number` is below half of what its limbs hold.
+fn twice(number: &[u64], odd: u64) -> Limbs {
+    let mut out = number.to_vec();
+    let mut carry = odd;
+    for limb in out.iter_mut().rev() {
+        let over = *limb >> 63;
+        *limb = (*limb << 1) | carry;
+        carry = over;
+    }
+    out
+}
+
 /// `number` less `small`, if that isn't below 0.
 fn less(number: &[u64], small: u64) -> Option<Limbs> {
     let mut out = number.to_vec();
@@ -122,6 +164,8 @@ mod tests {
             [u64::MAX, u64::MAX]
         );
         assert_eq!(midpoint(&[1, 1], &[0, u64::MAX]), [1, 0]);
+        assert_eq!(twice(&[0, 3], 0), [0, 6]);
+        assert_eq!(twice(&[1, 1 << 63], 1), [3, 1]);
         assert_eq!(less(&[1, 0], 1), Some(vec![0, u64::MAX]));
         assert_eq!(less(&[0, 7], 8), None);
         assert_eq!(less(&[2, 7], 7), Some(vec![2, 0]));
