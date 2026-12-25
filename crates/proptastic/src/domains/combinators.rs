@@ -252,7 +252,7 @@ impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> 
 /// property over another crate's type compile.
 impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Writes<T> for WrittenAs<D, F> {
     fn shown(&self, value: &T) -> Form {
-        Form::text(format!("{value:?}"))
+        Form::text(crate::source_form::said(value))
     }
 
     /// As `form` writes it; none when it panics.

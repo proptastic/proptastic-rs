@@ -66,7 +66,7 @@ pub trait SourceForm: Debug {
     /// The value as a failure shows it to people: numbers as written, `50`, strings quoted and
     /// escaped. Its `Debug` unless said.
     fn shown(&self) -> Form {
-        Form::text(format!("{self:?}"))
+        Form::text(said(self))
     }
 
     /// The value's type as Rust names it, so two draws of one type can be said one by the other,
@@ -621,6 +621,20 @@ pub(crate) fn quoted(text: &str) -> String {
     let mut out = String::from('"');
     text.chars().for_each(|c| escaped(&mut out, c, '"'));
     out.push('"');
+    out
+}
+
+/// `value` as its `Debug` says it, on one line, what a reader can't see escaped as [`quoted`] escapes
+/// it: a derived `Debug` escapes most of it already, and one written by hand may escape none. Its
+/// quotes and backslashes stay as it wrote them.
+pub(crate) fn said(value: &(impl Debug + ?Sized)) -> String {
+    let mut out = String::new();
+    for c in format!("{value:?}").chars() {
+        match c {
+            '\\' | '"' => out.push(c),
+            _ => escaped(&mut out, c, '"'),
+        }
+    }
     out
 }
 

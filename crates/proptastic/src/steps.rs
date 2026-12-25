@@ -751,7 +751,7 @@ impl<S: Debug + 'static, W> Steps<S, W> {
     /// Failures print the state after the last step, by its `Debug`: generic code can't ask whether
     /// a state is `Debug`, so the steps opt in.
     pub fn show(mut self) -> Self {
-        self.state = Some(Rc::new(|state: &S| format!("{state:?}")));
+        self.state = Some(Rc::new(|state: &S| crate::source_form::said(state)));
         self
     }
 }

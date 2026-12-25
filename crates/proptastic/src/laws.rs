@@ -13,6 +13,7 @@ use proptastic_files::choices::Choice;
 use crate::form::Form;
 use crate::property::Property;
 use crate::settings::Settings;
+use crate::source_form::said;
 use crate::{Domain, Source, Writes};
 
 /// How often a value is drawn again from the choices of the one before it.
@@ -194,11 +195,11 @@ impl<T: Debug + PartialEq, F: Fn(&T, &T) -> Ordering> Lawful<T> for Order<F> {
             let equal = values[x] == values[y];
             (level != equal).then(|| {
                 let (one, other) = (NAMES[x], NAMES[y]);
-                let (first, second) = (values[x], values[y]);
+                let (first, second) = (said(values[x]), said(values[y]));
                 let (compared, kept) = inconsistency(level);
                 format!(
                     "! consistent with equals: compare({one}, {other}) {compared}, but {one} == \
-                     {other} is {equal}, with {one} = {first:?} and {other} = {second:?}: a \
+                     {other} is {equal}, with {one} = {first} and {other} = {second}: a \
                      BTreeSet or BTreeMap ordered so {kept}"
                 )
             })

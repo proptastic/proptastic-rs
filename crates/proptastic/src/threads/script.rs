@@ -473,7 +473,7 @@ impl<S: PartialEq + Debug + 'static> SharedSteps<S> {
     pub fn compared(mut self) -> Self {
         self.compared = Some(Compared {
             equal: Rc::new(|one: &S, other: &S| one == other),
-            text: Rc::new(|state: &S| format!("{state:?}")),
+            text: Rc::new(|state: &S| crate::source_form::said(state)),
         });
         self
     }

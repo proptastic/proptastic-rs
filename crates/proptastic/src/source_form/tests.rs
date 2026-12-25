@@ -44,6 +44,25 @@ fn a_float_s_specials_are_named_in_source() {
     assert_eq!(shown(2.0_f32), "2.0");
 }
 
+/// A value whose `Debug` is written by hand.
+struct Worded(&'static str);
+
+impl std::fmt::Debug for Worded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl SourceForm for Worded {}
+
+#[test]
+fn a_value_s_own_words_hide_nothing() {
+    assert_eq!(
+        shown(Worded("top\nbottom\t\u{202e} \"C:\\\" it's\0")),
+        "top\\nbottom\\t\\u{202e} \"C:\\\" it's\\u{0}"
+    );
+}
+
 #[test]
 fn an_infinity_is_shown_as_every_edition_shows_it() {
     assert_eq!(shown(f64::INFINITY), "Infinity");
