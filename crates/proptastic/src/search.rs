@@ -28,11 +28,13 @@ mod changes;
 mod dictionary;
 #[cfg(test)]
 pub(crate) mod fake;
+pub(crate) mod hang;
 mod input;
 pub(crate) mod probes;
 
 use armed::Armed;
 use dictionary::Dictionary;
+use hang::{Held, Noted};
 use input::Input;
 
 /// One input in sixteen is drawn afresh, so the search keeps the random tries' reach.
@@ -126,7 +128,7 @@ impl<'a> Search<'a> {
         // What was kept before runs even once the search is stopped, but counts toward its tries,
         // as `PROGRESS` counts it, so a search of so many tries makes exactly that many.
         for seed in seeds.iter().take(self.tries_left()) {
-            if let Some(failed) = self.one(Source::replay(seed), &mut run).await {
+            if let Some(failed) = self.one(replayed(seed.clone()), &mut run).await {
                 return self.ended(Some(failed));
             }
         }
@@ -161,9 +163,11 @@ impl<'a> Search<'a> {
     }
 
     /// A kept input changed, or every so often, or before any is kept, a fresh one.
-    fn next(&mut self) -> Source {
+    fn next(&mut self) -> (Source, Held) {
         if self.kept.is_empty() || self.tries % FRESH == 0 {
-            return Source::random(self.random.next_long());
+            let noted = Noted::default();
+            let source = Source::random(self.random.next_long()).noting(noted.clone());
+            return (source, Held::Noted(noted));
         }
         // The newer an input, the likelier: what was kept last is where the search last got
         // further.
@@ -173,7 +177,7 @@ impl<'a> Search<'a> {
         if !self.dictionary.is_empty() && self.random.below(3) == 0 {
             mutated = self.dictionary.put_into(&mut self.random, mutated);
         }
-        Source::replay(&mutated.choices())
+        replayed(mutated.choices())
     }
 
     /// Runs one input; what it failed with, if it did, else none, keeping it if it reached a
@@ -181,10 +185,14 @@ impl<'a> Search<'a> {
     /// what it reached too.
     async fn one(
         &mut self,
-        mut source: Source,
+        (mut source, held): (Source, Held),
         run: &mut impl AsyncFnMut(&mut Source, &dyn Fn(bool)) -> Outcome,
     ) -> Option<(Choices, Failure)> {
         let probes = &self.armed.probes;
+        let watched = self.armed.watched.as_deref();
+        if let Some(watched) = watched {
+            watched.starts(held);
+        }
         probes.reset();
         // The check's comparisons, taken when it returns, as arming forgets them; nothing is armed
         // before it starts, so there's nothing to take then. A check that panics leaves its own
@@ -192,9 +200,16 @@ impl<'a> Search<'a> {
         let checks = std::cell::RefCell::new(Vec::new());
         let watch = |checking: bool| {
             checks.borrow_mut().extend(probes.take_compares());
+            if let Some(watched) = watched {
+                watched.timed(checking);
+            }
             probes.arm_compares(checking);
         };
         let outcome = run(&mut source, &watch).await;
+        // A check that panicked never said it was done.
+        if let Some(watched) = watched {
+            watched.timed(false);
+        }
         probes.snapshot_into(&mut self.counts);
         let mut compares = checks.take();
         compares.extend(probes.take_compares());
@@ -237,6 +252,11 @@ impl<'a> Search<'a> {
             reached: self.reached,
         }
     }
+}
+
+/// An input read back from `choices`, and them, held for as long as it runs.
+fn replayed(choices: Choices) -> (Source, Held) {
+    (Source::replay(&choices), Held::Choices(choices))
 }
 
 #[cfg(test)]

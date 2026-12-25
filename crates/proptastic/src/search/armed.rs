@@ -14,8 +14,10 @@ use std::time::Duration;
 use proptastic_files::fuzz;
 
 use super::Progress;
+use super::hang::{self, LIMIT, Watched};
 use super::probes::{Probes, Sancov};
 use crate::identity::Identity;
+use crate::place::proptastic_dir;
 use crate::property::fresh_seed;
 use crate::settings::{Settings, parse_seed};
 use crate::source_line;
@@ -33,6 +35,8 @@ pub(crate) struct Arming {
     pub property: String,
     /// `PROPTASTIC_FUZZ_SEED`: the seed of the search's changes, a fresh one unless said.
     pub seed: Option<u64>,
+    /// `PROPTASTIC_FUZZ_INPUT_LIMIT`, milliseconds: how long one input may run before it hangs.
+    pub limit: Duration,
 }
 
 impl Arming {
@@ -50,9 +54,13 @@ impl Arming {
                 })
             })
             .transpose()?;
+        let limit = said("PROPTASTIC_FUZZ_INPUT_LIMIT")
+            .and_then(|millis| millis.trim().parse().ok())
+            .map_or(LIMIT, Duration::from_millis);
         Ok(said("PROPTASTIC_FUZZ").map(|property| Self {
             property: property.trim().to_string(),
             seed,
+            limit,
         }))
     }
 }
@@ -140,6 +148,8 @@ pub(crate) struct Armed {
     pub root: PathBuf,
     pub probes: Box<dyn Probes>,
     pub answers: Box<dyn Answers>,
+    /// What it runs, timed, so an input that hangs is named; none in a test's search.
+    pub watched: Option<Arc<Watched>>,
 }
 
 impl Armed {
@@ -152,7 +162,11 @@ impl Armed {
             return None;
         }
         let answers = Box::new(Stdio::listening());
-        Some(Self::of(arming, settings, Box::new(Sancov), answers))
+        let dir = proptastic_dir(settings.dir.as_deref());
+        Some(Self {
+            watched: Some(hang::watching(dir, arming.limit)),
+            ..Self::of(arming, settings, Box::new(Sancov), answers)
+        })
     }
 
     /// The search `arming` arms under `settings`, reading `probes` and answering to `answers`.
@@ -171,6 +185,7 @@ impl Armed {
             root: PathBuf::from(fuzz::DIR),
             probes,
             answers,
+            watched: None,
         }
     }
 

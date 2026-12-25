@@ -28,9 +28,10 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use proptastic_hosts::runtime::{self, TestRuntime};
+use proptastic_hosts::swiftpm;
 use proptastic_hosts::{Host, Module};
 
 use super::already::{Already, Before};
@@ -714,6 +715,16 @@ fn ended(worker: &mut Worker, job: &Job, shared: &Shared) {
             job.name
         )),
     }
+}
+
+/// The newest input that hung written under `files`, proptastic's directory, since `since`, or
+/// stamped a little before it, as a file system's clock lags the system's.
+pub(super) fn hang_since(files: &Path, since: SystemTime) -> Option<PathBuf> {
+    let since = since.checked_sub(swiftpm::STAMPED_EARLY).unwrap_or(since);
+    newest(&files.join("fuzz"), "hang").filter(|file| {
+        let modified = file.metadata().and_then(|metadata| metadata.modified());
+        modified.is_ok_and(|modified| modified >= since)
+    })
 }
 
 /// The newest file in `dir` named `<kind>-…`.

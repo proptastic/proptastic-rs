@@ -54,6 +54,58 @@ fn a_binary_armed_runs_its_property_with_its_variables_and_a_failure_ends_the_se
     assert!(covered.shared.stop.load(Ordering::Relaxed));
 }
 
+/// `script` run as a binary whose files are in a scratch directory, `name`, with a hang left there
+/// an hour ago: what was searched.
+fn left_a_hang(name: &str, script: &str) -> Searched {
+    let dir = scratch(name);
+    let old = dir.join("fuzz/hang-01d01d01");
+    std::fs::create_dir_all(dir.join("fuzz")).unwrap();
+    std::fs::write(&old, "1/1\n").unwrap();
+    let hour_ago = SystemTime::now() - Duration::from_secs(3_600);
+    let file = std::fs::File::options().write(true).open(&old).unwrap();
+    file.set_modified(hour_ago).unwrap();
+    let (module, property) = (
+        Module {
+            files: dir.clone(),
+            ..module()
+        },
+        property("bank::transfers keeps"),
+    );
+    let target = scripted(&module, &property, script);
+    let covered = covered(1);
+    let slot = slot(Some(Duration::from_secs(2)), QUICK);
+    let share = Some(Duration::from_secs(2));
+    let went = searched_one((&job(&target, 0), &target), &slot, share, &covered, &talk());
+    assert_eq!(went, Went::Over);
+    std::fs::remove_dir_all(dir).ok();
+    take(&covered.shared.searched)
+}
+
+#[test]
+fn a_binary_that_ends_with_3_and_leaves_its_input_hung() {
+    let script = "printf 'STARTED\\tx\\t40\\n'; echo 7/9 > \"$PROPTASTIC_DIR/fuzz/hang-1a2b3c4d\"; \
+                  exit 3";
+    let searched = left_a_hang("hung", script);
+    let [(property, file)] = &searched.hangs[..] else {
+        panic!("{:?}", searched.hangs)
+    };
+    assert_eq!(property, "bank::transfers keeps");
+    assert_eq!(file.file_name().unwrap(), "hang-1a2b3c4d");
+    assert!(searched.host_failed.is_none(), "{:?}", searched.host_failed);
+}
+
+#[test]
+fn only_an_input_written_since_and_an_exit_of_3_are_a_hang() {
+    let older = "printf 'STARTED\\tx\\t40\\n'; exit 3";
+    let failed = "printf 'STARTED\\tx\\t40\\n'; echo 7/9 > \"$PROPTASTIC_DIR/fuzz/hang-1a2b3c4d\"; \
+                  exit 1";
+    for (name, script) in [("older", older), ("failed", failed)] {
+        let searched = left_a_hang(name, script);
+        assert!(searched.hangs.is_empty(), "{name}: {:?}", searched.hangs);
+        assert!(searched.host_failed.is_some(), "{name}");
+    }
+}
+
 #[test]
 fn a_failed_binary_keeps_its_last_lines() {
     let covered = covered(1);
