@@ -26,22 +26,28 @@ install. Then, once its reviewer approves, it publishes the library's four crate
    `scripts/changelog.sh release X.Y.Z` ([changes/README.md](changes/README.md)); and the release
    notes, `release-notes/X.Y.Z.md`, written from that section ([Release notes](#release-notes)).
    The first release creates `CHANGELOG.md`, with a `## Unreleased` section above its own.
-2. **The tag,** once the pull request is merged and `main` is green. Tags are the owner's alone
+2. **The full run,** on the release commit once it's merged: pull requests run on no Mac, so run
+   every system by hand, and the release workflow stops at once unless both passed on the commit it
+   was tagged at:
+   ```sh
+   gh workflow run ci.yml --ref main && gh workflow run xcode.yml --ref main
+   ```
+3. **The tag,** once those are green. Tags are the owner's alone
    (the repository's "release tags" ruleset), so only Brian pushes one:
    ```sh
    git tag vX.Y.Z <release commit> && git push origin vX.Y.Z
    ```
-3. **The workflow** checks the tag is `Cargo.toml`'s version, that `CHANGELOG.md` has its section
+4. **The workflow** checks the commit passed the full run (`scripts/full-run.sh`), that the tag is `Cargo.toml`'s version, that `CHANGELOG.md` has its section
    and that `release-notes/X.Y.Z.md` keeps its rules, builds, sums and attests the archives,
    installs them on Linux, macOS and Windows, and publishes the release as the latest. A failure
    before the release job publishes nothing.
-4. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
+5. **The approval:** the crates job waits in the `release` environment. Approve it in the run's
    page (Review deployments), and it publishes the four crates to crates.io. The reference job
    then waits for docs.rs to build the API reference, asking for
    `https://docs.rs/proptastic/X.Y.Z/proptastic/` again, longer apart each time, and fails after
    an hour without a 200 (`scripts/reference-serves.sh`, the contract's D7): docs.rs's build log
    for the version says why.
-5. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
+6. **Check it:** `curl -fsSL https://proptastic.io/install.sh | sh` installs it, and
    `proptastic --version` says `proptastic X.Y.Z`; `cargo add proptastic@X.Y.Z --dev` adds the
    library, and docs.rs builds its docs.
 

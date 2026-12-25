@@ -3,34 +3,21 @@
 # Swift library at one commit, where the other tests replay what its runs wrote through a stand-in
 # on any system. Those tests are ignored but by `just test-xcode`, as here, and fail without Xcode.
 #
-# A macOS runner is slow to get and the run takes minutes, so this runs only when what it checks
-# changes: the Xcode and SwiftPM hosts, how the CLI routes a project and runs it, and the fixture;
-# on main after such a change; and by hand. It isn't a required check, as a merge queue
-# entry has no paths to filter by. Xcode is 26.6 where the image has it, as the Mac the fixture was
-# made on; else the image's own, said in a notice. SwiftPM's clones of the library are cached by
-# the fixture's Package.resolved, so a run fetches it only when the pin moves. Actions are pinned
-# to a commit: a tag can be moved.
+# A macOS runner is slow to get and the run takes minutes, so no pull request takes one: this runs
+# every night, at 04:22 UTC, and by hand, on a branch that changes the Xcode host, how the CLI
+# routes a project, or the fixture, and on a release's commit before its tag, which release.yml
+# checks (RELEASING.md):
+#
+#   gh workflow run xcode.yml --ref <branch>
+#
+# Xcode is 26.6 where the image has it, as the Mac the fixture was made on; else the image's own,
+# said in a notice. SwiftPM's clones of the library are cached by the fixture's Package.resolved, so
+# a run fetches it only when the pin moves. Actions are pinned to a commit: a tag can be moved.
 name: Xcode
 
 on:
-  pull_request:
-    paths: &paths
-      - "crates/proptastic-hosts/src/lib.rs"
-      - "crates/proptastic-hosts/src/process.rs"
-      - "crates/proptastic-hosts/src/swiftpm.rs"
-      - "crates/proptastic-hosts/src/swiftpm/**"
-      - "crates/proptastic-hosts/src/xcode.rs"
-      - "crates/proptastic-hosts/src/xcode/**"
-      - "crates/proptastic-cli/src/project.rs"
-      - "crates/proptastic-cli/src/run.rs"
-      - "crates/proptastic-cli/tests/e2e/xcode.rs"
-      - "crates/proptastic-cli/tests/fixtures/xcode-*/**"
-      - "rust-toolchain.toml"
-      - "justfile"
-      - ".github/workflows/xcode.yml"
-  push:
-    branches: [main]
-    paths: *paths
+  schedule:
+    - cron: "22 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -40,8 +27,7 @@ env:
   CARGO_TERM_COLOR: always
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
 
 jobs:
   xcode:

@@ -31,13 +31,13 @@ just run --help   # build proptastic, and run it with the words after it
 The CLI drives Gradle, Maven, cargo, nextest, SwiftPM, Xcode and dotnet and reads the files the
 library writes. All but Xcode runs on Linux, so CI builds and tests the CLI there alone, but for
 Xcode's host: `xcodebuild` is macOS's alone, so `.github/workflows/xcode.yml` runs `just test-xcode`
-on macOS, only when the Xcode host or its fixture changes. A macOS job for the rest comes with the
-code that needs one, the terminal and Ctrl-C for `fuzz`, and runs only when that code changes, as
-mutastic-swift's does.
+on macOS, every night and by hand, never on a pull request: when the Xcode host or its fixture
+changes, run it on the branch (`gh workflow run xcode.yml --ref <branch>`). A macOS job for the rest
+comes with the code that needs one, the terminal and Ctrl-C for `fuzz`, and runs the same way.
 
 The library, `proptastic` and `proptastic-macros`, is built by its users, on every system and with
-their own toolchain. So its crates, and `proptastic-files` they write through, are tested on macOS
-and Windows too, and built on their MSRV, 1.85 (`just msrv`): a feature newer than that needs a
+their own toolchain. So its crates, and `proptastic-files` they write through, are tested on Windows
+too, and nightly on macOS, and built on their MSRV, 1.85 (`just msrv`): a feature newer than that needs a
 reason and a raised `rust-version`, never a quiet one. The code the docs show, `docs` and
 `docs/quickstart`, is held to the same: a reader copies it into a project built on that toolchain.
 
