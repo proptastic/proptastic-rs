@@ -306,6 +306,48 @@ fn a_run_with_no_property_is_never_a_pass() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A run that wrote its property's manifest line, as its start does, and no event, as a failed
+/// health check leaves it.
+#[test]
+fn a_property_that_ended_before_its_tries_isnt_said_to_be_gone() {
+    let dir = project("ended");
+    let quiet = dir.join("quiet");
+    std::fs::create_dir_all(&quiet).unwrap();
+    let manifest =
+        std::fs::read_to_string(fixtures().join("quickstart/passes/properties.json")).unwrap();
+    std::fs::write(quiet.join("properties.json"), manifest).unwrap();
+    let run = quiet.to_str().unwrap();
+    let ended = "SortTest#sortKeepsSize() gave no result: it started, but failed a health check, \
+                 gave up or was stopped before its tries were done. The build's output says \
+                 which.";
+    let failing = [("FAKE_RUN", run), ("FAKE_EXIT", "1")];
+    let said = proptastic(&dir, &["run"], None, &failing);
+    assert_eq!(said.status.code(), Some(3));
+    let stderr = text(&said.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "proptastic: the build failed. {ended}\nIt exited with 1"
+        )),
+        "{stderr}"
+    );
+    assert!(text(&said.stdout).contains(&format!(" ! {ended}\n")));
+    // The same line again: nothing says it started, as with a test that's gone.
+    let said = proptastic(&dir, &["run"], None, &[("FAKE_RUN", run)]);
+    assert!(text(&said.stderr).contains("none of the properties chosen ran"));
+    // Another seed is another start, and this build passed.
+    let manifest = std::fs::read_to_string(quiet.join("properties.json")).unwrap();
+    let again = manifest.replace("0x5b9d79b7fb51deb1", "0x7");
+    std::fs::write(quiet.join("properties.json"), again).unwrap();
+    let said = proptastic(&dir, &["run"], None, &[("FAKE_RUN", run)]);
+    assert_eq!(said.status.code(), Some(2));
+    let stderr = text(&said.stderr);
+    assert!(
+        stderr.contains(&format!("passed, and no property finished. {ended}")),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_property_that_didnt_run_is_said_beside_those_that_did() {
     let dir = project("partly");

@@ -102,6 +102,29 @@ fn a_property_named_that_didnt_run_blames_the_runners_filter_before_the_manifest
 }
 
 #[test]
+fn a_property_that_ended_before_its_tries_is_said_so_and_not_gone() {
+    let report = Report {
+        missing: vec!["A#b()".into(), "A#gone()".into()],
+        ended: vec!["A#b()".into()],
+        ran: "gradle test".into(),
+        ..Report::default()
+    };
+    assert_eq!(
+        render(&report, Style::default()),
+        " Properties  none ran\n        Ran  gradle test\n\n ! A#b() gave no result: it \
+         started, but failed a health check, gave up or was stopped before its tries were done. \
+         The build's output says which.\n\n ! didn't run: A#gone(). The manifest has it, but the \
+         build ran no test by that name: if it's gone or renamed, delete the manifest, \
+         properties.json, and run again to register the properties afresh.\n"
+    );
+    assert_eq!(
+        ended(&["A#b()".into(), "A#c()".into()]),
+        "A#b() and A#c() gave no result: each started, but failed a health check, gave up or was \
+         stopped before its tries were done. The build's output says which."
+    );
+}
+
+#[test]
 fn a_property_whose_binary_the_build_didnt_make_is_said_so_and_not_gone() {
     let time = |path: &str| {
         (

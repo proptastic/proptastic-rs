@@ -312,7 +312,32 @@ fn hosted(
         chosen.iter().copied().chain(new).collect()
     };
     let found = found(&ran_now, start)?;
+    let report = Report {
+        ended: ended(&found, &known, &after),
+        ..report
+    };
     answered(&found, &after, &ran, report, *asked)
+}
+
+/// The properties found that started in this run and ended with no event: they failed a health
+/// check, gave up, or their process died. A property writes its manifest line as it starts, with
+/// the run's seed, so its line isn't the one it had before. One run again from the same fixed
+/// seed writes the same line, so it can't be told from one that never started, and isn't here.
+fn ended(found: &[Found<'_>], known: &[Known], after: &[Known]) -> Vec<String> {
+    let line = |of: &[Known], (module, property): &Known| {
+        of.iter()
+            .find(|(had, one)| had.files == module.files && one.id == property.id)
+            .map(|(_, one)| one.property.clone())
+    };
+    found
+        .iter()
+        .filter(|found| found.event.is_none())
+        .filter(|found| {
+            let now = line(after, found.known);
+            now.is_some() && now != line(known, found.known)
+        })
+        .map(|found| found.known.1.id.clone())
+        .collect()
 }
 
 /// What a run is to run: the properties the manifests have, those chosen, whether none of
@@ -691,7 +716,9 @@ fn answered(
 /// The build failed and no property did: what's known, the build's last lines when they were
 /// kept, and the command to see it all, exit 3.
 fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
-    let headline = if report.passed.is_empty() {
+    let headline = if !report.ended.is_empty() {
+        format!("the build failed. {}", summary::ended(&report.ended))
+    } else if report.passed.is_empty() {
         "the build failed before any property ran.".to_string()
     } else {
         "the build failed, and no property did: a test that isn't a property failed, or the \
@@ -783,6 +810,13 @@ fn nothing_ran(report: &Report) -> Failure {
             "{} ran every test, and none was a property: no test called {for_all}, so there's \
              nothing for proptastic to run.",
             report.ran
+        ));
+    }
+    if !report.ended.is_empty() {
+        return Code::Other.with(format!(
+            "{} passed, and no property finished. {}",
+            report.ran,
+            summary::ended(&report.ended)
         ));
     }
     if report.named {
@@ -941,6 +975,40 @@ mod tests {
             "budget": null, "profile": "local", "at": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_property_whose_line_this_run_wrote_and_no_event_ended_early() {
+        let known = |files: &str, id: &str, seed: &str| -> Known {
+            let module = Module {
+                dir: PathBuf::from("/w"),
+                files: PathBuf::from(files),
+                path: String::new(),
+            };
+            let mut property = property(id, "A");
+            property.seed = seed.to_string();
+            (module, property.into())
+        };
+        let before = [
+            known("/a", "A#again", "0x1"),
+            known("/a", "A#gone", "0x1"),
+            known("/a", "A#started", "0x1"),
+            known("/b", "A#started", "0x2"),
+            known("/a", "A#taken away", "0x1"),
+        ];
+        let after = [
+            known("/a", "A#again", "0x1"),
+            known("/a", "A#first", "0x2"),
+            known("/a", "A#gone", "0x1"),
+            known("/b", "A#started", "0x2"),
+            known("/a", "A#started", "0x2"),
+        ];
+        let quiet: Vec<Found<'_>> = before
+            .iter()
+            .chain(&after[1..2])
+            .map(|known| Found { known, event: None })
+            .collect();
+        assert_eq!(ended(&quiet, &before, &after), ["A#started", "A#first"]);
     }
 
     #[test]

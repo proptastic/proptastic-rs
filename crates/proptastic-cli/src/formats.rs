@@ -116,6 +116,9 @@ fn notes(report: &Report) -> Vec<String> {
     let mut notes: Vec<String> = report.overridden.iter().map(|o| o.said()).collect();
     notes.extend(report.warnings.iter().cloned());
     notes.extend(crate::incomplete::said(report));
+    if !report.ended.is_empty() {
+        notes.push(crate::summary::ended(&report.ended));
+    }
     let gone = report.gone();
     if !gone.is_empty() {
         notes.push(if report.named {

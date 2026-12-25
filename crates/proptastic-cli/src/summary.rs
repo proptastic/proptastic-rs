@@ -20,6 +20,9 @@ pub struct Report {
     /// Those of them whose test binary the build didn't make, which a warning names, so they're
     /// not said to be gone or renamed (decision 125).
     pub unmade: Vec<String>,
+    /// Those of them that started and ended before their tries did, so they're not said to be
+    /// gone or renamed either.
+    pub ended: Vec<String>,
     /// On a first run, how many properties the manifests have now.
     pub registered: Option<usize>,
     /// The build's command, as the person would type it.
@@ -61,12 +64,12 @@ pub struct Report {
 }
 
 impl Report {
-    /// The properties chosen that wrote no event though their test binary was made: gone, or
-    /// renamed.
+    /// The properties chosen that wrote no event though their test binary was made, and never
+    /// started: gone, or renamed.
     pub fn gone(&self) -> Vec<String> {
         self.missing
             .iter()
-            .filter(|id| !self.unmade.contains(id))
+            .filter(|id| !self.unmade.contains(id) && !self.ended.contains(id))
             .cloned()
             .collect()
     }
@@ -183,6 +186,9 @@ pub fn render(report: &Report, style: Style) -> String {
     }
     for incomplete in crate::incomplete::said(report) {
         out.push_str(&format!("\n ! {incomplete}\n"));
+    }
+    if !report.ended.is_empty() {
+        out.push_str(&format!("\n ! {}\n", ended(&report.ended)));
     }
     let gone = report.gone();
     if !gone.is_empty() {
@@ -355,6 +361,17 @@ fn facts(report: &Report, style: Style) -> String {
         .iter()
         .map(|(name, value)| format!(" {name:>width$}  {value}\n"))
         .collect()
+}
+
+/// The properties that started and wrote no event: their own failure, which only the build's
+/// output has, says why.
+pub fn ended(ids: &[String]) -> String {
+    let it = if ids.len() == 1 { "it" } else { "each" };
+    format!(
+        "{} gave no result: {it} started, but failed a health check, gave up or was stopped \
+         before its tries were done. The build's output says which.",
+        crate::select::listed(ids.iter().map(String::as_str)),
+    )
 }
 
 /// The properties chosen that wrote no event, though the build passed. When `--only` or `--at`
