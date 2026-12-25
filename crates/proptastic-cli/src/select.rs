@@ -374,6 +374,8 @@ fn at_line<'a>(
     if on_line.is_empty() {
         let call = if rooted.is_some() {
             "for_all"
+        } else if path.ends_with(".cs") {
+            "ForAll"
         } else {
             "forAll"
         };
@@ -384,7 +386,7 @@ fn at_line<'a>(
 
 /// No `forAll` on `line` of `path`: the lines of that file that have one, and the line again with
 /// the nearest; or, when the file has none, the files that do. `call` is the edition's word for
-/// `forAll`.
+/// `forAll`: Rust's `for_all`, C#'s `ForAll`.
 fn no_property_at(
     known: &[Known],
     in_file: &[&Known],
