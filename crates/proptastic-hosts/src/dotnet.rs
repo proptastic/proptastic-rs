@@ -337,7 +337,8 @@ pub fn full_name(id: &str) -> String {
 }
 
 /// A class the id names, its generics' arity and bracketed arguments, ``Box`1[Int32;String]``, as
-/// NUnit names them, `Box<Int32,String>`.
+/// NUnit names them, `Box<Int32,String>`: an argument generic itself the same way,
+/// ``Deep`2[Int32;List`1[String]]`` as `Deep<Int32,List<String>>`, and an array's `[;]` as `[,]`.
 fn generic(class: &str) -> String {
     let mut out = String::new();
     let mut rest = class;
@@ -349,15 +350,30 @@ fn generic(class: &str) -> String {
             .unwrap_or(after.len());
         rest = &after[digits..];
         if let Some(arguments) = rest.strip_prefix('[') {
-            let end = arguments.find(']').unwrap_or(arguments.len());
+            let end = closing(arguments);
             out.push('<');
-            out.push_str(&arguments[..end].replace(';', ","));
+            out.push_str(&generic(&arguments[..end]).replace(';', ","));
             out.push('>');
             rest = arguments.get(end + 1..).unwrap_or("");
         }
     }
     out.push_str(rest);
     out
+}
+
+/// Where the `]` closing a bracket already opened falls in `text`, past any pair inside it; the
+/// text's end where none does.
+fn closing(text: &str) -> usize {
+    let mut depth = 0usize;
+    for (at, character) in text.char_indices() {
+        match character {
+            '[' => depth += 1,
+            ']' if depth == 0 => return at,
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 /// The words that select `properties` and every test of the classes `classes`, by `platform`:
