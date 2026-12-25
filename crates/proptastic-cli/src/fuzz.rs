@@ -150,9 +150,8 @@ pub struct Searched {
     /// Branches reached, and loaded, in the covered packages; a worker's only.
     pub reached: Option<u64>,
     pub loaded: Option<u64>,
-    /// Whether the search counts no branches, unguided, each input drawn at random: the C#
-    /// edition's, in its test apps.
-    pub unguided: bool,
+    /// How a search in the C# edition's test apps counts branches; none in another's.
+    pub apps: Option<Apps>,
     /// Whether the branches are every probe of the test binaries, proptastic's own among them, as
     /// a binary's symbols couldn't be read to tell them apart (decision 165).
     pub whole_binaries: bool,
@@ -176,6 +175,23 @@ pub struct Searched {
     pub host_failed: Option<(String, Vec<String>)>,
     /// Whether Ctrl-C stopped it.
     pub stopped: bool,
+}
+
+/// How a search in the C# edition's test apps counts branches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Apps {
+    /// Not at all, each input drawn at random: why.
+    Unguided(String),
+    /// In the code under test the apps' copies were rewritten with probes for: the assemblies'
+    /// names, as `a, b and c`.
+    Covered(String),
+}
+
+impl Searched {
+    /// Whether the search counts no branches, unguided.
+    pub fn unguided(&self) -> bool {
+        matches!(self.apps, Some(Apps::Unguided(_)))
+    }
 }
 
 /// Searches `asked`'s properties.
@@ -800,7 +816,7 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
             "{} of {} branches in {}",
             thousands(reached),
             thousands(loaded),
-            counted_in(&plan.cover, searched.whole_binaries)
+            branches_in(searched, plan)
         ));
     }
     parts.push(format!("seed {:#x}", plan.seed));
@@ -811,6 +827,15 @@ pub fn said(searched: &Searched, plan: &Plan<'_>) -> String {
         parts.push(format!("{count} {noun} already failing"));
     }
     parts.join(" · ")
+}
+
+/// Where the branches `searched` counted are: the assemblies a search in the test apps covered,
+/// or the crates or packages `--cover` names.
+fn branches_in(searched: &Searched, plan: &Plan<'_>) -> String {
+    match &searched.apps {
+        Some(Apps::Covered(assemblies)) => assemblies.clone(),
+        _ => counted_in(&plan.cover, searched.whole_binaries),
+    }
 }
 
 /// What the search came to, as the summary says it: `found c657fb13a`, `found 2 counterexamples`,

@@ -590,6 +590,98 @@ fn a_test_projects_app_is_its_newest_build() {
     assert_eq!(app(&tree(&[("README.md", "")])), None);
 }
 
+/// The cover tool is where the restore found the library: in its package's `tools/cover`, in
+/// the first package folder that has it; or, from the library's source, in its sibling project's
+/// build of the app's configuration and framework. A library too old to have it, another
+/// package, a project not restored, or restored assets that aren't JSON, have none.
+#[test]
+fn the_cover_tool_is_where_the_restore_found_the_library() {
+    let packages = tree(&[
+        ("empty/proptastic/1.4.0/lib/net10.0/Proptastic.dll", ""),
+        ("full/proptastic/1.4.0/tools/cover/proptastic-cover.dll", ""),
+        ("full/proptastic/1.3.0/lib/net10.0/Proptastic.dll", ""),
+    ]);
+    let restored = |version: &str| {
+        format!(
+            r#"{{"libraries": {{"Proptastic.Generators/9.0.0": {{"type": "package", "path": "x"}},
+                "Proptastic/{version}": {{"type": "package", "path": "proptastic/{version}"}}}},
+              "packageFolders": {{"{}/empty/": {{}}, "{}/full/": {{}}}}}}"#,
+            packages.display(),
+            packages.display()
+        )
+    };
+    let dir = tree(&[("obj/project.assets.json", &restored("1.4.0"))]);
+    let app = dir.join("bin/Debug/net10.0/Bank.Tests.dll");
+    assert_eq!(
+        cover_tool(&dir, &app),
+        Some(packages.join("full/proptastic/1.4.0/tools/cover/proptastic-cover.dll"))
+    );
+    let old = tree(&[("obj/project.assets.json", &restored("1.3.0"))]);
+    assert_eq!(cover_tool(&old, &app), None);
+    let source = tree(&[
+        (
+            "tests/Bank.Tests/obj/project.assets.json",
+            r#"{"libraries": {"Proptastic/1.0.0": {"type": "project", "path": "../../src/Proptastic/Proptastic.csproj"}}}"#,
+        ),
+        (
+            "src/Proptastic.Cover/bin/Release/net10.0/proptastic-cover.dll",
+            "",
+        ),
+    ]);
+    let tests = source.join("tests/Bank.Tests");
+    assert_eq!(
+        cover_tool(&tests, &tests.join("bin/Release/net10.0/Bank.Tests.dll")),
+        Some(tests.join("../../src/Proptastic.Cover/bin/Release/net10.0/proptastic-cover.dll"))
+    );
+    assert_eq!(
+        cover_tool(&tests, &tests.join("bin/Debug/net10.0/Bank.Tests.dll")),
+        None
+    );
+    let other = tree(&[(
+        "obj/project.assets.json",
+        r#"{"libraries": {"Proptastic/1.0.0": {"type": "reference", "path": "x"}}}"#,
+    )]);
+    assert_eq!(cover_tool(&other, &app), None);
+    assert_eq!(cover_tool(&tree(&[]), &app), None);
+    assert_eq!(
+        cover_tool(&tree(&[("obj/project.assets.json", "{")]), &app),
+        None
+    );
+}
+
+/// Restored assets of any other shape name no cover tool, and neither does an app whose folders
+/// have no names: each is none, never a panic.
+#[test]
+fn restored_assets_of_another_shape_name_no_cover_tool() {
+    let app = Path::new("/a/bin/Debug/net10.0/Bank.Tests.dll");
+    let project =
+        r#""Proptastic/1.0.0": {"type": "project", "path": "../src/Proptastic/Proptastic.csproj"}"#;
+    for assets in [
+        r#"{"libraries": []}"#.to_string(),
+        r#"{"libraries": {"Other/1.0.0": {"type": "package", "path": "other/1.0.0"}}}"#.to_string(),
+        r#"{"libraries": {"Proptastic/1.0.0": {"type": "package", "path": 1}}}"#.to_string(),
+        r#"{"libraries": {"Proptastic/1.0.0": {"type": 1, "path": "x"}}}"#.to_string(),
+        r#"{"libraries": {"Proptastic/1.0.0": {"type": "package", "path": "x"}}, "packageFolders": []}"#
+            .to_string(),
+        r#"{"libraries": {"Proptastic/1.0.0": {"type": "project", "path": "/"}}}"#.to_string(),
+    ] {
+        let dir = tree(&[("obj/project.assets.json", &assets)]);
+        assert_eq!(cover_tool(&dir, app), None, "{assets}");
+    }
+    let dir = tree(&[(
+        "obj/project.assets.json",
+        &format!("{{\"libraries\": {{{project}}}}}"),
+    )]);
+    for app in [
+        "",
+        "Bank.Tests.dll",
+        "/a/../net10.0/Bank.Tests.dll",
+        "/a/../Bank.Tests.dll",
+    ] {
+        assert_eq!(cover_tool(&dir, Path::new(app)), None, "{app}");
+    }
+}
+
 /// A property alone in its own project's app: by xUnit's own `-method` in xUnit v3's, by the
 /// platform's filter in another's.
 #[test]

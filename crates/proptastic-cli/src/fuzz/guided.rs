@@ -602,7 +602,7 @@ pub(super) fn answered(fields: &[&str], job: &Job, slot: usize, shared: &Shared)
         let counts = shared
             .searched
             .lock()
-            .is_ok_and(|searched| !searched.unguided);
+            .is_ok_and(|searched| !searched.unguided());
         let now = Now {
             tries: number(1),
             branches: counts.then(|| (number(5), number(6))),
@@ -681,7 +681,7 @@ fn found(searched: &mut Searched, fields: &[&str], last: Option<(u64, u64)>) -> 
 /// The branches a search `said` it reached, of those loaded, the most any said; none where the
 /// search counts none, unguided.
 fn reached(searched: &mut Searched, said: Option<(u64, u64)>) {
-    if searched.unguided {
+    if searched.unguided() {
         return;
     }
     if let Some((reached, loaded)) = said {
@@ -801,7 +801,7 @@ mod tests {
     #[test]
     fn an_unguided_search_counts_no_branches() {
         let mut searched = Searched {
-            unguided: true,
+            apps: Some(crate::fuzz::Apps::Unguided("why".to_string())),
             ..Searched::default()
         };
         found(&mut searched, &["FOUND", "c0ffee", "17"], Some((12, 40)));
