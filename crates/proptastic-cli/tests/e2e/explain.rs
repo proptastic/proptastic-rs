@@ -212,6 +212,26 @@ fn a_failure_says_its_counterexample_and_what_to_run_to_keep_it() {
     documented("failure", &stdout(&card));
 }
 
+/// The captured failure was its saved counterexample's, replayed before any try. A new one says
+/// its tries.
+#[test]
+fn a_new_failure_says_how_many_tries_found_it() {
+    let dir = project("found");
+    let name = "calendar.CalendarTest_novemberHas30Days__-873013e2.json";
+    let written = dir.join("build/proptastic/events").join(name);
+    let replayed = std::fs::read_to_string(&written).unwrap();
+    assert!(replayed.contains(r#""tries":0,"#), "{replayed}");
+    for (tries, said) in [("1", "after 1 try"), ("1234", "after 1,234 tries")] {
+        let found = replayed.replace(r#""tries":0,"#, &format!(r#""tries":{tries},"#));
+        std::fs::write(&written, found).unwrap();
+        let card = stdout(&proptastic(&dir, &["explain", "novemberHas30Days"], &[]));
+        let run = format!(
+            "last run: failed · counterexample c890c8808 · {said} · seed 0x1cf4306b152e2fe5\n"
+        );
+        assert!(card.contains(&run), "{card}");
+    }
+}
+
 #[test]
 fn a_failure_with_no_counterexample_says_its_message() {
     let dir = project("ended");

@@ -666,13 +666,21 @@ fn inconclusive_facts(ended: &Inconclusive) -> Vec<Fact> {
     facts
 }
 
+/// How a failure was found: after how many tries, or by replaying its saved counterexample, which
+/// runs before any try, so its event says 0.
+fn found_after(tries: u64) -> String {
+    if tries == 0 {
+        return "on its saved counterexample".to_string();
+    }
+    format!("after {}", count(tries, "try", "tries"))
+}
+
 /// A failure's facts: how it failed, the counterexample as found and as source, and the check's
 /// own message.
 fn failed_facts(failed: &Failed) -> Vec<Fact> {
     let mut run = vec![failed_said(failed)];
     if let Some(tries) = failed.tries {
-        let noun = if tries == 1 { "try" } else { "tries" };
-        run.push(format!("after {} {noun}", thousands(tries)));
+        run.push(found_after(tries));
     }
     if let Some(seed) = &failed.seed {
         run.push(format!("seed {seed}"));

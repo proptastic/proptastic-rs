@@ -111,7 +111,7 @@ proptastic explain novemberHas30Days
  29 │     forAll(integers().atLeast(1).atMost(3_000))
     │
 
-        last run: failed · counterexample c890c8808 · after 0 tries · seed 0x1cf4306b152e2fe5
+        last run: failed · counterexample c890c8808 · on its saved counterexample · seed 0x1cf4306b152e2fe5
          started: 2026-12-03T07:02:19.420Z
            input: year = 1
           pin it: .example(1)
