@@ -71,10 +71,21 @@ impl Watched {
         std::mem::replace(&mut locked(&self.0).since, since).is_some()
     }
 
-    /// The choices of the input that has run for longer than `limit`, if one has.
+    /// Runs `run` with the input untimed, then timed again from its end, if it was before: a
+    /// schedule run to shrink a find isn't.
+    fn untimed<T>(&self, run: impl FnOnce() -> T) -> T {
+        let before = self.timed(false);
+        let ran = run();
+        if before {
+            self.timed(true);
+        }
+        ran
+    }
+
+    /// The choices of the input that has run for `limit` or longer, if one has.
     pub(crate) fn overdue(&self, limit: Duration) -> Option<Choices> {
         let running = locked(&self.0);
-        running.since.filter(|since| since.elapsed() >= limit)?;
+        running.since?.elapsed().checked_sub(limit)?;
         running.input.as_ref().map(Held::choices)
     }
 }
@@ -97,11 +108,10 @@ pub(crate) fn watching(dir: PathBuf, limit: Duration) -> Arc<Watched> {
     watched
 }
 
-/// Looks ten times in each `limit`, until an input is late.
+/// Looks until an input is late, writes it and ends the process.
 fn watch(watched: &Watched, dir: &Path, limit: Duration) {
-    let look = (limit / 10).max(Duration::from_millis(10));
     let hung = loop {
-        std::thread::sleep(look);
+        std::thread::sleep(look(limit));
         if let Some(choices) = watched.overdue(limit) {
             break choices;
         }
@@ -112,27 +122,17 @@ fn watch(watched: &Watched, dir: &Path, limit: Duration) {
     std::process::exit(HUNG);
 }
 
-/// Until it's dropped, the running input isn't timed: what runs has a deadline of its own.
-/// One that wasn't timed before, as a schedule run to shrink a find isn't, isn't timed after.
-pub(crate) struct OwnDeadline(Option<Arc<Watched>>);
-
-/// The input this process's armed search is running, if it is, left untimed until what this gives
-/// is dropped.
-pub(crate) fn own_deadline() -> OwnDeadline {
-    OwnDeadline::on(WATCHED.get().cloned())
+/// How long between two looks: a tenth of `limit`, but 10 ms at least.
+fn look(limit: Duration) -> Duration {
+    (limit / 10).max(Duration::from_millis(10))
 }
 
-impl OwnDeadline {
-    fn on(watched: Option<Arc<Watched>>) -> Self {
-        Self(watched.filter(|watched| watched.timed(false)))
-    }
-}
-
-impl Drop for OwnDeadline {
-    fn drop(&mut self) {
-        if let Some(watched) = &self.0 {
-            watched.timed(true);
-        }
+/// Runs `run`, which has a deadline of its own, with the input this process's armed search is
+/// running, if it is, untimed.
+pub(crate) fn own_deadline<T>(run: impl FnOnce() -> T) -> T {
+    match WATCHED.get() {
+        Some(watched) => watched.untimed(run),
+        None => run(),
     }
 }
 
@@ -144,10 +144,10 @@ mod tests {
         Held::Choices(Choices::parse(text).unwrap())
     }
 
+    /// The choices of the input late by now, on a limit it can't but have passed.
     fn late(watched: &Watched) -> Option<String> {
-        std::thread::sleep(Duration::from_millis(2));
         watched
-            .overdue(Duration::from_millis(1))
+            .overdue(Duration::ZERO)
             .map(|choices| choices.text().to_string())
     }
 
@@ -185,14 +185,19 @@ mod tests {
 
     #[test]
     fn what_keeps_its_own_deadline_isnt_timed() {
-        let watched = Arc::new(Watched::default());
+        let watched = Watched::default();
         watched.starts(held("1/9"));
-        let own = OwnDeadline::on(Some(Arc::clone(&watched)));
-        assert_eq!(late(&watched), None);
-        drop(own);
+        assert_eq!(watched.untimed(|| late(&watched)), None);
         assert_eq!(late(&watched).as_deref(), Some("1/9"));
         watched.timed(false);
-        drop(OwnDeadline::on(Some(Arc::clone(&watched))));
+        watched.untimed(|| ());
         assert_eq!(late(&watched), None, "it wasn't timed before");
+    }
+
+    #[test]
+    fn it_looks_ten_times_in_each_limit_but_never_more_than_a_hundred_a_second() {
+        let millis = Duration::from_millis;
+        assert_eq!(look(millis(1_000)), millis(100));
+        assert_eq!(look(millis(20)), millis(10));
     }
 }

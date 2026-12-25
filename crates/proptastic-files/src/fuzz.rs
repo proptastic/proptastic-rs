@@ -194,7 +194,10 @@ mod tests {
         let files = property_dir();
         let file = write_hang(&files, &choices("202/255 254/255")).unwrap();
         assert_eq!(file, files.join("fuzz/hang-27e6b597"));
-        assert_eq!(std::fs::read_to_string(file).unwrap(), "202/255 254/255\n");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "202/255 254/255\n");
+        // A file where the directory would go: the error names what couldn't be written.
+        let error = write_hang(&file, &choices("1/1")).unwrap_err();
+        assert!(error.to_string().contains("hang-"), "{error}");
     }
 
     /// The choices kept in `dir`, as their text, in order of their files' names.

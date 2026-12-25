@@ -723,7 +723,7 @@ pub(super) fn hang_since(files: &Path, since: SystemTime) -> Option<PathBuf> {
     let since = since.checked_sub(swiftpm::STAMPED_EARLY).unwrap_or(since);
     newest(&files.join("fuzz"), "hang").filter(|file| {
         let modified = file.metadata().and_then(|metadata| metadata.modified());
-        modified.is_ok_and(|modified| modified >= since)
+        modified.is_ok_and(|modified| modified.duration_since(since).is_ok())
     })
 }
 

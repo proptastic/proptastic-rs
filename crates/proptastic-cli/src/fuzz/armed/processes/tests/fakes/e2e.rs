@@ -77,6 +77,7 @@ fn left_a_hang(name: &str, script: &str) -> Searched {
     let share = Some(Duration::from_secs(2));
     let went = searched_one((&job(&target, 0), &target), &slot, share, &covered, &talk());
     assert_eq!(went, Went::Over);
+    assert_eq!(take(&covered.shared.now)[0].searching, "");
     std::fs::remove_dir_all(dir).ok();
     take(&covered.shared.searched)
 }
@@ -99,7 +100,13 @@ fn only_an_input_written_since_and_an_exit_of_3_are_a_hang() {
     let older = "printf 'STARTED\\tx\\t40\\n'; exit 3";
     let failed = "printf 'STARTED\\tx\\t40\\n'; echo 7/9 > \"$PROPTASTIC_DIR/fuzz/hang-1a2b3c4d\"; \
                   exit 1";
-    for (name, script) in [("older", older), ("failed", failed)] {
+    let unstarted =
+        "printf 'running 1\\n'; echo 7/9 > \"$PROPTASTIC_DIR/fuzz/hang-1a2b3c4d\"; exit 3";
+    for (name, script) in [
+        ("older", older),
+        ("failed", failed),
+        ("unstarted", unstarted),
+    ] {
         let searched = left_a_hang(name, script);
         assert!(searched.hangs.is_empty(), "{name}: {:?}", searched.hangs);
         assert!(searched.host_failed.is_some(), "{name}");

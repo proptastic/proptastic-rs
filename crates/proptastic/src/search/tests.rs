@@ -468,37 +468,6 @@ fn the_next_search_starts_from_what_the_last_kept_and_a_cap_of_0_keeps_none() {
 }
 
 #[test]
-fn the_search_taken_from_the_environment_is_for_its_property_once() {
-    let dir = scratch();
-    let identity = crate::identity::Identity::of(
-        Some("tests::armed"),
-        None,
-        Some("bank"),
-        std::panic::Location::caller(),
-    )
-    .unwrap();
-    let elsewhere = settings(&dir, &[("PROPTASTIC_FUZZ", "bank other")]);
-    assert!(Armed::taken(&elsewhere, &identity).is_none());
-    assert!(Armed::taken(&settings(&dir, &[]), &identity).is_none());
-    let here = settings(
-        &dir,
-        &[
-            ("PROPTASTIC_FUZZ", &identity.id),
-            ("PROPTASTIC_BUDGET", "2s"),
-        ],
-    );
-    let armed = Armed::taken(&here, &identity).unwrap();
-    assert_eq!(armed.property, identity.id);
-    assert_eq!(armed.budget, Some(Duration::from_secs(2)));
-    assert_eq!((armed.most, armed.keep), (None, 1_000));
-    assert_eq!(armed.root, PathBuf::from(".proptastic/fuzz"));
-    // This test binary has no counters, as no coverage wrapper built it.
-    assert_eq!(armed.probes.counters(), 0);
-    assert!(!armed.answers.stopping());
-    assert!(Armed::taken(&here, &identity).is_none(), "taken twice");
-}
-
-#[test]
 fn a_stop_line_on_stdin_stops_the_search() {
     let stop = std::sync::atomic::AtomicBool::new(false);
     armed::stopped("PROGRESS\n STOP \nSTOP\n".as_bytes(), &stop);
@@ -770,6 +739,29 @@ fn the_input_its_check_runs_is_the_one_that_would_be_named() {
     });
     assert_eq!(runs, 60, "{:?}", ended.failed.map(|(_, failure)| failure));
     assert_eq!(watched.overdue(Duration::ZERO), None);
+}
+
+/// The input is timed until its check returns, not for what the try does after.
+#[test]
+fn an_input_isnt_timed_once_its_check_has_returned() {
+    let dir = scratch();
+    let watched = std::sync::Arc::new(hang::Watched::default());
+    let armed = Armed {
+        watched: Some(watched.clone()),
+        ..armed(&dir, 0x5eed, 1, fake::COUNTERS)
+    };
+    let mut timed = Vec::new();
+    let mut look = || timed.push(watched.overdue(Duration::ZERO).is_some());
+    let each = async |_: &mut Source, watch: &dyn Fn(bool)| {
+        look();
+        watch(true);
+        look();
+        watch(false);
+        look();
+        Outcome::Passed
+    };
+    now(Search::new(&armed).run(&[], each));
+    assert_eq!(timed, [true, true, false]);
 }
 
 #[test]

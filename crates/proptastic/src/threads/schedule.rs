@@ -277,9 +277,7 @@ fn on_threads<S: Send + Sync + 'static>(
         hand.give(worker.job(jobs, Arc::clone(&state)));
     }
     control = shared.decide(control, None, None);
-    let own = hang::own_deadline();
-    control = shared.awaited(control, wait);
-    drop(own);
+    control = hang::own_deadline(|| shared.awaited(control, wait));
     let stuck = matches!(control.ended, Some(Ended::Stuck(_))).then_some(control.running);
     // Taken while the schedule is held, so a stuck thread that comes back later changes nothing.
     let result = control.result(state, first);
