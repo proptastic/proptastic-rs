@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::following::{Again, Floor, Followed};
+use crate::following::{Again, Floor, Followed, Unmet};
 use crate::how_sure::{self, Pointed, Unit};
 use crate::json;
 use crate::run::{counted, grouped};
@@ -582,7 +582,7 @@ impl<S> Floor for Following<S> {
     /// Fails when an action never came up and isn't said to be unreachable, or came up though
     /// it's said to be. Else the spec as a pass's event names it, a model of the kind `TLA+`, which
     /// proves none, and each of its actions as an outcome, with the steps it took.
-    fn floor(&self, again: &Again) -> Result<Followed, String> {
+    fn floor(&self, again: &Again) -> Result<Followed, Unmet> {
         let progress = self.progress.borrow();
         self.actions().floor(&progress.taken, progress.runs, again)
     }

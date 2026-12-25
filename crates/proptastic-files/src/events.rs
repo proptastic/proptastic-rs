@@ -1,6 +1,6 @@
 //! The events, `proptastic.events/v1`: each property's last event, one JSON line, in
 //! `events/<name>.json` in proptastic's directory ([`crate::name`]), replaced by the next run's.
-//! The library writes `property-passed` and `property-failed`; the CLI writes `run-failed` as the
+//! The library writes `property-passed`, `property-failed` and `property-inconclusive`; the CLI writes `run-failed` as the
 //! last line of its output, which is read here too, for the tests and for a tool reading the CLI.
 //!
 //! Each of the library's events is stamped with its run, 16 hex digits the test process draws
@@ -259,6 +259,39 @@ pub struct Failed {
     pub rendered: String,
 }
 
+/// The property failed though no input broke its check, `property-inconclusive` (decision 218):
+/// it failed a health check, gave up, or its tries said less than a pass would claim. Read by
+/// [`read_inconclusive`] and written by [`write_inconclusive`], apart from [`Event`], whose
+/// variants a user of this crate may match whole: there it's an [`Event::Other`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inconclusive {
+    /// The property, the run, and when it started.
+    #[serde(flatten)]
+    pub stamp: Stamp,
+    /// Why it failed: `healthCheck`, `gaveUp`, `coverage`, `outcomes` or `flaky`, or a cause a
+    /// later v1 adds.
+    pub why: String,
+    /// What it's about: the health checks failed, what discarded the most tries, the labels, or
+    /// the outcome.
+    pub names: Vec<String>,
+    /// The tries that ran and passed before it failed.
+    pub tries: u64,
+    /// Tries a filter or `assume` threw away.
+    pub discarded: u64,
+    /// The run's seed, `0x` and hex digits.
+    pub seed: String,
+    /// The `rerun:` line, `null` where there's none.
+    pub rerun: Option<String>,
+    /// How long the property ran before it failed, in milliseconds.
+    pub duration_ms: u64,
+    /// The failure's whole message.
+    pub rendered: String,
+}
+
+/// `property-inconclusive`'s reason.
+const INCONCLUSIVE: &str = "property-inconclusive";
+
 /// The input that failed, smallest first when shrunk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counterexample {
@@ -396,6 +429,46 @@ pub fn write(dir: &Path, property: &str, event: &Event) -> Result<(), Error> {
     crate::replace(&file(dir, property), &format!("{}\n", event.line()))
 }
 
+/// Writes `event` as the last event of the property whose exact id is `property`, as [`write()`]
+/// writes any other.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
+pub fn write_inconclusive(dir: &Path, property: &str, event: &Inconclusive) -> Result<(), Error> {
+    // It fails only on a map whose keys aren't text, and this has none.
+    let line = serde_json::to_string(&Line::of(INCONCLUSIVE, event)).unwrap_or_default();
+    let line = crate::escaping::json_escaped(&line);
+    crate::replace(&file(dir, property), &format!("{line}\n"))
+}
+
+/// The last event of the property whose exact id is `property`, when it's a
+/// `property-inconclusive`; `None` when it's another, or there's none.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
+pub fn read_inconclusive(dir: &Path, property: &str) -> Result<Option<Inconclusive>, Error> {
+    let file = file(dir, property);
+    let Some(text) = crate::read_if_there(&file)? else {
+        return Ok(None);
+    };
+    inconclusive(&text).map_err(|problem| Error::new(&file, problem))
+}
+
+/// One event's line, when it's a `property-inconclusive`; `None` when it's another.
+///
+/// # Errors
+///
+/// When `line` isn't an event of [`SCHEMA`], saying why.
+pub fn inconclusive(line: &str) -> Result<Option<Inconclusive>, String> {
+    let value = checked(line)?;
+    if value["reason"] != INCONCLUSIVE {
+        return Ok(None);
+    }
+    typed(value).map(|event| Some(*event))
+}
+
 /// The event's file of the property whose exact id is `property`, in proptastic's directory `dir`.
 pub fn file(dir: &Path, property: &str) -> PathBuf {
     dir.join(DIR)
@@ -531,6 +604,55 @@ mod tests {
             }
         );
         assert_eq!(parse(&later).unwrap().stamp(), None);
+    }
+
+    #[test]
+    fn a_failure_with_no_counterexample_is_read_and_written_apart() {
+        let line = include_str!("../tests/fixtures/events/failed-a-health-check.json");
+        let event = inconclusive(line).unwrap().unwrap();
+        assert_eq!(event.why, "healthCheck");
+        assert_eq!(event.names, ["filter"]);
+        assert_eq!((event.tries, event.discarded), (9, 91));
+        assert_eq!((event.seed.as_str(), event.duration_ms), ("0x5eed", 31));
+        assert_eq!(event.stamp.property, "SortTest#evens");
+        assert!(event.rerun.is_some());
+        assert!(event.rendered.starts_with("evens failed a health check"));
+        assert_eq!(inconclusive(PASSED).unwrap(), None);
+        // A reader of `Event`, which doesn't have it, is told of a reason it doesn't know.
+        assert_eq!(
+            parse(line).unwrap(),
+            Event::Other {
+                reason: INCONCLUSIVE.into()
+            }
+        );
+        let wrong = inconclusive(&line.replace("\"why\"", "\"y\"")).unwrap_err();
+        assert!(
+            wrong.starts_with("isn't a property-inconclusive event proptastic can read: "),
+            "{wrong}"
+        );
+        assert!(inconclusive("{").is_err());
+
+        let dir = std::env::temp_dir().join(format!("proptastic-ended-{}", std::process::id()));
+        assert_eq!(read_inconclusive(&dir, "a::b").unwrap(), None);
+        let written = Inconclusive {
+            rerun: None,
+            ..event
+        };
+        write_inconclusive(&dir, "a::b", &written).unwrap();
+        let text = std::fs::read_to_string(file(&dir, "a::b")).unwrap();
+        assert!(
+            text.starts_with(
+                r#"{"schema":"proptastic.events/v1","reason":"property-inconclusive","#
+            ),
+            "{text}"
+        );
+        assert!(text.contains(r#""rerun":null"#), "{text}");
+        assert_eq!(read_inconclusive(&dir, "a::b").unwrap(), Some(written));
+        std::fs::write(file(&dir, "a::b"), "{").unwrap();
+        assert!(read_inconclusive(&dir, "a::b").is_err());
+        std::fs::create_dir_all(file(&dir, "a folder")).unwrap();
+        assert!(read_inconclusive(&dir, "a folder").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

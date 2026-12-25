@@ -658,7 +658,13 @@ fn checked(known: &Known, asked: &Asked<'_>) -> Result<Checked, Failure> {
     let event = events::read(&module.files, &property.id)
         .map_err(disk)?
         .filter(|event| event.started_since(start));
+    let ended = run::ended_since(module, &property.id, start);
     let verdict = match event {
+        _ if let Some(ended) = &ended => Some(format!(
+            "and {ran} passes on it, but the property {}: {}",
+            crate::summary::NO_COUNTEREXAMPLE,
+            ended.rendered.lines().next().unwrap_or_default()
+        )),
         Some(Event::Passed(_)) => Some(format!(
             "and {ran} passes with it: the fix is in, and it stays checked first every run."
         )),

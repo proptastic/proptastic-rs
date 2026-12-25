@@ -306,8 +306,59 @@ fn a_run_with_no_property_is_never_a_pass() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// A run that wrote its property's manifest line, as its start does, and no event, as a failed
-/// health check leaves it.
+/// The event of a health check that failed is the property's failure, not a build's.
+#[test]
+fn a_failed_health_check_is_the_propertys_failure() {
+    let dir = project("health-check");
+    let run = dir.join("ended");
+    std::fs::create_dir_all(run.join("events")).unwrap();
+    let passes = fixtures().join("quickstart/passes");
+    std::fs::copy(passes.join("properties.json"), run.join("properties.json")).unwrap();
+    let name = std::fs::read_dir(passes.join("events"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name();
+    let fixture = "../proptastic-files/tests/fixtures/events/failed-a-health-check.json";
+    let line =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture)).unwrap();
+    std::fs::write(run.join("events").join(name), line).unwrap();
+    let env = [("FAKE_RUN", run.to_str().unwrap()), ("FAKE_EXIT", "1")];
+    let said = proptastic(&dir, &["run"], None, &env);
+    assert_eq!(said.status.code(), Some(1), "{}", text(&said.stderr));
+    let card = text(&said.stdout);
+    assert!(card.contains("failed with no counterexample"), "{card}");
+    assert!(!text(&said.stderr).contains("the build failed"));
+    let events = json_lines(
+        &proptastic(
+            &dir,
+            &["run", "--format=jsonl", "--report=json:r.json"],
+            None,
+            &env,
+        )
+        .stdout,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["reason"] == "property-inconclusive")
+    );
+    let last = events.last().unwrap();
+    assert_eq!(last["exitCode"], 1);
+    assert_eq!(last["inconclusive"][0], "SortTest#sortKeepsSize()");
+    let report = std::fs::read_to_string(dir.join("r.json")).unwrap();
+    assert!(report.contains("property-inconclusive"), "{report}");
+    // From before this run, it isn't this run's.
+    let stale = [env[0], env[1], ("FAKE_STALE", "1")];
+    proptastic(&dir, &["run"], None, &stale);
+    let said = proptastic(&dir, &["run"], None, &stale);
+    assert_eq!(said.status.code(), Some(3));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A run that wrote its property's manifest line, as its start does, and no event, as a process
+/// killed leaves it, or a library from before a failed health check wrote one.
 #[test]
 fn a_property_that_ended_before_its_tries_isnt_said_to_be_gone() {
     let dir = project("ended");

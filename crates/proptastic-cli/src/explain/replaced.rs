@@ -4,9 +4,8 @@
 
 use std::path::Path;
 
-use proptastic_files::events::{self, Event, Stamp};
+use proptastic_files::events::{self, Stamp};
 use proptastic_files::manifest::Property;
-use proptastic_files::time::Instant;
 
 use crate::select::Known;
 
@@ -18,11 +17,11 @@ use crate::select::Known;
 pub(super) fn by<'a>(
     known: &'a [Known],
     (module, property): &Known,
-    last: Option<&Event>,
+    last: Option<&Stamp>,
     source: Option<&Path>,
 ) -> Option<&'a Property> {
     let at = property.at.as_ref()?;
-    let since = started(last)?;
+    let since = last.and_then(Stamp::started)?;
     let text = std::fs::read_to_string(source?).ok()?;
     if named_in(&text, test_name(&property.method)) {
         return None;
@@ -34,13 +33,13 @@ pub(super) fn by<'a>(
         })
         .find(|(_, other)| {
             let event = events::read(&module.files, &other.id).ok().flatten();
-            started(event.as_ref()).is_some_and(|other_started| other_started > since)
+            let ended = events::read_inconclusive(&module.files, &other.id);
+            let ended = ended.ok().flatten();
+            super::stamped(event.as_ref(), ended.as_ref())
+                .and_then(Stamp::started)
+                .is_some_and(|other_started| other_started > since)
         })
         .map(|(_, other)| &other.property)
-}
-
-fn started(event: Option<&Event>) -> Option<Instant> {
-    event?.stamp().and_then(Stamp::started)
 }
 
 /// The test's own name in `method`, as the manifest has it: a Rust test's after its module path,
@@ -98,7 +97,7 @@ mod tests {
     }
 
     /// A pass of `property` written in `files`, started at `started`, and read back.
-    fn passed(files: &Path, property: &Property, started: &str) -> Event {
+    fn passed(files: &Path, property: &Property, started: &str) -> Stamp {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(
             "tests/fixtures/calendar/files/events/\
              calendar.CalendarTest_followsTheLeapYearRule__-f1d7a1ce.json",
@@ -109,7 +108,8 @@ mod tests {
         let file = events::file(files, &property.id);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, line).unwrap();
-        events::read(files, &property.id).unwrap().unwrap()
+        let event = events::read(files, &property.id).unwrap().unwrap();
+        event.stamp().unwrap().clone()
     }
 
     const BEFORE: &str = "2026-12-01T09:00:00.000Z";
@@ -133,6 +133,23 @@ mod tests {
         assert!(by(&known, &known[1], Some(&last), None).is_none());
         let gone = module.dir.join("Gone.java");
         assert!(by(&known, &known[1], Some(&last), Some(&gone)).is_none());
+        std::fs::remove_dir_all(&module.dir).ok();
+    }
+
+    /// A test renamed, and the one at its line now failed with no counterexample.
+    #[test]
+    fn one_that_failed_with_no_counterexample_replaces_it_too() {
+        let (module, file) = module_in("ended", "void now() { forAll(…) }\n");
+        let (old, now) = (property("old", 3), property("now", 3));
+        let last = passed(&module.files, &old, BEFORE);
+        let line = include_str!(
+            "../../../proptastic-files/tests/fixtures/events/failed-a-health-check.json"
+        );
+        let written = events::file(&module.files, &now.id);
+        std::fs::write(written, line).unwrap();
+        let known = vec![(module.clone(), old), (module.clone(), now)];
+        let by_now = by(&known, &known[0], Some(&last), Some(&file));
+        assert_eq!(by_now.map(|other| other.method.as_str()), Some("now"));
         std::fs::remove_dir_all(&module.dir).ok();
     }
 

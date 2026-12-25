@@ -146,7 +146,7 @@ pub fn json(report: &Report, sources: &Sources<'_>, exit: u8, previous: Option<&
         "asked": asked_settings(sources.line),
         "totals": {
             "passed": report.passed.len(),
-            "failed": report.failed.len(),
+            "failed": report.failures(),
             "didntRun": report.missing.len(),
             "added": report.added.len(),
             "registered": report.registered,
@@ -187,6 +187,9 @@ fn properties(report: &Report, sources: &Sources<'_>) -> Vec<Value> {
         verdicts.insert(id, "passed");
     }
     for (id, _) in &report.failed {
+        verdicts.insert(id, "failed");
+    }
+    for (id, _) in &report.inconclusive {
         verdicts.insert(id, "failed");
     }
     for id in &report.missing {
@@ -250,6 +253,11 @@ fn identified(property: &Named) -> Map<String, Value> {
         fields.insert("displayName".into(), json!(display));
     }
     fields
+}
+
+/// Whether `event` is of a property that failed with no counterexample (decision 218).
+pub(crate) fn inconclusive(event: &Value) -> bool {
+    event["reason"] == "property-inconclusive"
 }
 
 /// A report's property as people read it: its `name`, then its `displayName`, quoted, when it has

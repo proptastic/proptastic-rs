@@ -24,7 +24,7 @@ use super::traced_spec::TracedSpec;
 use super::traced_step::Unallowed;
 use super::value::{State, Value};
 use super::{Spec, Step, Variables};
-use crate::following::{Again, Floor, Followed};
+use crate::following::{Again, Floor, Followed, Unmet};
 use crate::how_sure::{self, Pointed, Unit};
 use crate::run::{counted, grouped};
 use crate::steps::{Later, Left, Said, Text, Through, Watch};
@@ -369,7 +369,7 @@ impl<S> Traces<S> {
 impl<S> Floor for Traces<S> {
     /// Fails when an action never came up and isn't said to be unreachable, or came up though
     /// it's said to be, each counted as TLC found the steps the spec's for it.
-    fn floor(&self, again: &Again) -> Result<Followed, String> {
+    fn floor(&self, again: &Again) -> Result<Followed, Unmet> {
         let runs = self.progress.borrow().runs;
         self.actions()
             .floor(&self.steps.borrow().by_action(), runs, again)

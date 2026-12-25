@@ -178,6 +178,32 @@ fn a_counterexample_is_proposed_accepted_and_taken_out_again() {
 }
 
 #[test]
+fn a_property_that_fails_with_no_counterexample_once_pinned_is_said() {
+    let dir = project("ended");
+    let run = dir.join("ended");
+    std::fs::create_dir_all(run.join("events")).unwrap();
+    let line = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../proptastic-files/tests/fixtures/events/failed-a-health-check.json");
+    let line = std::fs::read_to_string(line).unwrap();
+    std::fs::write(
+        run.join("events/calendar.CalendarTest_novemberHas30Days__-873013e2.json"),
+        line.replace("2026-12-03T03:56:14.945Z", "2999-01-01T00:00:00.000Z"),
+    )
+    .unwrap();
+    let env = [("FAKE_RUN", run.to_str().unwrap())];
+    let pinned = proptastic(&dir, &["example", ID], &env);
+    assert!(
+        stdout(&pinned).contains(
+            "passes on it, but the property failed with no counterexample: evens failed a health \
+             check (seed 0x5eed)"
+        ),
+        "{}{}",
+        stdout(&pinned),
+        stderr(&pinned)
+    );
+}
+
+#[test]
 fn a_counterexample_pinned_by_a_person_is_checked_and_its_fix_seen() {
     let dir = project("pin");
     let passes =

@@ -352,3 +352,88 @@ fn statistics_align_and_end_their_section() {
         "{text}"
     );
 }
+
+const ENDED: &str =
+    include_str!("../../../proptastic-files/tests/fixtures/events/failed-a-health-check.json");
+
+/// A failed health check, whose rerun line is `rerun`.
+fn with_none(rerun: &str) -> (String, Inconclusive) {
+    let line = ENDED.replace(
+        "PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'",
+        rerun,
+    );
+    let ended = events::inconclusive(line.trim()).unwrap().unwrap();
+    ("SortTest#evens()".into(), ended)
+}
+
+#[test]
+fn a_failure_with_no_counterexample_has_a_card_of_its_message_and_counts() {
+    let report = Report {
+        inconclusive: vec![with_none(
+            "proptastic run --only='SortTest#evens()' --seed=0x5eed",
+        )],
+        ..Report::default()
+    };
+    let text = render(&report, Style::default());
+    for said in [
+        "  ✗ SortTest#evens  failed with no counterexample\n    evens failed a health check (seed \
+         0x5eed)\n      filter: 91 of the first 100 tries were discarded, over 3 in 4\n",
+        "1 failed",
+        "\n\n Next: proptastic run --only='SortTest#evens()' --seed=0x5eed\n",
+    ] {
+        assert!(text.contains(said), "{said}\n{text}");
+    }
+}
+
+#[test]
+fn a_counterexample_is_what_to_run_next_before_a_failure_with_none() {
+    let report = Report {
+        failed: vec![("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE))],
+        inconclusive: vec![with_none(
+            "proptastic run --only='SortTest#evens()' --seed=0x5eed",
+        )],
+        ..Report::default()
+    };
+    let text = render(&report, Style::default());
+    assert!(text.contains("2 failed"), "{text}");
+    assert!(text.contains(" Next: proptastic run --only='shop.CartTest#totals()'\n"));
+    assert_eq!(report.failures(), 2);
+    assert!(report.printed().contains("evens failed a health check"));
+}
+
+#[test]
+fn a_host_typed_is_given_in_the_rerun_of_a_failure_with_no_counterexample() {
+    let mut report = Report {
+        inconclusive: vec![with_none(
+            "proptastic run --only='SortTest#evens()' --seed=0x5eed",
+        )],
+        typed_host: Some("maven".into()),
+        ..Report::default()
+    };
+    report.hosted();
+    let now = "proptastic run --host=maven --only='SortTest#evens()' --seed=0x5eed";
+    let ended = &report.inconclusive[0].1;
+    assert_eq!(ended.rerun.as_deref(), Some(now));
+    assert!(ended.rendered.contains(&format!("rerun: {now}\n")));
+}
+
+#[test]
+fn a_failure_whose_message_has_no_rerun_line_has_one_under_it() {
+    let line = "proptastic run --only='SortTest#evens()' --seed=0x5eed";
+    let (id, said) = with_none(line);
+    let gave_up = Inconclusive {
+        rendered: "proptastic: evens gave up after 1,001 tries".into(),
+        ..said.clone()
+    };
+    let text = |ended: Inconclusive| {
+        let report = Report {
+            inconclusive: vec![(id.clone(), ended)],
+            ..Report::default()
+        };
+        render(&report, Style::default())
+    };
+    let under = format!("1,001 tries\n\n    rerun: {line}\n");
+    assert!(text(gave_up.clone()).contains(&under), "{}", text(gave_up));
+    // Once in the message, and once as what to run next.
+    assert_eq!(text(said).matches(line).count(), 2);
+}

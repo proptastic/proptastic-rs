@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use proptastic_files::events::{self, Event, Failed, Outcome, Passed};
+use proptastic_files::events::{self, Event, Failed, Inconclusive, Outcome, Passed, Stamp};
 use proptastic_files::manifest::Property;
 use proptastic_files::proposals::{self, Proposal};
 use proptastic_files::{corpus, counterexamples};
@@ -25,7 +25,7 @@ use crate::line::Line;
 use crate::names;
 use crate::project::{self, Project, Words};
 use crate::select::{self, Known, Named};
-use crate::summary::thousands;
+use crate::summary::{NO_COUNTEREXAMPLE, count, thousands};
 use crate::{Answer, Environment, run};
 
 /// How the answer is written: `--format`'s, and whether it's in colour.
@@ -72,6 +72,7 @@ pub fn explain(asked: &Asked<'_>, said: Said<'_>) -> Result<Answer, Failure> {
         // A property another has taken the place of has an event, from before, so isn't run.
         if found.event.is_none() {
             found.event = ran_once(chosen, asked)?;
+            found.ended = ended(chosen);
         }
         if index > 0 && said.format != "jsonl" {
             out.push('\n');
@@ -111,6 +112,8 @@ struct Found<'a> {
     rust: bool,
     casing: Casing,
     event: Option<Event>,
+    /// Its event when it failed with no counterexample, which [`Event`] doesn't have.
+    ended: Option<Inconclusive>,
     replaced_by: Option<String>,
     saved: Option<counterexamples::Counterexample>,
     proposals: Vec<Proposal>,
@@ -132,6 +135,7 @@ impl<'a> Found<'a> {
         let project = reading.asked.project;
         let home = reading.host.home(module, property);
         let event = events::read(&module.files, &property.id).map_err(disk)?;
+        let ended = ended(known);
         let saved = counterexamples::read(&module.files, &property.id)
             .ok()
             .flatten();
@@ -145,7 +149,8 @@ impl<'a> Found<'a> {
             .at
             .as_ref()
             .and_then(|at| source(&sources_of(project, module), &at.path));
-        let replaced_by = replaced::by(reading.known, known, event.as_ref(), source.as_deref())
+        let last = stamped(event.as_ref(), ended.as_ref());
+        let replaced_by = replaced::by(reading.known, known, last, source.as_deref())
             .map(|other| select::name_in(reading.known, other));
         Ok(Found {
             module,
@@ -154,6 +159,7 @@ impl<'a> Found<'a> {
             rust: project.edition() == "rust",
             casing: Casing::of(project.edition()),
             event,
+            ended,
             replaced_by,
             saved,
             proposals,
@@ -167,6 +173,11 @@ impl<'a> Found<'a> {
     /// is from before.
     fn last_run(&self) -> Option<&Event> {
         self.event.as_ref().filter(|_| self.replaced_by.is_none())
+    }
+
+    /// Its last run's event when that failed with no counterexample.
+    fn inconclusive(&self) -> Option<&Inconclusive> {
+        self.ended.as_ref().filter(|_| self.replaced_by.is_none())
     }
 
     /// The property as one JSON line, for a tool, `proptastic.explain/v1`: who and where it is, its
@@ -197,6 +208,20 @@ impl<'a> Found<'a> {
             "corpus": { "entries": self.kept.entries, "stale": self.kept.stale },
         })
     }
+}
+
+/// The last event of `known` when it failed with no counterexample; none where the file can't be
+/// read, which reading its event has said already.
+fn ended((module, property): &Known) -> Option<Inconclusive> {
+    events::read_inconclusive(&module.files, &property.id)
+        .ok()
+        .flatten()
+}
+
+/// The stamp of a property's last event, whichever kind it is.
+fn stamped<'a>(event: Option<&'a Event>, ended: Option<&'a Inconclusive>) -> Option<&'a Stamp> {
+    let ended = ended.map(|ended| &ended.stamp);
+    ended.or_else(|| event.and_then(Event::stamp))
 }
 
 fn disk(error: proptastic_files::Error) -> Failure {
@@ -362,6 +387,7 @@ fn verdict(found: &Found<'_>, color: bool) -> String {
     match found.last_run() {
         Some(Event::Passed(_)) => paint::paint(color, paint::GREEN, glyphs::PASS),
         Some(Event::Failed(_)) => paint::paint(color, paint::RED, glyphs::FAIL),
+        _ if found.inconclusive().is_some() => paint::paint(color, paint::RED, glyphs::FAIL),
         _ => paint::paint(color, paint::AMBER, glyphs::OPEN),
     }
 }
@@ -372,6 +398,7 @@ fn summary_of(found: &Found<'_>) -> String {
         (_, Some(other)) => vec![format!("didn't run: {other} is at its line now")],
         (Some(Event::Passed(passed)), _) => vec![passed_said(passed)],
         (Some(Event::Failed(failed)), _) => vec![failed_said(failed)],
+        _ if found.inconclusive().is_some() => vec![NO_COUNTEREXAMPLE.to_string()],
         _ => vec!["no last run".to_string()],
     };
     if let Some(Event::Passed(passed)) = found.last_run()
@@ -406,6 +433,7 @@ fn card(found: &Found<'_>, said: Said<'_>, words: &Words) -> String {
     let (label, code) = match found.last_run() {
         Some(Event::Passed(_)) => (format!("{} PASSED", glyphs::PASS), paint::GREEN),
         Some(Event::Failed(_)) => (format!("{} FAILED", glyphs::FAIL), paint::RED),
+        _ if found.inconclusive().is_some() => (format!("{} FAILED", glyphs::FAIL), paint::RED),
         _ => (format!("{} NOT RUN", glyphs::OPEN), paint::AMBER),
     };
     let mut out = format!(
@@ -459,6 +487,7 @@ type Fact = (&'static str, Vec<String>);
 fn facts(found: &Found<'_>) -> Vec<Fact> {
     let mut facts = match (found.last_run(), &found.replaced_by) {
         (_, Some(other)) => vec![("last run", replaced_said(found, other))],
+        _ if let Some(ended) = found.inconclusive() => inconclusive_facts(ended),
         (Some(Event::Passed(passed)), _) => passed_facts(passed, found.casing),
         (Some(Event::Failed(failed)), _) => failed_facts(failed),
         _ => vec![(
@@ -495,10 +524,7 @@ fn facts(found: &Found<'_>) -> Vec<Fact> {
 
 /// Why a property another has taken the place of didn't run, and when its event is from.
 fn replaced_said(found: &Found<'_>, other: &str) -> Vec<String> {
-    let started = found
-        .event
-        .as_ref()
-        .and_then(Event::stamp)
+    let started = stamped(found.event.as_ref(), found.ended.as_ref())
         .map_or("", |stamp| stamp.started.as_str());
     vec![
         format!("none since {other} took its line, and this test is named nowhere in its file"),
@@ -612,6 +638,31 @@ pub(crate) fn share(count: u64, total: u64) -> String {
         let one = format!("{percent:.1}");
         format!("{}%", one.trim_end_matches('0').trim_end_matches('.'))
     }
+}
+
+/// A failure's facts when no input broke the check: how it ended, and its whole message.
+fn inconclusive_facts(ended: &Inconclusive) -> Vec<Fact> {
+    let run = [
+        NO_COUNTEREXAMPLE.to_string(),
+        format!("after {}", count(ended.tries, "try", "tries")),
+        format!("seed {}", ended.seed),
+    ];
+    // Trimmed, as a line four spaces in is taken for the long form's.
+    let said = ended.rendered.lines().map(str::trim);
+    let mut facts = vec![
+        ("last run", vec![run.join(" · ")]),
+        ("started", vec![ended.stamp.started.clone()]),
+        (
+            "it said",
+            said.filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ),
+    ];
+    if let Some(rerun) = &ended.rerun {
+        facts.push(("rerun", vec![rerun.clone()]));
+    }
+    facts
 }
 
 /// A failure's facts: how it failed, the counterexample as found and as source, and the check's

@@ -99,7 +99,7 @@ fn every_action_must_come_up_unless_said_to_be_unreachable() {
     following.start(&0).unwrap();
     following.step(&1, &taken(&["increment"])).unwrap();
     assert_eq!(
-        following.floor(&again()).err().unwrap(),
+        following.floor(&again()).err().unwrap().message,
         "spec Counter's action Reset never came up in 1 run (seed 0x5eed), so following it said \
          nothing of that step: widen the steps, or say why it can't with .unreachable(\"Reset\", \
          \"…\")\n  rerun: PROPTASTIC_SEED=0x5eed cargo test"
@@ -117,7 +117,7 @@ fn every_action_must_come_up_unless_said_to_be_unreachable() {
     said.start(&0).unwrap();
     said.step(&1, &taken(&["increment"])).unwrap();
     assert_eq!(
-        said.floor(&again()).err().unwrap(),
+        said.floor(&again()).err().unwrap().message,
         "spec Counter's action Increment came up 1 time (seed 0x5eed), but .unreachable said: it \
          never counts\n  rerun: PROPTASTIC_SEED=0x5eed cargo test"
     );

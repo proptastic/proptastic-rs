@@ -213,6 +213,46 @@ fn a_failure_says_its_counterexample_and_what_to_run_to_keep_it() {
 }
 
 #[test]
+fn a_failure_with_no_counterexample_says_its_message() {
+    let dir = project("ended");
+    let name = "calendar.CalendarTest_everyMonthHasAtLeast28Days__-54d4a378.json";
+    let fixture = "../proptastic-files/tests/fixtures/events/failed-a-health-check.json";
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture);
+    std::fs::copy(fixture, dir.join("build/proptastic/events").join(name)).unwrap();
+    let card = stdout(&proptastic(
+        &dir,
+        &["explain", "everyMonthHasAtLeast28Days"],
+        &[],
+    ));
+    for said in [
+        "✗ FAILED",
+        "last run: failed with no counterexample · after 9 tries · seed 0x5eed\n",
+        "started: 2026-12-03T03:56:14.945Z\n",
+        "it said: evens failed a health check (seed 0x5eed)\n",
+        "rerun: PROPTASTIC_SEED=0x5eed ./gradlew test --tests 'SortTest.evens'\n",
+    ] {
+        assert!(card.contains(said), "{said}\n{card}");
+    }
+    // Once in the message, and once as a fact of its own.
+    assert_eq!(card.matches("rerun: PROPTASTIC_SEED").count(), 2, "{card}");
+    let failing = "calendar.CalendarTest_novemberHas30Days__-873013e2.json";
+    std::fs::remove_file(dir.join("build/proptastic/events").join(failing)).unwrap();
+    let all = stdout(&proptastic(&dir, &["explain"], &[]));
+    let line = all.lines().find(|line| line.contains("november")).unwrap();
+    assert!(line.starts_with(" ○ "), "{line}");
+    assert!(line.contains("no last run"), "{line}");
+    let line = all
+        .lines()
+        .find(|line| line.contains("everyMonthHas"))
+        .unwrap();
+    assert!(line.starts_with(" ✗ "), "{line}");
+    assert!(
+        line.contains("  failed with no counterexample · "),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_property_with_no_last_run_runs_once_alone() {
     let dir = project("unrun");
     let event = dir.join(

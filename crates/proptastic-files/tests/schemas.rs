@@ -145,9 +145,16 @@ fn without_nulls(value: &Value) -> Value {
     }
 }
 
-/// The event as the reader keeps it, written back with its schema and reason.
-fn written_back(event: &Event) -> Value {
-    let (reason, mut value) = match event {
+/// The event on `line` as its reader keeps it, written back with its schema and reason.
+fn written_back(line: &str) -> Value {
+    let (reason, mut value) = match &events::parse(line).unwrap() {
+        Event::Other { reason } if reason == "property-inconclusive" => {
+            let ended = events::inconclusive(line).unwrap().unwrap();
+            (
+                "property-inconclusive",
+                serde_json::to_value(ended).unwrap(),
+            )
+        }
         Event::Passed(passed) => ("property-passed", serde_json::to_value(passed).unwrap()),
         Event::Failed(failed) => ("property-failed", serde_json::to_value(failed).unwrap()),
         Event::RunFailed(failed) => ("run-failed", serde_json::to_value(failed).unwrap()),
@@ -185,8 +192,7 @@ fn every_event_fixture_is_the_closed_schemas_and_read_whole() {
         let wrong = errors(&validator, &value);
         assert!(wrong.is_empty(), "{fixture:?}: {wrong:#?}");
         let text = std::fs::read_to_string(&fixture).unwrap();
-        let event = events::parse(&text).unwrap();
-        let mut back = written_back(&event);
+        let mut back = written_back(&text);
         if let Some(name) = events::display_name(&text).unwrap() {
             back["displayName"] = name.into();
         }
@@ -212,6 +218,7 @@ fn the_fixtures_reach_every_field_the_schema_has() {
     let defs = [
         ("property-passed", "propertyPassed"),
         ("property-failed", "propertyFailed"),
+        ("property-inconclusive", "propertyInconclusive"),
         ("run-failed", "runFailed"),
     ];
     for (reason, def) in defs {

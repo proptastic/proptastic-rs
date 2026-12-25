@@ -111,7 +111,19 @@ fn an_outcome_that_never_came_up_fails_with_the_seed() {
         ),
         "{failed}"
     );
-    assert!(!dir.join("out").join(events::DIR).exists());
+    let written = std::fs::read_dir(dir.join("out").join(events::DIR))
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    let [event] = written.as_slice() else {
+        panic!("one event: {written:?}");
+    };
+    let event = events::inconclusive(event).unwrap().unwrap();
+    assert_eq!(
+        (event.why.as_str(), event.names),
+        ("outcomes", vec!["leap".into()])
+    );
+    assert_eq!(event.rendered, failed);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

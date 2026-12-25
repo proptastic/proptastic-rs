@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use proptastic_files::events::{Failed, Passed};
+use proptastic_files::events::{Failed, Inconclusive, Passed};
 use tastic_output::{glyphs, paint};
 
 use crate::overridden::Overridden;
@@ -15,6 +15,9 @@ use crate::overridden::Overridden;
 pub struct Report {
     pub passed: Vec<(String, Passed)>,
     pub failed: Vec<(String, Failed)>,
+    /// Those that failed though no input broke their check, so with no counterexample (decision
+    /// 218).
+    pub inconclusive: Vec<(String, Inconclusive)>,
     /// The properties chosen that wrote no event.
     pub missing: Vec<String>,
     /// Those of them whose test binary the build didn't make, which a warning names, so they're
@@ -64,6 +67,18 @@ pub struct Report {
 }
 
 impl Report {
+    /// How many properties failed, with a counterexample or without.
+    pub fn failures(&self) -> usize {
+        self.failed.len() + self.inconclusive.len()
+    }
+
+    /// What each failure printed, one after another, for a token none of them holds.
+    pub fn printed(&self) -> String {
+        let failed = self.failed.iter().map(|(_, failed)| &failed.rendered);
+        let inconclusive = self.inconclusive.iter().map(|(_, ended)| &ended.rendered);
+        failed.chain(inconclusive).map(String::as_str).collect()
+    }
+
     /// The properties chosen that wrote no event though their test binary was made, and never
     /// started: gone, or renamed.
     pub fn gone(&self) -> Vec<String> {
@@ -102,8 +117,16 @@ impl Report {
         if option.is_empty() {
             return;
         }
-        for (id, failed) in &mut self.failed {
-            let Some(was) = failed.rerun.clone() else {
+        let failed = self
+            .failed
+            .iter_mut()
+            .map(|(id, failed)| (id, &mut failed.rerun, &mut failed.rendered));
+        let inconclusive = self
+            .inconclusive
+            .iter_mut()
+            .map(|(id, ended)| (id, &mut ended.rerun, &mut ended.rendered));
+        for (id, rerun, rendered) in failed.chain(inconclusive) {
+            let Some(was) = rerun.clone() else {
                 continue;
             };
             let Some(rest) = was
@@ -113,8 +136,8 @@ impl Report {
                 continue;
             };
             let now = format!("{CLI_RUN}{option}{rest}");
-            failed.rendered = failed.rendered.replace(&was, &now);
-            failed.rerun = Some(now.clone());
+            *rendered = rendered.replace(&was, &now);
+            *rerun = Some(now.clone());
             let Some(line) = self.events.get_mut(id) else {
                 continue;
             };
@@ -158,7 +181,7 @@ pub fn render(report: &Report, style: Style) -> String {
     if style.statistics {
         out.push_str(&classified(report));
     }
-    if !report.failed.is_empty() {
+    if report.failures() > 0 {
         let name = " Failed ";
         let rule = glyphs::RULE.repeat(RULE - name.chars().count());
         out.push_str(&format!("{name}{rule}\n\n"));
@@ -166,10 +189,15 @@ pub fn render(report: &Report, style: Style) -> String {
             out.push_str(&card(report, id, failed, style));
             out.push('\n');
         }
-        let next = report
-            .failed
-            .first()
-            .map(|(id, failed)| rerun(report, id, failed));
+        for (_, ended) in &report.inconclusive {
+            out.push_str(&ended_card(ended, style));
+            out.push('\n');
+        }
+        let failed = report.failed.first().map(|(id, it)| (id, &it.rerun));
+        let ended = report.inconclusive.first().map(|(id, it)| (id, &it.rerun));
+        let next = failed
+            .or(ended)
+            .map(|(id, line)| line.clone().unwrap_or_else(|| report.only(id)));
         if let Some(next) = next {
             out.push_str(&format!(
                 " {} {next}\n\n",
@@ -323,6 +351,23 @@ fn card(report: &Report, id: &str, failed: &Failed, style: Style) -> String {
     out
 }
 
+/// How a property failed when no input broke its check.
+pub const NO_COUNTEREXAMPLE: &str = "failed with no counterexample";
+
+/// The card of a failure with no counterexample: what failed, its whole message, and its rerun line
+/// where the message has none, as one that gave up doesn't.
+fn ended_card(ended: &Inconclusive, style: Style) -> String {
+    let rerun = ended.rerun.as_ref();
+    let rerun = rerun.filter(|line| !ended.rendered.contains(*line));
+    let rerun = rerun.map_or_else(String::new, |line| format!("\n    rerun: {line}\n"));
+    format!(
+        "  {} {}  {NO_COUNTEREXAMPLE}\n{}{rerun}",
+        paint::paint(style.color, paint::RED, glyphs::FAIL),
+        paint::paint(style.color, paint::BOLD, &ended.stamp.property),
+        indented(&ended.rendered)
+    )
+}
+
 /// The command that runs `failed` again: its own `rerun:` line, which the library writes in the
 /// CLI's words; else by its id alone, as a chain that fixes its seed has none.
 fn rerun(report: &Report, id: &str, failed: &Failed) -> String {
@@ -339,14 +384,14 @@ fn facts(report: &Report, style: Style) -> String {
             thousands(report.passed.len() as u64)
         ));
     }
-    if !report.failed.is_empty() {
+    if report.failures() > 0 {
         let glyph = paint::paint(style.color, paint::RED, glyphs::FAIL);
         counts.push(format!(
             "{glyph} {} failed",
-            thousands(report.failed.len() as u64)
+            thousands(report.failures() as u64)
         ));
     }
-    let total = report.passed.len() + report.failed.len();
+    let total = report.passed.len() + report.failures();
     let properties = if counts.is_empty() {
         "none ran".to_string()
     } else {

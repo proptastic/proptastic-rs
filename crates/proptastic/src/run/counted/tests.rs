@@ -70,6 +70,21 @@ fn passed(dir: &Path) -> events::Passed {
     }
 }
 
+/// The event of a property that failed with no counterexample, which says `failure` whole: why,
+/// the names it's about, the tries that passed and those discarded.
+fn inconclusive(dir: &Path, failure: &str) -> (String, Vec<String>, u64, u64) {
+    let event = events::read_inconclusive(&dir.join("out"), &id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.rendered, failure);
+    assert_eq!(
+        event.stamp.edition,
+        proptastic_files::manifest::Edition::Rust
+    );
+    assert!(id().ends_with(&event.stamp.property), "{event:?}");
+    (event.why, event.names, event.tries, event.discarded)
+}
+
 /// A run of the property `p`, seeded 0x5eed, under `settings`.
 fn run_of(settings: &Settings) -> Run {
     Run::new(
@@ -129,6 +144,10 @@ fn a_share_surely_below_the_one_asked_for_fails_with_no_counterexample() {
         });
     let failure = ended.unwrap_err();
     assert_eq!(tries.get(), 400);
+    assert_eq!(
+        inconclusive(&dir, &failure),
+        ("coverage".into(), vec!["five hundred".into()], 400, 0)
+    );
     assert_eq!(
         failure,
         format!(
@@ -207,6 +226,10 @@ fn an_incomplete_share_fails_when_asked() {
     let dir = scratch();
     let (tries, ended) = one_in(&dir, 11, &[("PROPTASTIC_INCOMPLETE", "fail")]);
     assert_eq!(tries, 6_400);
+    assert_eq!(
+        inconclusive(&dir, ended.as_ref().unwrap_err()),
+        ("coverage".into(), vec!["one in 11".into()], 6_400, 0)
+    );
     assert_eq!(
         ended,
         Err(format!(
@@ -386,6 +409,12 @@ fn most_tries_discarded_fail_the_filter_check() {
         .seed(0x5eed)
         .run(settings(&dir, &[]), |number| assume(number % 64 == 0));
     let failure = ended.unwrap_err();
+    let (why, names, tries, discarded) = inconclusive(&dir, &failure);
+    assert_eq!(
+        (why.as_str(), names),
+        ("healthCheck", vec!["filter".into()])
+    );
+    assert_eq!(tries + discarded, 99, "the draws before the one judged on");
     let header = format!("{} failed a health check (seed 0x5eed)\n  filter: ", name());
     assert!(failure.starts_with(&header), "{failure}");
     assert!(
@@ -806,3 +835,36 @@ fn a_budget_that_ran_out_draws_no_more_tries_for_a_share_still_unsure() {
 
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
+
+#[test]
+fn a_property_that_gives_up_says_what_discarded_the_most() {
+    let dir = scratch();
+    let ended = for_all(integers::<u32>())
+        .tries(3)
+        .allow("filter", "this is the run that gives up")
+        .run(settings(&dir, &[]), |_| assume(false));
+    assert_eq!(
+        inconclusive(&dir, &ended.unwrap_err()),
+        ("gaveUp".into(), vec!["assume".into()], 0, 31)
+    );
+}
+
+#[test]
+fn a_failure_with_no_counterexample_is_written_plain_with_its_rerun_line() {
+    let dir = scratch();
+    let variables = [
+        ("PROPTASTIC_COLOR", "always"),
+        ("PROPTASTIC_COMMANDS", "proptastic"),
+    ];
+    let ended = for_all(integers::<u32>())
+        .seed(0x5eed)
+        .run(settings(&dir, &variables), |number| {
+            assume(number % 64 == 0)
+        });
+    assert!(ended.unwrap_err().contains('\u{1b}'));
+    let event = events::read_inconclusive(&dir.join("out"), &id())
+        .unwrap()
+        .unwrap();
+    assert!(!event.rendered.contains('\u{1b}'), "{}", event.rendered);
+    assert_eq!(event.seed, "0x5eed");
+}

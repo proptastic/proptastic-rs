@@ -27,7 +27,7 @@ use crate::colour;
 use crate::exhaustive::{self, MOST};
 use crate::explain::{self, Checked};
 use crate::files::{Files, run_stamp, written};
-use crate::following::{Floor, Followed};
+use crate::following::{Floor, Followed, Unmet};
 use crate::form::Form;
 use crate::found::Found;
 use crate::health::{self, Health};
@@ -491,13 +491,16 @@ impl Run {
         };
         self.more(&mut tries, domain, entries, check).await?;
         if tries.health.waiting() {
-            self.healthy(&mut tries.health)?;
+            let ended = Ended::of(&tries.count);
+            self.healthy(&mut tries.health, ended)?;
         }
         let incomplete = self.covered(&mut tries, domain, entries, check).await?;
         if self.failed_later()? {
             return Err(self.judged_again(&tries, domain, check).await);
         }
-        let followed = self.followed()?;
+        let followed = self
+            .followed()
+            .map_err(|unmet| self.unmet(unmet, Ended::of(&tries.count)))?;
         let outcome = if tries.ran_out { "budget" } else { "passed" };
         self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
@@ -584,7 +587,8 @@ impl Run {
                 tries.ran.push(source.choices());
             }
             if by == By::Random {
-                self.drew(&mut tries.health, &source, &outcome, one.drawing)?;
+                let ended = Ended::of(&tries.count);
+                self.drew(&mut tries.health, &source, (&outcome, one.drawing), ended)?;
             }
             if by == By::Random && outcome == Outcome::Passed {
                 tries.passed.add(tries.count.tried + 1, source.choices());
@@ -675,7 +679,10 @@ impl Run {
                 count.discarded += 1;
                 *count.discards.entry(by).or_default() += 1;
                 if count.discarded > count.limit.saturating_mul(DISCARDS_PER_TRY) {
-                    return Err(self.gave_up(&count.discards, count.tried));
+                    let message = self.gave_up(&count.discards, count.tried);
+                    let names = vec![most(&count.discards).0.to_string()];
+                    self.inconclusive("gaveUp", names, Ended::of(count), &message);
+                    return Err(message);
                 }
             }
             Outcome::Failed(failure) => {
@@ -742,12 +749,37 @@ impl Run {
                 return self.found(domain, check, found).await;
             }
         }
-        self.painted(format!(
+        let message = format!(
             "{}: a step its runs took failed once they all ran, but no run fails when run again: \
              {}",
             self.identity.name,
             report::FLAKY
-        ))
+        );
+        self.inconclusive("flaky", Vec::new(), Ended::of(&tries.count), &message);
+        self.painted(message)
+    }
+
+    /// Writes the event of a property that failed though no input broke its check, so it has no
+    /// counterexample (decision 218): `why`, the `names` it's about, how far its tries got when it
+    /// `ended`, and its `message`, unpainted.
+    pub(crate) fn inconclusive(&self, why: &str, names: Vec<String>, ended: Ended, message: &str) {
+        self.files.inconclusive(&events::Inconclusive {
+            stamp: self.stamp(),
+            why: why.to_string(),
+            names,
+            tries: ended.tries,
+            discarded: ended.discarded,
+            seed: hex(self.seeding.seed),
+            rerun: self.rerun_line(self.seeding.seed),
+            duration_ms: self.milliseconds(),
+            rendered: message.to_string(),
+        });
+    }
+
+    /// What the run fails with where what it followed was `unmet`, its event written.
+    fn unmet(&self, unmet: Unmet, ended: Ended) -> String {
+        self.inconclusive("outcomes", vec![unmet.name], ended, &unmet.message);
+        self.painted(unmet.message)
     }
 
     /// A failure, replayed, shrunk and saved as [`found`](Self::found) does it: the id it was
@@ -852,11 +884,8 @@ impl Run {
     /// The error for a property whose assumptions or domains discarded nearly every try, naming
     /// what discarded the most of them: `assume`, `a filter`.
     pub(crate) fn gave_up(&self, discards: &BTreeMap<&'static str, u32>, checked: u32) -> String {
+        let (by, most) = most(discards);
         let discarded: u32 = discards.values().sum();
-        // The most, and of two that discarded as many, the first in the map's order.
-        let (by, most) = discards.iter().fold(("assume", 0), |best, (&by, &count)| {
-            if count > best.1 { (by, count) } else { best }
-        });
         let total = u64::from(discarded) + u64::from(checked);
         let percent = (100 * u64::from(most) + total / 2) / total;
         let were = if checked == 1 { "was" } else { "were" };
@@ -990,6 +1019,31 @@ impl Count {
         self.duplicates += 1;
         self.duplicates > self.limit.saturating_mul(DISCARDS_PER_TRY)
     }
+}
+
+/// How far a run's tries had got when it ended with no counterexample: those that passed, and
+/// those discarded.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ended {
+    tries: u64,
+    discarded: u64,
+}
+
+impl Ended {
+    fn of(count: &Count) -> Self {
+        Self {
+            tries: u64::from(count.tried),
+            discarded: u64::from(count.discarded),
+        }
+    }
+}
+
+/// What discarded the most tries, and how many; of two that discarded as many, the first in the
+/// map's order.
+fn most(discards: &BTreeMap<&'static str, u32>) -> (&'static str, u32) {
+    discards.iter().fold(("assume", 0), |best, (&by, &count)| {
+        if count > best.1 { (by, count) } else { best }
+    })
 }
 
 /// Where a pinned example came from, as its header says it: ` (via "issue 12")`, or nothing.

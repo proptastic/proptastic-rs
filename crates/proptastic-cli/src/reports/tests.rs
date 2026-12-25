@@ -346,3 +346,65 @@ fn a_display_name_follows_the_name_and_shows_quoted_on_the_page_and_in_sarif() {
         "{said}"
     );
 }
+
+/// The golden report with its failure one that has no counterexample.
+fn ended() -> Value {
+    let line =
+        include_str!("../../../proptastic-files/tests/fixtures/events/failed-a-health-check.json");
+    let mut report = golden();
+    for property in report["properties"].as_array_mut().unwrap() {
+        if property["verdict"] == "failed" {
+            property["event"] = serde_json::from_str(line).unwrap();
+            property["counterexample"] = Value::Null;
+        }
+    }
+    report
+}
+
+#[test]
+fn the_page_says_a_failure_with_no_counterexample_by_its_message() {
+    let page = html::page(&ended());
+    for said in [
+        "<dt>failed</dt><dd>with no counterexample</dd>",
+        "<dt>after</dt><dd>9 tries, seed <code>0x5eed</code></dd>",
+        "<pre>evens failed a health check (seed 0x5eed)\n  filter: 91 of",
+        "<dt>rerun</dt><dd><code>PROPTASTIC_SEED=0x5eed ./gradlew",
+    ] {
+        assert!(page.contains(said), "{said}");
+    }
+}
+
+#[test]
+fn sarif_puts_a_failure_with_no_counterexample_under_a_rule_of_its_own() {
+    let rules = |document: &Value| -> Vec<Value> {
+        let rules = &document["runs"][0]["tool"]["driver"]["rules"];
+        let rules = rules.as_array().unwrap().iter();
+        rules.map(|rule| rule["id"].clone()).collect()
+    };
+    assert_eq!(rules(&sarif::document(&golden())), [sarif::RULE]);
+    let document = sarif::document(&ended());
+    assert_eq!(rules(&document), [sarif::RULE, sarif::NO_COUNTEREXAMPLE]);
+    let result = &document["runs"][0]["results"][0];
+    assert_eq!(result["ruleId"], sarif::NO_COUNTEREXAMPLE);
+    assert_eq!(result["ruleIndex"], 1);
+    let said = result["message"]["text"].as_str().unwrap();
+    assert!(
+        said.contains(" failed with no counterexample: evens failed a health check"),
+        "{said}"
+    );
+    assert!(result["locations"].is_array());
+}
+
+#[test]
+fn sarif_has_each_failure_under_its_own_rule_when_a_run_has_both() {
+    let mut report = golden();
+    let mut both = report["properties"].as_array().unwrap().clone();
+    both.extend(ended()["properties"].as_array().unwrap().iter().cloned());
+    report["properties"] = both.into();
+    let document = sarif::document(&report);
+    let run = &document["runs"][0];
+    assert_eq!(run["tool"]["driver"]["rules"].as_array().unwrap().len(), 2);
+    let results = run["results"].as_array().unwrap().iter();
+    let rules: Vec<&Value> = results.map(|result| &result["ruleId"]).collect();
+    assert_eq!(rules, [sarif::RULE, sarif::NO_COUNTEREXAMPLE]);
+}

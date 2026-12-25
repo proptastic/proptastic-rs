@@ -162,7 +162,7 @@ fn an_outcome_that_never_came_up_fails_the_pass_saying_how_to_see_it_again() {
     let following = following(HELLO, &[LEAP, LEAP], &[]);
     following.one_try(4_u32, &mut leap).unwrap();
     following.one_try(8_u32, &mut leap).unwrap();
-    let failed = following.floor(&again()).err().unwrap();
+    let failed = following.floor(&again()).err().unwrap().message;
     assert_eq!(
         failed,
         "model LeapYear's outcome common never came up in 2 tries (seed 0x5eed), so following it \
@@ -175,7 +175,7 @@ fn an_outcome_that_never_came_up_fails_the_pass_saying_how_to_see_it_again() {
 fn an_outcome_that_never_came_up_says_what_it_means() {
     let following = following(HELLO, &[COMMON], &[]);
     following.one_try(1_u32, &mut leap).unwrap();
-    let failed = following.floor(&again()).err().unwrap();
+    let failed = following.floor(&again()).err().unwrap().message;
     let starts =
         "model LeapYear's outcome leap (divisible by 4) never came up in 1 try (seed 0x5eed)";
     assert!(failed.starts_with(starts), "{failed}");
@@ -187,7 +187,7 @@ fn an_unreachable_outcome_that_came_up_fails_the_pass() {
     let following = following(HELLO, &[LEAP, COMMON], &unreachable);
     following.one_try(4_u32, &mut leap).unwrap();
     following.one_try(1_u32, &mut leap).unwrap();
-    let failed = following.floor(&again()).err().unwrap();
+    let failed = following.floor(&again()).err().unwrap().message;
     assert_eq!(
         failed,
         "model LeapYear's outcome leap came up 1 time (seed 0x5eed), but .unreachable said: no \

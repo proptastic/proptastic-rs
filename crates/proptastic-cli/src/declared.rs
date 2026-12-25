@@ -48,9 +48,9 @@ const COMMANDS: &[Command] = &[
         detail: "Each option that is a setting reaches the tests as its PROPTASTIC_ variable, and \
                  every PROPTASTIC_ variable already set passes through. Words after -- go to the \
                  build as they are.",
-        exits: "0 when every property passed; 1 when a property has a counterexample; 2 for a \
-                mistake in the command, the environment or a file, or a build proptastic couldn't \
-                read; 3 when the build, or a test that isn't a property, failed before any \
+        exits: "0 when every property passed; 1 when a property has a counterexample, or \
+                failed without one; 2 for a mistake in the command, the environment or a file, or \
+                a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any \
                 property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: \
                 the build was stopped, and nothing it left is reported.",
         takes_id: false,
@@ -495,7 +495,7 @@ const EXIT_CODES: &[Entry] = &[
     },
     Entry {
         name: "1",
-        meaning: "A property has a counterexample, for fuzz a new one, or a refusal that did \
+        meaning: "A property failed, for fuzz with a new counterexample, or a refusal that did \
                   nothing, or a pinned line that didn't compile",
         detail: "",
     },

@@ -5,7 +5,7 @@
 
 use proptastic_files::events::Incomplete;
 
-use super::{Count, Run, Tries, counted, grouped, said};
+use super::{Count, Ended, Run, Tries, counted, grouped, said};
 use crate::attempt::{Outcome, caught};
 use crate::checker::{Checker, within};
 use crate::coverage::{self, HINT, Judge, MORE, SETTLE, TO_FAIL, Unsure, fact};
@@ -116,20 +116,20 @@ impl Run {
         &self,
         health: &mut Health,
         source: &Source,
-        outcome: &Outcome,
-        drawing: Drawing,
+        (outcome, drawing): (&Outcome, Drawing),
+        ended: Ended,
     ) -> Result<(), String> {
         let discarded = !counts(outcome);
         health.count(source.choices().len(), discarded, drawing);
         if health.full() {
-            self.healthy(health)?;
+            self.healthy(health, ended)?;
         }
         Ok(())
     }
 
     /// Judges the health checks once, warning on stderr when drawing was slow, and failing the run
     /// on any check it fails.
-    pub(super) fn healthy(&self, health: &mut Health) -> Result<(), String> {
+    pub(super) fn healthy(&self, health: &mut Health, ended: Ended) -> Result<(), String> {
         let failed = health.judge();
         let seed = self.seeding.seed;
         let property = (self.identity.name.as_str(), seed);
@@ -144,7 +144,10 @@ impl Run {
             self.identity.name, self.seeding.seed
         );
         let rerun = self.rerun_fact(self.seeding.seed);
-        Err(self.painted(health::failure(&header, &failed, rerun, self.width)))
+        let message = health::failure(&header, &failed, rerun, self.width);
+        let names = failed.iter().map(|fact| fact.key.to_string()).collect();
+        self.inconclusive("healthCheck", names, ended, &message);
+        Err(self.painted(message))
     }
 
     /// Whether each label `require` asked for came up often enough: more tries while that's
@@ -172,12 +175,21 @@ impl Run {
         }
         let ran = u64::from(tries.count.tried);
         if !verdict.too_rare.is_empty() {
-            return Err(self.too_rare(&verdict.too_rare, ran));
+            let message = self.too_rare(&verdict.too_rare, ran);
+            let ended = Ended::of(&tries.count);
+            self.inconclusive("coverage", verdict.too_rare, ended, &message);
+            return Err(self.painted(message));
         }
         if verdict.unsure.is_empty() {
             return Ok(None);
         }
-        println!("{}", self.painted(self.incomplete(&verdict.unsure, ran)?));
+        let said = self.incomplete(&verdict.unsure, ran).map_err(|message| {
+            let labels = verdict.unsure.iter().map(|unsure| unsure.label.clone());
+            let ended = Ended::of(&tries.count);
+            self.inconclusive("coverage", labels.collect(), ended, &message);
+            self.painted(message)
+        })?;
+        println!("{}", self.painted(said));
         Ok(Some(coverage::recorded(&verdict.unsure, self.certainty)))
     }
 
@@ -206,7 +218,7 @@ impl Run {
         );
         let report = block(&header, &facts, &[HINT], self.width);
         let sizes = self.sizes_table();
-        self.painted(format!("{report}\n\n{}{sizes}", counted.table(ran)))
+        format!("{report}\n\n{}{sizes}", counted.table(ran))
     }
 
     /// Labels still unsure at the cap, and the rerun line: what a pass prints, or, with
@@ -231,7 +243,7 @@ impl Run {
         if fails {
             let table = self.labels.borrow().table(ran);
             let sizes = self.sizes_table();
-            return Err(self.painted(format!("{report}\n\n{table}{sizes}")));
+            return Err(format!("{report}\n\n{table}{sizes}"));
         }
         Ok(report)
     }
