@@ -1,0 +1,13 @@
+<Project>
+  <!-- The fuzzing page's header reader in C#, a solution of its own, which
+       tests/e2e/dotnet_searches.rs searches from fixed seeds to write the page's C# figures. Its
+       properties write what they're given to a trace from the test project, which proptastic-cover
+       never rewrites, so no search counts it. On proptastic-dotnet's source, which the searches
+       clone beside this folder at one commit: the library isn't on NuGet yet. This file also
+       keeps the folders above from adding settings of their own. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ProptasticSource>$(MSBuildThisFileDirectory)../proptastic-dotnet</ProptasticSource>
+  </PropertyGroup>
+</Project>

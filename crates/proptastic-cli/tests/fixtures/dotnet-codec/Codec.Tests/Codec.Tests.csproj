@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../Codec/Codec.csproj" />
+    <ProjectReference Include="$(ProptasticSource)/src/Proptastic/Proptastic.csproj" />
+  </ItemGroup>
+</Project>

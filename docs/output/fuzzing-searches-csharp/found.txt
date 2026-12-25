@@ -1,0 +1,13 @@
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTests#AnyBytesReadAsAHeaderOrNone  counterexample c42573b1c
+    AnyBytesReadAsAHeaderOrNone failed after 823,043 tries (seed 0x1282c5cd2debcee8)
+      shrunk counterexample: bytes = [0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]
+                     pin it: .Example([0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00])
+                      rerun: proptastic run --only='Codec.Tests.HeaderTests#AnyBytesReadAsAHeaderOrNone' --seed=0x1282c5cd2debcee8 --tries=1000000
+
+ Next: proptastic example c42573b1c · or propose: proptastic example c42573b1c --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --tries=1000000 --workers=1 --only='Codec.Tests.HeaderTests#AnyBytesReadAsAHeaderOrNone'
+
+ Reports  bin/proptastic/report/report.json · bin/proptastic/report/index.html
+
+searched 18s · 823,043 tries · 10 of 49 branches in Codec · seed 0x5eed · found c42573b1c
