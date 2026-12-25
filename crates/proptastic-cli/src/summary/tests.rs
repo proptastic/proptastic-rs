@@ -288,6 +288,30 @@ fn statistics_say_each_propertys_counts_from_its_event() {
         text.contains("\n  CartTest#totals  edge 5 (50%)\n"),
         "{text}"
     );
+    // Aligned on the longest name, a section of its own, and a failure that counted nothing left out.
+    let short = COUNTED
+        .replace("PropertyTests#RomanReadsBack", "A#b")
+        .replace(r#"{"long numeral":18,"short":82}"#, r#"{"x":1}"#);
+    let report = Report {
+        passed: vec![
+            (
+                "Humanizer.Tests.PropertyTests#RomanReadsBack".into(),
+                passed(COUNTED),
+            ),
+            ("A#b".into(), passed(&short)),
+        ],
+        failed: vec![("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE))],
+        ..Report::default()
+    };
+    let text = render(&report, asked);
+    assert!(
+        text.contains(&format!(
+            "\n\n  PropertyTests#RomanReadsBack  long numeral 18 (18%) · short 82 (82%)\n  A#b{}  x 1 \
+             (1%)\n\n Failed ",
+            " ".repeat(25)
+        )),
+        "{text}"
+    );
     let none = COUNTED.replace(r#"{"long numeral":18,"short":82}"#, "{}");
     let report = Report {
         passed: vec![("A#b".into(), passed(&none))],
