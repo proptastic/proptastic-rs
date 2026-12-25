@@ -235,7 +235,7 @@ jobs:
     steps:
       - id: shares
         run: |
-          jq -nc '{"proptastic": 28, "proptastic-cli": 6} | to_entries
+          jq -nc '{"proptastic": 28, "proptastic-cli": 10} | to_entries
             | map(.key as $crate | .value as $shares
               | range(1; $shares + 1) | {crate: $crate, share: ., shares: $shares})
             | "shares=\(.)"' -r >> "$GITHUB_OUTPUT"
@@ -245,8 +245,9 @@ jobs:
   # runs every test once for coverage, about 7 minutes for proptastic, before its mutants. Measured
   # on 22 Dec 2026: proptastic's 8,700 mutants need about 12 hours of a runner, and each of its 8
   # shares was cut at 60 minutes, every night since the 17th at least, so the joined run never
-  # judged the crate; in 28 each takes about 35. proptastic-cli's 6 took 30 to 37. Add shares when
-  # one nears 45 minutes; never raise the limit.
+  # judged the crate; in 28 each takes about 35. proptastic-cli's 6 took 30 to 37 then and 42 to
+  # over 60 on the 24th, two of them cut, so it has 10. Add shares when one nears 45 minutes; never
+  # raise the limit.
   share:
     needs: shares
     name: share (${{ matrix.crate }} ${{ matrix.share }}/${{ matrix.shares }})
