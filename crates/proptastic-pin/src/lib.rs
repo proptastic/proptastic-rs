@@ -55,6 +55,9 @@ pub struct Pinned {
     pub line: usize,
     /// The pin's lines, as inserted, with their indent.
     pub inserted: String,
+    /// The `using static` a C# typed pin needed, where it went in with it: its line, from 1, and
+    /// its text.
+    pub using: Option<Found>,
 }
 
 /// The call a Java chain starts with.
@@ -163,6 +166,7 @@ fn inserted(
         text,
         line: place + 1,
         inserted,
+        using: None,
     })
 }
 
@@ -307,8 +311,16 @@ pub fn now_at(source: &str, at: usize, is_it: impl Fn(&str) -> bool) -> usize {
 
 /// The most lines the pins in `lines` can have added: each its own, from its `.example` to its
 /// `.via`, and one more for a chain kept on one line, which a pin breaks. C#'s `.Example` and
-/// `.Via` are read as theirs.
+/// `.Via` are read as theirs, and each `using static` a C# pin added counts two, with the blank
+/// line that may follow it.
 fn pinned_above(lines: &[&str]) -> usize {
+    let usings = lines.iter().filter(|line| csharp::is_marked(line)).count();
+    usings * 2 + pins_above(lines)
+}
+
+/// The most lines the pins in `lines` can have added, from each `.example` to its `.via`, and one
+/// more each for a chain a pin broke.
+fn pins_above(lines: &[&str]) -> usize {
     let vias = lines
         .iter()
         .enumerate()
@@ -387,6 +399,7 @@ fn broken(
         text,
         line: at + 1,
         inserted,
+        using: None,
     })
 }
 

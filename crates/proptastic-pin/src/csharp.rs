@@ -8,6 +8,12 @@
 //! `=> ForAll(…).Check(…);`, is broken before the call the pin goes in front of: the rest on a line
 //! of its own, four spaces in from the statement, C#'s indentation's unit, with the pin before it.
 //! `--remove` finds the pin by its `.Via(…)`.
+//!
+//! A typed pin, a step builder's calls, `.Example(Deposit("alice", 1L))`, needs the `using static`
+//! its failure's note names, `// using static Bank.BankingStep;`. Where the file hasn't one, it
+//! goes in with the pin, after the file's last `using`, else before its `namespace`, else before
+//! its first declaration, marked as proptastic's, `using static Bank.BankingStep; // proptastic:
+//! c4f1a2b9e`. `--remove` takes the usings it marked out with the file's last pin, and no other.
 
 use crate::{Chain, Found, Pinned, Refused, inserted};
 
@@ -27,17 +33,162 @@ pub fn pinned(pin: &str, id: &str) -> String {
 }
 
 /// `source` with `pin` inserted for the counterexample `id`, in the chain whose `ForAll(` is on
-/// line `at` (from 1).
-pub fn insert(source: &str, at: usize, pin: &str, id: &str) -> Result<Pinned, Refused> {
+/// line `at` (from 1), and `using static <owner>;` with it where `owner` is given and the file
+/// hasn't that using.
+pub fn insert(
+    source: &str,
+    at: usize,
+    pin: &str,
+    id: &str,
+    owner: Option<&str>,
+) -> Result<Pinned, Refused> {
     let chain = Chain {
         call: CALL,
         after: &[],
         examples: EXAMPLES,
     };
     let line = |indent: &str| vec![format!("{indent}{}", pinned(pin, id))];
-    match inserted(source, at, &chain, line) {
-        Err(Refused::OneLine) => crate::broken(source, at, CALL, CONTINUED, &pinned(pin, id)),
-        inserted => inserted,
+    let pinned = match inserted(source, at, &chain, line) {
+        Err(Refused::OneLine) => crate::broken(source, at, CALL, CONTINUED, &pinned(pin, id))?,
+        inserted => inserted?,
+    };
+    Ok(match owner {
+        Some(owner) if !has_using(source, owner) => with_using(pinned, owner, id),
+        _ => pinned,
+    })
+}
+
+/// The type whose `using static` a failure's typed pin needs, as the note after its `pin it:`
+/// says it, on the line or under the pin: `Bank.BankingStep` for `// using static
+/// Bank.BankingStep;`. `None` where the pin needs none.
+pub fn using_of(rendered: &str) -> Option<String> {
+    let lines: Vec<&str> = rendered.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("pin it:"))?;
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    let fact = depth(lines[start]);
+    let aligned = lines[start].rsplit_once("  // ").map(|(_, note)| note);
+    let under = lines[start + 1..]
+        .iter()
+        .take_while(|line| depth(line) > fact)
+        .find_map(|line| line.trim_start().strip_prefix("// "));
+    let owner = aligned
+        .or(under)?
+        .strip_prefix("using static ")?
+        .strip_suffix(';')?;
+    named(owner).then(|| owner.to_string())
+}
+
+/// Whether `source` has `using static <owner>;` already, global or not.
+pub fn has_using(source: &str, owner: &str) -> bool {
+    let wanted = format!("using static {owner};");
+    let global = format!("using static global::{owner};");
+    source.lines().any(|line| {
+        let code = line.split("//").next().unwrap_or_default();
+        let words = code.split_whitespace().collect::<Vec<_>>().join(" ");
+        let directive = words.strip_prefix("global ").unwrap_or(&words);
+        directive == wanted || directive == global
+    })
+}
+
+/// Whether `owner` is a type's name as a `using static` names it: words a dot apart.
+fn named(owner: &str) -> bool {
+    owner.split('.').all(|word| {
+        word.chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && word.chars().all(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
+/// The `using static` proptastic adds for `owner` with the pin for `id`, marked as its own.
+fn marked(owner: &str, id: &str) -> String {
+    format!("using static {owner}; // {}", crate::via(id))
+}
+
+/// Whether `line` is a `using static` proptastic added with a pin, as it added it.
+pub fn is_marked(line: &str) -> bool {
+    let Some((owner, id)) = line
+        .trim()
+        .strip_prefix("using static ")
+        .and_then(|rest| rest.split_once("; // proptastic: "))
+    else {
+        return false;
+    };
+    named(owner)
+        && id
+            .strip_prefix('c')
+            .is_some_and(|hex| !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Whether `line` is a `using` directive.
+fn is_using(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or_default().trim();
+    let directive = code.strip_prefix("global ").unwrap_or(code).trim_start();
+    directive.starts_with("using ") && code.ends_with(';') && !code.contains('(')
+}
+
+/// Where a using goes in `lines`: after the last `using` before the first declaration, indented as
+/// it; else before the `namespace`, else before the first declaration, each indented as that line,
+/// with a blank line after. The index, the indent, and whether a blank line follows.
+fn using_place<'a>(lines: &[&'a str]) -> (usize, &'a str, bool) {
+    let mut last = None;
+    let mut namespace = None;
+    let mut first = lines.len();
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        let skipped = ["//", "/*", "*", "#", "extern alias", "{"];
+        if trimmed.is_empty() || skipped.iter().any(|start| trimmed.starts_with(start)) {
+            continue;
+        }
+        if is_using(trimmed) {
+            last = Some(index);
+        } else if trimmed.starts_with("namespace ") {
+            namespace = namespace.or(Some(index));
+        } else {
+            first = index;
+            break;
+        }
+    }
+    let indent = |index: usize| lines.get(index).map_or("", |line| crate::indent_of(line));
+    match (last, namespace) {
+        (Some(last), _) => (last + 1, indent(last), false),
+        (None, Some(namespace)) if namespace < first => (namespace, indent(namespace), true),
+        _ => (first, indent(first), true),
+    }
+}
+
+/// `pinned` with `using static <owner>;` put in among its file's usings, marked as the pin's for
+/// `id`, its line moved down by what went in above it.
+fn with_using(pinned: Pinned, owner: &str, id: &str) -> Pinned {
+    let ending = if pinned.text.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<&str> = pinned.text.lines().collect();
+    let (place, indent, blank) = using_place(&lines);
+    let using = format!("{indent}{}", marked(owner, id));
+    let added: Vec<&str> = if blank {
+        vec![using.as_str(), ""]
+    } else {
+        vec![using.as_str()]
+    };
+    let moved = added.len();
+    lines.splice(place..place, added);
+    let mut text = lines.join(ending);
+    if pinned.text.ends_with('\n') {
+        text.push_str(ending);
+    }
+    Pinned {
+        text,
+        line: pinned.line + moved,
+        inserted: pinned.inserted,
+        using: Some(Found {
+            line: place + 1,
+            text: using.clone(),
+        }),
     }
 }
 
@@ -48,9 +199,58 @@ pub fn find(source: &str, id: &str) -> Option<Found> {
 }
 
 /// `source` without the line proptastic pinned for `id`, and the line taken out; `None` when it
-/// isn't there as inserted.
+/// isn't there as inserted. Once no pin of proptastic's is left in the file, the usings it marked
+/// go too, each with the blank line it added after it.
 pub fn remove(source: &str, id: &str) -> Option<(String, Found)> {
-    crate::without(source, find(source, id)?)
+    let (rest, found) = crate::without(source, find(source, id)?)?;
+    if rest.contains(".Via(\"proptastic: ") {
+        return Some((rest, found));
+    }
+    Some((without_marked(&rest), found))
+}
+
+/// The usings proptastic marked in `source`, as they are: each line, from 1, and its text.
+pub fn marked_usings(source: &str) -> Vec<Found> {
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| is_marked(line))
+        .map(|(index, line)| Found {
+            line: index + 1,
+            text: line.to_string(),
+        })
+        .collect()
+}
+
+/// `source` without the usings proptastic marked, and the blank line after each that it added:
+/// one that follows a using with no using above it.
+fn without_marked(source: &str) -> String {
+    let ending = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let lines: Vec<&str> = source.lines().collect();
+    let mut kept = Vec::with_capacity(lines.len());
+    let mut skip_blank = false;
+    for (index, line) in lines.iter().enumerate() {
+        if skip_blank && line.trim().is_empty() {
+            skip_blank = false;
+            continue;
+        }
+        skip_blank = false;
+        if is_marked(line) {
+            let above = index.checked_sub(1).map(|above| lines[above]);
+            skip_blank = !above.is_some_and(is_using);
+            continue;
+        }
+        kept.push(*line);
+    }
+    let mut text = kept.join(ending);
+    if source.ends_with('\n') {
+        text.push_str(ending);
+    }
+    text
 }
 
 #[cfg(test)]

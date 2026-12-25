@@ -590,6 +590,90 @@ fn example_pins_a_csharp_counterexample_and_takes_it_out() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The first run's files, its failure's pin a step builder's typed one, whose note names the
+/// `using static` it needs: the folder, of `dir`'s own.
+fn typed_run(dir: &Path) -> PathBuf {
+    let run = dir.join("typed-run");
+    let first = fixtures().join("dotnet-runs/first");
+    for folder in ["", "counterexamples", "events"] {
+        std::fs::create_dir_all(run.join(folder)).unwrap();
+        for entry in std::fs::read_dir(first.join(folder)).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), run.join(folder).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    let event = run.join("events/Sort.Tests.SortTests_Reverses-c5f28334.json");
+    let typed = std::fs::read_to_string(&event)
+        .unwrap()
+        .replace(
+            "pin it: .Example([0, 1])",
+            "pin it: .Example(Write([0, 1]))  // using static Sort.Tests.WrittenStep;",
+        )
+        .replace(
+            "\"pin\":\".Example([0, 1])\"",
+            "\"pin\":\".Example(Write([0, 1]))\"",
+        );
+    std::fs::write(&event, typed).unwrap();
+    run
+}
+
+#[test]
+fn example_pins_a_typed_csharp_pin_with_its_using_and_takes_both_out() {
+    let dir = project("example-typed");
+    let run = typed_run(&dir);
+    let typed = [("FAKE_RUN", run.to_str().unwrap()), FAILING[0], FAILING[1]];
+    let ran = stand_in(&dir, &["run"], None, &typed);
+    assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stderr));
+    let source = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    let pinned = stand_in(&dir, &["example", "cda70c181"], None, &typed);
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{said}{}",
+        text(&pinned.stderr)
+    );
+    let using = "using static Sort.Tests.WrittenStep; // proptastic: cda70c181";
+    assert!(
+        said.contains(&format!("SortTests.cs:4:\n  {using}")),
+        "{said}"
+    );
+    let with_pin = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    let lines: Vec<&str> = with_pin.lines().collect();
+    assert_eq!(lines[2..4], ["using static Proptastic.Properties;", using]);
+    assert!(
+        with_pin.contains(".Example(Write([0, 1])).Via(\"proptastic: cda70c181\")"),
+        "{with_pin}"
+    );
+    let removed = stand_in(&dir, &["example", "cda70c181", "--remove"], None, &[]);
+    let said = text(&removed.stdout);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert!(said.contains("and the using it added"), "{said}");
+    let without = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    assert_eq!(without.replace("\n        .Check(", ".Check("), source);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn example_adds_no_using_the_projects_global_usings_have() {
+    let dir = project("example-global");
+    std::fs::write(
+        dir.join("Usings.cs"),
+        "global using static Sort.Tests.WrittenStep;\n",
+    )
+    .unwrap();
+    let run = typed_run(&dir);
+    let typed = [("FAKE_RUN", run.to_str().unwrap()), FAILING[0], FAILING[1]];
+    stand_in(&dir, &["run"], None, &typed);
+    let pinned = stand_in(&dir, &["example", "cda70c181"], None, &typed);
+    assert_eq!(pinned.status.code(), Some(0), "{}", text(&pinned.stderr));
+    let with_pin = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
+    assert!(!with_pin.contains("WrittenStep"), "{with_pin}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn a_command_that_reads_the_files_says_when_theres_no_dotnet() {
     let dir = project("explain-no-dotnet");

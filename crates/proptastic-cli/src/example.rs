@@ -29,7 +29,9 @@
 //! On a C# project the chain starts with `ForAll(…)`, in the file the manifest names from the test
 //! project's folder, the pin in C#'s casing, `.Example(…).Via(…)`, a chain kept on one line broken
 //! to take it ([`proptastic_pin::csharp`]); `dotnet build` builds the tests first, so a pinned
-//! line that doesn't compile is taken out before anything runs.
+//! line that doesn't compile is taken out before anything runs. A typed pin, a step builder's
+//! calls, brings the `using static` its failure's note names, where neither the file nor the
+//! project's global usings have it, and `--remove` takes it out with the file's last pin.
 
 use std::path::{Path, PathBuf};
 
@@ -85,7 +87,8 @@ pub fn example(asked: &Asked<'_>) -> Result<Answer, Failure> {
             .iter()
             .find(|p| p.id == id)
             .ok_or_else(|| not_proposed(id, &waiting, asked))?;
-        Pending::proposed(proposal, &known, call(asked.project))?
+        let failed = waiting.saved(id).and_then(|saved| saved.failed.as_ref());
+        Pending::proposed(proposal, &known, call(asked.project), failed)?
     } else {
         let saved = waiting
             .saved(id)
@@ -303,6 +306,8 @@ struct Pending<'a> {
     code: Option<String>,
     pin: String,
     counterexample: String,
+    /// The type whose `using static` a C# typed pin needs, as its failure's note names it.
+    using: Option<String>,
 }
 
 impl<'a> Pending<'a> {
@@ -324,13 +329,17 @@ impl<'a> Pending<'a> {
             counterexample: failed
                 .map(|f| f.counterexample.text.clone())
                 .unwrap_or_default(),
+            using: failed.and_then(|f| proptastic_pin::csharp::using_of(&f.rendered)),
         })
     }
 
+    /// `proposal`, to accept; `failed`, its counterexample's last failure where it's still saved,
+    /// says the `using static` a C# typed pin needs, which a proposal doesn't keep.
     fn proposed(
         proposal: &Proposal,
         known: &'a [Known],
         call: &str,
+        failed: Option<&Failed>,
     ) -> Result<Pending<'a>, Failure> {
         let Some(owner) = known.iter().find(|(_, p)| p.id == proposal.property) else {
             return Err(Code::PinRefused.with(format!(
@@ -353,11 +362,17 @@ impl<'a> Pending<'a> {
             code: Some(proposal.code.clone()),
             pin: proposal.pin.clone(),
             counterexample: proposal.counterexample.clone(),
+            using: failed.and_then(|f| proptastic_pin::csharp::using_of(&f.rendered)),
         })
     }
 
+    /// The line to paste, with the `using static` a C# typed pin needs as its note.
     fn line_to_paste(&self) -> String {
-        proptastic_pin::pinned(&self.pin, &self.id)
+        let line = proptastic_pin::pinned(&self.pin, &self.id);
+        match &self.using {
+            Some(owner) => format!("{line}  // using static {owner};"),
+            None => line,
+        }
     }
 }
 
@@ -412,9 +427,16 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
     cleared(pending, waiting, &asked.project.dir)?;
     let place = format!("{shown}:{}", pinned.line);
     let dir = dir_word(asked.words);
+    let using = pinned.using.as_ref().map_or_else(String::new, |found| {
+        format!(
+            "with the using it needs, {shown}:{}:\n  {}\n",
+            found.line,
+            found.text.trim()
+        )
+    });
     Ok(done(format!(
-        "pinned {} in {}, {}:\n  {}\n{verdict}\n\nTo take it out again:\n  proptastic example {} \
-         --remove{dir}\n",
+        "pinned {} in {}, {}:\n  {}\n{using}{verdict}\n\nTo take it out again:\n  proptastic \
+         example {} --remove{dir}\n",
         paint::paint(asked.color, paint::CYAN, &pending.id),
         paint::paint(asked.color, paint::CYAN, &place),
         names::shown(property),
@@ -480,8 +502,68 @@ fn inserted(
         Host::SwiftPM | Host::Xcode => {
             proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id)
         }
-        Host::Dotnet => proptastic_pin::csharp::insert(before, line, &pending.pin, &pending.id),
+        Host::Dotnet => {
+            let module = &pending.known.0;
+            let using = pending
+                .using
+                .as_deref()
+                .filter(|owner| !global_using(&module.dir, &project.dir, owner));
+            proptastic_pin::csharp::insert(before, line, &pending.pin, &pending.id, using)
+        }
     }
+}
+
+/// Whether the C# test project in `dir`, in the project `root`, has `using static <owner>;` for
+/// every file: a `global using` in one of its files, or a `<Using Include="…" Static="true" />` in
+/// its `.csproj` or a `Directory.Build.props` from its folder up to the root.
+fn global_using(dir: &Path, root: &Path, owner: &str) -> bool {
+    let global = |text: &str| {
+        text.lines().any(|line| {
+            line.trim_start().starts_with("global ")
+                && proptastic_pin::csharp::has_using(line, owner)
+        })
+    };
+    let item = format!("Include=\"{owner}\"");
+    let static_item = |text: &str| {
+        text.lines()
+            .any(|line| line.contains(&item) && line.contains("Static=\"true\""))
+    };
+    let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+    let props = dir
+        .ancestors()
+        .take_while(|folder| folder.starts_with(root))
+        .map(|folder| folder.join("Directory.Build.props"));
+    let projects = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ending| ending == "csproj"));
+    props.chain(projects).any(|file| static_item(&read(&file)))
+        || csharp_files(dir).iter().any(|file| global(&read(file)))
+}
+
+/// The C# files in `dir` and below it, but in `bin`, `obj` and hidden folders.
+fn csharp_files(dir: &Path) -> Vec<PathBuf> {
+    let entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    let searched = |path: &&PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        !(name.starts_with('.') || name == "bin" || name == "obj")
+    };
+    let below = entries
+        .iter()
+        .filter(|path| path.is_dir())
+        .filter(searched)
+        .flat_map(|folder| csharp_files(folder));
+    let here = entries
+        .iter()
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ending| ending == "cs"));
+    here.cloned().chain(below).collect()
 }
 
 /// The call a chain starts with in `project`'s edition: `for_all` in Rust, `forAll` in Java and
@@ -756,8 +838,9 @@ fn remove(
         match removed(asked.project, &text, id) {
             Some((rest, found)) => {
                 write(&file, &rest, &shown)?;
+                let usings = taken_usings(&text, &rest);
                 return Ok(done(format!(
-                    "took out the line pinning {id}, {shown}:{}:\n  {}\nTo put it back, \
+                    "took out the line pinning {id}, {shown}:{}:\n  {}\n{usings}To put it back, \
                      paste it into the chain again.\n",
                     found.line,
                     indented(&found.text)
@@ -778,6 +861,24 @@ fn remove(
             dir_word(asked.words)
         )),
     })
+}
+
+/// The usings proptastic added with C# pins that went from `before` to `after`, as a line each
+/// under what `--remove` says it took out; nothing where none went.
+fn taken_usings(before: &str, after: &str) -> String {
+    let left = proptastic_pin::csharp::marked_usings(after).len();
+    let taken = proptastic_pin::csharp::marked_usings(before);
+    if left == taken.len() {
+        return String::new();
+    }
+    let lines: Vec<String> = taken
+        .iter()
+        .map(|found| format!("  {}", found.text.trim()))
+        .collect();
+    format!(
+        "and the using it added, with the file's last pin:\n{}\n",
+        lines.join("\n")
+    )
 }
 
 /// `text` without the pin proptastic inserted for `id`, and the pin: in Rust wherever `cargo fmt`
