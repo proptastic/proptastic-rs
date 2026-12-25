@@ -282,7 +282,7 @@ fn searched_on(
         fixed_seed(plan, asked).and_then(|()| rounds::search(plan, host, asked, &why))
     };
     if let Some(dotnet) = built.dotnet {
-        return match dotnet::search(plan, dotnet, asked)? {
+        return match dotnet::search(plan, dotnet, asked) {
             armed::Guided::Searched(searched) => Ok(*searched),
             armed::Guided::Rounds(why) => in_rounds(why),
         };

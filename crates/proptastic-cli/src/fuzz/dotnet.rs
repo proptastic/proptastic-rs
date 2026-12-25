@@ -33,31 +33,31 @@ use super::armed::processes::{self, Talk, Timing};
 use super::binaries::Target;
 use super::live::Live;
 use super::{Apps, Asked, Plan, Searched};
-use crate::failure::Failure;
 
 /// The program that runs a test app, as `dotnet test` runs it.
 const PROGRAM: &str = "dotnet";
 
 /// Searches `plan`'s properties in the test apps `dotnet` builds; or why it can't.
-pub fn search(plan: &Plan<'_>, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<Guided, Failure> {
+pub fn search(plan: &Plan<'_>, dotnet: &Dotnet, asked: &Asked<'_>) -> Guided {
     if dotnet.platform == Platform::VsTest {
-        return Ok(Guided::Rounds(
+        return Guided::Rounds(
             "on VSTest a test project isn't an app fuzz can start: a global.json whose \
              test.runner is Microsoft.Testing.Platform turns the testing platform on"
                 .to_string(),
-        ));
+        );
     }
-    let building = building(dotnet, &asked.line.build);
+    let building = building(dotnet);
     let shown = building.shown(&asked.environment.cwd);
     if let Err(why) = built(&building, &shown, asked) {
-        return Ok(Guided::Rounds(why));
+        return Guided::Rounds(why);
     }
+    // Stopped while it built, nothing is copied or rewritten.
     if tastic_terminal::stopping() {
-        return Ok(Guided::Searched(Box::default()));
+        return Guided::Searched(Box::default());
     }
     let built = match apps(plan) {
         Ok(built) => built,
-        Err(why) => return Ok(Guided::Rounds(why)),
+        Err(why) => return Guided::Rounds(why),
     };
     let (built, counting) = covering(built, dotnet, asked);
     let searched = Searched {
@@ -72,22 +72,14 @@ pub fn search(plan: &Plan<'_>, dotnet: &Dotnet, asked: &Asked<'_>) -> Result<Gui
         dir: super::dir_word(asked.words),
     };
     let live = Live::new(plan.live, plan.budget).with_tab(plan.tab);
-    Ok(processes::searching(
-        plan,
-        &targets,
-        searched,
-        &talk,
-        (live, Timing::ACTUAL),
-    ))
+    processes::searching(plan, &targets, searched, &talk, (live, Timing::ACTUAL))
 }
 
-/// `dotnet build` of the solution or project, with the build's words.
-fn building(dotnet: &Dotnet, build: &[String]) -> Invocation {
-    let mut args = vec!["build".to_string(), dotnet.build.clone()];
-    args.extend(build.iter().cloned());
+/// `dotnet build` of the solution or project: fuzz takes no build words of its own.
+fn building(dotnet: &Dotnet) -> Invocation {
     Invocation {
         program: vec![PROGRAM.to_string()],
-        args,
+        args: vec!["build".to_string(), dotnet.build.clone()],
         dir: dotnet.root.clone(),
         elsewhere: proptastic_hosts::xcode::IN,
     }

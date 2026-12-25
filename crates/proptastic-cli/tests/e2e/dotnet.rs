@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The stand-in for `dotnet`: what a real run wrote, as if it ran now, to `bin/proptastic`; a
-/// build, which passes unless `FAKE_BUILD_EXIT` says, and its test app; and that app, armed,
+/// build, which passes unless `FAKE_BUILD_EXIT` says, stopped as by Ctrl-C where
+/// `FAKE_BUILD_INTERRUPT` says, and its test app; and that app, armed,
 /// searching as the C# edition answers, `FAKE_FIND` the counterexample it finds.
 const DOTNET: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > dotnet-args.txt
@@ -27,8 +28,14 @@ if [ "$1" = build ]; then
     : > packages/proptastic/1.4.0/tools/cover/proptastic-cover.dll
     printf '{"libraries": {"Proptastic/1.4.0": {"type": "package", "path": "proptastic/1.4.0"}}, "packageFolders": {"%s/packages/": {}}}' "$PWD" > obj/project.assets.json
   fi
+  [ -n "$FAKE_BUILD_INTERRUPT" ] && kill -INT "$PPID"
+  if [ -n "$FAKE_BUILD_EXIT" ]; then
+    echo "SortTests.cs(3,1): error CS0103: The name 'Sorted' does not exist"
+    echo "Build FAILED."
+    exit "$FAKE_BUILD_EXIT"
+  fi
   echo "Build succeeded."
-  exit "${FAKE_BUILD_EXIT:-0}"
+  exit 0
 fi
 case "$1" in *proptastic-cover.dll)
   printf '%s\n' "$@" > dotnet-cover.txt
@@ -598,5 +605,54 @@ fn a_command_that_reads_the_files_says_when_theres_no_dotnet() {
         "{}",
         text(&explained.stderr)
     );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A build that fails sends fuzz to rounds, saying the build's error; one stopped by Ctrl-C ends
+/// the search with nothing started; and a dotnet that can't start is said.
+#[cfg(unix)]
+#[test]
+fn fuzz_on_a_build_that_fails_stops_or_cant_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("fuzz-unbuilt");
+    let run = stand_in(&dir, &["run"], Some("first"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let only = [
+        "fuzz",
+        "--only=Sort.Tests.SortTests#KeepsSize",
+        "--tries=10",
+    ];
+    let failed = stand_in(&dir, &only, Some("first"), &[("FAKE_BUILD_EXIT", "1")]);
+    let first = text(&failed.stderr);
+    assert!(
+        first.contains("the build failed: SortTests.cs(3,1): error CS0103"),
+        "{first}"
+    );
+    std::fs::remove_file(dir.join("dotnet-calls.txt")).unwrap();
+    let env = [
+        ("FAKE_BUILD_INTERRUPT", "1"),
+        ("FAKE_BUILD_EXIT", "1"),
+        ("FAKE_COVER", "1"),
+    ];
+    let stopped = stand_in(&dir, &only, None, &env);
+    assert_eq!(
+        stopped.status.code(),
+        Some(130),
+        "{}",
+        text(&stopped.stderr)
+    );
+    assert_eq!(
+        lines(dir.join("dotnet-calls.txt")),
+        ["build Sort.Tests.csproj"],
+        "the build alone, nothing copied or rewritten"
+    );
+    let broken = dir.join("tools/dotnet");
+    std::fs::write(&broken, "#!/nonexistent/sh\n").unwrap();
+    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Only the stand-in: a real dotnet further on the PATH would run in its place.
+    let tools = dir.join("tools").display().to_string();
+    let unstarted = stand_in(&dir, &only, None, &[("PATH", tools.as_str())]);
+    let said = text(&unstarted.stderr);
+    assert!(said.contains("couldn't run dotnet build"), "{said}");
     std::fs::remove_dir_all(dir).ok();
 }
