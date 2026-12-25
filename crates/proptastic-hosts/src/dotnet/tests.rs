@@ -167,8 +167,12 @@ fn xunit_on_the_platform_selects_by_method_and_lets_a_project_run_none() {
     assert_eq!(
         with_new.args[3..],
         [
-            "--filter",
-            "FullyQualifiedName=Bank.AccountTests.KeepsTotal|FullyQualifiedName=Bank.Box<Int32>.Keeps|FullyQualifiedName~Bank.NewTests.",
+            "--filter-method",
+            "Bank.AccountTests.KeepsTotal",
+            "--filter-method",
+            "Bank.Box<Int32>.Keeps",
+            "--filter-method",
+            "Bank.NewTests.*",
             "--ignore-exit-code",
             "8"
         ]
@@ -475,19 +479,16 @@ fn a_solution_is_run_by_the_dotnet_on_the_path_on_its_platform() {
     std::fs::remove_dir_all(bin).ok();
 }
 
-/// xUnit v3 keeps only the tests both `--filter-method` and `--filter-class` select, so a run
-/// of properties and a new class takes one `--filter` expression, which selects any of them.
+/// xUnit v3 keeps only the tests both `--filter-method` and `--filter-class` select, and before
+/// 4.0 refuses `--filter`, so a run of properties and a new class names the class's methods.
 #[test]
-fn xunit_selects_properties_and_classes_together_by_one_expression() {
+fn xunit_selects_properties_and_classes_together_by_method() {
     let xunit = Platform::Testing { xunit: true };
     let properties = ["Bank.A.K".to_string()];
     let classes = ["Bank.B".to_string()];
     assert_eq!(
         selection(xunit, &properties, &classes),
-        [
-            "--filter",
-            "FullyQualifiedName=Bank.A.K|FullyQualifiedName~Bank.B."
-        ]
+        ["--filter-method", "Bank.A.K", "--filter-method", "Bank.B.*"]
     );
     assert_eq!(
         selection(xunit, &properties, &[]),
@@ -495,7 +496,7 @@ fn xunit_selects_properties_and_classes_together_by_one_expression() {
     );
     assert_eq!(
         selection(xunit, &[], &classes),
-        ["--filter-class", "Bank.B"]
+        ["--filter-method", "Bank.B.*"]
     );
 }
 

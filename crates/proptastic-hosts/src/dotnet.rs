@@ -2,9 +2,9 @@
 //! project the CLI routed to, a `.slnx`, `.sln` or `.csproj`, every test on a first run; after, each
 //! property selected by its test's full name, `Bank.AccountTests.KeepsTotal`. How a test is
 //! selected is the test platform's: on the Microsoft Testing Platform, which a `global.json`'s
-//! `test.runner` turns on, xUnit v3 takes `--filter-method` and `--filter-class`, as the library's
-//! rerun line writes it (E3), and MSTest and NUnit take `--filter`, as xUnit v3 does too, so a
-//! solution whose test projects aren't all xUnit v3's is given `--filter`; on VSTest, every
+//! `test.runner` turns on, xUnit v3 takes `--filter-method`, as the library's rerun line writes it
+//! (E3), a class as its methods, `Bank.NewTests.*`, and MSTest and NUnit take `--filter`, as xUnit
+//! v3 does from 4.0, so a solution whose test projects aren't all xUnit v3's is given `--filter`; on VSTest, every
 //! framework takes `--filter 'FullyQualifiedName=…'`. `dotnet test` runs every test project of a solution whichever
 //! fails (decision 201), and runs each test however up to date its build is, so nothing is forced.
 //! On the testing platform, a test project none of whose tests is chosen runs none, which it calls
@@ -377,21 +377,18 @@ fn closing(text: &str) -> usize {
 }
 
 /// The words that select `properties` and every test of the classes `classes`, by `platform`:
-/// xUnit v3's `--filter-method` or `--filter-class` on the testing platform, each once, where it
-/// selects only one kind, as xUnit keeps only the tests both kinds select; else one `--filter`
-/// expression, which xUnit v3 takes too, `FullyQualifiedName=` a property's full name, `~` a
-/// class's and a dot, any of them.
+/// on the testing platform with xUnit v3, `--filter-method` for each, once, a class as its
+/// methods, `Bank.NewTests.*`, as xUnit keeps only the tests both `--filter-method` and
+/// `--filter-class` select, and before 4.0 refuses `--filter`; else one `--filter` expression,
+/// `FullyQualifiedName=` a property's full name, `~` a class's and a dot, any of them.
 pub fn selection(platform: Platform, properties: &[String], classes: &[String]) -> Vec<String> {
-    if platform == (Platform::Testing { xunit: true })
-        && (properties.is_empty() || classes.is_empty())
-    {
-        let methods = properties.iter().map(|name| ("--filter-method", name));
-        let classes = classes.iter().map(|name| ("--filter-class", name));
+    if platform == (Platform::Testing { xunit: true }) {
+        let classes = classes.iter().map(|name| format!("{name}.*"));
         let mut words: Vec<String> = Vec::new();
-        let mut seen: BTreeSet<(&str, &String)> = BTreeSet::new();
-        for (option, name) in methods.chain(classes) {
-            if seen.insert((option, name)) {
-                words.extend([option.to_string(), name.clone()]);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for name in properties.iter().cloned().chain(classes) {
+            if seen.insert(name.clone()) {
+                words.extend(["--filter-method".to_string(), name]);
             }
         }
         return words;
