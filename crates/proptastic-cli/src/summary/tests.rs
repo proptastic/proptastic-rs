@@ -288,7 +288,23 @@ fn statistics_say_each_propertys_counts_from_its_event() {
         text.contains("\n  CartTest#totals  edge 5 (50%)\n"),
         "{text}"
     );
-    // Aligned on the longest name, a section of its own, and a failure that counted nothing left out.
+    let none = COUNTED.replace(r#"{"long numeral":18,"short":82}"#, "{}");
+    let report = Report {
+        passed: vec![("A#b".into(), passed(&none))],
+        ..Report::default()
+    };
+    assert!(!render(&report, asked).contains("Classified"));
+}
+
+/// The classified lines align on the longest name and end with a blank line before what
+/// follows; a failure that counted nothing is left out of them.
+#[test]
+fn statistics_align_and_end_their_section() {
+    let asked = Style {
+        concise: true,
+        statistics: true,
+        ..Style::default()
+    };
     let short = COUNTED
         .replace("PropertyTests#RomanReadsBack", "A#b")
         .replace(r#"{"long numeral":18,"short":82}"#, r#"{"x":1}"#);
@@ -312,10 +328,4 @@ fn statistics_say_each_propertys_counts_from_its_event() {
         )),
         "{text}"
     );
-    let none = COUNTED.replace(r#"{"long numeral":18,"short":82}"#, "{}");
-    let report = Report {
-        passed: vec![("A#b".into(), passed(&none))],
-        ..Report::default()
-    };
-    assert!(!render(&report, asked).contains("Classified"));
 }
