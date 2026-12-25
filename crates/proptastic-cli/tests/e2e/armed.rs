@@ -425,10 +425,11 @@ struct Search {
 
 /// The fuzzing page's reader, `tests/fixtures/cargo-reader`, built as fuzz builds it, with
 /// proptastic as cargo's wrapper, in the same target directory as `cargo-magic`, so the library is
-/// built once for both: its test binary.
-fn reader_binary() -> (PathBuf, PathBuf) {
+/// built once for both: its test binary. Each test copies it to a directory `of` its own, as they
+/// run at once.
+fn reader_binary(of: &str) -> (PathBuf, PathBuf) {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-reader");
-    let to = target().join("reader");
+    let to = target().join(format!("reader-{of}"));
     std::fs::remove_dir_all(&to).ok();
     for file in ["Cargo.lock", "src/lib.rs", "tests/header.rs"] {
         std::fs::create_dir_all(to.join(file).parent().unwrap()).unwrap();
@@ -551,7 +552,7 @@ fn searches(project: &Path, binary: &Path, property: &str, seeds: u64, most: u64
 
 #[test]
 fn a_search_climbs_the_readers_magic_bytes_in_as_few_tries_as_the_java_editions() {
-    let (project, binary) = reader_binary();
+    let (project, binary) = reader_binary("climbs");
     // The Java edition's searches of the same reader, on the fuzzing page: from the seeds 0x1 to
     // 0xa, 1,167 to 7,166 tries a loop over the magic bytes, and from 0x1 to 0x5, 2,346 to 8,080
     // signed. Each here is held to twice the most Java took: a search that stops seeing the
@@ -579,11 +580,15 @@ fn a_search_climbs_the_readers_magic_bytes_in_as_few_tries_as_the_java_editions(
             .all(|search| search.found && search.tries <= 16_160),
         "{signed:?}"
     );
-    // Read as one u32, the magic is one comparison over four choices, which no one choice holds:
-    // Java's five searches of 50,000 tries found it in none, and the page says so.
+}
+
+/// Read as one u32, the magic is one comparison over four choices, which no one choice holds:
+/// Java's five searches of 50,000 tries found it in none, and the page says so.
+#[test]
+fn a_search_never_finds_the_magic_read_as_one_number() {
+    let (project, binary) = reader_binary("whole");
     let whole = searches(&project, &binary, "whole", 3, 50_000);
     assert!(whole.iter().all(|search| !search.found), "{whole:?}");
-    the_same_wherever_its_memory_falls(&project, &binary);
 }
 
 /// A seeded search of the reader from its seed alone, in a directory of its own, proptastic's
@@ -609,7 +614,10 @@ fn searched_where(binary: &Path, project: &Path, dots: usize, manifest: Option<&
 /// Where the search's memory falls moves with the length of a path it was given, and with what
 /// the library parses before the search: only the person's code guides it, so none of that moves
 /// a search from a seed.
-fn the_same_wherever_its_memory_falls(project: &Path, binary: &Path) {
+#[test]
+fn a_search_is_the_same_wherever_its_memory_falls() {
+    let (project, binary) = reader_binary("memory");
+    let (project, binary) = (project.as_path(), binary.as_path());
     let first = searched_where(binary, project, 0, None);
     assert!(first.found, "{first:?}");
     for dots in 1..=15 {
