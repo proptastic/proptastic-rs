@@ -105,7 +105,8 @@ fn built(building: &Invocation, shown: &str, asked: &Asked<'_>) -> Result<(), St
     Err(format!("the build failed: {last}"))
 }
 
-/// Each property chosen's project's text and its test app, as built; or why one can't run, its
+/// Each property chosen's project's text, with the `Directory.Build.props` above it, and its test
+/// app, as built; or why one can't run, its
 /// project having made no app.
 fn apps(plan: &Plan<'_>) -> Result<Vec<(String, PathBuf)>, String> {
     plan.chosen
@@ -113,6 +114,7 @@ fn apps(plan: &Plan<'_>) -> Result<Vec<(String, PathBuf)>, String> {
         .map(|(module, _)| {
             dotnet::project_in(&module.dir)
                 .and_then(|file| std::fs::read_to_string(file).ok())
+                .map(|project| project + &dotnet::build_props(&module.dir))
                 .zip(dotnet::app(&module.dir))
                 .ok_or_else(|| {
                     format!(

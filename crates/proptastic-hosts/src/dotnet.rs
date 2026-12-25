@@ -300,14 +300,43 @@ fn subfolders(dir: &Path) -> Vec<PathBuf> {
     )
 }
 
-/// The words that select the property `id` alone in the test app of the project whose file reads
-/// `project`, started itself: an xUnit v3 app reads its own runner's words, `-method`, as it
-/// takes the testing platform's only from `dotnet test`; another's, the platform's `--filter`.
+/// The words that select the property `id` alone in the test app of the project whose file, and
+/// the `Directory.Build.props` above it, read `project`, started itself: an xUnit v3 app reads
+/// its own runner's words, `-method`, as it takes the testing platform's only from `dotnet test`,
+/// unless `UseMicrosoftTestingPlatformRunner` makes the platform its runner, when it reads the
+/// platform's `--filter-method`; another's, the platform's `--filter`.
 pub fn alone(project: &str, id: &str) -> Vec<String> {
     if project.contains(XUNIT) {
-        return vec!["-method".to_string(), full_name(id)];
+        let option = if platform_runner(project) {
+            "--filter-method"
+        } else {
+            "-method"
+        };
+        return vec![option.to_string(), full_name(id)];
     }
     selection(Platform::Testing { xunit: false }, &[full_name(id)], &[])
+}
+
+/// Whether `project` makes the testing platform its xUnit v3 app's runner, whatever starts it:
+/// `<UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>`.
+fn platform_runner(project: &str) -> bool {
+    project
+        .split("<UseMicrosoftTestingPlatformRunner")
+        .skip(1)
+        .any(|rest| {
+            rest.split_once('>').is_some_and(|(_, value)| {
+                value.trim_start().to_ascii_lowercase().starts_with("true")
+            })
+        })
+}
+
+/// The text of each `Directory.Build.props` in `dir` or a folder above it, nearest first: MSBuild
+/// imports the nearest into a project there, which may import those above it.
+pub fn build_props(dir: &Path) -> String {
+    dir.ancestors()
+        .filter_map(|dir| std::fs::read_to_string(dir.join("Directory.Build.props")).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Whether `project`, a `.csproj`'s text, depends on the library: a `PackageReference` to
