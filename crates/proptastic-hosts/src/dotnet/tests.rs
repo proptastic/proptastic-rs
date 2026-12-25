@@ -89,6 +89,7 @@ fn a_generic_argument_is_named_as_nunit_names_it_too() {
         full_name("Bank.Box`1[Int32[;]]#Keeps"),
         "Bank.Box<Int32[,]>.Keeps"
     );
+    assert_eq!(full_name("Bank.Box`1[Int32"), "Bank.Box<Int32>");
     assert_eq!(
         selection(
             Platform::Testing { xunit: false },
