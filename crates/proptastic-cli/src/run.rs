@@ -1010,6 +1010,11 @@ mod tests {
         };
         assert!(since("2026-12-03T03:56:14.945Z"));
         assert!(!since("2026-12-03T03:56:14.946Z"));
+        let long_ago = Instant::parse("1970-01-01T00:00:00Z").unwrap();
+        assert!(ended_since(&module, "A#none", long_ago).is_none());
+        let undated = line.replace("2026-12-03T03:56:14.945Z", "today");
+        std::fs::write(events::file(&files, "A#a"), undated).unwrap();
+        assert!(ended_since(&module, "A#a", long_ago).is_none());
         std::fs::remove_dir_all(files).ok();
     }
 
