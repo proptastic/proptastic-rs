@@ -15,7 +15,7 @@ use crate::branches::{self, Branches};
 use crate::domains::Whole;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
-use crate::typed::{Forms, Typed};
+use crate::typed::{Amount, Forms, Typed};
 use crate::{Domain, IntoDomain};
 
 /// Where a try's choices come from.
@@ -46,6 +46,8 @@ pub struct Source {
     /// Each integer drawn in one choice: where the choice is, and how its range turns a number
     /// into it, for a search's dictionary (decision 71).
     encodings: Vec<(usize, Whole)>,
+    /// Each whole number that can trade an amount: where its choice is, and with which others.
+    amounts: Vec<(usize, Amount)>,
     /// Whether a value drawn so far is in a region zone, whose rules come from the tz database,
     /// so a failure names the database's version (decision 91).
     region_zones: bool,
@@ -159,6 +161,7 @@ impl Source {
             checking: false,
             sizes: Drawing::default(),
             encodings: Vec::new(),
+            amounts: Vec::new(),
             region_zones: false,
             lend: None,
             hints: Vec::new(),
@@ -295,6 +298,11 @@ impl Source {
     /// Notes that the choice at `at` is an integer's index in `whole`.
     pub(crate) fn encoded(&mut self, at: usize, whole: Whole) {
         self.encodings.push((at, whole));
+    }
+
+    /// Notes that the choice at `at` is a whole number that trades an amount with those of `amount`.
+    pub(crate) fn trades(&mut self, at: usize, amount: Amount) {
+        self.amounts.push((at, amount));
     }
 
     /// The integers drawn in one choice, each where its choice is and how its range turns a
@@ -457,6 +465,7 @@ impl Source {
                 .unwrap_or_default(),
             plain: self.plainly.replaced(&self.drawn),
             as_edges: self.as_edges.replaced(&self.drawn),
+            amounts: self.amounts.clone(),
         }
     }
 
