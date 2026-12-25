@@ -128,11 +128,15 @@ pub fn is_marked(line: &str) -> bool {
             .is_some_and(|hex| !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Whether `line` is a `using` directive.
+/// Whether `line` is a `using` directive, global or not.
 fn is_using(line: &str) -> bool {
     let code = line.split("//").next().unwrap_or_default().trim();
-    let directive = code.strip_prefix("global ").unwrap_or(code).trim_start();
-    directive.starts_with("using ") && code.ends_with(';') && !code.contains('(')
+    let words: Vec<&str> = code.split_whitespace().collect();
+    let directive = match words.as_slice() {
+        ["global", rest @ ..] => rest,
+        all => all,
+    };
+    directive.first() == Some(&"using") && code.ends_with(';') && !code.contains('(')
 }
 
 /// Where a using goes in `lines`: after the last `using` before the first declaration, indented as
@@ -140,8 +144,7 @@ fn is_using(line: &str) -> bool {
 /// with a blank line after. The index, the indent, and whether a blank line follows.
 fn using_place<'a>(lines: &[&'a str]) -> (usize, &'a str, bool) {
     let mut last = None;
-    let mut namespace = None;
-    let mut first = lines.len();
+    let mut first = None;
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         let skipped = ["//", "/*", "*", "#", "extern alias", "{"];
@@ -150,18 +153,20 @@ fn using_place<'a>(lines: &[&'a str]) -> (usize, &'a str, bool) {
         }
         if is_using(trimmed) {
             last = Some(index);
-        } else if trimmed.starts_with("namespace ") {
-            namespace = namespace.or(Some(index));
-        } else {
-            first = index;
+            continue;
+        }
+        first = first.or(Some(index));
+        if !trimmed.starts_with("namespace ") {
             break;
         }
     }
     let indent = |index: usize| lines.get(index).map_or("", |line| crate::indent_of(line));
-    match (last, namespace) {
-        (Some(last), _) => (last + 1, indent(last), false),
-        (None, Some(namespace)) if namespace < first => (namespace, indent(namespace), true),
-        _ => (first, indent(first), true),
+    match last {
+        Some(last) => (last + 1, indent(last), false),
+        None => {
+            let first = first.unwrap_or(lines.len());
+            (first, indent(first), true)
+        }
     }
 }
 
@@ -208,11 +213,14 @@ pub fn find(source: &str, id: &str) -> Option<Found> {
 /// isn't there as inserted. Once no pin of proptastic's is left in the file, the usings it marked
 /// go too, each with the blank line it added after it.
 pub fn remove(source: &str, id: &str) -> Option<(String, Found)> {
-    let (rest, found) = crate::without(source, find(source, id)?)?;
-    if rest.contains(".Via(\"proptastic: ") {
-        return Some((rest, found));
-    }
-    Some((without_marked(&rest), found))
+    let removed = crate::without(source, find(source, id)?);
+    removed.map(|(rest, found)| {
+        if rest.contains(".Via(\"proptastic: ") {
+            (rest, found)
+        } else {
+            (without_marked(&rest), found)
+        }
+    })
 }
 
 /// The usings proptastic marked in `source`, as they are: each line, from 1, and its text.

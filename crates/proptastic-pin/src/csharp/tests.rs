@@ -286,3 +286,105 @@ fn a_pin_of_steps_on_threads_goes_after_threads_on_the_forall_line() {
         Err(Refused::OneLine)
     );
 }
+
+#[test]
+fn a_note_is_read_only_as_a_pins_whole_using() {
+    assert_eq!(
+        using_of("  rerun: x  // using static Not.This;"),
+        None,
+        "no pin"
+    );
+    let unended = "  pin it: .Example(Write([0]))  // using static Buffers.Tests.WrittenStep";
+    assert_eq!(using_of(unended), None);
+    let longer = "  pin it:\n    .Example(1)\n  rerun: proptastic run --only='A.Long#Name' \
+                  --seed=0x1\n    // using static Not.This;";
+    assert_eq!(using_of(longer), None, "a fact after the pin ends it");
+    for owner in ["1Bad.Step", "Good.1bad", "Good.b-d", "Good..Step"] {
+        let note = format!("  pin it: .Example(1)  // using static {owner};");
+        assert_eq!(using_of(&note), None, "{owner}");
+    }
+}
+
+#[test]
+fn only_a_using_as_proptastic_marks_it_is_its_own() {
+    assert!(is_marked(
+        "    using static Bank.BankingStep; // proptastic: c0a1f"
+    ));
+    for line in [
+        "using static Bank.BankingStep; // proptastic: c",
+        "using static Bank.BankingStep; // proptastic: cxyz",
+        "using static Bank.BankingStep; // proptastic: c12z",
+        "using static Bank.BankingStep; // proptastic: 012",
+        "using static Bank.Banking-Step; // proptastic: c1",
+        "using static Bank.BankingStep; // mine: c1",
+    ] {
+        assert!(!is_marked(line), "{line}");
+    }
+    let source = "using Xunit;\nusing static A.Step; // proptastic: c1\n";
+    assert_eq!(
+        marked_usings(source).first().map(|found| found.line),
+        Some(2)
+    );
+}
+
+#[test]
+fn a_global_using_is_one_of_the_files_usings() {
+    let source = "global using static Proptastic.Properties;\nnamespace A;\n\nclass B\n{\n    \
+                  void C()\n    {\n        ForAll(D)\n            .Check();\n    }\n}\n";
+    let pinned = insert(source, 8, TYPED, "c1", Some(OWNER)).unwrap();
+    assert_eq!(pinned.using.map(|found| found.line), Some(2));
+}
+
+#[test]
+fn a_file_with_no_namespace_takes_the_using_above_its_first_declaration() {
+    let source = "// a header\n[assembly: Foo]\nclass B\n{\n    void C()\n    {\n        ForAll(D)\n            \
+                  .Check();\n    }\n}";
+    let pinned = insert(source, 7, TYPED, "c1", Some(OWNER)).unwrap();
+    assert_eq!(pinned.using.map(|found| found.line), Some(2));
+    assert!(!pinned.text.ends_with('\n'), "no line ending added");
+    assert_eq!(remove(&pinned.text, "c1").unwrap().0, source);
+}
+
+#[test]
+fn a_using_keeps_the_files_line_endings() {
+    let crlf = GLOBAL_ONLY.replace('\n', "\r\n");
+    let pinned = insert(&crlf, 8, TYPED, "c1", Some(OWNER)).unwrap();
+    assert!(
+        pinned
+            .text
+            .starts_with("using static Buffers.Tests.WrittenStep; // proptastic: c1\r\n\r\n")
+    );
+    assert_eq!(remove(&pinned.text, "c1").unwrap().0, crlf);
+}
+
+#[test]
+fn only_the_blank_line_a_using_brought_goes_with_it() {
+    let joined = "using static A.Step; // proptastic: c1\nnamespace A;\n\nclass B {}\n";
+    assert_eq!(without_marked(joined), "namespace A;\n\nclass B {}\n");
+    let blanks = "using static A.Step; // proptastic: c1\n\n\nnamespace A;\n";
+    assert_eq!(without_marked(blanks), "\nnamespace A;\n");
+}
+
+#[test]
+fn a_chain_spaced_before_threads_is_broken_after_it() {
+    let source = "        ForAll(hits) .Threads(2).Check();\n";
+    let pinned = insert(source, 1, ".Example(Thread(), Thread())", "c1", None).unwrap();
+    assert_eq!(
+        pinned.text.lines().next(),
+        Some("        ForAll(hits) .Threads(2)")
+    );
+}
+
+#[test]
+fn a_using_statement_in_a_method_is_no_directive() {
+    let source = "namespace A;\n\nclass B\n{\n    void C()\n    {\n        using var scope = held;\n        \
+                  ForAll(D)\n            .Check();\n    }\n}\n";
+    let pinned = insert(source, 8, TYPED, "c1", Some(OWNER)).unwrap();
+    assert_eq!(pinned.using.map(|found| found.line), Some(1));
+}
+
+#[test]
+fn a_types_name_may_hold_underscores() {
+    let note = "  pin it: .Example(1)  // using static _Bank.My_Steps;";
+    assert_eq!(using_of(note).as_deref(), Some("_Bank.My_Steps"));
+}
