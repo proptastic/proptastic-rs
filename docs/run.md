@@ -344,6 +344,10 @@ Each setting goes to the tests as its variable, the one channel every build pass
 | `--statistics` | `PROPTASTIC_STATISTICS=on` |
 | `--color=never` | `PROPTASTIC_COLOR=never` |
 
+With `--statistics`, the summary also says what `Classify` counted for each property, pass or
+fail, under `Classified`, from its event: most builds hide a passing test's own output, where the
+library prints it.
+
 It also sets `PROPTASTIC_COMMANDS=proptastic`, so a failure's `rerun:` line is a `proptastic run`
 line, and takes away `PROPTASTIC_EVENTS`, as the summary is read from the events. Words after `--`
 go to the build as they are: `proptastic run -- --offline`.

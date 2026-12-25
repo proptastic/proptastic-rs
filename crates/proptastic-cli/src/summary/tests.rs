@@ -242,3 +242,90 @@ fn a_failure_with_no_rerun_line_is_run_again_on_the_host_typed() {
     );
     assert!(text.contains(" Next: proptastic run --host=maven --only='shop.CartTest#totals()'\n"));
 }
+
+fn passed(line: &str) -> Passed {
+    match events::parse(line).unwrap() {
+        Event::Passed(passed) => *passed,
+        other => panic!("{other:?}"),
+    }
+}
+
+const COUNTED: &str = r#"{"schema":"proptastic.events/v1","edition":"csharp","reason":"property-passed","property":"PropertyTests#RomanReadsBack","run":"9f46ef343cff340b","started":"2026-12-25T13:35:24.983Z","tries":100,"discarded":0,"seed":"0x1","corpus":0,"profile":"local","statistics":{"long numeral":18,"short":82},"durationMs":15}"#;
+
+/// `--statistics` says what each property counted, from its event, concise or not, as the
+/// test's own output is hidden on a pass; without it, or with nothing counted, nothing is said.
+#[test]
+fn statistics_say_each_propertys_counts_from_its_event() {
+    let report = Report {
+        passed: vec![(
+            "Humanizer.Tests.PropertyTests#RomanReadsBack".into(),
+            passed(COUNTED),
+        )],
+        ..Report::default()
+    };
+    let asked = Style {
+        concise: true,
+        statistics: true,
+        ..Style::default()
+    };
+    let text = render(&report, asked);
+    assert!(
+        text.contains(" Classified ")
+            && text.contains(
+                "\n  PropertyTests#RomanReadsBack  long numeral 18 (18%) · short 82 (82%)\n"
+            ),
+        "{text}"
+    );
+    assert!(!render(&report, Style::default()).contains("Classified"));
+    let counting =
+        ON_AN_EXAMPLE.replace(r#""example":2,"#, r#""tries":10,"statistics":{"edge":5},"#);
+    let report = Report {
+        failed: vec![("shop.CartTest#totals()".into(), failed(&counting))],
+        ..Report::default()
+    };
+    let text = render(&report, asked);
+    assert!(
+        text.contains("\n  CartTest#totals  edge 5 (50%)\n"),
+        "{text}"
+    );
+    let none = COUNTED.replace(r#"{"long numeral":18,"short":82}"#, "{}");
+    let report = Report {
+        passed: vec![("A#b".into(), passed(&none))],
+        ..Report::default()
+    };
+    assert!(!render(&report, asked).contains("Classified"));
+}
+
+/// The classified lines align on the longest name and end with a blank line before what
+/// follows; a failure that counted nothing is left out of them.
+#[test]
+fn statistics_align_and_end_their_section() {
+    let asked = Style {
+        concise: true,
+        statistics: true,
+        ..Style::default()
+    };
+    let short = COUNTED
+        .replace("PropertyTests#RomanReadsBack", "A#b")
+        .replace(r#"{"long numeral":18,"short":82}"#, r#"{"x":1}"#);
+    let report = Report {
+        passed: vec![
+            (
+                "Humanizer.Tests.PropertyTests#RomanReadsBack".into(),
+                passed(COUNTED),
+            ),
+            ("A#b".into(), passed(&short)),
+        ],
+        failed: vec![("shop.CartTest#totals()".into(), failed(ON_AN_EXAMPLE))],
+        ..Report::default()
+    };
+    let text = render(&report, asked);
+    assert!(
+        text.contains(&format!(
+            "\n\n  PropertyTests#RomanReadsBack  long numeral 18 (18%) · short 82 (82%)\n  A#b{}  x 1 \
+             (1%)\n\n Failed ",
+            " ".repeat(25)
+        )),
+        "{text}"
+    );
+}

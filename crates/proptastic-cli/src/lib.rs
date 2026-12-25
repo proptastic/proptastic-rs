@@ -161,7 +161,7 @@ fn command(
             &project,
             environment,
             args,
-            run::Said { format, color },
+            run::Said::asked(format, color, line),
         ),
         "explain" => explain::explain(
             &explain::Asked {
