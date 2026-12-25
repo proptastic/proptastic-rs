@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 /// proptastic-dotnet, the C# edition, and the commit of it the solution builds on.
 const LIBRARY: (&str, &str) = (
     "https://github.com/proptastic/proptastic-dotnet.git",
-    "c6f84f5f3c7a7bf99aead58cb0245d74f9f01882",
+    "3a326c80bef43f1b47ed96b80f72b47a36aaeb51",
 );
 
 /// The bytes every file starts with, as the reader has them.
@@ -127,8 +127,15 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ran.status.success(), "git {args:?}: {}", text(&ran.stderr));
 }
 
+/// Held while one test fetches the library, so the two that run at once never fetch it into
+/// the same folder together, as they did the first time after [`LIBRARY`] moved.
+static FETCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// proptastic-dotnet at [`LIBRARY`]'s commit, beside the solutions, fetched the first time.
 fn library() {
+    let _fetching = FETCHING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (url, commit) = LIBRARY;
     let dir = target().join("proptastic-dotnet");
     let at = Command::new("git")
