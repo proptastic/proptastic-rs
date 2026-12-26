@@ -108,6 +108,14 @@ pub fn innermost(property: &Property) -> String {
     }
 }
 
+/// `name` spelled as a C# id spells a test's, for a property of C#'s manifest: each space, comma or
+/// parenthesis a `_`, as the id of an F# test written `any bytes read as a header or none` has
+/// `any_bytes_read_as_a_header_or_none`. `None` for another edition's property, as a Java id's
+/// parentheses and commas and a Rust id's space are its own.
+pub fn spelled_as_id(property: &Property, name: &str) -> Option<String> {
+    (Edition::of(property) == Edition::Csharp).then(|| name.replace([' ', ',', '(', ')'], "_"))
+}
+
 /// A Rust property's module path within its test binary, its class after the binary id and a
 /// space, `tests::inner`; empty at the binary's top, or where the class is the binary id alone.
 fn rust_module(property: &Property) -> &str {

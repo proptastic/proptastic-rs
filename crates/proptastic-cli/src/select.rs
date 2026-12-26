@@ -2,7 +2,8 @@
 //! but those `--skip` does, each by its exact id in its host's form (decision 50). `--only` also takes its name from its
 //! outermost class, module or suite, `NestedTest$Inner#keepsSize` or `tests::inner::keeps_size`, a
 //! Rust test's path, its innermost one's alone, `Inner#keepsSize`, the method's or function's name
-//! alone, or the name its framework shows (decision 180), when exactly one property has it; `--at`
+//! alone, or the name its framework shows (decision 180), when exactly one property has it, a C#
+//! property's each with its spaces or with the `_` its id has for each; `--at`
 //! takes the line its `forAll` is on. Where no property is called what `--only` or `--skip` gives,
 //! a `*` in it is any run of characters, none too, and it chooses every property with an id or a
 //! name it matches whole ([`matches`]): no other character is special, as names hold `.`, `(`, `$`
@@ -244,12 +245,34 @@ fn named<'a>(known: &'a [Known], name: &str, args: &[String]) -> Result<Vec<&'a 
     }
 }
 
-/// The properties one of whose [`names`] is `name`.
+/// The properties one of whose [`names`] is `name`; where none is, the C# properties whose id or
+/// one of whose names is `name` once both are spelled as the id spells a name
+/// ([`names::spelled_as_id`]), so an F# test written with spaces is named by its id typed as the
+/// test is written, `Codec.Tests.HeaderTests#any bytes read as a header or none`, and by its
+/// header typed as the id is, `HeaderTests#any_bytes_read_as_a_header_or_none`.
 fn called<'a>(known: &'a [Known], name: &str) -> Vec<&'a Known> {
-    known
+    let exact: Vec<&Known> = known
         .iter()
         .filter(|(_, p)| names(p).iter().any(|each| each == name))
+        .collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    known
+        .iter()
+        .filter(|(_, p)| spelled_alike(p, name))
         .collect()
+}
+
+/// Whether `name` is `property`'s id or one of its [`names`] once each is spelled as a C# id
+/// spells a name: never for another edition's property.
+fn spelled_alike(property: &Named, name: &str) -> bool {
+    let Some(typed) = names::spelled_as_id(property, name) else {
+        return false;
+    };
+    std::iter::once(property.id.clone())
+        .chain(names(property))
+        .any(|each| names::spelled_as_id(property, &each).is_some_and(|spelled| spelled == typed))
 }
 
 /// The properties `typed` names, or, when no property is called that and it has a `*`, those it

@@ -286,6 +286,37 @@ fn an_fsharp_project_runs_and_its_rerun_line_selects_its_test_named_with_spaces(
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// The F# bill's test named as it's written, `Billing.BillTests#splitting a bill keeps every
+/// cent`, or by its header as its id spells it: `--only` takes each as it takes the id.
+#[test]
+fn an_fsharp_test_named_with_spaces_is_chosen_as_written_or_as_its_id_spells_it() {
+    let dir = project_of("dotnet-bill", "fsharp-spaced");
+    let first = stand_in(&dir, &["run"], Some("fsharp"), &FAILING);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    for name in [
+        "Billing.BillTests#splitting a bill keeps every cent",
+        "BillTests#splitting_a_bill_keeps_every_cent",
+    ] {
+        let only = format!("--only={name}");
+        let again = stand_in(&dir, &["run", &only], Some("fsharp"), &FAILING);
+        assert_eq!(again.status.code(), Some(1), "{}", text(&again.stderr));
+        assert_eq!(
+            lines(dir.join("dotnet-args.txt")),
+            [
+                "test",
+                "--project",
+                "Billing.Tests.fsproj",
+                "--filter-method",
+                "Billing.BillTests.splitting a bill keeps every cent",
+                "--ignore-exit-code",
+                "8"
+            ],
+            "{name}"
+        );
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn explain_lists_the_csharp_properties_by_their_names() {
     let dir = project("explain");
