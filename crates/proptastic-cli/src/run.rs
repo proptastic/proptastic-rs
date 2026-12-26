@@ -218,15 +218,21 @@ pub(crate) fn swiftpm(project: &Project, environment: &Environment) -> Result<Sw
     })
 }
 
-/// The C# solution or project `project` is, run by the `dotnet` on the PATH: none there is said.
+/// The C# or F# solution or project `project` is, run by the `dotnet` on the PATH: none there is
+/// said.
 pub(crate) fn dotnet(project: &Project, environment: &Environment) -> Result<Dotnet, Failure> {
     let files = environment.get("PROPTASTIC_DIR");
     Dotnet::at(&project.dir, environment.get("PATH"), files).ok_or_else(|| {
+        let build = proptastic_hosts::dotnet::build_in(&project.dir).unwrap_or_default();
+        let kind = if build.ends_with(".fsproj") {
+            "an F#"
+        } else {
+            "a C#"
+        };
         Code::Other.with(format!(
-            "{} is a C# project, by its {}, and there's no dotnet on the PATH to run its tests \
-             with. Install the .NET SDK, which puts dotnet on the PATH, and run again.",
+            "{} is {kind} project, by its {build}, and there's no dotnet on the PATH to run its \
+             tests with. Install the .NET SDK, which puts dotnet on the PATH, and run again.",
             project.dir.display(),
-            proptastic_hosts::dotnet::build_in(&project.dir).unwrap_or_default()
         ))
     })
 }

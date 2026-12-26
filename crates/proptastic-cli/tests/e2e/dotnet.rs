@@ -250,14 +250,14 @@ fn an_fsharp_project_runs_and_its_rerun_line_selects_its_test_named_with_spaces(
     );
     let said = text(&first.stdout);
     let rerun = "proptastic run --only='Billing.BillTests#splitting_a_bill_keeps_every_cent' \
-                 --seed=0x2356f47d54ce01dd";
+                 --seed=0xf07143f5d9494965";
     assert!(said.contains(rerun), "{said}");
     let again = stand_in(
         &dir,
         &[
             "run",
             "--only=Billing.BillTests#splitting_a_bill_keeps_every_cent",
-            "--seed=0x2356f47d54ce01dd",
+            "--seed=0xf07143f5d9494965",
         ],
         Some("fsharp"),
         &FAILING,
@@ -327,6 +327,28 @@ fn no_dotnet_on_the_path_is_said() {
             "{verb}"
         );
     }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn no_dotnet_on_the_path_is_said_of_an_fsharp_project() {
+    let dir = project_of("dotnet-bill", "no-dotnet-fsharp");
+    std::fs::remove_file(dir.join("tools/dotnet")).unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_proptastic"))
+        .arg("run")
+        .current_dir(&dir)
+        .env("PATH", dir.join("tools"))
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    assert!(
+        text(&run.stderr).starts_with(&format!(
+            "proptastic: {} is an F# project, by its Billing.Tests.fsproj, and there's no dotnet",
+            dir.display()
+        )),
+        "{}",
+        text(&run.stderr)
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -642,6 +664,60 @@ fn example_pins_a_csharp_counterexample_and_takes_it_out() {
     let without = std::fs::read_to_string(dir.join("SortTests.cs")).unwrap();
     assert!(!without.contains("proptastic: cda70c181"), "{without}");
     assert_eq!(without.replace("\n        .Check(", ".Check("), source);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn example_pins_an_fsharp_counterexample_in_its_pipeline_and_takes_it_out() {
+    let dir = project_of("dotnet-bill", "fsharp-example");
+    let run = stand_in(&dir, &["run"], Some("fsharp"), &FAILING);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    let source = std::fs::read_to_string(dir.join("BillTests.fs")).unwrap();
+    let pinned = stand_in(&dir, &["example", "c8f834ece"], Some("fsharp"), &FAILING);
+    let said = text(&pinned.stdout);
+    assert_eq!(
+        pinned.status.code(),
+        Some(0),
+        "{said}{}",
+        text(&pinned.stderr)
+    );
+    let pin = "|> example ((* totalInCents *) 1L, (* people *) 2) |> via \"proptastic: c8f834ece\"";
+    assert!(
+        said.starts_with(&format!(
+            "pinned c8f834ece in BillTests.fs:15, BillTests#splitting a bill keeps every \
+             cent:\n  {pin}\n"
+        )),
+        "{said}"
+    );
+    let calls = lines(dir.join("dotnet-calls.txt"));
+    assert!(
+        calls.contains(&"build Billing.Tests.fsproj".to_string()),
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .last()
+            .unwrap()
+            .contains("--filter-method Billing.BillTests.splitting a bill keeps every cent"),
+        "{calls:?}"
+    );
+    let with_pin = std::fs::read_to_string(dir.join("BillTests.fs")).unwrap();
+    assert_eq!(
+        with_pin,
+        source.replace(
+            "    forAll (bills, people)\n",
+            &format!("    forAll (bills, people)\n    {pin}\n")
+        )
+    );
+    let removed = stand_in(&dir, &["example", "c8f834ece", "--remove"], None, &[]);
+    assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
+    assert!(
+        text(&removed.stdout).starts_with("took out the line pinning c8f834ece, BillTests.fs:15"),
+        "{}",
+        text(&removed.stdout)
+    );
+    let without = std::fs::read_to_string(dir.join("BillTests.fs")).unwrap();
+    assert_eq!(without, source);
     std::fs::remove_dir_all(dir).ok();
 }
 
