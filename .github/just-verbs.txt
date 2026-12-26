@@ -11,6 +11,7 @@ crates
 docs-output
 docs-searches
 docs-searches-csharp
+docs-searches-fsharp
 docs-searches-swift
 fmt
 install

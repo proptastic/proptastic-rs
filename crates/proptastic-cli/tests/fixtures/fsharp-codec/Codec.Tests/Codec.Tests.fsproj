@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="HeaderTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../Codec/Codec.fsproj" />
+    <ProjectReference Include="$(ProptasticSource)/src/Proptastic.FSharp/Proptastic.FSharp.fsproj" />
+  </ItemGroup>
+</Project>

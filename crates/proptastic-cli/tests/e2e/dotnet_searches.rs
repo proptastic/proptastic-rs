@@ -17,13 +17,17 @@
 //! the bug says `FOUND`, shrinks it, and writes what it kept, as a Rust search does.
 //!
 //! The library isn't on NuGet yet, so the solution references its source, proptastic-dotnet at
-//! one commit ([`LIBRARY`]), cloned beside the solution: a new commit moves the branches a search
+//! one commit ([`CSHARP`]'s), cloned beside the solution: a new commit moves the branches a search
 //! counts, and the figures are taken again.
 //!
 //! The figures are `docs/output/fuzzing-searches-csharp/`, which the docs crate exports with its
 //! other captures. They need the .NET SDK, 10 or later, and take minutes, so this runs only when
 //! asked: `just docs-searches-csharp` writes them again, and without `PROPTASTIC_DOCS_WRITE` it
 //! fails while the searches from fixed seeds do other than the figures say.
+//!
+//! The page's F# twin is `tests/fixtures/fsharp-codec`, the same reader in F#, returning an option
+//! as the F# docs' reader does, on the F# library: `proptastic fuzz` finds its bug and finds
+//! nothing in its whole reader as on the C# solution, into `docs/output/fuzzing-searches-fsharp/`.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -36,11 +40,48 @@ use std::process::{Command, Output};
 use proptastic_hosts::dotnet;
 use serde_json::{Value, json};
 
-/// proptastic-dotnet, the C# edition, and the commit of it the solution builds on.
-const LIBRARY: (&str, &str) = (
-    "https://github.com/proptastic/proptastic-dotnet.git",
-    "3a326c80bef43f1b47ed96b80f72b47a36aaeb51",
-);
+/// proptastic-dotnet, the C# and F# edition.
+const LIBRARY: &str = "https://github.com/proptastic/proptastic-dotnet.git";
+
+/// A solution of the reader, on proptastic-dotnet at one commit, cloned beside its copies.
+struct Solution {
+    /// Its fixture, in `tests/fixtures`.
+    fixture: &'static str,
+    /// The folder of the target its copies and the library are in.
+    folder: &'static str,
+    /// The commit of proptastic-dotnet it builds on: a new one moves the branches a search counts.
+    commit: &'static str,
+    /// The class its properties are in, as an id begins.
+    class: &'static str,
+    /// The property the page searches, the magic checked in a loop, and the whole reader's, as an
+    /// id ends: an F# name's spaces are underscores there.
+    properties: [&'static str; 2],
+    /// Its captures, in `docs/output`, and the recipe that writes them again.
+    captures: &'static str,
+}
+
+/// The C# solution.
+const CSHARP: Solution = Solution {
+    fixture: "dotnet-codec",
+    folder: "dotnet-searches",
+    commit: "3a326c80bef43f1b47ed96b80f72b47a36aaeb51",
+    class: CLASS,
+    properties: [PROPERTY, WHOLE],
+    captures: "fuzzing-searches-csharp",
+};
+
+/// The F# solution: the F# library came after the C# solution's commit.
+const FSHARP: Solution = Solution {
+    fixture: "fsharp-codec",
+    folder: "fsharp-searches",
+    commit: "1ba017aaa7eb67526564224991d0b211bef710cf",
+    class: CLASS,
+    properties: [
+        "any_bytes_read_as_a_header_or_none",
+        "any_bytes_size_a_block_whole_or_none",
+    ],
+    captures: "fuzzing-searches-fsharp",
+};
 
 /// The bytes every file starts with, as the reader has them.
 const MAGIC: [u8; 4] = [0xCA, 0xFE, 0xBA, 0xBE];
@@ -78,12 +119,19 @@ const RANDOM_TRIES: u64 = 1_000_000;
 
 /// Where everything here is built and run, kept between runs, so the library builds once.
 fn target() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("dotnet-searches")
+    root(&CSHARP)
 }
 
-/// The docs crate's captures of these searches.
-fn captures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/output/fuzzing-searches-csharp")
+/// Where `solution` is built and run, kept between runs.
+fn root(solution: &Solution) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(solution.folder)
+}
+
+/// The docs crate's captures of `solution`'s searches.
+fn captures(solution: &Solution) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/output")
+        .join(solution.captures)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -128,16 +176,16 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// Held while one test fetches the library, so the two that run at once never fetch it into
-/// the same folder together, as they did the first time after [`LIBRARY`] moved.
+/// the same folder together, as they did the first time after the C# solution's commit moved.
 static FETCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// proptastic-dotnet at [`LIBRARY`]'s commit, beside the solutions, fetched the first time.
-fn library() {
+/// proptastic-dotnet at `solution`'s commit, beside its copies, fetched the first time.
+fn library(solution: &Solution) {
     let _fetching = FETCHING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (url, commit) = LIBRARY;
-    let dir = target().join("proptastic-dotnet");
+    let (url, commit) = (LIBRARY, solution.commit);
+    let dir = root(solution).join("proptastic-dotnet");
     let at = Command::new("git")
         .args(["rev-parse", "HEAD"])
         .current_dir(&dir)
@@ -169,12 +217,14 @@ fn copied(from: &Path, to: &Path) {
     }
 }
 
-/// The fixture copied into `name`, over what an earlier run built there, without the files of a
-/// run before; the library beside it.
-fn project(name: &str) -> PathBuf {
-    library();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dotnet-codec");
-    let to = target().join(name);
+/// `solution`'s fixture copied into `name`, over what an earlier run built there, without the
+/// files of a run before; the library beside it.
+fn project(solution: &Solution, name: &str) -> PathBuf {
+    library(solution);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(solution.fixture);
+    let to = root(solution).join(name);
     for sources in ["Codec", TESTS] {
         for file in std::fs::read_dir(to.join(sources)).into_iter().flatten() {
             let file = file.unwrap().path();
@@ -421,18 +471,20 @@ impl Searching<'_> {
     }
 }
 
-/// The capture `name` is `now`; with `PROPTASTIC_DOCS_WRITE=1`, written so.
-fn holds(name: &str, now: &str) {
-    let path = captures().join(format!("{name}.txt"));
+/// The capture `name` of `solution` is `now`; with `PROPTASTIC_DOCS_WRITE=1`, written so.
+fn holds(solution: &Solution, name: &str, now: &str) {
+    let path = captures(solution).join(format!("{name}.txt"));
     if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
-        std::fs::create_dir_all(captures()).unwrap();
+        std::fs::create_dir_all(captures(solution)).unwrap();
         std::fs::write(&path, now).unwrap();
         return;
     }
     let was = std::fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(
-        was, now,
-        "{name} isn't what the searches do now: just docs-searches-csharp"
+        was,
+        now,
+        "{name} isn't what the searches do now: {}",
+        recipe(solution)
     );
 }
 
@@ -444,18 +496,26 @@ fn untimed(said: &str) -> String {
         .into_owned()
 }
 
-/// The capture `name` is `now`, but for how long it searched; with `PROPTASTIC_DOCS_WRITE=1`,
-/// written so.
-fn holds_untimed(name: &str, now: &str) {
+/// The recipe that writes `solution`'s captures again.
+fn recipe(solution: &Solution) -> String {
+    let language = solution.captures.trim_start_matches("fuzzing-searches-");
+    format!("just docs-searches-{language}")
+}
+
+/// The capture `name` of `solution` is `now`, but for how long it searched; with
+/// `PROPTASTIC_DOCS_WRITE=1`, written so.
+fn holds_untimed(solution: &Solution, name: &str, now: &str) {
     if std::env::var_os("PROPTASTIC_DOCS_WRITE").is_some() {
-        holds(name, now);
+        holds(solution, name, now);
         return;
     }
-    let was = std::fs::read_to_string(captures().join(format!("{name}.txt"))).unwrap_or_default();
+    let path = captures(solution).join(format!("{name}.txt"));
+    let was = std::fs::read_to_string(path).unwrap_or_default();
     assert_eq!(
         untimed(&was),
         untimed(now),
-        "{name} isn't what fuzz does now: just docs-searches-csharp"
+        "{name} isn't what fuzz does now: {}",
+        recipe(solution)
     );
 }
 
@@ -484,7 +544,7 @@ fn briefly(app: &Path, property: &str) -> Vec<Value> {
 #[ignore = "ten million random tries of a C# solution: just docs-searches-csharp"]
 fn the_fuzzing_pages_csharp_searches() {
     require_dotnet();
-    let project = project("codec");
+    let project = project(&CSHARP, "codec");
     let plain = app(&project, false);
     let guided = app(&project, true);
     let searching = |app, guided| Searching {
@@ -516,6 +576,7 @@ fn the_fuzzing_pages_csharp_searches() {
         "whole": { "tries": SHORTER, "searches": whole.len(), "each": whole },
     });
     holds(
+        &CSHARP,
         "searches",
         &format!("{}\n", serde_json::to_string_pretty(&figures).unwrap()),
     );
@@ -534,19 +595,18 @@ fn proptastic(project: &Path, args: &[&str]) -> (Output, String) {
     (output, said)
 }
 
-/// `proptastic fuzz` on the solution, from the seed 0x5eed, with one worker and a count of tries,
+/// `proptastic fuzz` on `solution`, from the seed 0x5eed, with one worker and a count of tries,
 /// so it searches the same way each time on one commit of the library: the reader that checks
 /// the magic in a loop, where it finds the bug, and the whole reader, where it finds nothing.
-#[test]
-#[ignore = "builds a C# solution and rewrites it with probes: just docs-searches-csharp"]
-fn the_command_line_on_a_csharp_solution() {
+fn the_command_line_on(solution: &Solution, name: &str) {
     require_dotnet();
-    let project = project("codec-fuzz");
+    let project = project(solution, name);
     // `fuzz` registers what a run has, then searches.
     let (ran, said) = proptastic(&project, &["run"]);
     assert!(ran.status.success(), "{said}{}", text(&ran.stderr));
     let seeded = ["fuzz", "--seed=0x5eed", "--workers=1"];
-    let only = format!("--only={CLASS}#{PROPERTY}");
+    let [property, whole] = solution.properties;
+    let only = format!("--only={}#{property}", solution.class);
     let (found, said) = proptastic(
         &project,
         &[&seeded[..], &["--tries=1000000", &only]].concat(),
@@ -562,8 +622,8 @@ fn the_command_line_on_a_csharp_solution() {
     )
     .unwrap();
     assert!(shape.is_match(&said), "{said}");
-    holds_untimed("found", &said);
-    let only = format!("--only={CLASS}#{WHOLE}");
+    holds_untimed(solution, "found", &said);
+    let only = format!("--only={}#{whole}", solution.class);
     let (searched, said) = proptastic(&project, &[&seeded[..], &["--tries=20000", &only]].concat());
     let stderr = text(&searched.stderr);
     assert_eq!(searched.status.code(), Some(0), "{said}{stderr}");
@@ -572,5 +632,17 @@ fn the_command_line_on_a_csharp_solution() {
     )
     .unwrap();
     assert!(shape.is_match(&said), "{said}");
-    holds_untimed("nothing", &said);
+    holds_untimed(solution, "nothing", &said);
+}
+
+#[test]
+#[ignore = "builds a C# solution and rewrites it with probes: just docs-searches-csharp"]
+fn the_command_line_on_a_csharp_solution() {
+    the_command_line_on(&CSHARP, "codec-fuzz");
+}
+
+#[test]
+#[ignore = "builds an F# solution and rewrites it with probes: just docs-searches-fsharp"]
+fn the_command_line_on_an_fsharp_solution() {
+    the_command_line_on(&FSHARP, "codec-fuzz");
 }
