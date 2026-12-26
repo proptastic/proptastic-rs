@@ -260,7 +260,18 @@ fn overlap<S: 'static>(linearizer: &Linearizer<'_, S>, focus: Option<usize>) -> 
     if let Some(pair) = pairs.iter().find_map(|&pair| either(pair, &across)) {
         return sentence(linearizer, pair, "ended while it ran");
     }
-    format!("no two of the {}' steps overlapped", linearizer.on.many())
+    let none = format!("no two of the {}' steps overlapped", linearizer.on.many());
+    // The threads' invariants are checked only once every step is done, so one broken partway
+    // needs nothing else to have differed.
+    if linearizer.broke_an_invariant() {
+        return none;
+    }
+    // They ran in one of the orders tried, so what differed the second time isn't the order.
+    format!(
+        "{none}, yet run again in that order they ended otherwise: they use something outside \
+         their state, such as what every run shares, a clock, a random number or the {} they run on",
+        linearizer.on.one(),
+    )
 }
 
 /// `thread 1's withdraw(1) → true began before thread 2's withdraw(100) and …`.
@@ -295,17 +306,34 @@ fn numbered<S: 'static>(linearizer: &Linearizer<'_, S>, index: usize, shown: Str
     }
 }
 
-/// `sentence` two spaces in, broken before its last `and ended` when it's too wide.
+/// `sentence` two spaces in: broken before its last `and ended` when it's too wide, or between
+/// words where it has none.
 fn wrapped(sentence: &str, width: usize) -> Vec<String> {
-    match sentence.rfind(" and ended ") {
-        Some(and) if 2 + sentence.chars().count() > width => {
-            vec![
-                format!("  {}", &sentence[..and]),
-                format!("  {}", &sentence[and + 1..]),
-            ]
-        }
-        _ => vec![format!("  {sentence}")],
+    if 2 + sentence.chars().count() <= width {
+        return vec![format!("  {sentence}")];
     }
+    match sentence.rfind(" and ended ") {
+        Some(and) => vec![
+            format!("  {}", &sentence[..and]),
+            format!("  {}", &sentence[and + 1..]),
+        ],
+        None => folded(sentence, width),
+    }
+}
+
+/// `sentence` in lines of at most `width`, two spaces in; a word wider than that has its own.
+fn folded(sentence: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in sentence.split(' ') {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(format!("  {word}")),
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -338,6 +366,44 @@ mod tests {
         overlap(&linearizer, focus)
     }
 
+    const NONE_OVERLAPPED: &str = "no two of the threads' steps overlapped, yet run again in that \
+                                   order they ended otherwise: they use something outside their \
+                                   state, such as what every run shares, a clock, a random number \
+                                   or the thread they run on";
+
+    #[test]
+    fn an_invariant_broken_partway_needs_nothing_outside_the_state() {
+        let steps = adds().invariant("not one", |count| count.value() != 1);
+        let run = run(&steps, 2);
+        let calls = [call(0, (0, 1), 1), call(1, (2, 3), 2)];
+        let state = left(2);
+        let mut linearizer = Linearizer::new(&steps, &run, &[], &calls, &state);
+        let said = now(said(&mut linearizer, Some(0), 100)).unwrap();
+        assert!(said.contains("broke invariant \"not one\""), "{said}");
+        assert_eq!(
+            said.lines().last(),
+            Some("  no two of the threads' steps overlapped")
+        );
+    }
+
+    #[test]
+    fn a_sentence_with_no_and_to_break_at_folds_between_words() {
+        let whole = [format!("  {NONE_OVERLAPPED}")];
+        let wide = NONE_OVERLAPPED.len() + 2;
+        assert_eq!(wrapped(NONE_OVERLAPPED, wide), whole);
+        assert_eq!(wrapped(NONE_OVERLAPPED, wide - 1).len(), 2);
+        assert_eq!(
+            wrapped(NONE_OVERLAPPED, 82),
+            [
+                "  no two of the threads' steps overlapped, yet run again in that order they ended",
+                "  otherwise: they use something outside their state, such as what every run",
+                "  shares, a clock, a random number or the thread they run on",
+            ]
+        );
+        assert_eq!(wrapped("a thread ran", 5), ["  a", "  thread", "  ran"]);
+        assert_eq!(wrapped("a b c", 5), ["  a b", "  c"]);
+    }
+
     #[test]
     fn the_overlap_named_is_one_step_inside_another_else_one_across_it() {
         assert_eq!(
@@ -360,14 +426,8 @@ mod tests {
             overlapped(&[(1, 3), (0, 2)], None),
             "thread 2's add() → 1 began before thread 1's add() and ended while it ran"
         );
-        assert_eq!(
-            overlapped(&[(0, 1), (2, 3)], None),
-            "no two of the threads' steps overlapped"
-        );
-        assert_eq!(
-            overlapped(&[(0, 1), (2, 3)], Some(1)),
-            "no two of the threads' steps overlapped"
-        );
+        assert_eq!(overlapped(&[(0, 1), (2, 3)], None), NONE_OVERLAPPED);
+        assert_eq!(overlapped(&[(0, 1), (2, 3)], Some(1)), NONE_OVERLAPPED);
     }
 
     #[test]
@@ -410,7 +470,11 @@ mod tests {
              they saw:          thread 1: add() → 1\n  \
              one at a time:     add() → 1, and the state ends as count 1\n  \
              the threads left:  count 0\n  \
-             no two of the threads' steps overlapped"
+             no two of the threads' steps overlapped, yet run again in that order they ended \
+             otherwise: they\n  \
+             use something outside their state, such as what every run shares, a clock, a random \
+             number or the\n  \
+             thread they run on"
         );
         let orders = [tried(&["a"], "b", false), tried(&["a"], "count 2", true)];
         let lines = lines(&linearizer, &orders, None, 100);
@@ -556,6 +620,9 @@ mod tests {
                 "  and ended after it"
             ]
         );
-        assert_eq!(wrapped("no two overlapped", 5), ["  no two overlapped"]);
+        assert_eq!(
+            wrapped("no two overlapped", 5),
+            ["  no", "  two", "  overlapped"]
+        );
     }
 }
