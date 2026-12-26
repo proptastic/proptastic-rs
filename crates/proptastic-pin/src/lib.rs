@@ -22,6 +22,9 @@
 //!
 //! C#'s chains, which start with `ForAll(…)`, are [`csharp`]'s: the same edit in C#'s casing,
 //! `.Example(…).Via("proptastic: c4f1a2b9e")`, a chain kept on one line broken to take it.
+//!
+//! F#'s, pipelines that start with `forAll (…)`, are [`fsharp`]'s: the same edit in F#'s words,
+//! `|> example (…) |> via "proptastic: c4f1a2b9e"`, after the pipeline's last `|> example`.
 #![expect(
     clippy::missing_errors_doc,
     reason = "published nowhere, so no reader looks for `# Errors` on docs.rs: \
@@ -29,6 +32,7 @@
 )]
 
 pub mod csharp;
+pub mod fsharp;
 pub mod rust;
 pub mod swift;
 
@@ -38,10 +42,14 @@ pub fn via(id: &str) -> String {
 }
 
 /// The pin line's code, without its indent: the failure's pin line, then `.via(…)` with the id, or
-/// C#'s `.Via(…)` after a C# pin line, `.Example(…)`, so a line to paste is in its language.
+/// C#'s `.Via(…)` after a C# pin line, `.Example(…)`, or F#'s `|> via` after an F# one, `|>
+/// example …`, so a line to paste is in its language.
 pub fn pinned(pin: &str, id: &str) -> String {
     if pin.starts_with(".Example") {
         return csharp::pinned(pin, id);
+    }
+    if pin.starts_with("|>") {
+        return fsharp::pinned(pin, id);
     }
     format!("{pin}.via(\"{}\")", via(id))
 }
@@ -318,17 +326,20 @@ fn pinned_above(lines: &[&str]) -> usize {
     usings * 2 + pins_above(lines)
 }
 
-/// The most lines the pins in `lines` can have added, from each `.example` to its `.via`, and one
-/// more each for a chain a pin broke.
+/// The most lines the pins in `lines` can have added, from each `.example` to its `.via`, or F#'s
+/// `|> example` to its `|> via`, and one more each for a chain a pin broke.
 fn pins_above(lines: &[&str]) -> usize {
-    let vias = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.to_ascii_lowercase().contains(".via(\"proptastic: "));
+    let vias = lines.iter().enumerate().filter(|(_, line)| {
+        let line = line.to_ascii_lowercase();
+        line.contains(".via(\"proptastic: ") || line.contains("|> via \"proptastic: ")
+    });
     vias.map(|(via, _)| {
         let example = lines[..=via]
             .iter()
-            .rposition(|line| line.to_ascii_lowercase().contains(".example"))
+            .rposition(|line| {
+                let line = line.to_ascii_lowercase();
+                line.contains(".example") || line.contains("|> example")
+            })
             .unwrap_or(via);
         via - example + 2
     })

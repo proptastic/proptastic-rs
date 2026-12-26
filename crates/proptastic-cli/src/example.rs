@@ -32,6 +32,10 @@
 //! line that doesn't compile is taken out before anything runs. A typed pin, a step builder's
 //! calls, brings the `using static` its failure's note names, where neither the file nor the
 //! project's global usings have it, and `--remove` takes it out with the file's last pin.
+//!
+//! In an F# source, a `.fs`, the chain is a pipeline that starts with `forAll`, and the pin is
+//! F#'s, `|> example (…) |> via "proptastic: ID"`, after the pipeline's last example, all its
+//! lines where steps take several ([`proptastic_pin::fsharp`]).
 
 use std::path::{Path, PathBuf};
 
@@ -421,7 +425,7 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
         ));
     }
     let pinned = inserted(asked.project, pending, &before, line).map_err(|why| {
-        let said = why.said(call(asked.project));
+        let said = why.said(call_in(asked.project, &pending.at.path));
         refused(pending, &format!("in {shown}:{line}, {said}"))
     })?;
     write(&file, &pinned.text, &shown)?;
@@ -454,14 +458,31 @@ fn pin(pending: &Pending<'_>, waiting: &Waiting<'_>, asked: &Asked<'_>) -> Resul
 /// The line of `text` that `at`'s chain starts on now: `at`'s own, unless pins put in above it
 /// since moved it down, as the manifest has each line as its property's last run found it. The
 /// line is known by `code`, what was on it when it was proposed, else by the call a chain starts
-/// with.
+/// with, or F#'s `forAll`.
 fn line_now(project: &Project, text: &str, at: &At, code: Option<&str>) -> usize {
     let line = usize::try_from(at.line).unwrap_or(0);
     let call = format!("{}(", call(project));
     proptastic_pin::now_at(text, line, |now| match code {
         Some(code) => now.trim() == code.trim(),
-        None => now.contains(&call),
+        None => now.contains(&call) || proptastic_pin::fsharp::starts(now),
     })
+}
+
+/// Whether the source `path` names is F#'s, a `.fs`, whose pipelines `proptastic_pin::fsharp`
+/// pins.
+fn is_fsharp(path: impl AsRef<Path>) -> bool {
+    path.as_ref()
+        .extension()
+        .is_some_and(|ending| ending == "fs")
+}
+
+/// The call a chain starts with in the source `path` of `project`: [`call`]'s, but `forAll` in an
+/// F# source of a .NET project.
+fn call_in(project: &Project, path: &str) -> &'static str {
+    match project.host {
+        Host::Dotnet if is_fsharp(path) => proptastic_pin::fsharp::CALL,
+        _ => call(project),
+    }
 }
 
 /// The code on line `line` of `text`, from 1.
@@ -507,6 +528,9 @@ fn inserted(
         }
         Host::SwiftPM | Host::Xcode => {
             proptastic_pin::swift::insert(before, line, &pending.pin, &pending.id)
+        }
+        Host::Dotnet if is_fsharp(&pending.at.path) => {
+            proptastic_pin::fsharp::insert(before, line, &pending.pin, &pending.id)
         }
         Host::Dotnet => {
             let module = &pending.known.0;
@@ -868,7 +892,7 @@ fn remove(
             continue;
         };
         let shown = shown(&file, &asked.environment.cwd);
-        match removed(asked.project, &text, id) {
+        match removed(asked.project, &file, &text, id) {
             Some((rest, found)) => {
                 write(&file, &rest, &shown)?;
                 let usings = taken_usings(&text, &rest);
@@ -915,9 +939,16 @@ fn taken_usings(before: &str, after: &str) -> String {
 }
 
 /// `text` without the pin proptastic inserted for `id`, and the pin: in Rust wherever `cargo fmt`
-/// moved it, by its tokens; in Java the line as inserted.
-fn removed(project: &Project, text: &str, id: &str) -> Option<(String, proptastic_pin::Found)> {
+/// moved it, by its tokens; in Java the line as inserted; in F#, the source `file` a `.fs`, its
+/// lines as inserted.
+fn removed(
+    project: &Project,
+    file: &Path,
+    text: &str,
+    id: &str,
+) -> Option<(String, proptastic_pin::Found)> {
     match project.host {
+        Host::Dotnet if is_fsharp(file) => proptastic_pin::fsharp::remove(text, id),
         Host::Cargo(_) => proptastic_pin::rust::remove(text, id),
         Host::Gradle | Host::Maven | Host::SwiftPM | Host::Xcode => {
             proptastic_pin::remove(text, id)

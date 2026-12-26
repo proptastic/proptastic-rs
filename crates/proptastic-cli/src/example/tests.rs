@@ -268,3 +268,39 @@ fn a_projects_global_usings_are_read_from_its_props_up_to_the_root() {
     assert!(!global_using(&dir, &props, owner), "only a .csproj");
     std::fs::remove_dir_all(root).ok();
 }
+
+/// A .NET project at `root`.
+fn dotnet_project(root: &Path) -> Project {
+    Project {
+        dir: root.to_path_buf(),
+        host: Host::Dotnet,
+        nextest: false,
+    }
+}
+
+#[test]
+fn an_fsharp_pipeline_moved_down_by_a_pin_above_it_is_found_where_it_is() {
+    let project = dotnet_project(Path::new("/work/billing"));
+    let at = At {
+        path: "BillTests.fs".into(),
+        line: 5,
+    };
+    let source = "let ``a`` () =\n    forAll xs\n    |> example 1 |> via \"proptastic: c00000001\"\n    \
+                  |> check ignore\n    forAll (bills, people)\n    |> check ignore\n";
+    assert_eq!(line_now(&project, source, &at, None), 5);
+    let moved = source.replacen(
+        "    |> check ignore\n",
+        "    |> example 2 |> via \"proptastic: c00000002\"\n    |> check ignore\n",
+        1,
+    );
+    assert_eq!(line_now(&project, &moved, &at, None), 6);
+}
+
+#[test]
+fn an_fsharp_source_names_its_call_forall() {
+    let project = dotnet_project(Path::new("/work/billing"));
+    assert_eq!(call_in(&project, "Billing/BillTests.fs"), "forAll");
+    assert_eq!(call_in(&project, "Billing/BillTests.cs"), "ForAll");
+    assert!(is_fsharp("BillTests.fs"));
+    assert!(!is_fsharp("BillTests.fsx"));
+}
