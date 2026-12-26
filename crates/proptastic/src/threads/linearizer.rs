@@ -104,6 +104,11 @@ impl<'a, S: 'static> Linearizer<'a, S> {
         }
     }
 
+    /// Whether the order that got furthest stopped at an invariant, its steps ending as they did.
+    pub(crate) fn broke_an_invariant(&self) -> bool {
+        self.closest.invariant.is_some()
+    }
+
     /// The search over `calls`, the first steps' among them, on the model `steps` start from.
     pub(crate) fn on_model(
         steps: &'a SharedSteps<S>,
@@ -369,7 +374,7 @@ pub(super) mod tests {
     pub(crate) struct Count(Mutex<i64>);
 
     impl Count {
-        fn value(&self) -> i64 {
+        pub(crate) fn value(&self) -> i64 {
             *self.0.lock().unwrap()
         }
     }
