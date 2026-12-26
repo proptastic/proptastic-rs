@@ -15,6 +15,8 @@ use crate::{
     strings,
 };
 
+mod nesting;
+
 #[derive(Debug, PartialEq, Arbitrary, SourceForm)]
 enum Side {
     Buy,
