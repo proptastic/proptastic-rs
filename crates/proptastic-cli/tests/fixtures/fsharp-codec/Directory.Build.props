@@ -1,0 +1,11 @@
+<Project>
+  <!-- The fuzzing page's header reader in F#, a solution of its own, which
+       tests/e2e/dotnet_searches.rs searches from fixed seeds to write the page's F# figures. On
+       proptastic-dotnet's source, which the searches clone beside this folder at one commit: the
+       library isn't on NuGet yet. This file also keeps the folders above from adding settings of
+       their own. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ProptasticSource>$(MSBuildThisFileDirectory)../proptastic-dotnet</ProptasticSource>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Codec/Codec.fsproj" />
+  <Project Path="Codec.Tests/Codec.Tests.fsproj" />
+</Solution>

@@ -174,6 +174,14 @@ docs-searches-csharp:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- --ignored e2e::dotnet_searches::
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 
+# Writes the fuzzing page's F# figures again, from `proptastic fuzz` on its reader in an F# solution
+# (crates/proptastic-cli/tests/e2e/dotnet_searches.rs), with the .NET SDK 10 or later, on
+# proptastic-dotnet's source at one commit, then the export that carries them to the site
+[group('contract')]
+docs-searches-fsharp:
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- --ignored e2e::dotnet_searches::the_command_line_on_an_fsharp_solution
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
+
 # Checks the CLI and the library against proptastic's contract at its pin, and says what the
 # contract has yet to mark implemented for Rust
 [group('contract')]

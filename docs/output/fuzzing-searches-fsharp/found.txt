@@ -1,0 +1,13 @@
+ Found ─────────────────────────────────────────────────────────────────
+
+  ✗ HeaderTests#any bytes read as a header or none  counterexample c29997dae
+    any bytes read as a header or none failed after 15,964 tries (seed 0x1282c5cd2debcee8)
+      shrunk counterexample: bytes = [|0xCA; 0xFE; 0xBA; 0xBE; 0x00; 0x00|]
+                     pin it: |> example [|0xCAuy; 0xFEuy; 0xBAuy; 0xBEuy; 0x00uy; 0x00uy|]
+                      rerun: proptastic run --only='Codec.Tests.HeaderTests#any_bytes_read_as_a_header_or_none' --seed=0x1282c5cd2debcee8 --tries=1000000
+
+ Next: proptastic example c29997dae · or propose: proptastic example c29997dae --propose --reason="<why>" · search again: proptastic fuzz --seed=0x5eed --tries=1000000 --workers=1 --only='Codec.Tests.HeaderTests#any_bytes_read_as_a_header_or_none'
+
+ Reports  bin/proptastic/report/report.json · bin/proptastic/report/index.html
+
+searched 1.4s · 15,964 tries · 14 of 86 branches in Codec · seed 0x5eed · found c29997dae
