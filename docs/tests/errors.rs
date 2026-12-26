@@ -30,10 +30,14 @@ fn a_code_is_not_a_word() {
 // snippet: error-allow
 #[test]
 #[proptastic::property]
-fn a_list_is_allowed_to_be_long() {
+fn sorting_keeps_the_length() {
     for_all(lists(integers::<i32>()))
         .allow("size", "long lists are the point")
-        .check(|xs| assert!(xs.len() < usize::MAX));
+        .check(|mut xs| {
+            let length = xs.len();
+            xs.sort();
+            assert_eq!(xs.len(), length);
+        });
 }
 // end snippet
 
@@ -62,7 +66,7 @@ fn the_refusals_are_the_pages() {
         &[
             refused("bounds", "a_quantity_is_positive"),
             refused("regex", "a_code_is_not_a_word"),
-            refused("allow", "a_list_is_allowed_to_be_long"),
+            refused("allow", "sorting_keeps_the_length"),
             refused("threads", "many_hands_on_one_list"),
         ],
     );
