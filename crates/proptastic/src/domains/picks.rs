@@ -1,5 +1,8 @@
 //! `booleans`, `elements`, `one_of` and `weighted`: a value picked from those given.
 
+use std::collections::HashSet;
+use std::mem::discriminant;
+
 use crate::domain::writes_through;
 use crate::source_form::SourceForm;
 use crate::source_form::by_domain::writes_by_type;
@@ -86,6 +89,15 @@ impl<T: Clone> Domain<T> for Elements<T> {
     fn draw(&self, source: &mut Source) -> T {
         self.0[source.even(self.0.len() as u64 - 1) as usize].clone()
     }
+
+    /// The variants among the values: one where they aren't an enum's.
+    fn cases(&self) -> usize {
+        self.0
+            .iter()
+            .map(discriminant)
+            .collect::<HashSet<_>>()
+            .len()
+    }
 }
 
 /// A value from one of `domains`, a tuple, each as likely unless [`weighted`]; the first the
@@ -154,6 +166,10 @@ impl<T, D: Domain<T>> Domain<T> for Weighted<D> {
     fn weight(&self) -> u64 {
         u64::from(self.weight)
     }
+
+    fn cases(&self) -> usize {
+        self.domain.cases()
+    }
 }
 
 /// Written as its domain writes its values.
@@ -215,6 +231,10 @@ macro_rules! one_of {
         impl<T, $($domain: Domain<T>),+> Domain<T> for OneOf<($($domain,)+)> {
             fn draw(&self, source: &mut Source) -> T {
                 drawn(&[$(&self.0.$index as &dyn Domain<T>),+], source)
+            }
+
+            fn cases(&self) -> usize {
+                0 $(+ self.0.$index.cases())+
             }
         }
 

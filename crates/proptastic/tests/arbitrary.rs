@@ -2,9 +2,13 @@
 //! its field tokens with the fields' own visibility, `.with` reaching a field at any depth, and a
 //! failure shrunk to the simplest variant and the smallest fields.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
-use proptastic::{Arbitrary, Domain, Source, SourceForm, any, for_all};
+use proptastic::{
+    Arbitrary, Domain, Source, SourceForm, any, for_all, integers, steps_of, weighted,
+};
 
 #[derive(Debug, Arbitrary, SourceForm)]
 enum Side {
@@ -121,4 +125,58 @@ fn a_failure_shrinks_to_the_first_variant_that_fails() {
 #[should_panic(expected = ".example(Pair(0_u8, 10_i16))")]
 fn a_failure_shrinks_each_field() {
     for_all(any::<Pair>()).check(|pair| assert!(pair.1 < 10));
+}
+
+/// A step of any kind on an account.
+#[derive(Debug, Clone, PartialEq, Arbitrary, SourceForm)]
+enum Move {
+    Pay(u8),
+    Light(Lamp),
+    Refund { cents: u8 },
+    Close,
+}
+
+#[derive(Debug, Clone, PartialEq, Arbitrary, SourceForm)]
+enum Lamp {
+    Red,
+    Amber,
+    Green,
+}
+
+/// Its own variants, not those of an enum a variant holds; a struct is one.
+#[test]
+fn a_derived_enum_is_as_many_cases_as_its_variants() {
+    assert_eq!(any::<Move>().cases(), 4);
+    assert_eq!(any::<Lamp>().cases(), 3);
+    assert_eq!(any::<shop::Order>().cases(), 1);
+    assert_eq!(any::<u8>().cases(), 1);
+    assert_eq!(integers::<u8>().cases(), 1);
+}
+
+#[test]
+fn a_domain_made_from_an_enum_s_keeps_its_cases() {
+    let moves = any::<Move>;
+    assert_eq!(moves().named("move").cases(), 4);
+    assert_eq!(moves().filter(|_| true).cases(), 4);
+    assert_eq!(moves().excluding([Move::Close]).cases(), 4);
+    assert_eq!(moves().written_as(|_| String::new()).cases(), 4);
+    assert_eq!(moves().edges([Move::Close]).cases(), 4);
+    assert_eq!(weighted(2, moves()).cases(), 4);
+    assert_eq!(Domain::<Move>::cases(&&moves()), 4);
+    assert_eq!((Box::new(moves()) as Box<dyn Domain<Move>>).cases(), 4);
+    assert_eq!(moves().map(|_| 0_u8).cases(), 1);
+}
+
+/// 500 for each, as four steps by name make.
+#[test]
+fn a_stateful_test_of_an_enum_s_steps_tries_each_variant_s_share() {
+    let started = Rc::new(Cell::new(0));
+    let starts = Rc::clone(&started);
+    let start = move || starts.set(starts.get() + 1);
+    for_all(steps_of(start, any::<Move>(), |_, _| {}))
+        .id("a_stateful_test_of_an_enum_s_steps_tries_each_variant_s_share")
+        .seed(0x5eed)
+        .allow("nondeterministic", "counts its tries")
+        .check();
+    assert_eq!(started.get(), 2_000);
 }

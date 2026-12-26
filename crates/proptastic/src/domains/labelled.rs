@@ -84,6 +84,10 @@ impl<T, D: Domain<T>> Domain<T> for Labelled<D> {
         self.domain.weight()
     }
 
+    fn cases(&self) -> usize {
+        self.domain.cases()
+    }
+
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
         self.domain.plain_choices(value)
     }

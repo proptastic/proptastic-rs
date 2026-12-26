@@ -234,7 +234,8 @@ pub(crate) fn implemented(item: &Item) -> String {
         Body::Enum(variants) => {
             let each: String = variants.iter().map(|v| variant_drawn(name, v)).collect();
             let draw = format!("by_type.one_of::<Self>(source, &[\n{each}])");
-            let holds = variants.iter().map(|v| holding(&v.fields)).collect();
+            let parts: String = variants.iter().map(|v| holding(&v.fields)).collect();
+            let holds = format!("parts.cases({});\n{parts}", variants.len());
             (String::new(), draw, holds)
         }
     };
