@@ -705,6 +705,7 @@ fn answered(
         report.overridden.retain(|overridden| overridden.chain);
     }
     let failed_host = report.failures() == 0 && !ran.passed();
+    report.build_failed = failed_host;
     if !failed_host && report.passed.is_empty() && report.failures() == 0 {
         return Err(nothing_ran(&report));
     }

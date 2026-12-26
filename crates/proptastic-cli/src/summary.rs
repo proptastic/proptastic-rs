@@ -26,6 +26,9 @@ pub struct Report {
     /// Those of them that started and ended before their tries did, so they're not said to be
     /// gone or renamed either.
     pub ended: Vec<String>,
+    /// Whether the build failed and no property did, so a property that didn't run may be there
+    /// all the same.
+    pub build_failed: bool,
     /// On a first run, how many properties the manifests have now.
     pub registered: Option<usize>,
     /// The build's command, as the person would type it.
@@ -218,9 +221,8 @@ pub fn render(report: &Report, style: Style) -> String {
     if !report.ended.is_empty() {
         out.push_str(&format!("\n ! {}\n", ended(&report.ended)));
     }
-    let gone = report.gone();
-    if !gone.is_empty() {
-        out.push_str(&format!("\n ! {}\n", missing(&gone, report.named)));
+    if let Some(unrun) = unrun(report) {
+        out.push_str(&format!("\n ! {unrun}\n"));
     }
     if !report.added.is_empty() {
         out.push_str(&format!("\n{}\n", added(&report.added)));
@@ -233,6 +235,23 @@ pub fn render(report: &Report, style: Style) -> String {
         ));
     }
     out
+}
+
+/// What's said of the properties chosen that never started, where there's anything to say: a build
+/// that failed may not have reached them, and where nothing ran at all its own words say so.
+fn unrun(report: &Report) -> Option<String> {
+    let gone = report.gone();
+    if gone.is_empty() {
+        return None;
+    }
+    if !report.build_failed {
+        return Some(missing(&gone, report.named));
+    }
+    let any_ran = !report.passed.is_empty() || !report.ended.is_empty();
+    any_ran.then(|| {
+        let listed = crate::select::listed(gone.iter().map(String::as_str));
+        format!("didn't run, as the build failed: {listed}.")
+    })
 }
 
 /// A line for each pass: its name, its tries, the seed and the labels it couldn't tell.
