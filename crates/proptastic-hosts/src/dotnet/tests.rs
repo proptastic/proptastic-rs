@@ -982,6 +982,8 @@ fn a_build_whose_output_wasnt_kept_says_it_as_an_if_where_a_project_has_the_plat
     const ASSETS: &str = "tests/Bank.Tests/obj/project.assets.json";
     let with = |assets: &str, global: &str| {
         let dir = tree(&[
+            // The library the tests are for, which never has the platform.
+            ("src/Bank/Bank.csproj", "<Project/>"),
             ("tests/Bank.Tests/Bank.Tests.csproj", "<Project/>"),
             (ASSETS, assets),
             ("global.json", global),
