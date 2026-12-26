@@ -1,5 +1,5 @@
 //! .NET, as the C# edition's `hosts` binding (E19) has it: `dotnet test` over the solution or
-//! project the CLI routed to, a `.slnx`, `.sln` or `.csproj`, every test on a first run; after, each
+//! project the CLI routed to, a `.slnx`, `.sln`, `.csproj` or `.fsproj`, every test on a first run; after, each
 //! property selected by its test's full name, `Bank.AccountTests.KeepsTotal`. How a test is
 //! selected is the test platform's: on the Microsoft Testing Platform, which a `global.json`'s
 //! `test.runner` turns on, xUnit v3 takes `--filter-method`, as the library's rerun line writes it
@@ -11,7 +11,8 @@
 //! a failure, exit code 8: that one is ignored, `--ignore-exit-code 8`. The settings reach the
 //! tests as variables, which both platforms pass on.
 //!
-//! proptastic's files are in each test project's `bin/proptastic`, beside its `.csproj`, or
+//! proptastic's files are in each test project's `bin/proptastic`, beside its `.csproj` or
+//! `.fsproj`, or
 //! `PROPTASTIC_DIR`'s, a relative one read from the project's folder, as the library reads it
 //! (E4). Each test project with a manifest is a [`Module`].
 
@@ -26,12 +27,18 @@ use crate::{Host, Invocation, Module, Whole};
 pub const FILES: &str = "bin/proptastic";
 
 /// The endings of the files `dotnet test` runs, in the order one is chosen where a folder has
-/// several: a solution, in either of its formats, before a project.
-pub const BUILDS: &[&str] = &[".slnx", ".sln", ".csproj"];
+/// several: a solution, in either of its formats, before a project, C#'s or F#'s.
+pub const BUILDS: &[&str] = &[".slnx", ".sln", ".csproj", ".fsproj"];
+
+/// The endings of a project's file, C#'s and F#'s, as against a solution's.
+pub const PROJECTS: &[&str] = &[".csproj", ".fsproj"];
 
 /// The library's package, as a project's `PackageReference` names it, and its project's file, as a
 /// `ProjectReference` to its source names it.
 pub const LIBRARY: &str = "Proptastic";
+
+/// The library's F# package, which depends on [`LIBRARY`], and its project's file, `.fsproj`.
+pub const FSHARP_LIBRARY: &str = "Proptastic.FSharp";
 
 /// The value of a `global.json`'s `test.runner` that turns the Microsoft Testing Platform on for
 /// `dotnet test`.
@@ -54,6 +61,9 @@ const PROGRAM: &str = "dotnet";
 /// The call a C# property starts with.
 const FOR_ALL: &str = "ForAll(";
 
+/// The call an F# property starts with, `forAll (` or `forAll(`.
+const FSHARP_FOR_ALL: &str = "forAll";
+
 /// Folders no test project is in, or that are a project's own output.
 const NOT_PROJECTS: &[&str] = &["bin", "obj", "node_modules", "artifacts", "TestResults"];
 
@@ -73,7 +83,7 @@ pub enum Platform {
     VsTest,
 }
 
-/// A C# solution's or project's tests, run by `dotnet test` in its folder.
+/// A C# or F# solution's or project's tests, run by `dotnet test` in its folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dotnet {
     /// The folder the solution or project is in.
@@ -113,7 +123,7 @@ impl Dotnet {
         let mut words = vec!["test".to_string()];
         match self.platform {
             Platform::Testing { .. } => {
-                let option = if self.build.ends_with(".csproj") {
+                let option = if is_project(&self.build) {
                     "--project"
                 } else {
                     "--solution"
@@ -140,6 +150,11 @@ impl Dotnet {
             path: String::new(),
         }
     }
+}
+
+/// Whether `build`, a file's name, is a project's, C#'s or F#'s, rather than a solution's.
+pub fn is_project(build: &str) -> bool {
+    PROJECTS.iter().any(|ending| build.ends_with(ending))
 }
 
 /// The solution or project in `dir` `dotnet test` runs: the first of each ending in [`BUILDS`]'s
@@ -176,8 +191,8 @@ pub fn on_testing_platform(dir: &Path) -> bool {
         .is_some_and(|global| global["test"]["runner"] == TESTING_PLATFORM)
 }
 
-/// The C# projects in `root` or below it, by their `.csproj`, in order of their paths: not in a
-/// hidden folder, nor a project's output.
+/// The C# and F# projects in `root` or below it, by their `.csproj` or `.fsproj`, in order of
+/// their paths: not in a hidden folder, nor a project's output.
 pub fn projects(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     look(root, 0, &mut found);
@@ -185,7 +200,7 @@ pub fn projects(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Looks in `dir`, `depth` below the root, for `.csproj` files.
+/// Looks in `dir`, `depth` below the root, for `.csproj` and `.fsproj` files.
 fn look(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -198,7 +213,7 @@ fn look(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             if !skipped && depth < DEPTH {
                 look(&path, depth + 1, found);
             }
-        } else if name.ends_with(".csproj") {
+        } else if is_project(&name) {
             found.push(path);
         }
     }
@@ -218,7 +233,7 @@ pub fn only_xunit(root: &Path) -> bool {
 }
 
 /// The test app `dotnet build` made of the test project in `dir`, on the testing platform: its
-/// `<name>.dll` in `bin/<configuration>/<framework>`, `<name>` the `.csproj`'s, the newest where
+/// `<name>.dll` in `bin/<configuration>/<framework>`, `<name>` the project file's, the newest where
 /// several configurations or frameworks have one. `None` before a build, or where the project's
 /// assembly is named otherwise.
 pub fn app(dir: &Path) -> Option<PathBuf> {
@@ -236,15 +251,23 @@ pub fn app(dir: &Path) -> Option<PathBuf> {
     found.into_iter().max().map(|(_, app)| app)
 }
 
-/// The `.csproj` in `dir`, the first by name among several.
+/// The `.csproj` in `dir`, else its `.fsproj`, the first by name among several.
 pub fn project_in(dir: &Path) -> Option<PathBuf> {
     let mut projects: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ending| ending == "csproj"))
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| is_project(&name.to_string_lossy()))
+        })
         .collect();
-    projects.sort();
+    projects.sort_by_key(|path| {
+        (
+            path.extension().is_some_and(|ending| ending == "fsproj"),
+            path.clone(),
+        )
+    });
     projects.into_iter().next()
 }
 
@@ -300,21 +323,22 @@ fn subfolders(dir: &Path) -> Vec<PathBuf> {
     )
 }
 
-/// The words that select the property `id` alone in the test app of the project whose file, and
-/// the `Directory.Build.props` above it, read `project`, started itself: an xUnit v3 app reads
+/// The words that select the test `name`, as [`test_name`] names it, alone in the test app of the
+/// project whose file, and the `Directory.Build.props` above it, read `project`, started itself:
+/// an xUnit v3 app reads
 /// its own runner's words, `-method`, as it takes the testing platform's only from `dotnet test`,
 /// unless `UseMicrosoftTestingPlatformRunner` makes the platform its runner, when it reads the
 /// platform's `--filter-method`; another's, the platform's `--filter`.
-pub fn alone(project: &str, id: &str) -> Vec<String> {
+pub fn alone(project: &str, name: &str) -> Vec<String> {
     if project.contains(XUNIT) {
         let option = if platform_runner(project) {
             "--filter-method"
         } else {
             "-method"
         };
-        return vec![option.to_string(), full_name(id)];
+        return vec![option.to_string(), name.to_string()];
     }
-    selection(Platform::Testing { xunit: false }, &[full_name(id)], &[])
+    selection(Platform::Testing { xunit: false }, &[name.to_string()], &[])
 }
 
 /// Whether `project` makes the testing platform its xUnit v3 app's runner, whatever starts it:
@@ -339,13 +363,18 @@ pub fn build_props(dir: &Path) -> String {
         .join("\n")
 }
 
-/// Whether `project`, a `.csproj`'s text, depends on the library: a `PackageReference` to
-/// `Proptastic`, or a `ProjectReference` to its `Proptastic.csproj`.
+/// Whether `project`, a `.csproj`'s or `.fsproj`'s text, depends on the library: a
+/// `PackageReference` to `Proptastic` or `Proptastic.FSharp`, or a `ProjectReference` to its
+/// `Proptastic.csproj` or `Proptastic.FSharp.fsproj`.
 pub fn depends(project: &str) -> bool {
-    project.contains(&format!("\"{LIBRARY}\""))
-        || project.contains(&format!("{LIBRARY}.csproj\""))
-        || project.contains(&format!("/{LIBRARY}.csproj"))
-        || project.contains(&format!("\\{LIBRARY}.csproj"))
+    [(LIBRARY, "csproj"), (FSHARP_LIBRARY, "fsproj")]
+        .iter()
+        .any(|(library, ending)| {
+            project.contains(&format!("\"{library}\""))
+                || project.contains(&format!("{library}.{ending}\""))
+                || project.contains(&format!("/{library}.{ending}"))
+                || project.contains(&format!("\\{library}.{ending}"))
+        })
 }
 
 /// Whether a project in `root` or below it depends on the library.
@@ -353,6 +382,19 @@ pub fn library(root: &Path) -> bool {
     projects(root)
         .iter()
         .any(|project| std::fs::read_to_string(project).is_ok_and(|text| depends(&text)))
+}
+
+/// The test's full name the filters take, from its manifest's line: its id's class, as
+/// [`full_name`] names it, and its `method`, as the id spells it otherwise where the method's name
+/// has a space, comma or parenthesis, as an F# test's may, `splitting a bill keeps every cent`,
+/// which the id writes `splitting_a_bill_keeps_every_cent`.
+pub fn test_name(property: &Property) -> String {
+    match property.id.rsplit_once('#') {
+        Some((class, _)) if !property.method.is_empty() => {
+            format!("{}.{}", generic(class), property.method)
+        }
+        _ => full_name(&property.id),
+    }
 }
 
 /// The test's full name the filters take, from a manifest's `id`, `Bank.AccountTests#KeepsTotal`:
@@ -439,7 +481,7 @@ pub fn selection(platform: Platform, properties: &[String], classes: &[String]) 
 
 /// The C# classes, `Bank.AccountTests`, written in a source in `dir` or below it changed since
 /// `since` that calls `ForAll(`: each file's namespace and its name, as a class is named for its
-/// file.
+/// file; and the F# modules, `Billing.BillTests`, of a source that calls `forAll`.
 fn changed(dir: &Path, since: std::time::SystemTime, found: &mut BTreeSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -457,19 +499,63 @@ fn changed(dir: &Path, since: std::time::SystemTime, found: &mut BTreeSet<String
             .metadata()
             .and_then(|metadata| metadata.modified())
             .is_ok_and(|modified| modified > since);
-        let Some(stem) = name.strip_suffix(".cs").filter(|_| newer) else {
+        if !newer || !(name.ends_with(".cs") || name.ends_with(".fs")) {
             continue;
-        };
+        }
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if text.contains(FOR_ALL) {
-            found.insert(match namespace(&text) {
-                Some(space) => format!("{space}.{stem}"),
-                None => stem.to_string(),
-            });
-        }
+        found.extend(class_of(&name, &text));
     }
+}
+
+/// The class a source named `name` holds its properties in, where it calls `ForAll(` in C# or
+/// `forAll` in F#: a C# file's namespace and its name; an F# file's module, as [`module`] reads it.
+pub fn class_of(name: &str, text: &str) -> Option<String> {
+    if let Some(stem) = name.strip_suffix(".cs") {
+        return text.contains(FOR_ALL).then(|| match namespace(text) {
+            Some(space) => format!("{space}.{stem}"),
+            None => stem.to_string(),
+        });
+    }
+    let stem = name.strip_suffix(".fs")?;
+    text.contains(FSHARP_FOR_ALL)
+        .then(|| module(text).unwrap_or_else(|| implicit_module(stem)))
+}
+
+/// The module an F# source holds its tests in: the one it declares on the first line that does,
+/// `module Billing.BillTests`, `module internal Billing.BillTests` or `module rec …`; in a
+/// namespace, `namespace Billing`, its first module, `module BillTests =`, as
+/// `Billing.BillTests`.
+pub fn module(source: &str) -> Option<String> {
+    let mut space: Option<&str> = None;
+    for line in source.lines() {
+        if let Some(named) = line.strip_prefix("namespace ") {
+            space = named.split_whitespace().find(|word| *word != "rec");
+            continue;
+        }
+        let Some(declared) = line.strip_prefix("module ") else {
+            continue;
+        };
+        let mut words = declared
+            .split_whitespace()
+            .filter(|word| !matches!(*word, "rec" | "public" | "internal" | "private"));
+        let named = words.next()?;
+        return Some(match (space, words.next()) {
+            (None, None) => named.to_string(),
+            (Some(space), Some("=")) => format!("{space}.{named}"),
+            _ => continue,
+        });
+    }
+    None
+}
+
+/// The module F# makes of a file that declares none: its name, its first letter in upper case.
+fn implicit_module(stem: &str) -> String {
+    let mut letters = stem.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// The namespace a C# source declares, file-scoped, `namespace Bank;`, or in a block,
@@ -523,7 +609,7 @@ impl Host for Dotnet {
     ) -> Invocation {
         let properties: Vec<String> = chosen
             .iter()
-            .map(|(_, property)| full_name(&property.id))
+            .map(|(_, property)| test_name(property))
             .collect();
         let classes: Vec<String> = whole.iter().map(|class| generic(&class.class)).collect();
         let mut args = selection(self.platform, &properties, &classes);

@@ -278,8 +278,8 @@ fn no_build_or_no_directory_is_said_with_what_to_type() {
         format!(
             "there's no project in {dir} for proptastic to run.\nIt looked in {dir} and every \
                  directory above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, \
-                 Cargo.toml, Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln or \
-                 .csproj.\nGo to your project, or name its directory:\n  proptastic run <project \
+                 Cargo.toml, Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln, .csproj or \
+                 .fsproj.\nGo to your project, or name its directory:\n  proptastic run <project \
                  directory>"
         )
     );
@@ -534,6 +534,77 @@ fn a_csharp_build_without_the_library_is_told_how_to_add_it() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// `dir`'s F# project `name`, depending on proptastic's F# library by `reference`.
+fn fsproj(dir: &Path, name: &str, reference: &str) {
+    let project = dir.join(name);
+    std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+    std::fs::write(project, reference).unwrap();
+}
+
+#[test]
+fn an_fsharp_project_is_run_on_dotnet_from_the_nearest_not_a_solution_above_it() {
+    let dir = tree(&["Billing.slnx"]);
+    csproj(&dir, "tests/Billing.Tests/Billing.Tests.csproj");
+    fsproj(
+        &dir,
+        "fsharp/Billing.Tests/Billing.Tests.fsproj",
+        r#"<PackageReference Include="Proptastic.FSharp" />"#,
+    );
+    let fsharp = dir.join("fsharp/Billing.Tests");
+    let project = found_as(&fsharp, None, None).unwrap();
+    assert_eq!((project.host, project.dir), (Host::Dotnet, fsharp.clone()));
+    let below = fsharp.join("Bills");
+    std::fs::create_dir_all(&below).unwrap();
+    assert_eq!(found_as(&below, None, None).unwrap().dir, fsharp);
+    assert_eq!(found_as(&dir, None, None).unwrap().dir, dir);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn an_fsharp_solution_depends_on_proptastic_by_its_fsharp_package_or_project() {
+    for reference in [
+        r#"<PackageReference Include="Proptastic.FSharp" Version="1.4.0" />"#,
+        r#"<ProjectReference Include="../../src/Proptastic.FSharp/Proptastic.FSharp.fsproj" />"#,
+        r#"<ProjectReference Include="..\..\src\Proptastic.FSharp\Proptastic.FSharp.fsproj" />"#,
+    ] {
+        let dir = tree(&["Billing.slnx"]);
+        fsproj(&dir, "Billing.Tests/Billing.Tests.fsproj", reference);
+        let solution = found_as(&dir, None, None).unwrap();
+        assert_eq!(
+            (solution.edition(), solution.host, solution.dir),
+            ("csharp", Host::Dotnet, dir.clone()),
+            "{reference}"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[test]
+fn an_fsharp_build_without_the_library_is_told_to_add_its_fsharp_package() {
+    let dir = tree(&["Billing.slnx"]);
+    fsproj(&dir, "Billing.Tests/Billing.Tests.fsproj", "<Project />");
+    let solution = found_as(&dir, None, None).unwrap_err();
+    assert_eq!(solution.code, Code::NoLibrary);
+    assert_eq!(
+        solution.message,
+        format!(
+            "{} is an F# solution, by its Billing.slnx, but no project in it depends on \
+             Proptastic.FSharp, so it has no properties to run. To add it to a test project:\n  \
+             dotnet add <test project> package Proptastic.FSharp",
+            dir.display()
+        )
+    );
+    let project = found_as(&dir.join("Billing.Tests"), None, None).unwrap_err();
+    assert!(
+        project
+            .message
+            .contains("is an F# project, by its Billing.Tests.fsproj"),
+        "{}",
+        project.message
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn no_csharp_build_is_said_with_what_was_looked_for() {
     let dir = tree(&["empty/"]);
@@ -543,17 +614,17 @@ fn no_csharp_build_is_said_with_what_was_looked_for() {
         edition.message.contains("there's no C# project in ")
             && edition
                 .message
-                .contains("--edition=csharp looks for a .slnx, .sln or .csproj"),
+                .contains("--edition=csharp looks for a .slnx, .sln, .csproj or .fsproj"),
         "{}",
         edition.message
     );
     let host = found_as(&dir, None, Some("dotnet")).unwrap_err();
     assert!(
         host.message
-            .contains("there's no C# solution or project in ")
+            .contains("there's no C# or F# solution or project in ")
             && host
                 .message
-                .contains("--host=dotnet looks for a .slnx, .sln or .csproj"),
+                .contains("--host=dotnet looks for a .slnx, .sln, .csproj or .fsproj"),
         "{}",
         host.message
     );
