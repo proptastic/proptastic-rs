@@ -213,6 +213,12 @@ impl<T: Arbitrary> Domain<T> for Any<T> {
     fn draw(&self, source: &mut Source) -> T {
         ByType::new(&self.overrides).draw::<T>(source)
     }
+
+    fn cases(&self) -> usize {
+        let mut parts = Parts::default();
+        T::holds(&mut parts);
+        parts.cases.max(1)
+    }
 }
 
 /// A field of the struct `S`, of type `F`: the token `#[derive(Arbitrary)]` makes for each, named

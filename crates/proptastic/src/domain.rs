@@ -244,6 +244,14 @@ pub trait Domain<T> {
         1
     }
 
+    /// How many cases this domain picks between, as steps given as values count them for their
+    /// tries (decision 185): a derived enum's variants, a [`one_of`](crate::one_of)'s parts' added
+    /// up, the variants among [`elements`](crate::elements), and otherwise 1.
+    #[doc(hidden)]
+    fn cases(&self) -> usize {
+        1
+    }
+
     /// The choices this domain's plain path, edges aside, draws `value` from, so an edge drawn as
     /// one is ordered by its value and shrinking can leave it; none where the domain can't say.
     #[doc(hidden)]
@@ -291,6 +299,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for &D {
         (**self).weight()
     }
 
+    fn cases(&self) -> usize {
+        (**self).cases()
+    }
+
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {
         (**self).plain_choices(value)
     }
@@ -323,6 +335,10 @@ impl<T, D: Domain<T> + ?Sized> Domain<T> for Box<D> {
 
     fn weight(&self) -> u64 {
         (**self).weight()
+    }
+
+    fn cases(&self) -> usize {
+        (**self).cases()
     }
 
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {

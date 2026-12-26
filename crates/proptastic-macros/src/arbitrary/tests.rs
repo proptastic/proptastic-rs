@@ -237,5 +237,8 @@ fn an_enum_is_a_one_of_its_variants() {
         "{code}"
     );
     let unit = derive(&lexed("enum Side { Buy, Sell }")).unwrap();
-    assert!(!unit.contains("fn holds"), "{unit}");
+    assert!(
+        unit.contains("fn holds(parts: &mut ::proptastic::Parts) {\nparts.cases(2);\n}"),
+        "{unit}"
+    );
 }

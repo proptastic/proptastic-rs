@@ -166,6 +166,8 @@ impl<'a> ByType<'a> {
 #[derive(Debug, Default)]
 pub struct Parts {
     reached: Vec<TypeId>,
+    /// The variants of the type asked, if it's an enum by its derive.
+    pub(crate) cases: usize,
 }
 
 impl Parts {
@@ -174,8 +176,16 @@ impl Parts {
         let id = TypeId::of::<T>();
         if !self.reached(id) {
             self.reached.push(id);
+            let cases = self.cases;
             T::holds(self);
+            self.cases = cases;
         }
+    }
+
+    /// Says the type is an enum of `cases` variants: what the derive writes.
+    #[doc(hidden)]
+    pub fn cases(&mut self, cases: usize) {
+        self.cases = cases;
     }
 
     /// Whether the type `id` is here.

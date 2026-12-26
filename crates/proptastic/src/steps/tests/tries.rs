@@ -1,15 +1,17 @@
 //! How many tries a stateful property makes unless it says (decision 185): 500 for each step it can
-//! take, and at least 1,000, as a bug needs its steps in an order.
+//! take, and at least 1,000, as a bug needs its steps in an order. Steps given as values count each
+//! case their domain picks between.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashSet};
 
 use proptastic_files::manifest;
 
 use super::*;
 use crate::checker::now;
-use crate::elements;
 use crate::settings::stateful_tries;
+use crate::{elements, one_of, weighted};
 
 /// The settings for a run whose files go under `dir`, with no corpus and nothing replayed, and
 /// `variables`.
@@ -83,9 +85,8 @@ fn a_stateful_property_makes_a_thousand_tries_at_least() {
     assert_eq!(made, (1_000, 1_000));
 }
 
-/// An enum's steps are one step, whatever values its domain draws.
-#[test]
-fn steps_of_an_enum_make_a_thousand() {
+/// How many tries a stateful test makes whose steps are the values of `domain`.
+fn tries_of<T: SourceForm + 'static>(domain: impl IntoDomain<T, Domain: 'static>) -> u32 {
     let started = Rc::new(Cell::new(0));
     let starts = Rc::clone(&started);
     let values = steps_of(
@@ -93,10 +94,45 @@ fn steps_of_an_enum_make_a_thousand() {
             starts.set(starts.get() + 1);
             0_u32
         },
-        0..=3_u32,
-        |counter: &mut u32, amount| *counter += amount,
+        domain,
+        |counter: &mut u32, _| *counter += 1,
     );
-    let made = tried(&started, values, |chain| chain, &[]);
+    tried(&started, values, |chain| chain, &[]).0
+}
+
+#[test]
+fn a_value_that_isnt_one_of_several_cases_is_one_step() {
+    assert_eq!(tries_of(0..=3_u32), 1_000);
+    assert_eq!(tries_of(elements([1_u32, 2, 3, 4])), 1_000);
+}
+
+/// So an enum drawn by hand counts each part it's drawn from.
+#[test]
+fn a_one_of_adds_up_its_parts() {
+    let small = || 0..=3_u32;
+    let doubled = integers::<u32>().at_most(3).map(|n| n * 2);
+    let parts = one_of((small(), weighted(3, doubled), one_of((small(), small()))));
+    assert_eq!(tries_of(parts), 2_000);
+}
+
+#[test]
+fn elements_count_the_variants_among_them() {
+    let results = [Ok(1_u8), Err(1_u8), Ok(2), Err(2)];
+    assert_eq!(elements(results).cases(), 2);
+    assert_eq!(
+        elements([Ordering::Less, Ordering::Equal, Ordering::Greater]).cases(),
+        3
+    );
+}
+
+/// A named step is one, whatever its argument.
+#[test]
+fn a_named_step_of_several_cases_is_one_step() {
+    let started = Rc::new(Cell::new(0));
+    let amounts = || 0..=3_u32;
+    let any_of_three = one_of((amounts(), amounts(), amounts()));
+    let steps = counting(0, &started).step("add", any_of_three, |_: &mut u32, _| {});
+    let made = tried(&started, steps, |chain| chain, &[]);
     assert_eq!(made, (1_000, 1_000));
 }
 

@@ -76,6 +76,10 @@ impl<T, D: Domain<T>, P: Fn(&T) -> bool> Domain<T> for Filter<D, P> {
     fn draw(&self, source: &mut Source) -> T {
         filtered(source, &self.domain, &self.keep, "a filter")
     }
+
+    fn cases(&self) -> usize {
+        self.domain.cases()
+    }
 }
 
 /// A filter's values, written as its domain writes them.
@@ -188,6 +192,10 @@ impl<T: Clone + PartialEq, D: Domain<T>> Domain<T> for Edges<D, T> {
         Some([0].into_iter().chain(plain).collect())
     }
 
+    fn cases(&self) -> usize {
+        self.domain.cases()
+    }
+
     /// The domain's label: its edges are its values.
     fn labels(&self) -> Vec<Option<String>> {
         self.domain.labels()
@@ -224,6 +232,10 @@ impl<T: Debug, D: Domain<T>, F: Fn(&T) -> String> Domain<T> for WrittenAs<D, F> 
 
     fn weight(&self) -> u64 {
         self.domain.weight()
+    }
+
+    fn cases(&self) -> usize {
+        self.domain.cases()
     }
 
     fn plain_choices(&self, value: &T) -> Option<Vec<u64>> {

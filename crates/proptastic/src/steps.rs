@@ -149,6 +149,8 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
     domain: impl IntoDomain<T, Domain: 'static>,
     take: impl Fn(&mut S, T) -> R + 'static,
 ) -> Steps<S> {
+    let domain = domain.into_domain();
+    let cases = domain.cases();
     let mut steps = steps(start);
     steps.records = true;
     let said = |value: &T| Said {
@@ -158,13 +160,9 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
         uses: None,
         plain: None,
     };
-    steps.kinds.push(Kind::new(
-        "step",
-        domain.into_domain(),
-        said,
-        returning(take),
-        0,
-    ));
+    let mut step = Kind::new("step", domain, said, returning(take), 0);
+    step.cases = cases;
+    steps.kinds.push(step);
     steps
 }
 
@@ -330,6 +328,9 @@ struct Kind<S> {
     takes: &'static str,
     when: Option<Holds<S>>,
     as_it_goes: bool,
+    /// How many steps it counts as for the tries: 1, or the cases steps given as values pick
+    /// between.
+    cases: usize,
 }
 
 impl<S> Clone for Kind<S> {
@@ -341,6 +342,7 @@ impl<S> Clone for Kind<S> {
             takes: self.takes,
             when: self.when.clone(),
             as_it_goes: self.as_it_goes,
+            cases: self.cases,
         }
     }
 }
@@ -423,6 +425,7 @@ impl<S: 'static> Kind<S> {
             takes: type_name::<X::Drawn>(),
             when: None,
             as_it_goes,
+            cases: 1,
         }
     }
 
@@ -674,10 +677,10 @@ impl<S: 'static, W> Steps<S, W> {
         self
     }
 
-    /// How many steps a try picks each of its steps from: one for steps of an enum, whose values
-    /// are drawn inside it.
+    /// How many steps a try picks each of its steps from: each step by its name, and each case of
+    /// steps given as values.
     pub(crate) fn to_pick_from(&self) -> usize {
-        self.kinds.len()
+        self.kinds.iter().map(|kind| kind.cases).sum()
     }
 
     /// Whether the steps are an enum's values, which have no names of their own.

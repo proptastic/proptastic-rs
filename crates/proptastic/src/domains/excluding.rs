@@ -104,6 +104,10 @@ impl<T: PartialEq, D: Domain<T>> Domain<T> for Excluding<D, T> {
         filtered(source, &self.domain, &keep, "`.excluding(…)`")
     }
 
+    fn cases(&self) -> usize {
+        self.domain.cases()
+    }
+
     /// The domain's label: leaving values out names the draw no differently (decision 141).
     fn labels(&self) -> Vec<Option<String>> {
         self.domain.labels()
