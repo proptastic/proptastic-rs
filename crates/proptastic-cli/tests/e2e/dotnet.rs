@@ -79,10 +79,16 @@ fn fixtures() -> PathBuf {
 /// A copy of the fixture's project of its own, called `name`, with a `tools` folder holding the
 /// stand-in `dotnet`: its folder.
 fn project(name: &str) -> PathBuf {
+    project_of("dotnet-sort", name)
+}
+
+/// A copy of the fixture `fixture`'s project of its own, called `name`, with a `tools` folder
+/// holding the stand-in `dotnet`: its folder.
+fn project_of(fixture: &str, name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("proptastic-dotnet-{}-{name}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(dir.join("tools")).unwrap();
-    for entry in std::fs::read_dir(fixtures().join("dotnet-sort")).unwrap() {
+    for entry in std::fs::read_dir(fixtures().join(fixture)).unwrap() {
         let entry = entry.unwrap();
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
@@ -228,6 +234,55 @@ fn a_rerun_line_selects_the_one_test_by_its_full_name_with_the_seed() {
     assert_eq!(card.status.code(), Some(0), "{}", text(&card.stderr));
     let card = text(&card.stdout);
     assert!(card.contains(".Edges(…) or .Example(…)"), "{card}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// The F# bill, `tests/fixtures/dotnet-bill`, run as `tests/fixtures/dotnet-runs/fsharp` wrote: its
+/// test named with spaces, which its id writes with a `_` for each.
+#[test]
+fn an_fsharp_project_runs_and_its_rerun_line_selects_its_test_named_with_spaces() {
+    let dir = project_of("dotnet-bill", "fsharp");
+    let first = stand_in(&dir, &["run"], Some("fsharp"), &FAILING);
+    assert_eq!(first.status.code(), Some(1), "{}", text(&first.stderr));
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        ["test", "--project", "Billing.Tests.fsproj"]
+    );
+    let said = text(&first.stdout);
+    let rerun = "proptastic run --only='Billing.BillTests#splitting_a_bill_keeps_every_cent' \
+                 --seed=0x2356f47d54ce01dd";
+    assert!(said.contains(rerun), "{said}");
+    let again = stand_in(
+        &dir,
+        &[
+            "run",
+            "--only=Billing.BillTests#splitting_a_bill_keeps_every_cent",
+            "--seed=0x2356f47d54ce01dd",
+        ],
+        Some("fsharp"),
+        &FAILING,
+    );
+    assert_eq!(again.status.code(), Some(1), "{}", text(&again.stderr));
+    assert_eq!(
+        lines(dir.join("dotnet-args.txt")),
+        [
+            "test",
+            "--project",
+            "Billing.Tests.fsproj",
+            "--filter-method",
+            "Billing.BillTests.splitting a bill keeps every cent",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+    let said = text(&again.stdout);
+    assert!(
+        said.contains(
+            "dotnet test --project Billing.Tests.fsproj --filter-method 'Billing.BillTests.\
+             splitting a bill keeps every cent' --ignore-exit-code 8"
+        ),
+        "{said}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

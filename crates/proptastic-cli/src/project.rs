@@ -5,8 +5,9 @@
 //! SwiftPM's, a `Package.swift` that depends on proptastic's Swift library, or Xcode's, an
 //! `.xcworkspace` or `.xcodeproj`, or a `Package.swift` that doesn't depend on it beside an Xcode
 //! project that does; refused, `no-library`, when neither does.
-//! C#'s is a solution or project, a `.slnx`, `.sln` or `.csproj`, run by `dotnet test`; refused,
-//! `no-library`, when no project in it or below it depends on proptastic's C# library.
+//! C#'s is a solution or project, a `.slnx`, `.sln`, `.csproj` or `.fsproj`, run by `dotnet test`;
+//! refused, `no-library`, when no project in it or below it depends on proptastic's C# library or
+//! its F# one.
 //! `--host` chooses the host, and with it the edition, where the build files would choose
 //! another: Maven beside a Gradle build, cargo where nextest is installed (decision 132), or Xcode
 //! for a Swift package, with or without an Xcode project beside it.
@@ -334,8 +335,9 @@ fn nearer(
     }
 }
 
-/// The host of the C# solution or project in `dir`, whose `build` routed: dotnet, where a project
-/// in it or below it depends on proptastic's C# library; refused, `no-library`, where none does.
+/// The host of the C# or F# solution or project in `dir`, whose `build` routed: dotnet, where a
+/// project in it or below it depends on proptastic's C# or F# library; refused, `no-library`, where
+/// none does.
 fn csharp(dir: &Path, build: &str) -> Result<Host, Failure> {
     if dotnet::library(dir) {
         return Ok(Host::Dotnet);
@@ -343,21 +345,26 @@ fn csharp(dir: &Path, build: &str) -> Result<Host, Failure> {
     Err(no_dotnet_library(dir, build))
 }
 
-/// A C# solution or project, by its `build`, none of whose projects depends on proptastic's C#
-/// library, with how to add it.
+/// A C# or F# solution or project, by its `build`, none of whose projects depends on proptastic's
+/// library, with how to add it: its F# package where the projects are all F#'s.
 fn no_dotnet_library(dir: &Path, build: &str) -> Failure {
     let file = dotnet::build_in(dir).unwrap_or_else(|| format!("*{build}"));
-    let kind = if build == ".csproj" {
-        "project"
-    } else {
-        "solution"
+    let projects = dotnet::projects(dir);
+    let fsharp = !projects.is_empty()
+        && projects
+            .iter()
+            .all(|project| project.extension().is_some_and(|ending| ending == "fsproj"));
+    let (kind, library) = match (build, fsharp) {
+        (".fsproj", _) => ("an F# project", dotnet::FSHARP_LIBRARY),
+        (".csproj", _) => ("a C# project", dotnet::LIBRARY),
+        (_, true) => ("an F# solution", dotnet::FSHARP_LIBRARY),
+        (_, false) => ("a C# solution", dotnet::LIBRARY),
     };
     Code::NoLibrary.with(format!(
-        "{} is a C# {kind}, by its {file}, but no project in it depends on {}, so it has no \
-         properties to run. To add it to a test project:\n  dotnet add <test project> package {}",
+        "{} is {kind}, by its {file}, but no project in it depends on {library}, so it has no \
+         properties to run. To add it to a test project:\n  dotnet add <test project> package \
+         {library}",
         dir.display(),
-        dotnet::LIBRARY,
-        dotnet::LIBRARY
     ))
 }
 
@@ -575,7 +582,7 @@ fn no_edition_project(dir: &str, edition: &str, args: &[String]) -> Failure {
     let command = args.first().map_or("run", String::as_str);
     let file = match edition {
         "swift" => "a Package.swift",
-        "csharp" => "a .slnx, .sln or .csproj",
+        "csharp" => "a .slnx, .sln, .csproj or .fsproj",
         _ => "a Cargo.toml",
     };
     Code::NoProject.with(format!(
@@ -602,7 +609,10 @@ fn no_hosted_project(dir: &str, host: &str, args: &[String]) -> Failure {
             "Xcode project",
             "a .xcodeproj, .xcworkspace or Package.swift",
         ),
-        "dotnet" => ("C# solution or project", "a .slnx, .sln or .csproj"),
+        "dotnet" => (
+            "C# or F# solution or project",
+            "a .slnx, .sln, .csproj or .fsproj",
+        ),
         _ => ("Rust project", "a Cargo.toml"),
     };
     Code::NoProject.with(format!(
@@ -629,7 +639,7 @@ fn no_project(dir: &str, here: &Path, args: &[String]) -> Failure {
     Code::NoProject.with(format!(
         "there's no project {} for proptastic to run.\nIt looked in {} and every directory \
          above it, for build.gradle(.kts), settings.gradle(.kts), pom.xml, Cargo.toml, \
-         Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln or .csproj.\nGo to \
+         Package.swift, .xcodeproj, .xcworkspace, .slnx, .sln, .csproj or .fsproj.\nGo to \
          your project, or name its directory:\n  {} {command} <project directory>",
         place(dir),
         here.display(),

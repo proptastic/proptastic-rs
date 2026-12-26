@@ -334,7 +334,7 @@ impl Searching<'_> {
         let mut command = Command::new("dotnet");
         command
             .arg(app)
-            .args(dotnet::alone("xunit.v3", &id))
+            .args(dotnet::alone("xunit.v3", &dotnet::full_name(&id)))
             .current_dir(dir);
         clean(&mut command)
             .env("PROPTASTIC_TRIES", most.to_string())

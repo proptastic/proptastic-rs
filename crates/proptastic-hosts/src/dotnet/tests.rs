@@ -131,6 +131,165 @@ fn the_first_run_tests_the_solution_on_its_platform() {
         bank(Platform::VsTest).everything(&[]).args,
         ["test", "Bank.slnx"]
     );
+    let fsharp = Dotnet {
+        build: "Billing.Tests.fsproj".into(),
+        ..bank(XUNIT_ON_THE_PLATFORM)
+    };
+    assert_eq!(
+        fsharp.everything(&[]).args,
+        ["test", "--project", "Billing.Tests.fsproj"]
+    );
+}
+
+#[test]
+fn an_fsharp_test_named_with_spaces_is_selected_as_one_word() {
+    let module = Module {
+        dir: PathBuf::from("/work/bank"),
+        files: PathBuf::from("/work/bank/bin/proptastic"),
+        path: String::new(),
+    };
+    // The id spells the method's spaces as `_`, as it does a Java signature's; the manifest's
+    // `method` is the test's own name, which the filters take.
+    let splits = Property {
+        method: "splitting a bill keeps every cent".into(),
+        ..property("Billing.BillTests#splitting_a_bill_keeps_every_cent")
+    };
+    let fsharp = Dotnet {
+        build: "Billing.Tests.fsproj".into(),
+        ..bank(XUNIT_ON_THE_PLATFORM)
+    };
+    let only = fsharp.only(&[(&module, &splits)], &[], &[]);
+    assert_eq!(
+        only.args,
+        [
+            "test",
+            "--project",
+            "Billing.Tests.fsproj",
+            "--filter-method",
+            "Billing.BillTests.splitting a bill keeps every cent",
+            "--ignore-exit-code",
+            "8"
+        ]
+    );
+    assert_eq!(
+        only.shown(Path::new("/work/bank")),
+        "dotnet test --project Billing.Tests.fsproj --filter-method \
+         'Billing.BillTests.splitting a bill keeps every cent' --ignore-exit-code 8"
+    );
+    let vstest = Dotnet {
+        platform: Platform::VsTest,
+        ..fsharp
+    };
+    assert_eq!(
+        vstest.only(&[(&module, &splits)], &[], &[]).args[2..],
+        [
+            "--filter",
+            "FullyQualifiedName=Billing.BillTests.splitting a bill keeps every cent"
+        ]
+    );
+    assert_eq!(
+        alone(
+            r#"<PackageReference Include="xunit.v3" />"#,
+            &test_name(&splits)
+        ),
+        [
+            "-method",
+            "Billing.BillTests.splitting a bill keeps every cent"
+        ]
+    );
+}
+
+#[test]
+fn an_fsharp_module_is_added_when_its_file_calls_for_all() {
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let dir = tree(&[
+        (
+            "BillTests.fs",
+            "/// Splitting a bill.\nmodule Billing.BillTests\n\nlet ``splits`` () = forAll (integers ()) |> check ignore",
+        ),
+        (
+            "Ledgers/LedgerTests.fs",
+            "namespace Billing.Ledgers\n\nmodule LedgerTests =\n    let k () = forAll (integers ())",
+        ),
+        ("Rules.fs", "module internal Billing.Rules\n\nlet rate = 3"),
+        ("totals.fs", "let k () = forAll (integers ())"),
+        ("obj/Generated.fs", "module X\nlet k () = forAll (i ())"),
+    ]);
+    let module = Module {
+        dir: dir.clone(),
+        files: dir.join(FILES),
+        path: String::new(),
+    };
+    let added: Vec<String> = bank(XUNIT_ON_THE_PLATFORM)
+        .added(&module, before)
+        .into_iter()
+        .map(|(class, _)| class)
+        .collect();
+    assert_eq!(
+        added,
+        ["Billing.BillTests", "Billing.Ledgers.LedgerTests", "Totals"]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_source_is_a_cs_or_an_fs_and_its_class_is_its_languages() {
+    assert_eq!(
+        source("BillTests.fs"),
+        Some(("BillTests", Language::FSharp))
+    );
+    assert_eq!(
+        source("AccountTests.cs"),
+        Some(("AccountTests", Language::CSharp))
+    );
+    assert_eq!(source("Bills.fsx"), None);
+    assert_eq!(source("Notes.md"), None);
+    let fsharp = "module Billing.Bills\nlet k () = forAll (integers ())";
+    assert_eq!(class_of("Bills", Language::CSharp, fsharp), None);
+    assert_eq!(
+        class_of("Bills", Language::FSharp, fsharp).as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(implicit_module("totals"), "Totals");
+    assert_eq!(implicit_module(""), "");
+}
+
+#[test]
+fn a_test_with_no_method_in_the_manifest_is_named_by_its_id() {
+    let unnamed = Property {
+        method: String::new(),
+        ..property("Bank.Box`1[Int32]#Keeps")
+    };
+    assert_eq!(test_name(&unnamed), "Bank.Box<Int32>.Keeps");
+    let named = Property {
+        method: "keeps every cent".into(),
+        ..property("Bank.Box`1[Int32]#keeps_every_cent")
+    };
+    assert_eq!(test_name(&named), "Bank.Box<Int32>.keeps every cent");
+}
+
+#[test]
+fn an_fsharp_module_is_read_however_it_is_declared() {
+    assert_eq!(
+        module("module Billing.BillTests\n").as_deref(),
+        Some("Billing.BillTests")
+    );
+    assert_eq!(
+        module("module rec Billing.Bills\n").as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(module("module internal Bills\n").as_deref(), Some("Bills"));
+    assert_eq!(
+        module("namespace Billing\n\nopen System\n\nmodule Bills =\n").as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(module("let x = 1\nmodule Inner =\n").as_deref(), None);
+    assert_eq!(
+        module("namespace rec Billing\n\nmodule Bills =\n").as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(module("module \nmodule Billing.Bills\n").as_deref(), None);
+    assert_eq!(module("// module Billing\n").as_deref(), None);
 }
 
 #[test]
@@ -243,6 +402,14 @@ fn a_solution_comes_before_a_project_and_the_platform_is_global_jsons() {
         Some("Bank.Tests.csproj")
     );
     assert_eq!(build_in(&dir.join("tests")), None);
+    let fsharp = tree(&[("Billing.Tests.fsproj", ""), ("Billing.Tests.csproj", "")]);
+    assert_eq!(build_in(&fsharp).as_deref(), Some("Billing.Tests.csproj"));
+    std::fs::remove_file(fsharp.join("Billing.Tests.csproj")).unwrap();
+    assert_eq!(
+        routed(&fsharp),
+        Some(("Billing.Tests.fsproj".to_string(), ".fsproj"))
+    );
+    std::fs::remove_dir_all(fsharp).ok();
     assert!(on_testing_platform(&dir.join("tests/Bank.Tests")));
     assert!(!on_testing_platform(&dir.join("other")));
     std::fs::remove_dir_all(dir).ok();
@@ -261,6 +428,18 @@ fn a_project_depends_on_the_library_by_its_package_or_its_project() {
     ));
     assert!(!depends(
         r#"<PackageReference Include="Proptastic.Extras" />"#
+    ));
+    assert!(depends(
+        r#"<PackageReference Include="Proptastic.FSharp" Version="1.4.0" />"#
+    ));
+    assert!(depends(
+        r#"<ProjectReference Include="../../src/Proptastic.FSharp/Proptastic.FSharp.fsproj" />"#
+    ));
+    assert!(depends(
+        r#"<ProjectReference Include="..\Proptastic.FSharp\Proptastic.FSharp.fsproj" />"#
+    ));
+    assert!(!depends(
+        r#"<PackageReference Include="Proptastic.FSharp.Extras" />"#
     ));
     assert!(!depends(r#"<PackageReference Include="xunit.v3" />"#));
 }
@@ -717,7 +896,7 @@ fn restored_assets_of_another_shape_name_no_cover_tool() {
 /// platform's filter in another's.
 #[test]
 fn a_property_alone_is_selected_as_its_projects_framework_selects() {
-    let id = "Bank.AccountTests#KeepsTotal";
+    let id = "Bank.AccountTests.KeepsTotal";
     assert_eq!(
         alone(r#"<PackageReference Include="xunit.v3" />"#, id),
         ["-method", "Bank.AccountTests.KeepsTotal"]
@@ -747,9 +926,10 @@ fn a_property_alone_is_selected_as_its_projects_framework_selects() {
     );
 }
 
-/// A folder's project is its `.csproj`, the first by name; none in a folder with none, or none.
+/// A folder's project is its `.csproj`, the first by name, else its `.fsproj`; none in a folder
+/// with none, or none.
 #[test]
-fn a_folders_project_is_its_first_csproj() {
+fn a_folders_project_is_its_first_csproj_else_its_fsproj() {
     // Many, made in a shuffled order with the first by name in the middle, so neither the order
     // they were made in nor its reverse, as tmpfs lists them, nor a hash's puts it first.
     let names: Vec<String> = (0..100)
@@ -760,6 +940,11 @@ fn a_folders_project_is_its_first_csproj() {
     let dir = tree(&files);
     assert_eq!(project_in(&dir), Some(dir.join("P00.csproj")));
     assert_eq!(project_in(&tree(&[("A.txt", "")])), None);
+    let fsharp = tree(&[("Billing.Tests.fsproj", ""), ("A.txt", "")]);
+    assert_eq!(
+        project_in(&fsharp),
+        Some(fsharp.join("Billing.Tests.fsproj"))
+    );
     assert_eq!(project_in(&dir.join("nowhere")), None);
 }
 

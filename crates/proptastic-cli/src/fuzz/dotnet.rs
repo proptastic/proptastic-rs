@@ -294,7 +294,7 @@ fn targets<'a>(plan: &Plan<'a>, built: &[(String, PathBuf)], dotnet: &Dotnet) ->
         .zip(built)
         .map(|((module, property), (project, app))| {
             let mut args = vec![app.display().to_string()];
-            args.extend(dotnet::alone(project, &property.id));
+            args.extend(dotnet::alone(project, &dotnet::test_name(property)));
             Target {
                 module,
                 property,
