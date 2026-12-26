@@ -602,6 +602,18 @@ fn an_fsharp_build_without_the_library_is_told_to_add_its_fsharp_package() {
         "{}",
         project.message
     );
+    // A solution with a C# project too is told to add the C# package.
+    std::fs::create_dir_all(dir.join("Billing")).unwrap();
+    std::fs::write(dir.join("Billing/Billing.csproj"), "<Project />").unwrap();
+    let mixed = found_as(&dir, None, None).unwrap_err();
+    assert!(
+        mixed.message.contains(
+            "is a C# solution, by its Billing.slnx, but no project in it depends on \
+                       Proptastic,"
+        ),
+        "{}",
+        mixed.message
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

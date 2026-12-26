@@ -499,28 +499,49 @@ fn changed(dir: &Path, since: std::time::SystemTime, found: &mut BTreeSet<String
             .metadata()
             .and_then(|metadata| metadata.modified())
             .is_ok_and(|modified| modified > since);
-        if !newer || !(name.ends_with(".cs") || name.ends_with(".fs")) {
+        let Some((stem, language)) = source(&name).filter(|_| newer) else {
             continue;
-        }
+        };
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        found.extend(class_of(&name, &text));
+        found.extend(class_of(stem, language, &text));
     }
 }
 
-/// The class a source named `name` holds its properties in, where it calls `ForAll(` in C# or
-/// `forAll` in F#: a C# file's namespace and its name; an F# file's module, as [`module`] reads it.
-pub fn class_of(name: &str, text: &str) -> Option<String> {
-    if let Some(stem) = name.strip_suffix(".cs") {
-        return text.contains(FOR_ALL).then(|| match namespace(text) {
+/// The language a source's file is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    /// C#, a `.cs`.
+    CSharp,
+    /// F#, a `.fs`.
+    FSharp,
+}
+
+/// The name of the file `name` without its ending, and its language, where it's a C# or F#
+/// source.
+pub fn source(name: &str) -> Option<(&str, Language)> {
+    name.strip_suffix(".cs")
+        .map(|stem| (stem, Language::CSharp))
+        .or_else(|| {
+            name.strip_suffix(".fs")
+                .map(|stem| (stem, Language::FSharp))
+        })
+}
+
+/// The class the source `stem`, in `language`, holds its properties in, where it calls `ForAll(`
+/// in C# or `forAll` in F#: a C# file's namespace and its name; an F# file's module, as
+/// [`module`] reads it, else the one F# names for the file.
+pub fn class_of(stem: &str, language: Language, text: &str) -> Option<String> {
+    match language {
+        Language::CSharp => text.contains(FOR_ALL).then(|| match namespace(text) {
             Some(space) => format!("{space}.{stem}"),
             None => stem.to_string(),
-        });
+        }),
+        Language::FSharp => text
+            .contains(FSHARP_FOR_ALL)
+            .then(|| module(text).unwrap_or_else(|| implicit_module(stem))),
     }
-    let stem = name.strip_suffix(".fs")?;
-    text.contains(FSHARP_FOR_ALL)
-        .then(|| module(text).unwrap_or_else(|| implicit_module(stem)))
 }
 
 /// The module an F# source holds its tests in: the one it declares on the first line that does,

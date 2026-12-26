@@ -233,6 +233,42 @@ fn an_fsharp_module_is_added_when_its_file_calls_for_all() {
 }
 
 #[test]
+fn a_source_is_a_cs_or_an_fs_and_its_class_is_its_languages() {
+    assert_eq!(
+        source("BillTests.fs"),
+        Some(("BillTests", Language::FSharp))
+    );
+    assert_eq!(
+        source("AccountTests.cs"),
+        Some(("AccountTests", Language::CSharp))
+    );
+    assert_eq!(source("Bills.fsx"), None);
+    assert_eq!(source("Notes.md"), None);
+    let fsharp = "module Billing.Bills\nlet k () = forAll (integers ())";
+    assert_eq!(class_of("Bills", Language::CSharp, fsharp), None);
+    assert_eq!(
+        class_of("Bills", Language::FSharp, fsharp).as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(implicit_module("totals"), "Totals");
+    assert_eq!(implicit_module(""), "");
+}
+
+#[test]
+fn a_test_with_no_method_in_the_manifest_is_named_by_its_id() {
+    let unnamed = Property {
+        method: String::new(),
+        ..property("Bank.Box`1[Int32]#Keeps")
+    };
+    assert_eq!(test_name(&unnamed), "Bank.Box<Int32>.Keeps");
+    let named = Property {
+        method: "keeps every cent".into(),
+        ..property("Bank.Box`1[Int32]#keeps_every_cent")
+    };
+    assert_eq!(test_name(&named), "Bank.Box<Int32>.keeps every cent");
+}
+
+#[test]
 fn an_fsharp_module_is_read_however_it_is_declared() {
     assert_eq!(
         module("module Billing.BillTests\n").as_deref(),
@@ -248,6 +284,11 @@ fn an_fsharp_module_is_read_however_it_is_declared() {
         Some("Billing.Bills")
     );
     assert_eq!(module("let x = 1\nmodule Inner =\n").as_deref(), None);
+    assert_eq!(
+        module("namespace rec Billing\n\nmodule Bills =\n").as_deref(),
+        Some("Billing.Bills")
+    );
+    assert_eq!(module("module \nmodule Billing.Bills\n").as_deref(), None);
     assert_eq!(module("// module Billing\n").as_deref(), None);
 }
 
