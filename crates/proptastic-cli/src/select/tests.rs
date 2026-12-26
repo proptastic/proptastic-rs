@@ -687,3 +687,88 @@ fn explain_takes_a_name_and_never_a_pattern() {
         error.message
     );
 }
+
+/// A C# manifest's property of `class`, its test written `method`, its id spelling each space,
+/// comma or parenthesis in it a `_`, as an F# test's is.
+fn csharp(class: &str, method: &str) -> Known {
+    let mut written = property(class, method, None);
+    written.id = format!("{class}#{}", method.replace([' ', ',', '(', ')'], "_"));
+    (module(""), written)
+}
+
+#[test]
+fn an_fsharp_property_is_named_with_its_spaces_or_with_its_ids_underscores() {
+    let known = vec![
+        csharp(
+            "Codec.Tests.HeaderTests",
+            "any bytes read as a header or none",
+        ),
+        csharp("Codec.Tests.HeaderTests", "AnyBytesSizeABlock"),
+    ];
+    let by = |name: &str| ids(&chosen(&known, &[name], &[], &args("run")).unwrap());
+    let header = ["Codec.Tests.HeaderTests#any_bytes_read_as_a_header_or_none"];
+    for name in [
+        "Codec.Tests.HeaderTests#any_bytes_read_as_a_header_or_none",
+        "Codec.Tests.HeaderTests#any bytes read as a header or none",
+        "HeaderTests#any bytes read as a header or none",
+        "HeaderTests#any_bytes_read_as_a_header_or_none",
+        "any bytes read as a header or none",
+        "any_bytes_read_as_a_header_or_none",
+    ] {
+        assert_eq!(by(name), header, "{name}");
+    }
+    let skipped = selects(
+        &known,
+        "run|--skip=Codec.Tests.HeaderTests#any bytes read as a header or none",
+    );
+    assert_eq!(
+        skipped.unwrap(),
+        ["Codec.Tests.HeaderTests#AnyBytesSizeABlock"]
+    );
+}
+
+#[test]
+fn a_name_as_written_wins_over_another_spelled_as_its_id_and_two_so_spelled_ask_for_an_id() {
+    let known = vec![
+        csharp("Bank.SpacedTests", "keeps the total"),
+        csharp("Bank.PlainTests", "keeps_the_total"),
+    ];
+    let by = |name: &str| chosen(&known, &[name], &[], &args("run")).map(|chosen| ids(&chosen));
+    assert_eq!(
+        by("keeps the total").unwrap(),
+        ["Bank.SpacedTests#keeps_the_total"]
+    );
+    assert_eq!(
+        by("keeps_the_total").unwrap(),
+        ["Bank.PlainTests#keeps_the_total"]
+    );
+    let several = by("keeps the,total").unwrap_err();
+    assert!(
+        several.message.starts_with(
+            "keeps the,total is the name of 2 properties: Bank.SpacedTests#keeps_the_total and \
+             Bank.PlainTests#keeps_the_total"
+        ),
+        "{}",
+        several.message
+    );
+}
+
+#[test]
+fn only_a_csharp_id_spells_its_spaces_and_parentheses_as_underscores() {
+    let java = property("com.example.SortTest", "keeps(int)", None);
+    let known = vec![(module(":"), java), rust("bank", "tests::keeps_size")];
+    for name in [
+        "com.example.SortTest#keeps_int__",
+        "SortTest#keeps_int_",
+        "bank_tests::keeps_size",
+    ] {
+        let unknown = chosen(&known, &[name], &[], &args("run")).unwrap_err();
+        assert!(
+            unknown
+                .message
+                .starts_with(&format!("there's no property {name}.")),
+            "{}",
+            unknown.message
+        );
+    }
+}
