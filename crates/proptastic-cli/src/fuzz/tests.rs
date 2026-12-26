@@ -239,3 +239,28 @@ fn the_hosts_failure_is_the_answer_only_when_no_property_failed() {
     }
     assert_eq!(only_host_failed(&mut came_to(0, 0)), None);
 }
+
+#[test]
+fn a_failed_build_says_its_fix_before_how_to_see_it() {
+    let searched = Searched {
+        ran: "dotnet test Bank.slnx".to_string(),
+        ..came_to(0, 0)
+    };
+    let refused = "error : Testing with VSTest target is no longer supported by \
+                   Microsoft.Testing.Platform on .NET 10 SDK and later.";
+    let said = |line: &str| {
+        host_failed(
+            "the build failed in a round",
+            &[line.to_string()],
+            &searched,
+        )
+        .rendered()
+    };
+    assert!(said(refused).contains(
+        "later.\nTo fix it, say in global.json, beside the solution or above it, that the tests \
+         run on Microsoft.Testing.Platform:\n  { \"test\": { \"runner\": \
+         \"Microsoft.Testing.Platform\" } }\nTo see why, run it as proptastic did:\n  dotnet test \
+         Bank.slnx"
+    ));
+    assert!(said("no space").contains("  no space\nTo see why"));
+}

@@ -191,6 +191,40 @@ pub fn on_testing_platform(dir: &Path) -> bool {
         .is_some_and(|global| global["test"]["runner"] == TESTING_PLATFORM)
 }
 
+/// What a `global.json` says to run its tests on the testing platform, after what introduces it.
+const RUNNER: &str = "say in global.json, beside the solution or above it, that the tests run on \
+                      Microsoft.Testing.Platform:\n  \
+                      { \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } }\n";
+
+/// What to change where a build failed with `tail`, its last lines, because its tests run on the
+/// Microsoft Testing Platform and no `global.json` says so: from the .NET 10 SDK `dotnet test`
+/// won't build them for VSTest. A line to say before how to see it all; empty for another failure.
+pub fn remedy(tail: &[String]) -> String {
+    const REFUSED: &str =
+        "Testing with VSTest target is no longer supported by Microsoft.Testing.Platform";
+    if tail.iter().any(|line| line.contains(REFUSED)) {
+        format!("To fix it, {RUNNER}")
+    } else {
+        String::new()
+    }
+}
+
+/// As [`remedy`], for a build in `root` whose output went to the terminal, so it can't be read:
+/// said as an if, where a test project there was restored with the testing platform and no
+/// `global.json` turns it on.
+pub fn likely_remedy(root: &Path) -> String {
+    let restored = |project: &PathBuf| {
+        let assets = project.with_file_name("obj").join("project.assets.json");
+        std::fs::read_to_string(assets)
+            .is_ok_and(|assets| assets.contains("Microsoft.Testing.Platform.MSBuild/"))
+    };
+    if !on_testing_platform(root) && projects(root).iter().any(restored) {
+        format!("If it says testing with VSTest is no longer supported, {RUNNER}")
+    } else {
+        String::new()
+    }
+}
+
 /// The C# and F# projects in `root` or below it, by their `.csproj` or `.fsproj`, in order of
 /// their paths: not in a hidden folder, nor a project's output.
 pub fn projects(root: &Path) -> Vec<PathBuf> {
