@@ -9,8 +9,8 @@ fn a_counter_follows_its_spec() {
     assert!(passed, "{printed}");
     assert!(
         printed.contains(
-            "followed spec Counter sha256:989bea44 on 1,000 runs (TLC: 10 states, 18 of 19 edges \
-             reached) · actions Increment 3,274 · Reset 3,546 · left the model 0%\n"
+            "followed spec Counter sha256:989bea44 on 1,000 runs (TLC: 10 states, 19 of 19 edges \
+             reached) · actions Increment 3,083 · Reset 3,395 · left the model 3%\n"
         ),
         "{printed}"
     );

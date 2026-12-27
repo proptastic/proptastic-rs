@@ -1,6 +1,6 @@
 invariant [1m"money is conserved"[0m [1;31mbroke[0m after step 3: transfer(account1, account1, 1)
 
-[1maccounts_opened_as_needed_keep_the_books[0m [1;31mfailed[0m after 19 tries (seed [36m0x1[0m)
+[1maccounts_opened_as_needed_keep_the_books[0m [1;31mfailed[0m after 43 tries (seed [36m0x1[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mlet account1 = open()[0m
     [2m2.[0m [1mdeposit(account1, 1)[0m

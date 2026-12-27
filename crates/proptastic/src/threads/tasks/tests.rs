@@ -177,7 +177,7 @@ fn the_lost_update_on_a_tokio_mutex_across_an_await_is_found_shrunk_and_pinned()
         unsaved(&failure),
         format!(
             "{LOST}the_lost_update_on_a_tokio_mutex_across_an_await_is_found_shrunk_and_pinned \
-             failed after 1 try (seed 0x5eed)\n  shrunk steps:\n{LOST_STEPS}"
+             failed after 4 tries (seed 0x5eed)\n  shrunk steps:\n{LOST_STEPS}"
         )
     );
 }

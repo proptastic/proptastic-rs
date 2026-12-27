@@ -1,6 +1,6 @@
 invariant [1m"within the limit"[0m [1;31mbroke[0m after step 5: fill("B")
 
-[1ma_desk_restarted_as_new_doesnt[0m [1;31mfailed[0m after 5 tries (seed [36m0x5eed[0m)
+[1ma_desk_restarted_as_new_doesnt[0m [1;31mfailed[0m after 148 tries (seed [36m0x5eed[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mreserve("A")[0m
     [2m2.[0m [1mrestart()[0m

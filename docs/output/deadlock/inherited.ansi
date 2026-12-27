@@ -1,6 +1,6 @@
 [1;31mdeadlock[0m: thread 1 holds "London", waits for "NewYork"; thread 2 holds "NewYork", waits for "London"
 
-[1mthe_inherited_desk_never_deadlocks[0m [1;31mfailed[0m after 12 tries (seed [36m0x2[0m)
+[1mthe_inherited_desk_never_deadlocks[0m [1;31mfailed[0m after 6 tries (seed [36m0x2[0m)
   [2mshrunk steps:[0m
     [1mthread 1[0m                                [1mthread 2[0m
     [2m1.[0m [1mtransfer("London", "NewYork", 1)[0m

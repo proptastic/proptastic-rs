@@ -1,6 +1,6 @@
 invariant "never overdrawn" broke after the threads' steps
 
-handles_on_threads failed after 88 tries (seed 0x5eed)
+handles_on_threads failed after 60 tries (seed 0x5eed)
   shrunk steps:
     first
     1. let account1 = open()

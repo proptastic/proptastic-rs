@@ -1,7 +1,7 @@
 a covered withdrawal is paid
 step 2 [1;31mfailed[0m: withdraw(1)
 
-[1ma_withdrawal_the_purse_covers_is_paid[0m [1;31mfailed[0m after 2 tries (seed [36m0x1[0m)
+[1ma_withdrawal_the_purse_covers_is_paid[0m [1;31mfailed[0m after 1 try (seed [36m0x1[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mdeposit(1)[0m
     [2m2.[0m [1mwithdraw(1)[0m

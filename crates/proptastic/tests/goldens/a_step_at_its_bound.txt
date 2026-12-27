@@ -1,7 +1,7 @@
 overflow
 step 2 failed: u32::MAX
 
-a_step_at_its_bound failed after 1 try (seed 0x5eed)
+a_step_at_its_bound failed after 3 tries (seed 0x5eed)
   shrunk steps:
     1. 1
     2. u32::MAX

@@ -498,7 +498,7 @@ impl<S: 'static> SharedSteps<S> {
     /// of `drawing`'s state, first or on a thread, is drawn skipped, with no arguments, so an
     /// argument's domain can rely on it (decisions 106 and 109); a thread's isn't placed.
     pub(super) fn drawn(&self, source: &mut Source, drawing: Option<&Drawing<'_, S>>) -> Drawn<S> {
-        let pick = source.choice(self.kinds.len().saturating_sub(1) as u64) as usize;
+        let pick = source.step(self.kinds.len());
         let kind = &self.kinds[pick];
         let allowed = |drawing: &Drawing<'_, S>| {
             let when = kind.when.as_ref();

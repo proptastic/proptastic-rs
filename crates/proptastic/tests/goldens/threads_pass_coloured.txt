@@ -1,4 +1,4 @@
-[32mpassed[0m on [1m2 threads[0m, 101 runs ([1mevery schedule with up to 2 preemptions: 2,811[0m) · no deadlock · held "never overdrawn" · each fits an order of its steps, one at a time
+[32mpassed[0m on [1m2 threads[0m, 101 runs ([1mevery schedule with up to 2 preemptions: 2,656[0m) · no deadlock · held "never overdrawn" · each fits an order of its steps, one at a time
   [2mhow sure:[0m 0 of 100 runs failed, so under [1m3%[0m of runs drawn this way fail it (95% confidence)
     [2mthe runs:[0m 100, drawn at random, each a sequence of steps for every thread,
       and none failed. Examples and corpus entries were chosen, not drawn, so

@@ -1,6 +1,6 @@
 invariant [1m"money is conserved"[0m [1;31mbroke[0m after step 3: withdraw("alice", 1)
 
-[1mthe_bank_keeps_its_books[0m [1;31mfailed[0m after 72 tries (seed [36m0x1[0m)
+[1mthe_bank_keeps_its_books[0m [1;31mfailed[0m after 22 tries (seed [36m0x1[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mdeposit("alice", 1)[0m
     [2m2.[0m [1mtransfer("alice", "bob", 1)[0m

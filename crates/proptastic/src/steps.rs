@@ -10,6 +10,10 @@
 //! doesn't hold, or that rejects its arguments with `assume`, is skipped, its choices still read,
 //! so the steps after it keep theirs. The first invariant to break, or step to fail, ends the run.
 //!
+//! Each step is as likely as another, wherever it's declared, but a quarter of the runs leave some out,
+//! each kept or not as a coin falls: a run of deposits alone fills what an even mix seldom does. No
+//! bug takes more than a third more runs than with every step in every run (decision 222).
+//!
 //! A failure leads with the broken invariant, `invariant "money is conserved" broke after step 3:
 //! withdraw("alice", 1)`, or with the step's own failure and the line naming it under it, `step 3
 //! failed: withdraw("alice", 1)`: `threw` when the step returned an `Err`, named by its `Debug`, as
@@ -162,6 +166,13 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
     };
     let mut step = Kind::new("step", domain, said, returning(take), 0);
     step.cases = cases;
+    let draw = Rc::clone(&step.draw);
+    step.draw = Rc::new(move |source, drawing| {
+        source.step_is_next(cases);
+        let drawn = draw(source, drawing);
+        source.step_is_drawn();
+        drawn
+    });
     steps.kinds.push(step);
     steps
 }
@@ -767,6 +778,7 @@ impl<S: Debug + 'static, W> Steps<S, W> {
 impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     fn draw(&self, source: &mut Source) -> Run<S> {
         let span = source.open(Label::Steps);
+        source.swarming();
         let steps = if self.as_it_goes() {
             self.drawn_as_it_goes(source)
         } else {
@@ -843,7 +855,7 @@ impl<S: 'static, W> Steps<S, W> {
 
     /// Which step is drawn next: its pick.
     fn picked(&self, source: &mut Source) -> usize {
-        source.choice(self.kinds.len().saturating_sub(1) as u64) as usize
+        source.step(self.kinds.len())
     }
 
     /// The step `pick` drawn: its arguments, from the state and the handles `drawing` has, when

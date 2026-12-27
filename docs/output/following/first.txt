@@ -1,6 +1,6 @@
 invariant "get() is the model's i" broke after step 4: increment()
 
-the_counter_follows_its_model failed after 14 tries (seed 0x5eed)
+the_counter_follows_its_model failed after 1 try (seed 0x5eed)
   shrunk steps:
     1. increment()
     2. increment()
