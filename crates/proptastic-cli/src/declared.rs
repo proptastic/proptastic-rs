@@ -372,8 +372,9 @@ const OPTIONS: &[CliOption] = &[
         group: "Examples and the corpus",
         choices: &[],
         help: "Example: drop the counterexamples and proposals whose property has gone or whose \
-               line changed; corpus: drop orphans, hold each property to its cap, and keep a \
-               minimal cover",
+               line changed; corpus: drop the folders no property uses and the inputs that no \
+               longer decode, and keep at most 16 a property, those that catch the most mutants \
+               first",
         commands: &["example", "corpus"],
         environment: "",
         example: "--prune",

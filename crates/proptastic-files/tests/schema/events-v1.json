@@ -50,7 +50,7 @@
     },
     "property": {
       "type": "string",
-      "description": "The property named after its test's class, suite or module, from the outermost (decision 180): `SortTest#sortKeepsSize`, `NestedTest$Inner$Deeper#keepsSizeDeep` for a class nested in others, as the edition's `testNames` binding (E36) gives it. Its exact id is the manifest's `id`."
+      "description": "The property named after its test's class, suite or module, from the outermost (decision 180): `SortTest#sortKeepsSize`, `NestedTest$Inner$Deeper#keepsSizeDeep` for a class nested in others. Its exact id is the manifest's `id`."
     },
     "displayName": {
       "type": "string",
@@ -127,7 +127,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "description": "The file, as the edition's `identity` binding (E2) gives a manifest's `at`: Java `com/example/SortTest.java`."
+          "description": "The file, as the manifest's `at` names it: `com/example/SortTest.java` for a Java test."
         },
         "line": { "type": "integer", "minimum": 1 }
       }
@@ -453,7 +453,7 @@
         },
         "host": {
           "enum": ["gradle", "maven", "cargo", "nextest", "swiftpm", "xcode", "dotnet"],
-          "description": "The build tool whose test runner runs the properties, as the edition's `hosts` binding (E19) names it. Within v1 a host may be added."
+          "description": "The build tool whose test runner runs the properties. Within v1 a host may be added."
         },
         "command": {
           "type": "string",
@@ -529,7 +529,7 @@
           "items": { "type": "string" },
           "description": "The properties that failed with no counterexample, a `property-inconclusive` event (decision 218), by the manifest's ids; absent when there are none, and from a CLI of 1.3.0 or before, which lists them under `missing`."
         },
-        "durationMs": { "$ref": "#/$defs/durationMs" },
+        "durationMs": { "$ref": "#/$defs/durationMs", "description": "How long the run took, in milliseconds." },
         "exitCode": {
           "type": "integer",
           "minimum": 0,
