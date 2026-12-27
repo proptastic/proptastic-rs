@@ -1,4 +1,4 @@
-↳ assert_eq!(disk.lines("watchlist"), kept)   failing.rs:98
+↳ assert_eq!(disk.lines("watchlist"), kept)   failing.rs:100
 assertion `left == right` failed
   left: []
  right: ["AAPL"]
@@ -13,7 +13,7 @@ a_failed_save_keeps_the_old_list failed after 2 tries (seed 0x5eed)
         /* worked */ 1_u32,
     ))
   failed at:
-    docs/tests/failing.rs:98:9
+    docs/tests/failing.rs:100:9
   rerun:
     PROPTASTIC_SEED=0x5eed cargo test -p docs --test failing -- --exact a_failed_save_keeps_the_old_list
   saved:

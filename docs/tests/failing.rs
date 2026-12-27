@@ -86,8 +86,10 @@ impl Disk for FlakyDisk {
 #[test]
 #[proptastic::property]
 fn a_failed_save_keeps_the_old_list() {
-    let watchlists = || lists(elements(["AAPL", "MSFT", "NVDA"].map(String::from)));
-    for_all((watchlists(), watchlists(), 0..=9_u32)).check(|(old, updated, worked)| {
+    let symbols = ["AAPL", "MSFT", "NVDA"].map(String::from);
+    let watchlists = lists(elements(symbols));
+    let drawn = (watchlists.clone(), watchlists, 0..=9_u32);
+    for_all(drawn).check(|(old, updated, worked)| {
         let mut disk = FlakyDisk::default();
         save(&mut disk, &old).unwrap();
 
@@ -115,8 +117,10 @@ fn save_whole(disk: &mut impl Disk, symbols: &[String]) -> io::Result<()> {
 #[test]
 #[proptastic::property]
 fn a_failed_save_of_the_whole_keeps_the_old_list() {
-    let watchlists = || lists(elements(["AAPL", "MSFT", "NVDA"].map(String::from)));
-    for_all((watchlists(), watchlists(), 0..=9_u32)).check(|(old, updated, worked)| {
+    let symbols = ["AAPL", "MSFT", "NVDA"].map(String::from);
+    let watchlists = lists(elements(symbols));
+    let drawn = (watchlists.clone(), watchlists, 0..=9_u32);
+    for_all(drawn).check(|(old, updated, worked)| {
         let mut disk = FlakyDisk::default();
         save_whole(&mut disk, &old).unwrap();
 
@@ -187,7 +191,8 @@ impl Bank {
 #[test]
 #[proptastic::property]
 fn an_order_is_charged_once() {
-    for_all((1..=100_000_u64, 0..=2_u32, booleans())).check(|(cents, fails, charged)| {
+    let drawn = (1..=100_000_u64, 0..=2_u32, booleans());
+    for_all(drawn).check(|(cents, fails, charged)| {
         let mut bank = Bank::new(fails, charged);
         pay(&mut bank, "order-1", cents).unwrap();
         assert_eq!(bank.total(), cents);
@@ -210,7 +215,8 @@ fn pay_once(bank: &mut Bank, order: &str, cents: u64) -> io::Result<()> {
 #[test]
 #[proptastic::property]
 fn an_order_paid_under_one_key_is_charged_once() {
-    for_all((1..=100_000_u64, 0..=2_u32, booleans())).check(|(cents, fails, charged)| {
+    let drawn = (1..=100_000_u64, 0..=2_u32, booleans());
+    for_all(drawn).check(|(cents, fails, charged)| {
         let mut bank = Bank::new(fails, charged);
         pay_once(&mut bank, "order-1", cents).unwrap();
         assert_eq!(bank.total(), cents);

@@ -1,4 +1,4 @@
-↳ assert_eq!(bank.total(), cents)   failing.rs:193
+↳ assert_eq!(bank.total(), cents)   failing.rs:198
 assertion `left == right` failed
   left: 2
  right: 1
@@ -7,6 +7,6 @@ an_order_is_charged_once failed after 2 tries (seed 0x5eed)
   shrunk counterexample: cents = 1, fails = 1, charged = true
           fails for any: cents
                  pin it: .example((/* cents */ 1_u64, /* fails */ 1_u32, /* charged */ true))
-              failed at: docs/tests/failing.rs:193:9
+              failed at: docs/tests/failing.rs:198:9
                   rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test failing -- --exact an_order_is_charged_once
                   saved: target/proptastic/events/docs__failing_an_order_is_charged_once-21cc085f.json
