@@ -244,14 +244,14 @@ fn the_desk_keeps_its_limit_in_every_state_and_its_reopening_bug_is_found() {
     assert!(ended.contains("two runs reach one state, then go on differently"));
 }
 
-#[test]
-fn a_budget_spent_on_the_last_run_didn_t_run_out_before_it() {
+/// The tries of a check, in every state, of steps that look and change nothing, and the budget it
+/// ran out of, of 500 ms: the `slow`th look takes longer than that.
+fn budgeted(slow: u32) -> (u64, Option<String>) {
     let dir = scratch();
     let looks = Cell::new(0);
-    // Two runs of no steps, one that looks, and one that looks again after it, the third look.
     let look = steps(|| 0_u8).step("look", (), move |_: &mut u8, ()| {
         looks.set(looks.get() + 1);
-        if looks.get() == 3 {
+        if looks.get() == slow {
             std::thread::sleep(std::time::Duration::from_millis(600));
         }
     });
@@ -264,5 +264,12 @@ fn a_budget_spent_on_the_last_run_didn_t_run_out_before_it() {
     let Event::Passed(event) = event else {
         panic!("a pass: {event:?}");
     };
-    assert_eq!((event.tries, event.budget), (4, None));
+    (event.tries, event.budget)
+}
+
+#[test]
+fn a_budget_ends_the_search_unless_it_was_spent_on_the_last_run() {
+    // Two runs of no steps, one that looks, and one that looks again after it, the third look.
+    assert_eq!(budgeted(1), (3, Some("500ms".to_string())));
+    assert_eq!(budgeted(3), (4, None));
 }
