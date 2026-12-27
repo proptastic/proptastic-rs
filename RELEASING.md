@@ -108,10 +108,11 @@ server that redirects `latest` as GitHub does, including before the first releas
 `scripts/install.sh` and `scripts/install.ps1` are mutastic-rs's, for proptastic: the same layout,
 settings named the same way (`PROPTASTIC_NATIVE_VERSION`, `PROPTASTIC_HOME`, `PROPTASTIC_BIN_DIR`,
 `PROPTASTIC_NATIVE_RELEASES`), and the same checks. docs.proptastic.io serves a copy of each, at
-`/install.sh` and `/install.ps1`, from the proptastic repository's `docs/public/`, and
-proptastic.io redirects there. The copies are pinned with the CLI's docs, by commit:
-`scripts/pin-cli.sh` in the proptastic repository fetches them, and its docs tests fail when a copy
-isn't the file the pin names. So after a change to an installer here, move that pin.
+`/install.sh` and `/install.ps1`, from the proptastic repository's `docs/public/`. The copies are
+pinned with the CLI's docs, by commit: `scripts/pin-cli.sh` in the proptastic repository fetches
+them, and its docs tests fail when a copy isn't the file the pin names. proptastic.io serves its
+own copies of those, at the same paths. So after a change to an installer here, move that pin,
+then run `just sync-cli` in the proptastic.io repository.
 
 ## crates.io
 

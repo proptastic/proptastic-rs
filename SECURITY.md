@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Fixes ship as a patch release of the latest minor version (1.1.x today), for both editions. Older
-minor versions aren't patched: upgrade to the latest to get a fix.
+Fixes ship as a patch release of the latest minor version, for every edition. Older minor versions
+aren't patched: upgrade to the latest to get a fix.
 
 ## Reporting a vulnerability
 
@@ -44,9 +44,9 @@ would running that project's tests. It draws inputs to find the one that breaks 
 property may call your code with values it was never written for, and that code does whatever it
 does with them.
 
-- **The proptastic command runs your build.** It runs your tests through cargo or nextest, or
-  Gradle or Maven for a Java project, as you would, and builds what they build. It changes your
-  code only when you tell it to keep an example.
+- **The proptastic command runs your build.** It runs your tests as you would, through the
+  project's own build: cargo or nextest, Gradle or Maven, SwiftPM or Xcode, or dotnet. It builds
+  what they build, and changes your code only when you tell it to keep an example.
 - **Its unsafe code is in one crate.** `proptastic-probes` holds the callbacks the compiler's
   coverage instrumentation calls by their C names, each marked with why it's needed. The rest of
   the workspace forbids unsafe code (`unsafe_code = "forbid"`).

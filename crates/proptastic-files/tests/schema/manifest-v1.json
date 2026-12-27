@@ -22,7 +22,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "The property's exact id in its host's form, as the edition's `identity` binding (E2) gives it: Java `com.example.SortTest#sortKeepsSize()`."
+          "description": "The property's exact id in its language's form: `com.example.SortTest#sortKeepsSize()` for a Java test."
         },
         "class": { "type": "string", "description": "The test's class, module or file, as the host names it." },
         "method": { "type": "string", "description": "The test's name, as a failure's header prints it, before any display name." },
@@ -59,7 +59,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "The file, as the edition's `identity` binding (E2) gives it: Java `com/example/SortTest.java`, under its source root."
+                  "description": "The file: `com/example/SortTest.java` for a Java test, under its source root."
                 },
                 "line": { "type": "integer", "minimum": 1 }
               }

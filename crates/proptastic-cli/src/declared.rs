@@ -50,8 +50,8 @@ const COMMANDS: &[Command] = &[
                  build as they are.",
         exits: "0 when every property passed; 1 when a property has a counterexample, or \
                 failed without one; 2 for a mistake in the command, the environment or a file, or \
-                a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed before any \
-                property ran; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: \
+                a build proptastic couldn't read; 3 when the build, or a test that isn't a \
+                property, failed and no property did; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: \
                 the build was stopped, and nothing it left is reported.",
         takes_id: false,
         examples: &[
@@ -234,7 +234,7 @@ const OPTIONS: &[CliOption] = &[
                seed every search's seed is drawn from. Sets PROPTASTIC_SEED",
         commands: &["run", "fuzz"],
         environment: "",
-        example: "proptastic run --seed=0x5eed",
+        example: "proptastic fuzz --seed=0x5eed",
     },
     CliOption {
         name: "tries",
@@ -372,8 +372,9 @@ const OPTIONS: &[CliOption] = &[
         group: "Examples and the corpus",
         choices: &[],
         help: "Example: drop the counterexamples and proposals whose property has gone or whose \
-               line changed; corpus: drop orphans, hold each property to its cap, and keep a \
-               minimal cover",
+               line changed; corpus: drop the folders no property uses and the inputs that no \
+               longer decode, and keep at most 16 a property, those that catch the most mutants \
+               first",
         commands: &["example", "corpus"],
         environment: "",
         example: "--prune",
@@ -507,7 +508,7 @@ const EXIT_CODES: &[Entry] = &[
     },
     Entry {
         name: "3",
-        meaning: "The build, or a test that isn't a property, failed before any property ran; \
+        meaning: "The build, or a test that isn't a property, failed and no property did; \
                   for fuzz, it found nothing new, and a property already fails, on a pinned \
                   example, its saved counterexample or an input in its corpus, or an input hung",
         detail: "",
