@@ -7,8 +7,9 @@
 # Downloads the proptastic for this machine from a GitHub release into ~/.proptastic, checks it
 # against the release's SHA256SUMS, and links `proptastic` into ~/.local/bin. Run it again to
 # update. proptastic runs a project's properties through the project's own build, so it needs
-# nothing else installed: the build fetches the library, at the version the project names. Nothing
-# is installed outside those two directories, so removing them uninstalls it.
+# nothing else installed: the build fetches the library, at the version the project names. To
+# uninstall, delete ~/.proptastic and the one link, ~/.local/bin/proptastic; the rest of
+# ~/.local/bin is other tools'.
 #
 # In Git Bash, MSYS2 or Cygwin, which run on Windows, it installs the Windows build, as
 # scripts/install.ps1 does from PowerShell: the same release and folders, so either updates the

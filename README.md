@@ -151,9 +151,10 @@ On Windows, in PowerShell:
 irm https://proptastic.io/install.ps1 | iex
 ```
 
-Each checks the download against the release's `SHA256SUMS`. Run it again to update; remove the
-two directories to uninstall. [Install](https://docs.proptastic.io/getting-started/install/) has
-the details.
+Each checks the download against the release's `SHA256SUMS`. Run it again to update. To uninstall,
+delete `~/.proptastic` and the link `~/.local/bin/proptastic`; on Windows, delete
+`%USERPROFILE%\.proptastic` and take its `bin` folder out of your user `Path`.
+[Install](https://docs.proptastic.io/getting-started/install/) has the details.
 
 To build it from a clone instead, you need the Rust toolchain
 [rust-toolchain.toml](rust-toolchain.toml) pins, which rustup installs on first use, and
