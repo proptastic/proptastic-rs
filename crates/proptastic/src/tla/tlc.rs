@@ -156,6 +156,7 @@ impl Work {
 /// Makes the directory `path`, readable and writable by this person alone, and fails when anything
 /// is there already.
 fn created(path: &Path) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix has a mode to set"))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
