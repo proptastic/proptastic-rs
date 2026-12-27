@@ -1,6 +1,6 @@
-//! A quarter of the runs leave some steps out, so a buffer only `put` fills comes to be full, however the
-//! steps are given: drawn from all five each time, 9 puts before a take come up once in some 20,000
-//! runs.
+//! A quarter of the runs leave some steps out, so a buffer only `put` fills comes to be full,
+//! however the steps are given: drawn from all five each time, 9 puts before a take come up once
+//! in some 20,000 runs.
 
 use super::*;
 use crate::{elements, from_state, shared_steps};
@@ -86,4 +86,24 @@ fn steps_on_threads_leave_some_out_too() {
         .count();
     // With every step in every run, 6 picks alike come up about once in 12,000 runs.
     assert!(alone > 3, "{alone} runs of 6 steps or more took one alone");
+}
+
+/// Only steps are left out: a named step's argument is drawn from all its values in every run.
+#[test]
+fn a_named_steps_arguments_are_drawn_from_all() {
+    let named = steps(|| ())
+        .step("put", elements(["a", "b"]), |_: &mut (), _| ())
+        .step("take", (), |_: &mut (), ()| ());
+    let (mut long, mut alike) = (0, 0);
+    for seed in 0..20_000 {
+        let run = named.draw(&mut Source::random(seed));
+        let puts = run.steps.iter().filter(|step| step.kind == 0);
+        let items: Vec<String> = puts.map(|step| step.said.shown.flat()).collect();
+        if items.len() >= 10 {
+            long += 1;
+            alike += u32::from(items.iter().all(|item| *item == items[0]));
+        }
+    }
+    // Ten draws of two values come out alike once in 512; were one left out, once in six or so.
+    assert!(long > 200 && alike * 50 < long, "{alike} of {long}");
 }

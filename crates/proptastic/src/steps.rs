@@ -10,9 +10,9 @@
 //! doesn't hold, or that rejects its arguments with `assume`, is skipped, its choices still read,
 //! so the steps after it keep theirs. The first invariant to break, or step to fail, ends the run.
 //!
-//! Each step is as likely as another, wherever it's declared, but a quarter of the runs leave some out,
-//! each kept or not as a coin falls: a run of deposits alone fills what an even mix seldom does. No
-//! bug takes more than a third more runs than with every step in every run (decision 222).
+//! Each step is as likely as another, wherever it's declared, but a quarter of the runs leave some
+//! out, each kept or not as a coin falls: a run of deposits alone fills what an even mix seldom
+//! does. No bug takes more than a third more runs than with every step in every run (decision 222).
 //!
 //! A failure leads with the broken invariant, `invariant "money is conserved" broke after step 3:
 //! withdraw("alice", 1)`, or with the step's own failure and the line naming it under it, `step 3
