@@ -4,8 +4,10 @@
 //! least 1,000 (decision 185).
 
 use std::any::Any;
+use std::fmt::Debug;
+use std::hash::Hash;
 
-use super::{Chain, Property, checked};
+use super::{Begun, Chain, Property, checked};
 use crate::checker::{Asynchronous, now};
 use crate::how_sure;
 use crate::report::ByValue;
@@ -14,6 +16,7 @@ use crate::search::armed::Armed;
 use crate::settings::{Settings, stateful_tries};
 use crate::steps::{EveryStepReturns, Run, Steps};
 use crate::tla::Spec;
+use crate::visiting::Keys;
 
 // These take `&mut self`, so that method lookup, which tries `self` first, finds a plain property's
 // `.example(value)` and `.check(|value| …)` before them wherever they apply; a run of steps isn't a
@@ -52,6 +55,59 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
             via: None,
         });
         self.taken()
+    }
+
+    /// Runs the steps to every state they can reach, in place of random tries, so a pass has
+    /// checked them all: `for_all(desk).in_every_state(|desk| desk.snapshot())`. `state` gives all
+    /// that the next step depends on, and tells one state from another. From each state it takes
+    /// every step there is to take, the states fewest steps in first, so the first failure is in as
+    /// few steps as any. The seed draws nothing.
+    ///
+    /// It's for a small model: one with more states than 100,000 runs visit, or with states past 50
+    /// steps in, fails, saying how far it got. So does one whose `state` leaves out something the
+    /// next step depends on, where two runs to a state are seen to go on differently.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// // Three lamps, each on or off, and never all on: seven states.
+    /// let lamps = steps(|| [false; 3])
+    ///     .step("press", integers::<usize>().at_most(2), |lamps: &mut [bool; 3], lamp| {
+    ///         let on = lamps.iter().filter(|on| **on).count();
+    ///         lamps[lamp] = !lamps[lamp] && on < 2;
+    ///     })
+    ///     .invariant("never all on", |lamps| lamps.contains(&false));
+    /// for_all(lamps)
+    ///     .id("three_lamps_are_never_all_on")
+    ///     .in_every_state(|lamps| *lamps)
+    ///     .check();
+    /// ```
+    pub fn in_every_state<K: Eq + Hash + Debug + 'static>(
+        mut self,
+        state: impl Fn(&S) -> K + 'static,
+    ) -> Self {
+        self.domain = self.domain.clone().ending_at(Keys::new(state));
+        self
+    }
+
+    /// [`in_every_state`](Self::in_every_state) by another name: for all desks, omnistatewise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, steps};
+    ///
+    /// let lamp = steps(|| false)
+    ///     .step("press", (), |on: &mut bool, ()| *on = !*on);
+    /// for_all(lamp).id("a_lamp_is_pressed").omnistatewise(|on| *on).check();
+    /// ```
+    pub fn omnistatewise<K: Eq + Hash + Debug + 'static>(
+        self,
+        state: impl Fn(&S) -> K + 'static,
+    ) -> Self {
+        self.in_every_state(state)
     }
 
     /// Runs it now: the examples, then the random tries, each a run of steps on a new state. It
@@ -110,7 +166,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let mut chain = self.0;
         chain.statefully();
         let steps = chain.domain.ready();
-        let begun = chain.begun(settings);
+        let begun = chain.begun_visiting(settings);
         let check = steps.map(|steps| Asynchronous::new(async move |run| steps.play(run).await));
         async move {
             chain
@@ -187,7 +243,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let steps = steps.watched_by(route.watch());
         self.statefully();
         let check = Asynchronous::new(async |run| steps.play(run).await);
-        let begun = self.begun(Ok(settings));
+        let begun = self.begun_visiting(Ok(settings));
         let random = now(self.running::<ByValue>(begun, Armed::taken, check, Some(route.floor())))?;
         Ok(crate::colour::painted_if(
             colours,
@@ -200,7 +256,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let steps = self.domain.ready()?;
         self.statefully();
         let check = Asynchronous::new(async |run| steps.play(run).await);
-        let begun = self.begun(settings);
+        let begun = self.begun_visiting(settings);
         now(self.running::<ByValue>(begun, Armed::taken, check, None)).map(|_| ())
     }
 
@@ -233,5 +289,11 @@ impl<S: 'static, W> Chain<Run<S>, Steps<S, W>> {
         self.stateful = true;
         let by_default = stateful_tries(self.domain.to_pick_from());
         self.tries.get_or_insert(by_default);
+    }
+
+    /// The run begun, visiting every state its steps end at when `.in_every_state(…)` was said.
+    fn begun_visiting(&self, settings: Result<Settings, String>) -> Begun {
+        let (settings, run) = self.begun(settings)?;
+        Ok((settings, run.visiting(self.domain.places())))
     }
 }

@@ -72,6 +72,7 @@ use crate::report::{Shown, Shows};
 use crate::source_form::quoted;
 use crate::spans::Label;
 use crate::threads::Interleaving;
+use crate::visiting::{Ends, Places};
 use crate::{Domain, IntoDomain, Source, SourceForm};
 
 /// The most steps a try takes.
@@ -113,6 +114,7 @@ pub fn steps<S: 'static>(start: impl Fn() -> S + 'static) -> Steps<S> {
         records: false,
         state: None,
         watch: None,
+        ends: None,
         pins: Pins::default(),
         taken: PhantomData,
     }
@@ -226,6 +228,8 @@ pub struct Steps<S, W = Returns> {
     state: Option<Text<S>>,
     /// What checks every step taken, as a spec the steps follow does.
     watch: Option<Rc<dyn Watch<S>>>,
+    /// What a run's last state is told to, for `.in_every_state(…)`.
+    ends: Option<Rc<dyn Ends<S>>>,
     /// How a step builder's steps, and the handles it names, pin.
     pins: Pins,
     /// How the steps are taken: [`Returns`] or [`Awaits`].
@@ -322,6 +326,7 @@ impl<S, W> Clone for Steps<S, W> {
             records: self.records,
             state: self.state.clone(),
             watch: self.watch.clone(),
+            ends: self.ends.clone(),
             pins: self.pins,
             taken: PhantomData,
         }
@@ -591,6 +596,7 @@ impl<S: 'static, W> Steps<S, W> {
             records: self.records,
             state: self.state,
             watch: self.watch,
+            ends: self.ends,
             pins: self.pins,
             taken: PhantomData,
         }
@@ -684,6 +690,17 @@ impl<S: 'static, W> Steps<S, W> {
     pub(crate) fn watched_by(mut self, watch: Rc<dyn Watch<S>>) -> Self {
         self.watch = Some(watch);
         self
+    }
+
+    /// These steps, the state each run ends at told to `ends`.
+    pub(crate) fn ending_at(mut self, ends: Rc<dyn Ends<S>>) -> Self {
+        self.ends = Some(ends);
+        self
+    }
+
+    /// Where a run's last state is told, when it's told.
+    pub(crate) fn places(&self) -> Option<Rc<dyn Places>> {
+        self.ends.clone().map(Ends::places)
     }
 
     /// How many steps a try picks each of its steps from: each step by its name, and each case of

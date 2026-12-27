@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use proptastic_files::choices::Choices;
@@ -47,6 +48,7 @@ use crate::statistics::Labels;
 use crate::statistics::sizes::Sizes;
 use crate::steps::Played;
 use crate::targeting::Targeting;
+use crate::visiting::{Places, Search};
 use crate::{Domain, Source};
 
 mod counted;
@@ -116,6 +118,8 @@ struct Tries {
     health: Health,
     every: Option<Vec<Choices>>,
     of_every: usize,
+    /// The search over every state, for `.in_every_state(…)`.
+    visiting: Option<Search>,
     targeting: Targeting,
     targeted: u32,
     ran_out: bool,
@@ -131,7 +135,7 @@ struct Tries {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum By {
     Corpus,
-    /// One of every value a small domain draws.
+    /// One of every value a small domain draws, or a run to one of every state.
     Every,
     /// A change of the best-scoring try so far.
     Targeted,
@@ -166,6 +170,9 @@ pub(crate) struct Run {
     incomplete_fails: bool,
     /// Whether every value runs in place of random tries: `.exhaustively()`.
     exhaustively: bool,
+    /// Where its steps' runs end, when every state is visited in place of random tries:
+    /// `.in_every_state(…)`.
+    visiting: Option<Rc<dyn Places>>,
     /// How many times each draw of a shrunk failure is drawn afresh: `PROPTASTIC_REDRAWS`.
     redraws: u32,
     /// Whether the property is a stateful test's, whose tries are runs of steps.
@@ -222,6 +229,7 @@ impl Run {
             certainty: settings.certainty,
             incomplete_fails: settings.incomplete_fails,
             exhaustively: false,
+            visiting: None,
             redraws: settings.redraws,
             stateful: false,
             threaded: false,
@@ -471,6 +479,7 @@ impl Run {
         check: &mut impl Checker<T>,
     ) -> Result<u32, String> {
         let every = self.every(domain)?;
+        let visiting = self.visiting.clone().map(Search::new);
         let mut tries = Tries {
             stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
             count: Count {
@@ -483,6 +492,7 @@ impl Run {
             health: Health::new(self.allowed.clone()),
             every,
             of_every: 0,
+            visiting,
             targeting: Targeting::new(self.seeding.seed),
             targeted: 0,
             ran_out: false,
@@ -547,7 +557,7 @@ impl Run {
 
     /// With `.exhaustively()`, every value the domain draws, refused when there are too many.
     fn every<T>(&self, domain: &impl Domain<T>) -> Result<Option<Vec<Choices>>, String> {
-        if !self.exhaustively {
+        if !self.exhaustively || self.visiting.is_some() {
             return Ok(None);
         }
         let every = exhaustive::every(domain, MOST).ok_or_else(|| {
@@ -575,7 +585,10 @@ impl Run {
             let Some((mut source, by)) = self.next(tries, entries) else {
                 break;
             };
-            let ran = |source: &Source| by != By::Corpus && already_ran(entries, source);
+            // A search over every state needs each run it asked for, whatever ran before.
+            let ran = |source: &Source| {
+                by != By::Corpus && tries.visiting.is_none() && already_ran(entries, source)
+            };
             let one = self.one(&mut source, ran, domain, check).await;
             if one.outcome.is_none() && tries.count.duplicate() {
                 break;
@@ -589,6 +602,9 @@ impl Run {
             if by == By::Random {
                 let ended = Ended::of(&tries.count);
                 self.drew(&mut tries.health, &source, (&outcome, one.drawing), ended)?;
+            }
+            if by == By::Every {
+                self.went(tries, &source, &outcome)?;
             }
             if by == By::Random && outcome == Outcome::Passed {
                 tries.passed.add(tries.count.tried + 1, source.choices());
@@ -614,14 +630,33 @@ impl Run {
         Ok(())
     }
 
+    /// Tells a search over every state how the run it asked for went, unless it failed, as then
+    /// that's how the property ends.
+    fn went(&self, tries: &mut Tries, source: &Source, outcome: &Outcome) -> Result<(), String> {
+        let Some(search) = &mut tries.visiting else {
+            return Ok(());
+        };
+        if matches!(outcome, Outcome::Failed(_)) {
+            return Ok(());
+        }
+        let ended = *outcome == Outcome::Passed;
+        search.went(&source.choices(), ended).map_err(|stopped| {
+            let message = stopped.message(&self.identity.name, self.width);
+            let ended = Ended::of(&tries.count);
+            self.inconclusive("states", Vec::new(), ended, &message);
+            self.painted(message)
+        })
+    }
+
     /// Whether the budget ran out before the next try, as the pass then says; never before a try has
     /// run, as a pass must have checked something (decision 213), nor once nothing is left to try:
     /// every value ran, or, with no tries asked for, every entry did.
     fn out_of_time(&self, tries: &mut Tries, entries: &[Entry]) -> bool {
         // Every value runs after the entries, so once every value ran, so did they.
-        let nothing_left = match &tries.every {
-            Some(every) => tries.of_every >= every.len(),
-            None => self.tries == 0 && tries.next >= entries.len(),
+        let nothing_left = match (&tries.every, &tries.visiting) {
+            (_, Some(search)) => search.done(),
+            (Some(every), None) => tries.of_every >= every.len(),
+            (None, None) => self.tries == 0 && tries.next >= entries.len(),
         };
         tries.ran_out =
             tries.count.tried > 0 && !nothing_left && spent(self.budget, self.clock.elapsed());
@@ -636,6 +671,9 @@ impl Run {
         if let Some(entry) = entries.get(tries.next) {
             tries.next += 1;
             return Some((Source::replay(&entry.choices), By::Corpus));
+        }
+        if let Some(search) = &tries.visiting {
+            return Some((Source::replay(&search.next()?), By::Every));
         }
         if let Some(every) = &tries.every {
             let source = Source::replay(every.get(tries.of_every)?);
@@ -656,7 +694,9 @@ impl Run {
     /// with every value of a small domain, every entry, then every value.
     fn limit(&self, entries: usize, every: Option<&[Choices]>) -> u32 {
         let entries = u32::try_from(entries).unwrap_or(u32::MAX);
-        if let Some(every) = every {
+        if self.visiting.is_some() {
+            entries.saturating_add(Search::limit())
+        } else if let Some(every) = every {
             entries.saturating_add(u32::try_from(every.len()).unwrap_or(u32::MAX))
         } else if self.profile != Profile::Pr && self.tries > 0 {
             self.tries
@@ -1155,9 +1195,9 @@ fn decodes<T>(domain: &impl Domain<T>, choices: &Choices) -> bool {
 /// How many of the tries that passed were drawn at random: not every value, a corpus entry or a
 /// change of the best-scoring try.
 fn random(tries: &Tries) -> u32 {
-    match tries.every {
-        Some(_) => 0,
-        None => tries
+    match (&tries.every, &tries.visiting) {
+        (Some(_), _) | (_, Some(_)) => 0,
+        (None, None) => tries
             .count
             .tried
             .saturating_sub(tries.count.from_corpus)

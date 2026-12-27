@@ -45,7 +45,7 @@ pub(crate) fn every<T>(domain: &impl Domain<T>, most: usize) -> Option<Vec<Choic
 
 /// The sequence after `drawn`: its last choice below its bound raised by 1, those after it
 /// dropped, each read back under whatever bound it's drawn under then; none after the last.
-fn next(drawn: &[Choice]) -> Option<Vec<Choice>> {
+pub(crate) fn next(drawn: &[Choice]) -> Option<Vec<Choice>> {
     let at = drawn
         .iter()
         .rposition(|choice| choice.value < choice.bound)?;

@@ -590,6 +590,7 @@ fn made(tried: u32, discarded: u32, every: Option<Vec<Choices>>) -> crate::run::
         health: crate::health::Health::new(Vec::new()),
         every,
         of_every: 0,
+        visiting: None,
         targeting: crate::targeting::Targeting::new(0),
         targeted: 0,
         ran_out: false,

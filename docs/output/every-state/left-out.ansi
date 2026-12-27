@@ -1,0 +1,5 @@
+one_light_is_always_red_by_the_north_alone failed: two runs reach one state, then go on differently
+    state: Red
+  one run: no steps, then north() → Green
+  another: east(), then north() → Red
+  [33m! the next step depends on something .in_every_state(…) leaves out: add it[0m
