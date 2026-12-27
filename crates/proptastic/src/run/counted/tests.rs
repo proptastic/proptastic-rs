@@ -13,6 +13,7 @@ use crate::identity::Identity;
 use crate::report::{ByValue, Through};
 use crate::run::{Count, Run, Seeding};
 use crate::settings::Settings;
+use crate::visiting::{Keys, Search};
 use crate::{
     Domain, Source, assume, at_least, booleans, classify, for_all, integers, lists, require,
     strings,
@@ -868,4 +869,27 @@ fn a_failure_with_no_counterexample_is_written_plain_with_its_rerun_line() {
         .unwrap();
     assert!(!event.rendered.contains('\u{1b}'), "{}", event.rendered);
     assert_eq!(event.seed, "0x5eed");
+}
+
+#[test]
+fn a_pass_in_every_state_says_how_many_or_how_many_so_far() {
+    let dir = scratch();
+    let run = run_of(&settings(&dir, &[("PROPTASTIC_BUDGET", "2s")]).unwrap());
+    let one = || {
+        let mut tries = made(4, 0, None);
+        tries.visiting = Some(Search::new(Keys::new(|n: &u8| *n)));
+        tries
+    };
+    assert_eq!(
+        run.pass_line(&one(), &booleans()).as_deref(),
+        Some("p passed in every state: 1, the furthest 0 steps in")
+    );
+    assert_eq!(run.budget_line(&one()), "");
+    let mut ran_out = one();
+    ran_out.ran_out = true;
+    assert_eq!(run.pass_line(&ran_out, &booleans()), None);
+    assert_eq!(
+        run.budget_line(&ran_out),
+        "proptastic: p passed in 1 state so far, before its budget of 2s ran out\n"
+    );
 }

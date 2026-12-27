@@ -3,7 +3,7 @@
 use super::*;
 use crate::checker::now;
 use crate::exhaustive::MOST;
-use crate::visiting::{Keys, Places, Search, Stopped};
+use crate::visiting::{Keys, Search, Stopped};
 use crate::{booleans, from_state};
 
 /// Ten switches, or `count`, each set on or off.
@@ -29,15 +29,18 @@ fn searched<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
 ) -> Result<Search, Stopped> {
     let keys = Keys::new(state);
     let steps = steps.ending_at(keys.clone());
-    let places: Rc<dyn Places> = keys;
-    let mut search = Search::of_at_most(places, most);
+    search(&steps, Search::of_at_most(keys, most))
+}
+
+/// Every run `search` asks for of `steps`, made: what it found.
+fn search<S: 'static>(steps: &Steps<S>, mut search: Search) -> Result<Search, Stopped> {
     while let Some(choices) = search.next() {
         let mut source = Source::replay(&choices);
-        let ran = caught(|| {
-            let run = source.draw(&steps);
+        let _ = caught(|| {
+            let run = source.draw(steps);
             now(steps.play(run));
         });
-        search.went(&source.choices(), ran.is_ok())?;
+        search.went(&source.choices())?;
     }
     Ok(search)
 }
@@ -95,6 +98,29 @@ fn a_failure_only_another_run_to_a_state_reaches_is_found() {
         .invariant("holds two", |puts| *puts < 3);
     let message = failure(puts, |property| property.in_every_state(|puts| *puts > 0));
     assert!(message.contains("broke after step 3: put()"), "{message}");
+}
+
+#[test]
+fn every_state_wins_over_every_value() {
+    let property = for_all(switches(2)).exhaustively();
+    let dir = scratch();
+    let passed = property.in_every_state(|set| *set).played(settings(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(passed, Ok(()));
+}
+
+#[test]
+fn a_failure_in_the_longest_run_is_said_before_the_limit_it_reached() {
+    let count = steps(|| (0_u64, false))
+        .step("add", booleans(), |at: &mut (u64, bool), on| {
+            *at = (at.0 + 1, on && at.0 == 49)
+        })
+        .invariant("keeps going", |at| !at.1);
+    let message = failure(count, |property| property.in_every_state(|at| at.0));
+    assert!(
+        message.contains("broke after step 50: add(true)"),
+        "{message}"
+    );
 }
 
 #[test]

@@ -639,8 +639,7 @@ impl Run {
         if matches!(outcome, Outcome::Failed(_)) {
             return Ok(());
         }
-        let ended = *outcome == Outcome::Passed;
-        search.went(&source.choices(), ended).map_err(|stopped| {
+        search.went(&source.choices()).map_err(|stopped| {
             let message = stopped.message(&self.identity.name, self.width);
             let ended = Ended::of(&tries.count);
             self.inconclusive("states", Vec::new(), ended, &message);

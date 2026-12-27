@@ -32,7 +32,7 @@ pub(crate) trait Places {
     fn forget(&self);
 
     /// The place of the state the last run ended at, a new one for a state not seen before; none
-    /// when it didn't end, as one whose draw was discarded.
+    /// when it didn't end, as one whose draw was discarded, or once it's been asked.
     fn place(&self) -> Option<usize>;
 
     /// The state at `place`, as a failure shows it.
@@ -74,7 +74,6 @@ impl<S: 'static, K: Eq + Hash + Debug + 'static> Ends<S> for Keys<S, K> {
 
 impl<S, K: Eq + Hash + Debug> Places for Keys<S, K> {
     fn forget(&self) {
-        self.last.borrow_mut().take();
         self.places.borrow_mut().clear();
     }
 
@@ -289,13 +288,13 @@ impl Search {
 
     /// Whether there's nothing left to run.
     pub(crate) fn done(&self) -> bool {
-        matches!(self.at, At::Done)
+        self.next().is_none()
     }
 
-    /// The run of `drawn` didn't fail, and `ended`, or its draw was discarded: chooses the next.
-    pub(crate) fn went(&mut self, drawn: &Choices, ended: bool) -> Result<(), Stopped> {
+    /// The run of `drawn` passed, or its draw was discarded: chooses the next.
+    pub(crate) fn went(&mut self, drawn: &Choices) -> Result<(), Stopped> {
         self.runs += 1;
-        let to = self.places.place().filter(|_| ended);
+        let to = self.places.place();
         match std::mem::replace(&mut self.at, At::Done) {
             At::Start { again } => self.started(again, to),
             At::Visiting(onward) => self.visited(onward, drawn.choices(), to),
@@ -465,15 +464,12 @@ impl Search {
 
     /// A run of the steps `before`, then how one step more went: `put(1), then take() → 0`.
     fn went_on(&self, before: &[String], after: Option<(Vec<String>, Option<usize>)>) -> String {
-        let skipped = |taken: &[String]| taken.len() == before.len();
         let then = match after {
             None => "has no such step to take".to_string(),
             Some((_, None)) => "a step whose draw is discarded".to_string(),
-            Some((taken, Some(to))) => match taken.last() {
-                Some(step) if !skipped(&taken) => {
-                    format!("{step} → {}", self.places.text(to))
-                }
-                _ => "skips that step".to_string(),
+            Some((taken, Some(to))) => match taken.get(before.len()) {
+                Some(step) => format!("{step} → {}", self.places.text(to)),
+                None => "skips that step".to_string(),
             },
         };
         let before = if before.is_empty() {

@@ -44,6 +44,48 @@ fn just_as_many_runs_as_it_may_make_is_enough() {
 }
 
 #[test]
+fn a_search_that_runs_out_between_states_stops_there() {
+    let count = steps(|| 0_u64).step("add", (), |n: &mut u64, ()| *n += 1);
+    let ended = stopped(searched(count, |n| *n, 10));
+    // Two runs of no steps, and one for each state after the first.
+    assert!(ended.contains("states so far: 9\n"), "{ended}");
+}
+
+#[test]
+fn a_run_of_the_most_steps_ends_without_saying_so() {
+    // The furthest state is 49 steps in, so the runs on from it are the longest there are.
+    let to_49 = steps(|| 0_u64).step("add", booleans(), |n: &mut u64, _| *n = 49.min(*n + 1));
+    assert_eq!(
+        searched(to_49, |n| *n, MOST).unwrap().passed("p"),
+        "p passed in every state: 50, the furthest 49 steps in"
+    );
+    let on_true = steps(|| 0_u64).step("add", booleans(), |n: &mut u64, on| *n += u64::from(on));
+    let ended = stopped(searched(on_true, |n| *n, MOST));
+    assert!(
+        ended.starts_with("p failed: the 50 steps a run may take"),
+        "{ended}"
+    );
+}
+
+#[test]
+fn a_second_search_starts_with_no_states() {
+    let start = Rc::new(Cell::new(0_u8));
+    let from = Rc::clone(&start);
+    let keys = Keys::new(|n: &u8| *n);
+    let look = steps(move || from.get())
+        .step("look", (), |_: &mut u8, ()| ())
+        .ending_at(keys.clone());
+    for at in [0, 5] {
+        start.set(at);
+        let ended = search(&look, Search::of_at_most(keys.clone(), MOST));
+        assert_eq!(
+            ended.unwrap().passed("p"),
+            "p passed in every state: 1, the furthest 0 steps in"
+        );
+    }
+}
+
+#[test]
 fn a_state_that_leaves_out_what_the_next_step_depends_on_fails() {
     // The lamp blows on its third press, which its light doesn't show.
     let lamp = steps(|| (false, 0_u8)).step("press", (), |lamp: &mut (bool, u8), ()| {
@@ -101,6 +143,30 @@ fn a_step_one_run_skips_or_hasn_t_is_told_apart() {
     assert!(
         ended.contains(
             "  one run: no steps, then pick(1) → 0\n  another: open(), then has no such step to take\n"
+        ),
+        "{ended}"
+    );
+}
+
+#[test]
+fn a_step_that_draws_something_else_is_told_apart_though_both_end_alike() {
+    // Closed, a 0 is followed by 0 or 1 and a 1 by 0 alone; opened, the other way round.
+    let pick = steps(|| false)
+        .step("open", (), |open: &mut bool, ()| *open = true)
+        .step(
+            "pick",
+            from_state(|open: &bool| {
+                let open = *open;
+                integers::<u8>()
+                    .at_most(1)
+                    .flat_map(move |n| integers::<u8>().at_most(u8::from((n == 1) == open)))
+            }),
+            |_: &mut bool, _| (),
+        );
+    let ended = stopped(searched(pick, |_| (), MOST));
+    assert!(
+        ended.contains(
+            "  one run: no steps, then pick(1) → ()\n  another: open(), then pick(0) → ()\n"
         ),
         "{ended}"
     );
@@ -176,4 +242,27 @@ fn the_desk_keeps_its_limit_in_every_state_and_its_reopening_bug_is_found() {
         MOST,
     ));
     assert!(ended.contains("two runs reach one state, then go on differently"));
+}
+
+#[test]
+fn a_budget_spent_on_the_last_run_didn_t_run_out_before_it() {
+    let dir = scratch();
+    let looks = Cell::new(0);
+    // Two runs of no steps, one that looks, and one that looks again after it, the third look.
+    let look = steps(|| 0_u8).step("look", (), move |_: &mut u8, ()| {
+        looks.set(looks.get() + 1);
+        if looks.get() == 3 {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+    });
+    let mut settings = settings(&dir).unwrap();
+    settings.budget = Some(std::time::Duration::from_millis(500));
+    let passed = for_all(look).in_every_state(|n| *n).played(Ok(settings));
+    let event = events::read(&dir.join("out"), &id()).unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    passed.unwrap();
+    let Event::Passed(event) = event else {
+        panic!("a pass: {event:?}");
+    };
+    assert_eq!((event.tries, event.budget), (4, None));
 }
