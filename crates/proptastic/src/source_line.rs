@@ -61,16 +61,8 @@ fn read(path: &Path) -> Option<String> {
 pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<String> {
     lines.get(number.checked_sub(1)?)?;
     let (number, column) = chained_from(lines, number, column);
-    let first = lines.get(number - 1)?;
-    let from: String = first.chars().skip(column.saturating_sub(1)).collect();
-    let mut text = code(&from).trim().to_string();
-    for line in lines.iter().skip(number).take(MOST - 1) {
-        if !continues(&text, line) {
-            break;
-        }
-        join(&mut text, code(line).trim());
-    }
-    let said = closed(&text);
+    let said = grouped(lines, number, column)
+        .or_else(|| joined(lines, number, column).map(|text| closed(&text)))?;
     if said.is_empty() {
         return None;
     }
@@ -79,6 +71,41 @@ pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<
     } else {
         said
     })
+}
+
+/// The code from `column` of line `number`, with the lines it goes on to, on one line.
+fn joined(lines: &[&str], number: usize, column: usize) -> Option<String> {
+    let first = lines.get(number.checked_sub(1)?)?;
+    let from: String = first.chars().skip(column.saturating_sub(1)).collect();
+    let mut text = code(&from).trim().to_string();
+    for line in lines.iter().skip(number).take(MOST - 1) {
+        if !continues(&text, line) {
+            break;
+        }
+        join(&mut text, code(line).trim());
+    }
+    Some(text)
+}
+
+/// The statement from the bracket just before `column`, where the code goes on past that
+/// bracket's close: rustc places a panic in `(items + per_page - 1) / per_page` at `items`, after
+/// the bracket. None where the bracket is a call's, or closes at the statement's end.
+fn grouped(lines: &[&str], number: usize, column: usize) -> Option<String> {
+    let before: Vec<char> = lines
+        .get(number.checked_sub(1)?)?
+        .chars()
+        .take(column.saturating_sub(1))
+        .collect();
+    let (&last, ahead) = before.split_last()?;
+    let calls = |c: &char| c.is_alphanumeric() || "_!>)]".contains(*c);
+    if last != '(' || ahead.last().is_some_and(calls) {
+        return None;
+    }
+    if let Some(wider) = grouped(lines, number, column - 1) {
+        return Some(wider);
+    }
+    let said = closed(&joined(lines, number, column - 1)?);
+    (closed(&said[1..]).len() + 2 < said.len()).then_some(said)
 }
 
 /// Where the call at `column` of line `number` starts once the calls it's chained on are put
@@ -199,21 +226,13 @@ fn join(text: &mut String, piece: &str) {
     text.push_str(piece);
 }
 
-/// `text` without the brackets it closes that it didn't open, a closure's or a call's from
-/// before the statement, and without its closing `;`. Each step strips a suffix from the last, so
-/// the walk ends.
+/// `text` up to the first bracket it closes that it didn't open, a closure's or a call's from
+/// before the statement, and without its closing `;`.
 fn closed(text: &str) -> String {
-    std::iter::successors(Some(text.trim()), |said| {
-        said.strip_suffix(';')
-            .or_else(|| {
-                said.strip_suffix([')', ']', '}'])
-                    .filter(|_| depth(said) < 0)
-            })
-            .map(str::trim_end)
-    })
-    .last()
-    .unwrap_or_default()
-    .to_string()
+    let end = Scan::new(text)
+        .find(|&at| text[at..].starts_with([')', ']', '}']) && depth(&text[..at]) == 0)
+        .unwrap_or(text.len());
+    text[..end].trim().trim_end_matches([';', ' ']).to_string()
 }
 
 /// `line` without a `//` comment at its end.

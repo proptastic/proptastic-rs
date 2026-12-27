@@ -18,6 +18,35 @@ fn a_statement_starts_at_the_panic_s_column() {
 }
 
 #[test]
+fn a_statement_that_starts_in_a_bracket_keeps_it() {
+    // rustc places a panic in a division at its first operand, inside the bracket.
+    let whole = Some("(items + per_page - 1) / per_page".to_string());
+    assert_eq!(at(&["    (items + per_page - 1) / per_page"], 1, 6), whole);
+    assert_eq!(
+        at(&["let n = (items + per_page - 1) / per_page;"], 1, 10),
+        whole
+    );
+    let nested = ["    ((a + b) * c) / d"];
+    assert_eq!(at(&nested, 1, 7), Some("((a + b) * c) / d".into()));
+    let lines = ["    (items", "        + per_page) / per_page"];
+    assert_eq!(
+        at(&lines, 1, 6),
+        Some("(items + per_page) / per_page".into())
+    );
+}
+
+#[test]
+fn a_statement_in_another_s_bracket_ends_there() {
+    // a call's bracket isn't the statement's, nor one that holds the whole of it
+    assert_eq!(at(&["    f(a / b) + 1;"], 1, 7), Some("a / b".into()));
+    assert_eq!(at(&["    let n = (a / b);"], 1, 14), Some("a / b".into()));
+    assert_eq!(
+        at(&["    .map(|n| 10 / n) // each"], 1, 14),
+        Some("10 / n".into())
+    );
+}
+
+#[test]
 fn a_statement_over_lines_is_joined_until_its_brackets_close() {
     let lines = [
         "        assert_eq!(",

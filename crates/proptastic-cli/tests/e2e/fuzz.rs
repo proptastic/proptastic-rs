@@ -185,14 +185,25 @@ fn stderr(output: &Output) -> String {
 
 /// `text` with how long it searched as `1.0s`, which a real run can't hold still.
 fn steady(text: &str) -> String {
+    searched(text, "1.0s")
+}
+
+/// `text` with how long it searched as `time`.
+fn searched(text: &str, time: &str) -> String {
     let re = regex::Regex::new(r"searched [0-9.]+[smh][0-9ms]*").unwrap();
-    re.replace_all(text, "searched 1.0s").into_owned()
+    re.replace_all(text, format!("searched {time}"))
+        .into_owned()
 }
 
 /// The output `docs/fuzz.md` shows under `<!-- output: name -->`; with `PROPTASTIC_DOCS_WRITE=1`,
-/// `now` is written there instead.
+/// `now` is written there instead. A search that ended early shows `1.0s`, as [`steady`] has it.
 fn documented(name: &str, now: &str) {
-    let now = steady(now);
+    documented_after(name, "1.0s", now);
+}
+
+/// [`documented`], for a search that took all of `time`, the `--for` the page's command gives.
+fn documented_after(name: &str, time: &str, now: &str) {
+    let now = searched(now, time);
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/fuzz.md");
     let text = std::fs::read_to_string(&page).unwrap();
     let marker = format!("<!-- output: {name} -->\n```text\n");
@@ -264,7 +275,7 @@ fn a_guided_search_that_finds_nothing_counts_branches_never_a_pass() {
         &[("FAKE_WORKER", "searched")],
     );
     assert_eq!(nothing.status.code(), Some(0), "{}", stderr(&nothing));
-    documented("nothing", &stdout(&nothing));
+    documented_after("nothing", "4.0s", &stdout(&nothing));
     assert_eq!(
         lines(dir.join("fuzzed.txt")),
         format!(
@@ -357,7 +368,7 @@ fn without_a_worker_it_runs_host_rounds_and_says_why() {
         &[("FAKE_RUN", events.to_str().unwrap()), ("FAKE_SLEEP", "1")],
     );
     assert_eq!(rounds.status.code(), Some(0), "{}", stderr(&rounds));
-    documented("rounds", &stdout(&rounds));
+    documented_after("rounds", "20.0s", &stdout(&rounds));
     assert_eq!(
         stderr(&rounds),
         "fuzz: host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24 · \
@@ -1093,7 +1104,7 @@ fn a_property_that_already_fails_is_said_and_the_others_are_searched() {
         &[("FAKE_WORKER", "searched"), ("FAKE_SHORT", "before")],
     );
     assert_eq!(known.status.code(), Some(3), "{}", stderr(&known));
-    documented("known", &stdout(&known));
+    documented_after("known", "4.0s", &stdout(&known));
     let report = json(dir.join("build/proptastic/report/report.json"));
     assert_eq!(report["fuzz"]["alreadyFailing"], serde_json::json!([SHORT]));
     assert_eq!(report["exitCode"], 3);

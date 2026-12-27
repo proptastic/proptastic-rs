@@ -154,7 +154,7 @@ proptastic fuzz --seed=0x5eed --for=4s
  ! HeaderTest#aShortHeaderIsNone already fails, so fuzz didn't search it: / by zero. To see it: proptastic run --only='codec.HeaderTest#aShortHeaderIsNone()'
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 30,327 tries · 11 of 43 branches in codec · seed 0x5eed · nothing new found · 1 property already failing
+searched 4.0s · 30,327 tries · 11 of 43 branches in codec · seed 0x5eed · nothing new found · 1 property already failing
 ```
 
 When every property chosen already fails there's nothing to search, so `fuzz` says that instead, and
@@ -168,7 +168,7 @@ proptastic fuzz --seed=0x5eed --for=4s
 
 <!-- output: nothing -->
 ```text
-searched 1.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · nothing found
+searched 4.0s · 83,645 tries · 11 of 43 branches in codec · seed 0x5eed · nothing found
 ```
 
 ## Searching the same way again
@@ -221,5 +221,5 @@ proptastic fuzz --seed=0x5eed --for=20s --only=aShortHeaderIsNone
  ! host rounds, not coverage-guided: the test JDK is 17, and the agent needs 24
  Reports  build/proptastic/report/report.json · build/proptastic/report/index.html
 
-searched 1.0s · 40.8M tries · seed 0x5eed · nothing found
+searched 20.0s · 40.8M tries · seed 0x5eed · nothing found
 ```
