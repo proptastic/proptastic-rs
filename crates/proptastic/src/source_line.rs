@@ -61,8 +61,8 @@ fn read(path: &Path) -> Option<String> {
 pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<String> {
     lines.get(number.checked_sub(1)?)?;
     let (number, column) = chained_from(lines, number, column);
-    let said = grouped(lines, number, column)
-        .or_else(|| joined(lines, number, column).map(|text| closed(&text)))?;
+    let said =
+        grouped(lines, number, column).unwrap_or_else(|| closed(&joined(lines, number, column)));
     if said.is_empty() {
         return None;
     }
@@ -74,28 +74,26 @@ pub(crate) fn statement(lines: &[&str], number: usize, column: usize) -> Option<
 }
 
 /// The code from `column` of line `number`, with the lines it goes on to, on one line.
-fn joined(lines: &[&str], number: usize, column: usize) -> Option<String> {
-    let first = lines.get(number.checked_sub(1)?)?;
+fn joined(lines: &[&str], number: usize, column: usize) -> String {
+    let mut lines = lines.iter().skip(number - 1).take(MOST);
+    let first = lines.next().copied().unwrap_or_default();
     let from: String = first.chars().skip(column.saturating_sub(1)).collect();
     let mut text = code(&from).trim().to_string();
-    for line in lines.iter().skip(number).take(MOST - 1) {
+    for line in lines {
         if !continues(&text, line) {
             break;
         }
         join(&mut text, code(line).trim());
     }
-    Some(text)
+    text
 }
 
 /// The statement from the bracket just before `column`, where the code goes on past that
 /// bracket's close: rustc places a panic in `(items + per_page - 1) / per_page` at `items`, after
 /// the bracket. None where the bracket is a call's, or closes at the statement's end.
 fn grouped(lines: &[&str], number: usize, column: usize) -> Option<String> {
-    let before: Vec<char> = lines
-        .get(number.checked_sub(1)?)?
-        .chars()
-        .take(column.saturating_sub(1))
-        .collect();
+    let line = lines.get(number - 1).copied().unwrap_or_default();
+    let before: Vec<char> = line.chars().take(column.saturating_sub(1)).collect();
     let (&last, ahead) = before.split_last()?;
     let calls = |c: &char| c.is_alphanumeric() || "_!>)]".contains(*c);
     if last != '(' || ahead.last().is_some_and(calls) {
@@ -104,7 +102,7 @@ fn grouped(lines: &[&str], number: usize, column: usize) -> Option<String> {
     if let Some(wider) = grouped(lines, number, column - 1) {
         return Some(wider);
     }
-    let said = closed(&joined(lines, number, column - 1)?);
+    let said = closed(&joined(lines, number, column - 1));
     (closed(&said[1..]).len() + 2 < said.len()).then_some(said)
 }
 
