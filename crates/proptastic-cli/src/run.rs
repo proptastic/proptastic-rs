@@ -723,7 +723,12 @@ fn answered(
     };
     reports::write(&wanted, &mut report, &sources, exit);
     if failed_host {
-        return Ok(host_failed(&report, ran, said));
+        let remedy = if ran.tail.is_empty() {
+            proptastic_hosts::dotnet::likely_remedy(&asked.project.dir)
+        } else {
+            proptastic_hosts::dotnet::remedy(&ran.tail)
+        };
+        return Ok(host_failed(&report, ran, &remedy, said));
     }
     let stdout = rendered(&report, said, exit);
     Ok(Answer {
@@ -734,8 +739,8 @@ fn answered(
 }
 
 /// The build failed and no property did: what's known, the build's last lines when they were
-/// kept, and the command to see it all, exit 3.
-fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
+/// kept, the `remedy` where there is one, and the command to see it all, exit 3.
+fn host_failed(report: &Report, ran: &Ran, remedy: &str, said: Said<'_>) -> Answer {
     let headline = if !report.ended.is_empty() {
         format!("the build failed. {}", summary::ended(&report.ended))
     } else if report.passed.is_empty() {
@@ -756,7 +761,7 @@ fn host_failed(report: &Report, ran: &Ran, said: Said<'_>) -> Answer {
         format!(". Its last lines:\n{}", lines.join("\n"))
     };
     let failure = Code::HostFailed.with(format!(
-        "{headline}\n{exited}{tail}\nTo see why, run it as proptastic did:\n  {}",
+        "{headline}\n{exited}{tail}\n{remedy}To see why, run it as proptastic did:\n  {}",
         report.ran
     ));
     let event = failure.event(Some(report.edition));

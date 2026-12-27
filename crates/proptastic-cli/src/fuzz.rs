@@ -554,13 +554,14 @@ fn only_host_failed(searched: &mut Searched) -> Option<(String, Vec<String>)> {
 /// how to run it.
 fn host_failed(what: &str, tail: &[String], searched: &Searched) -> Failure {
     let lines: Vec<String> = tail.iter().map(|line| format!("\n  {line}")).collect();
+    let remedy = proptastic_hosts::dotnet::remedy(tail);
     let tail = if lines.is_empty() {
         ".".to_string()
     } else {
         format!(". Its last lines:{}", lines.concat())
     };
     Code::HostFailed.with(format!(
-        "{what}, and no property did{tail}\nTo see why, run it as proptastic did:\n  {}",
+        "{what}, and no property did{tail}\n{remedy}To see why, run it as proptastic did:\n  {}",
         searched.ran
     ))
 }

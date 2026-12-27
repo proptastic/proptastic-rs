@@ -271,6 +271,41 @@ fn a_build_that_fails_before_any_property_is_host_failed() {
 }
 
 #[test]
+fn a_build_that_wants_a_test_runner_named_says_what_to_add() {
+    let dir = project("runner");
+    let refused = "FAILED: Testing with VSTest target is no longer supported by \
+                   Microsoft.Testing.Platform on .NET 10 SDK and later.";
+    let broken = [("FAKE_EXIT", "1"), ("FAKE_SAYS", refused)];
+    const RUNNER: &str = "say in global.json, beside the solution or above it, that the tests run \
+                          on Microsoft.Testing.Platform:\n  { \"test\": { \"runner\": \
+                          \"Microsoft.Testing.Platform\" } }\nTo see why, run it as proptastic \
+                          did:\n";
+    let kept = proptastic(&dir, &["run", "--format=jsonl"], None, &broken);
+    assert_eq!(kept.status.code(), Some(3));
+    let stderr = text(&kept.stderr);
+    assert!(
+        stderr.contains(&format!("\nTo fix it, {RUNNER}")),
+        "{stderr}"
+    );
+
+    // Shown as it comes, the output isn't read: what the project was restored with says it.
+    let project = dir.join("tests/Bank.Tests");
+    std::fs::create_dir_all(project.join("obj")).unwrap();
+    std::fs::write(project.join("Bank.Tests.csproj"), "<Project/>").unwrap();
+    std::fs::write(
+        project.join("obj/project.assets.json"),
+        r#"{"libraries": {"Microsoft.Testing.Platform.MSBuild/2.5.3": {}}}"#,
+    )
+    .unwrap();
+    let shown = proptastic(&dir, &["run", "--edition=java"], None, &broken);
+    assert_eq!(shown.status.code(), Some(3));
+    let stderr = text(&shown.stderr);
+    let said = "It exited with 1.\nIf it says testing with VSTest is no longer supported, ";
+    assert!(stderr.contains(&format!("{said}{RUNNER}")), "{stderr}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn a_plain_test_failing_beside_passing_properties_is_host_failed_with_the_passes_said() {
     let dir = project("plain");
     let broken = [("FAKE_EXIT", "1")];

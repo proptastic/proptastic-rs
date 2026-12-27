@@ -960,3 +960,47 @@ fn a_projects_build_props_are_read_from_its_folder_up() {
     assert!(read.find("<Tests />").unwrap() < read.find("<Root />").unwrap());
     std::fs::remove_dir_all(root).ok();
 }
+
+#[test]
+fn a_build_vstest_refuses_says_what_to_put_in_global_json() {
+    let said = |line: &str| remedy(&["Determining projects to restore...".into(), line.into()]);
+    let refused = "Microsoft.Testing.Platform.MSBuild.targets(395,5): error : Testing with VSTest \
+                   target is no longer supported by Microsoft.Testing.Platform on .NET 10 SDK and \
+                   later.";
+    assert_eq!(
+        said(refused),
+        "To fix it, say in global.json, beside the solution or above it, that the tests run on \
+         Microsoft.Testing.Platform:\n  { \"test\": { \"runner\": \
+         \"Microsoft.Testing.Platform\" } }\n"
+    );
+    assert_eq!(said("error CS1002: ; expected"), "");
+    assert_eq!(remedy(&[]), "");
+}
+
+#[test]
+fn a_build_whose_output_wasnt_kept_says_it_as_an_if_where_a_project_has_the_platform() {
+    const ASSETS: &str = "tests/Bank.Tests/obj/project.assets.json";
+    let with = |assets: &str, global: &str| {
+        let dir = tree(&[
+            // The library the tests are for, which never has the platform.
+            ("src/Bank/Bank.csproj", "<Project/>"),
+            ("tests/Bank.Tests/Bank.Tests.csproj", "<Project/>"),
+            (ASSETS, assets),
+            ("global.json", global),
+        ]);
+        let said = likely_remedy(&dir);
+        std::fs::remove_dir_all(dir).ok();
+        said
+    };
+    let platform = r#"{"libraries": {"Microsoft.Testing.Platform.MSBuild/2.5.3": {}}}"#;
+    let named = r#"{"test": {"runner": "Microsoft.Testing.Platform"}}"#;
+    let said = with(platform, "{}");
+    assert!(
+        said.starts_with(
+            "If it says testing with VSTest is no longer supported, say in global.json"
+        ),
+        "{said}"
+    );
+    assert_eq!(with(platform, named), "");
+    assert_eq!(with(r#"{"libraries": {"xunit/2.9.3": {}}}"#, "{}"), "");
+}
