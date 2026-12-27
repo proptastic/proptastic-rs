@@ -1,0 +1,20 @@
+↳ assert_eq!(disk.lines("watchlist"), kept)   failing.rs:100
+assertion `left == right` failed
+  left: []
+ right: ["AAPL"]
+
+a_failed_save_keeps_the_old_list failed after 2 tries (seed 0x5eed)
+  shrunk counterexample:
+    old = [_], updated = [_], worked = 1
+  pin it:
+    .example((
+        /* old */ vec!["AAPL".to_string()],
+        /* updated */ vec!["AAPL".to_string()],
+        /* worked */ 1_u32,
+    ))
+  failed at:
+    docs/tests/failing.rs:100:9
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test failing -- --exact a_failed_save_keeps_the_old_list
+  saved:
+    target/proptastic/events/docs__failing_a_failed_save_keeps_the_old_list-487ae61b.json
