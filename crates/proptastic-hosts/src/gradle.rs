@@ -26,6 +26,7 @@ use std::process::{Command, Stdio};
 
 use proptastic_files::manifest::Property;
 
+use crate::private::Private;
 use crate::{Host, Invocation, Module, Whole};
 
 /// Gradle's settings files, which mark the top of a build.
@@ -130,8 +131,8 @@ impl Gradle {
 
     /// The projects Gradle says the build has, by the init script, run from the scope.
     fn query(&self) -> Option<Vec<Project>> {
-        let script =
-            std::env::temp_dir().join(format!("proptastic-projects-{}.gradle", std::process::id()));
+        let private = Private::new().ok()?;
+        let script = private.file("projects.gradle");
         std::fs::write(&script, PROJECTS).ok()?;
         let (program, rest) = self.program.split_first()?;
         let mut command = Command::new(program);
@@ -147,7 +148,6 @@ impl Gradle {
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output();
-        std::fs::remove_file(&script).ok();
         let output = output.ok().filter(|output| output.status.success())?;
         let projects = projects(&String::from_utf8_lossy(&output.stdout));
         (!projects.is_empty()).then_some(projects)
@@ -250,8 +250,9 @@ impl Host for Gradle {
         task: Option<&str>,
         fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        let script =
-            std::env::temp_dir().join(format!("proptastic-runtime-{}.gradle", std::process::id()));
+        let private = Private::new()
+            .map_err(|error| format!("couldn't make a temporary directory: {error}"))?;
+        let script = private.file("runtime.gradle");
         std::fs::write(&script, crate::runtime::RUNTIME)
             .map_err(|error| format!("couldn't write {}: {error}", script.display()))?;
         let target = match module.path.as_str() {
@@ -265,7 +266,6 @@ impl Host for Gradle {
         }
         args.extend(["-I", script_arg.as_str(), target.as_str()]);
         let said = crate::runtime::asked(&self.program, &args, &self.root);
-        std::fs::remove_file(&script).ok();
         let task = task.unwrap_or(TASK);
         crate::runtime::from_lines(&said?, task, fallback)
             .ok_or_else(|| format!("Gradle said no test task {task} in {}", module.path))

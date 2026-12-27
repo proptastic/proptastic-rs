@@ -33,6 +33,7 @@ pub mod cargo;
 pub mod dotnet;
 pub mod gradle;
 pub mod maven;
+mod private;
 pub mod process;
 pub mod runtime;
 #[cfg(test)]

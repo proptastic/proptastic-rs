@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use proptastic_files::manifest::Property;
 
+use crate::private::Private;
 use crate::{Host, Invocation, Module, Whole};
 
 /// Where proptastic writes in a module, unless `PROPTASTIC_DIR` says.
@@ -158,8 +159,9 @@ impl Host for Maven {
         _task: Option<&str>,
         fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        let written =
-            std::env::temp_dir().join(format!("proptastic-classpath-{}.txt", std::process::id()));
+        let private = Private::new()
+            .map_err(|error| format!("couldn't make a temporary directory: {error}"))?;
+        let written = private.file("classpath.txt");
         let output = format!("-Dmdep.outputFile={}", written.display());
         let args = [
             "-q",
@@ -172,7 +174,6 @@ impl Host for Maven {
         crate::runtime::asked(&self.program, &args, &module.dir)?;
         let said = std::fs::read_to_string(&written)
             .map_err(|error| format!("Maven wrote no test class path: {error}"))?;
-        std::fs::remove_file(&written).ok();
         let mut classpath = vec![
             module.dir.join("target/test-classes"),
             module.dir.join("target/classes"),
