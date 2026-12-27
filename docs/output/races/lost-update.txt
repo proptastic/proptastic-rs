@@ -5,7 +5,7 @@ no order of the threads' steps, one at a time, gives what they saw
   the threads left:  Counter { count: 1 }
   thread 1's increment() began before thread 2's increment() and ended after it
 
-a_lost_update_is_found failed after 2 tries (seed 0x1)
+a_lost_update_is_found failed after 1 try (seed 0x1)
   shrunk steps:
     thread 1                                      thread 2
     1. increment()

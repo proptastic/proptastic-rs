@@ -5,7 +5,7 @@ no order of the tasks' steps, one at a time, gives what they saw
                   take(1) → true,   then take(100) → false
   task 1's take(1) → true began before task 2's take(100) and ended after it
 
-[1morders_at_once_never_oversell[0m [1;31mfailed[0m after 6 tries (seed [36m0x5eed[0m)
+[1morders_at_once_never_oversell[0m [1;31mfailed[0m after 15 tries (seed [36m0x5eed[0m)
   [2mshrunk steps:[0m
     task 1                                       task 2
     [2m1.[0m [1mtake(1)[0m

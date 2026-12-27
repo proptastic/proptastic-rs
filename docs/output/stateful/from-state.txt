@@ -1,7 +1,7 @@
 a covered withdrawal is paid
 step 2 failed: withdraw(1)
 
-a_withdrawal_the_purse_covers_is_paid failed after 2 tries (seed 0x1)
+a_withdrawal_the_purse_covers_is_paid failed after 1 try (seed 0x1)
   shrunk steps:
     1. deposit(1)
     2. withdraw(1)

@@ -1,6 +1,6 @@
 invariant "money is conserved" broke after step 3: withdraw("alice", 1)
 
-the_bank_keeps_its_books failed after 72 tries (seed 0x1)
+the_bank_keeps_its_books failed after 22 tries (seed 0x1)
   shrunk steps:
     1. deposit("alice", 1)
     2. transfer("alice", "bob", 1)

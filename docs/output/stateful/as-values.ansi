@@ -1,6 +1,6 @@
 invariant [1m"no balance goes below zero"[0m [1;31mbroke[0m after step 3: Operation::Withdrawal { from: "alice", amount: 1 }
 
-[1mevery_operation_keeps_the_books[0m [1;31mfailed[0m after 52 tries (seed [36m0x5eed[0m)
+[1mevery_operation_keeps_the_books[0m [1;31mfailed[0m after 40 tries (seed [36m0x5eed[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mOperation::Deposit { to: "alice", amount: 1 }[0m
     [2m2.[0m [1mOperation::Transfer { from: "alice", to: "bob", amount: 1 }[0m

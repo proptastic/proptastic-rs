@@ -1,6 +1,6 @@
 deadlock: thread 1 holds "London", waits for "NewYork"; thread 2 holds "NewYork", waits for "London"
 
-the_inherited_desk_never_deadlocks failed after 12 tries (seed 0x2)
+the_inherited_desk_never_deadlocks failed after 6 tries (seed 0x2)
   shrunk steps:
     thread 1                                thread 2
     1. transfer("London", "NewYork", 1)

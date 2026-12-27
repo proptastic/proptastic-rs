@@ -15,6 +15,7 @@ use crate::{Property, assume, for_all, integers, one_of};
 mod built;
 mod handles;
 mod once;
+mod swarm;
 mod tries;
 mod waiting;
 

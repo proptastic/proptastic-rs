@@ -87,7 +87,7 @@ impl<T: PartialEq> Elements<T> {
 
 impl<T: Clone> Domain<T> for Elements<T> {
     fn draw(&self, source: &mut Source) -> T {
-        self.0[source.even(self.0.len() as u64 - 1) as usize].clone()
+        self.0[source.case(self.0.len(), |_| 1) as usize].clone()
     }
 
     /// The variants among the values: one where they aren't an enum's.
@@ -181,8 +181,7 @@ impl<T, D: Writes<T>> Writes<T> for Weighted<D> {
 /// Drawn in a variant's span: the pick and its value.
 pub(crate) fn drawn<T>(parts: &[&dyn Domain<T>], source: &mut Source) -> T {
     let variant = source.open(Label::Variant);
-    let total: u64 = parts.iter().map(|part| part.weight()).sum();
-    let mut pick = source.even(total - 1);
+    let mut pick = source.case(parts.len(), |at| parts[at].weight());
     let mut at = 0;
     while pick >= parts[at].weight() {
         pick -= parts[at].weight();

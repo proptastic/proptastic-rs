@@ -5,7 +5,7 @@
   [2mthe threads left:[0m  Counter { count: 1 }
   thread 1's increment() began before thread 2's increment() and ended after it
 
-[1ma_lost_update_is_found[0m [1;31mfailed[0m after 2 tries (seed [36m0x1[0m)
+[1ma_lost_update_is_found[0m [1;31mfailed[0m after 1 try (seed [36m0x1[0m)
   [2mshrunk steps:[0m
     [1mthread 1[0m                                      [1mthread 2[0m
     [2m1.[0m [1mincrement()[0m

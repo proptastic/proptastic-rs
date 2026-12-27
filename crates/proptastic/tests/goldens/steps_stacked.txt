@@ -1,6 +1,6 @@
 invariant "money is conserved" broke after step 2: transfer("alice", "alice", 1)
 
-steps_stacked failed after 1 try (seed 0x5eed)
+steps_stacked failed after 2 tries (seed 0x5eed)
   shrunk steps:
     1. deposit("alice", 1)
     2. transfer("alice", "alice", 1)

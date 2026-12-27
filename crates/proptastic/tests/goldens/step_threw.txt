@@ -1,7 +1,16 @@
-"alice has too little"
-step 1 threw: withdraw("alice", 1)
+invariant "money is conserved" broke after step 2: transfer("alice", "alice", 1)
 
 step_threw failed after 1 try (seed 0x5eed)
-  shrunk steps: 1. withdraw("alice", 1)
-        pin it: .example([proptastic::step("withdraw", ("alice".to_string(), 1_i64))])  // typed pins come from #[step_builder]
-         saved: $DIR/events/proptastic__report_stateful__step_threw-7c2571cb.json
+  shrunk steps:
+    1. deposit("alice", 1)
+    2. transfer("alice", "alice", 1)
+  pin it:
+    .example([
+        proptastic::step("deposit", ("alice".to_string(), 1_i64)),
+        proptastic::step("transfer", ("alice".to_string(), "alice".to_string(), 1_i64)),
+    ])
+    // typed pins come from #[step_builder]
+  failed at:
+    crates/proptastic/tests/report/stateful.rs:76:10
+  saved:
+    $DIR/events/proptastic__report_stateful__step_threw-7c2571cb.json

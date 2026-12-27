@@ -1,6 +1,6 @@
 invariant "never overdrawn" broke after the threads' steps
 
-overdrawn failed after 31 tries (seed 0x5eed)
+overdrawn failed after 1 try (seed 0x5eed)
   shrunk steps:
     thread 1                                thread 2
     1. withdraw(1)
