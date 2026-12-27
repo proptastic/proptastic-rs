@@ -855,7 +855,7 @@ impl<S: 'static, W> Steps<S, W> {
 
     /// Which step is drawn next: its pick.
     fn picked(&self, source: &mut Source) -> usize {
-        source.step(self.kinds.len())
+        source.which_step(self.kinds.len())
     }
 
     /// The step `pick` drawn: its arguments, from the state and the handles `drawing` has, when

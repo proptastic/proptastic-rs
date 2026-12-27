@@ -32,7 +32,7 @@ impl Source {
     }
 
     /// Which of `count` steps comes next, each the run keeps as likely.
-    pub(crate) fn step(&mut self, count: usize) -> usize {
+    pub(crate) fn which_step(&mut self, count: usize) -> usize {
         let bound = count.saturating_sub(1) as u64;
         if let (true, Origin::Random(random)) = (self.swarm.on, &mut self.origin) {
             let kept = kept(&mut self.swarm.named, count, random);

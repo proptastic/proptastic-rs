@@ -6,7 +6,7 @@ use super::*;
 fn picked(seed: u64, count: usize) -> BTreeSet<usize> {
     let mut source = Source::random(seed);
     source.swarming();
-    (0..200).map(|_| source.step(count)).collect()
+    (0..200).map(|_| source.which_step(count)).collect()
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn no_step_is_picked_more_for_where_it_is_declared() {
     for seed in 0..12_000 {
         let mut source = Source::random(seed);
         source.swarming();
-        (0..8).for_each(|_| times[source.step(12)] += 1);
+        (0..8).for_each(|_| times[source.which_step(12)] += 1);
     }
     for (at, times) in times.iter().enumerate() {
         assert!((7_500..8_500).contains(times), "step {at}: {times}");
@@ -46,11 +46,11 @@ fn a_run_replays_whatever_it_left_out() {
     for seed in 0..200 {
         let mut source = Source::random(seed);
         source.swarming();
-        let drawn: Vec<usize> = (0..20).map(|_| source.step(5)).collect();
+        let drawn: Vec<usize> = (0..20).map(|_| source.which_step(5)).collect();
         assert!(source.choices().choices().iter().all(|c| c.bound == 4));
         let mut replay = Source::replay(&source.choices());
         replay.swarming();
-        let again: Vec<usize> = (0..20).map(|_| replay.step(5)).collect();
+        let again: Vec<usize> = (0..20).map(|_| replay.which_step(5)).collect();
         assert_eq!(again, drawn, "seed {seed}");
     }
 }
