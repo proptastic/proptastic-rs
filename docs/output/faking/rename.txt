@@ -1,0 +1,11 @@
+assertion `left == right` failed
+  left: "worked"
+ right: "refused"
+step 1 failed: rename("watchlist", "watchlist")
+
+the_fake_does_what_the_real_disk_does failed after 1 try (seed 0x5eed)
+  shrunk steps: 1. rename("watchlist", "watchlist")
+        pin it: .example([proptastic::step("rename", ("watchlist", "watchlist"))])  // typed pins come from #[step_builder]
+     failed at: docs/tests/faking.rs:127:9
+         rerun: PROPTASTIC_SEED=0x5eed cargo test -p docs --test faking -- --exact the_fake_does_what_the_real_disk_does
+         saved: target/proptastic/events/docs__faking_the_fake_does_what_the_real_disk_does-e2471b95.json
