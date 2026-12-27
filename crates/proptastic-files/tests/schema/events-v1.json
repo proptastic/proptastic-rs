@@ -367,13 +367,13 @@
         "run": { "$ref": "#/$defs/run" },
         "started": { "$ref": "#/$defs/started" },
         "why": {
-          "enum": ["healthCheck", "gaveUp", "coverage", "outcomes", "flaky"],
-          "description": "Why it failed. `healthCheck`: it failed a health check (decision 46). `gaveUp`: it discarded ten tries for each it was to check. `coverage`: a `require` label was too rare, or untold with `PROPTASTIC_INCOMPLETE=fail` (decision 107). `outcomes`: a model's outcome, or a spec's action, never came up, or came up though `.unreachable` said it can't. `flaky`: a check made once the tries ran failed, and no try fails when it runs again. Within v1 a cause may be added."
+          "enum": ["healthCheck", "gaveUp", "coverage", "outcomes", "flaky", "states"],
+          "description": "Why it failed. `healthCheck`: it failed a health check (decision 46). `gaveUp`: it discarded ten tries for each it was to check. `coverage`: a `require` label was too rare, or untold with `PROPTASTIC_INCOMPLETE=fail` (decision 107). `outcomes`: a model's outcome, or a spec's action, never came up, or came up though `.unreachable` said it can't. `flaky`: a check made once the tries ran failed, and no try fails when it runs again. `states`: it couldn't visit every state, or two runs to one state went on differently (decision 223). Within v1 a cause may be added."
         },
         "names": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "What it's about, by name: the health checks failed, what discarded the most tries (`a filter`), the labels, or the outcome or action. Empty for `flaky`."
+          "description": "What it's about, by name: the health checks failed, what discarded the most tries (`a filter`), the labels, or the outcome or action. Empty for `flaky` and `states`."
         },
         "tries": {
           "type": "integer",
