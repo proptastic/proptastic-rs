@@ -5,7 +5,7 @@ step 2 is not one spec Reserve allows: reserve("B")
   differs reserved 15 → 30 · status[B] rejected → approved
   keeps   invariants Within, Accounted
 
-the_inherited_desk_doesnt_follow_the_design failed after 7 tries (seed 0x5eed)
+the_inherited_desk_doesnt_follow_the_design failed after 4 tries (seed 0x5eed)
   shrunk steps:
     1. reserve("A")
     2. reserve("B")
