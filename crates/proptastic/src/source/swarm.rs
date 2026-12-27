@@ -48,11 +48,6 @@ impl Source {
         self.swarm.next_is_step = self.swarm.on && cases > 1;
     }
 
-    /// The step is drawn, whether or not it picked among cases.
-    pub(crate) fn step_is_drawn(&mut self) {
-        self.swarm.next_is_step = false;
-    }
-
     /// A pick among `count` cases, each weighing `weight`, in `[0, total weight)`: by their
     /// weights, and, for a step, among those the run keeps.
     pub(crate) fn case(&mut self, count: usize, weight: impl Fn(usize) -> u64) -> u64 {

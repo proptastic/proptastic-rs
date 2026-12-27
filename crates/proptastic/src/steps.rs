@@ -169,9 +169,7 @@ pub fn steps_of<S: 'static, T: SourceForm + 'static, R: CheckResult>(
     let draw = Rc::clone(&step.draw);
     step.draw = Rc::new(move |source, drawing| {
         source.step_is_next(cases);
-        let drawn = draw(source, drawing);
-        source.step_is_drawn();
-        drawn
+        draw(source, drawing)
     });
     steps.kinds.push(step);
     steps

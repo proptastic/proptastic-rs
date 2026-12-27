@@ -70,9 +70,7 @@ fn a_step_given_as_a_value_picks_among_the_cases_kept_by_their_weights() {
         let picks: Vec<u64> = (0..100)
             .map(|_| {
                 source.step_is_next(3);
-                let pick = case(&mut source);
-                source.step_is_drawn();
-                pick
+                case(&mut source)
             })
             .collect();
         assert!(picks.iter().all(|&pick| pick <= 5));
@@ -100,9 +98,7 @@ fn only_a_step_s_first_pick_among_cases_leaves_any_out() {
             .map(|_| {
                 source.step_is_next(2);
                 source.case(2, |_| 1);
-                let pick = source.case(2, |_| 1);
-                source.step_is_drawn();
-                pick
+                source.case(2, |_| 1)
             })
             .collect();
         picks.len() == 1
@@ -110,20 +106,34 @@ fn only_a_step_s_first_pick_among_cases_leaves_any_out() {
     assert_eq!(seeds.count(), 0, "a pick inside a step is among them all");
 }
 
-#[test]
-fn a_pick_after_the_step_is_among_them_all() {
-    for seed in 0..200 {
+/// How many of 200 seeds `pick` picks one of two cases alone from, in 100 picks.
+fn narrowed(pick: impl Fn(&mut Source) -> u64) -> usize {
+    let seeds = (0..200).filter(|&seed| {
         let mut source = Source::random(seed);
         source.swarming();
-        let picks: BTreeSet<u64> = (0..100)
-            .map(|_| {
-                source.step_is_next(2);
-                source.step_is_drawn();
-                source.case(2, |_| 1)
-            })
-            .collect();
-        assert_eq!(picks.len(), 2, "seed {seed}");
-    }
+        let picks: BTreeSet<u64> = (0..100).map(|_| pick(&mut source)).collect();
+        picks.len() == 1
+    });
+    seeds.count()
+}
+
+#[test]
+fn a_step_of_one_case_leaves_none_of_what_it_holds_out() {
+    let inside = narrowed(|source| {
+        source.step_is_next(1);
+        source.case(2, |_| 1)
+    });
+    assert_eq!(inside, 0);
+}
+
+#[test]
+fn a_pick_of_one_case_isn_t_the_step_s() {
+    let after_it = narrowed(|source| {
+        source.step_is_next(2);
+        source.case(1, |_| 1);
+        source.case(2, |_| 1)
+    });
+    assert!(after_it > 0);
 }
 
 #[test]
