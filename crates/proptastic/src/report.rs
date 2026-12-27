@@ -69,7 +69,7 @@ pub(crate) struct Fact {
 }
 
 impl Fact {
-    fn new(key: &'static str, value: String) -> Self {
+    pub(crate) fn new(key: &'static str, value: String) -> Self {
         Self {
             key,
             value,

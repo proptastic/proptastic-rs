@@ -226,6 +226,9 @@ impl<S: 'static, W> Steps<S, W> {
             self.holds(&state, &taken);
         }
         self.watched(&state, &taken, |watch| watch.end());
+        if let Some(ends) = &self.ends {
+            ends.ended(&state, &taken);
+        }
     }
 
     /// What watches the steps, as a spec they follow does, says of the run so far, `taken`

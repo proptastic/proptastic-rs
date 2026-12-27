@@ -3,6 +3,8 @@
 //! asked for were met (decisions 45 and 107), each of which can end the run with no
 //! counterexample, as no one input is wrong.
 
+use std::rc::Rc;
+
 use proptastic_files::events::Incomplete;
 
 use super::{Count, Ended, Run, Tries, counted, grouped, said};
@@ -15,6 +17,7 @@ use crate::report::Showing;
 use crate::report::block;
 use crate::statistics;
 use crate::targeting::{Scores, Scoring};
+use crate::visiting::Places;
 use crate::{Domain, Source};
 
 impl Run {
@@ -27,6 +30,12 @@ impl Run {
     /// With `.exhaustively()` said or not.
     pub(crate) fn exhaustively(mut self, every: bool) -> Self {
         self.exhaustively = every;
+        self
+    }
+
+    /// With where its steps' runs end, when `.in_every_state(…)` was said.
+    pub(crate) fn visiting(mut self, places: Option<Rc<dyn Places>>) -> Self {
+        self.visiting = places;
         self
     }
 
@@ -160,7 +169,10 @@ impl Run {
         entries: &[proptastic_files::corpus::Entry],
         check: &mut impl Checker<T>,
     ) -> Result<Option<Vec<Incomplete>>, String> {
-        let mut judge = Judge::new(self.certainty, tries.every.is_some());
+        let mut judge = Judge::new(
+            self.certainty,
+            tries.every.is_some() || tries.visiting.is_some(),
+        );
         let most = tries.count.limit.saturating_mul(MORE);
         let mut verdict = judge.look(&self.labels.borrow(), u64::from(tries.count.tried));
         while !verdict.unsure.is_empty()
@@ -266,6 +278,9 @@ impl Run {
         if tries.ran_out {
             return None;
         }
+        if let Some(search) = &tries.visiting {
+            return Some(search.passed(name));
+        }
         if tries.every.is_some() {
             let discarded = u64::from(tries.count.discarded);
             return Some(exhaustive::passed(name, ran, discarded));
@@ -283,6 +298,14 @@ impl Run {
         let Some(budget) = self.budget.filter(|_| tries.ran_out) else {
             return String::new();
         };
+        if let Some(search) = &tries.visiting {
+            return format!(
+                "proptastic: {} passed in {} so far, before its budget of {} ran out\n",
+                self.identity.name,
+                counted(search.states() as u64, "state", "states"),
+                said(budget)
+            );
+        }
         let limit = u64::from(tries.count.limit);
         format!(
             "proptastic: {} passed {} of {} before its budget of {} ran out\n",

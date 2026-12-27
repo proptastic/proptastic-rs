@@ -269,8 +269,8 @@ pub struct Inconclusive {
     /// The property, the run, and when it started.
     #[serde(flatten)]
     pub stamp: Stamp,
-    /// Why it failed: `healthCheck`, `gaveUp`, `coverage`, `outcomes` or `flaky`, or a cause a
-    /// later v1 adds.
+    /// Why it failed: `healthCheck`, `gaveUp`, `coverage`, `outcomes`, `flaky` or `states`,
+    /// or a cause a later v1 adds.
     pub why: String,
     /// What it's about: the health checks failed, what discarded the most tries, the labels, or
     /// the outcome.

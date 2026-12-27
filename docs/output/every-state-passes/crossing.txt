@@ -1,0 +1,1 @@
+one_light_is_always_red passed in every state: 5, the furthest 2 steps in

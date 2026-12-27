@@ -1,0 +1,20 @@
+invariant "one light is red" broke after step 3: east()
+
+one_hasty_light_is_always_red failed after 10 tries (seed 0x5eed)
+  shrunk steps:
+    1. north()
+    2. north()
+    3. east()
+  pin it:
+    .example([
+        proptastic::step("north", ()),
+        proptastic::step("north", ()),
+        proptastic::step("east", ()),
+    ])
+    // typed pins come from #[step_builder]
+  failed at:
+    docs/tests/every_state.rs:111:14
+  rerun:
+    PROPTASTIC_SEED=0x5eed cargo test -p docs --test every_state -- --exact one_hasty_light_is_always_red
+  saved:
+    target/proptastic/events/docs__every_state_one_hasty_light_is_always_red-cfa54bbf.json
