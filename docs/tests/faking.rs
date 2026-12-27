@@ -94,7 +94,7 @@ impl RealDisk {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!("faking-{}-{count}", std::process::id()));
-        fs::create_dir_all(&folder).expect("a folder for the disk");
+        let _ = fs::create_dir_all(&folder);
         Self { folder }
     }
 }
