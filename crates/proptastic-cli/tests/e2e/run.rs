@@ -467,6 +467,42 @@ fn a_property_that_didnt_run_is_said_beside_those_that_did() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// A build that failed may never have reached a property, so its manifest isn't blamed.
+#[test]
+fn a_build_that_fails_doesnt_say_a_property_is_gone() {
+    let dir = project("failed-partly");
+    let manifest =
+        std::fs::read_to_string(fixtures().join("quickstart/passes/properties.json")).unwrap();
+    let line = manifest.lines().nth(1).unwrap();
+    let other = line.replace("sortKeepsSize", "sortIsOrdered");
+    let two = manifest.replace(line, &format!("{line},\n{other}"));
+    let files = dir.join("build/proptastic");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("properties.json"), two).unwrap();
+    let broken = [("FAKE_EXIT", "1")];
+    for only in [None, Some("--only=SortTest#sortIsOrdered()")] {
+        let args: Vec<&str> = ["run"].into_iter().chain(only).collect();
+        let said = proptastic(&dir, &args, None, &broken);
+        assert_eq!(said.status.code(), Some(3));
+        let stdout = text(&said.stdout);
+        assert!(!stdout.contains("didn't run"), "{stdout}");
+        assert!(
+            text(&said.stderr).contains("the build failed before any property ran."),
+            "{}",
+            text(&said.stderr)
+        );
+    }
+    let said = proptastic(&dir, &["run"], Some("quickstart/passes"), &broken);
+    assert_eq!(said.status.code(), Some(3));
+    let stdout = text(&said.stdout);
+    assert!(
+        stdout.contains("\n ! didn't run, as the build failed: SortTest#sortIsOrdered().\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("manifest"), "{stdout}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// `--only` naming two properties the manifest has, of which the runner selected a test for one:
 /// the one that didn't run blames the filter made from its id, in the summary and to an agent,
 /// with deleting the manifest left for a test that's gone or renamed.
