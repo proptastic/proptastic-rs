@@ -1,6 +1,6 @@
 invariant "never overdrawn" broke after the threads' steps
 
-overdrawn_after_first failed after 24 tries (seed 0x5eed)
+overdrawn_after_first failed after 3 tries (seed 0x5eed)
   shrunk steps:
     first
     1. deposit(1)

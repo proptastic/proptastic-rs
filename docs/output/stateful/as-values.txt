@@ -1,6 +1,6 @@
 invariant "no balance goes below zero" broke after step 3: Operation::Withdrawal { from: "alice", amount: 1 }
 
-every_operation_keeps_the_books failed after 52 tries (seed 0x5eed)
+every_operation_keeps_the_books failed after 40 tries (seed 0x5eed)
   shrunk steps:
     1. Operation::Deposit { to: "alice", amount: 1 }
     2. Operation::Transfer { from: "alice", to: "bob", amount: 1 }

@@ -4,7 +4,7 @@
   [2mone at a time:[0m  withdraw(1) → true, then withdraw(1) → false
   thread 1's withdraw(1) → true began before thread 2's withdraw(1) and ended after it
 
-[1mwithdrawals_from_an_empty_account_keep_the_books[0m [1;31mfailed[0m after 4 tries (seed [36m0x90[0m)
+[1mwithdrawals_from_an_empty_account_keep_the_books[0m [1;31mfailed[0m after 26 tries (seed [36m0x90[0m)
   [2mshrunk steps:[0m
     first
     [2m1.[0m [1mdeposit(1)[0m

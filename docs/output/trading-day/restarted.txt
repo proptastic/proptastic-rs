@@ -1,6 +1,6 @@
 invariant "within the limit" broke after step 5: fill("B")
 
-a_desk_restarted_as_new_doesnt failed after 5 tries (seed 0x5eed)
+a_desk_restarted_as_new_doesnt failed after 148 tries (seed 0x5eed)
   shrunk steps:
     1. reserve("A")
     2. restart()

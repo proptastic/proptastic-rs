@@ -1,6 +1,6 @@
 invariant [1m"get() is the model's i"[0m [1;31mbroke[0m after step 4: increment()
 
-[1mthe_counter_follows_its_model[0m [1;31mfailed[0m after 14 tries (seed [36m0x5eed[0m)
+[1mthe_counter_follows_its_model[0m [1;31mfailed[0m after 1 try (seed [36m0x5eed[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mincrement()[0m
     [2m2.[0m [1mincrement()[0m

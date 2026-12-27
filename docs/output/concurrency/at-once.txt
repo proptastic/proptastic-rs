@@ -5,7 +5,7 @@ no order of the threads' steps, one at a time, gives what they saw
                   withdraw(1) → true,   then withdraw(100) → false
   thread 1's withdraw(1) → true began before thread 2's withdraw(100) and ended after it
 
-withdrawals_at_once_keep_the_books failed after 23 tries (seed 0x90)
+withdrawals_at_once_keep_the_books failed after 16 tries (seed 0x90)
   shrunk steps:
     thread 1                                thread 2
     1. withdraw(1)

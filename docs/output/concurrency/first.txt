@@ -4,7 +4,7 @@ no order of the threads' steps, one at a time, gives what they saw
   one at a time:  withdraw(1) → true, then withdraw(1) → false
   thread 1's withdraw(1) → true began before thread 2's withdraw(1) and ended after it
 
-withdrawals_from_an_empty_account_keep_the_books failed after 4 tries (seed 0x90)
+withdrawals_from_an_empty_account_keep_the_books failed after 26 tries (seed 0x90)
   shrunk steps:
     first
     1. deposit(1)

@@ -71,6 +71,8 @@ pub struct Source {
     /// Where each choice is noted as it's drawn, for a search that may have to say what an input
     /// that hangs has drawn.
     noted: Option<Noted>,
+    /// Which steps a run being drawn picks from.
+    swarm: Swarm,
 }
 
 /// A try's source lent to its check, which draws from it as it goes (decision 167): a run of steps
@@ -182,6 +184,7 @@ impl Source {
             written: Vec::new(),
             holes: Vec::new(),
             inside: None,
+            swarm: Swarm::default(),
         }
     }
 
@@ -757,9 +760,11 @@ pub(crate) fn mixed(value: u64) -> u64 {
 }
 
 mod holes;
+mod swarm;
 #[cfg(test)]
 mod tests;
 mod wide;
 
 pub(crate) use holes::Hole;
 use holes::Inside;
+use swarm::Swarm;

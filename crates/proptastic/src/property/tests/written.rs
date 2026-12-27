@@ -150,7 +150,7 @@ fn a_step_s_argument_keeps_its_form_shrunk_or_not() {
         .played(settings(&[("PROPTASTIC_SHRINK", "false")]))
         .unwrap_err();
     assert!(
-        unshrunk.contains(".example([proptastic::step(\"add\", Cents::parse(\"213\"))])"),
+        unshrunk.contains(".example([proptastic::step(\"add\", Cents::parse(\"524\"))])"),
         "{unshrunk}"
     );
 }

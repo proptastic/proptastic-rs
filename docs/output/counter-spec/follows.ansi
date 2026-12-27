@@ -4,7 +4,7 @@ step 4 is not one spec Counter allows: increment()
   did     i = 0
   differs i 4 → 0
 
-[1mthe_counter_follows_its_spec[0m [1;31mfailed[0m after 16 tries (seed [36m0x5eed[0m)
+[1mthe_counter_follows_its_spec[0m [1;31mfailed[0m after 10 tries (seed [36m0x5eed[0m)
   [2mshrunk steps:[0m
     [2m1.[0m [1mincrement()[0m
     [2m2.[0m [1mincrement()[0m

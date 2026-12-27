@@ -4,7 +4,7 @@ step 4 is not one spec Counter allows: increment()
   did     i = 0
   differs i 4 → 0
 
-the_counter_follows_its_spec failed after 16 tries (seed 0x5eed)
+the_counter_follows_its_spec failed after 10 tries (seed 0x5eed)
   shrunk steps:
     1. increment()
     2. increment()

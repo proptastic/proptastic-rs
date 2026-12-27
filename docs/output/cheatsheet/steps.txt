@@ -1,6 +1,6 @@
 invariant "never below zero" broke after step 2: withdraw(account1, 1)
 
-the_bank_keeps_its_books failed after 1 try (seed 0x5eed)
+the_bank_keeps_its_books failed after 2 tries (seed 0x5eed)
   shrunk steps:
     1. let account1 = open()
     2. withdraw(account1, 1)    ← account 1 holds -1

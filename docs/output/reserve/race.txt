@@ -5,7 +5,7 @@ step 2 is not one spec Reserve allows: reserve("B")
   differs reserved 15 → 30 · status[B] rejected → approved
   keeps   invariants Within, Accounted
 
-a_check_then_execute_desk_doesnt failed after 1 try (seed 0x5eed)
+a_check_then_execute_desk_doesnt failed after 4 tries (seed 0x5eed)
   shrunk steps:
     1. reserve("A")
     2. reserve("B")    ← position 80, reserved 30, {"A": Approved, "B": Approved}

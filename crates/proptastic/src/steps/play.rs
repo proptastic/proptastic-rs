@@ -63,7 +63,13 @@ struct AsItGoes {
 impl AsItGoes {
     /// Steps drawn from `lent`, the span of the steps opened.
     fn new(lent: Lent) -> Self {
-        let steps = lent.drawn(|source| source.open(Label::Steps)).flatten();
+        let steps = lent
+            .drawn(|source| {
+                let steps = source.open(Label::Steps);
+                source.swarming();
+                steps
+            })
+            .flatten();
         Self {
             _steps: Opened::new(&lent, steps),
             lent,

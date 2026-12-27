@@ -792,7 +792,12 @@ async fn drawn_taking<S: 'static>(
 ) {
     let _steps = Opened::new(
         lent,
-        lent.drawn(|source| source.open(Label::Steps)).flatten(),
+        lent.drawn(|source| {
+            let steps = source.open(Label::Steps);
+            source.swarming();
+            steps
+        })
+        .flatten(),
     );
     let mut taking = drawing.is_some();
     while let Some(kept) = lent
