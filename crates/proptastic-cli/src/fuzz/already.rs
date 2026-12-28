@@ -154,4 +154,24 @@ mod tests {
         assert_eq!(before.met("bank::transfers adds", None), None);
         std::fs::remove_dir_all(files).ok();
     }
+
+    #[test]
+    fn no_event_or_one_that_isnt_read_says_nothing_of_a_find() {
+        let (files, before) = before("unread", r#","tries":0"#, &[]);
+        std::fs::write(events::file(&files, ID), "not an event").unwrap();
+        assert_eq!(before.met(ID, None), None);
+        std::fs::remove_file(events::file(&files, ID)).unwrap();
+        assert_eq!(before.met(ID, None), None);
+        std::fs::remove_dir_all(files).ok();
+    }
+
+    #[test]
+    fn a_counterexample_saved_for_another_failure_says_nothing_of_a_find() {
+        let (files, before) = before("another", r#","tries":7,"fromCorpus":false"#, &["2/9"]);
+        let id = counterexamples::read(&files, ID).unwrap().unwrap().id;
+        let other = Choices::parse("2/9").unwrap();
+        counterexamples::save(&files, ID, 1, &other, None).unwrap();
+        assert_eq!(before.met(ID, id.as_deref()), None);
+        std::fs::remove_dir_all(files).ok();
+    }
 }
