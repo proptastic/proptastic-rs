@@ -83,6 +83,9 @@ pub struct Gradle {
     pub version: Option<(u32, u32)>,
     /// The build's projects, once Gradle has said them ([`Gradle::ask`]).
     pub projects: Option<Vec<Project>>,
+    /// Where the files handed to Gradle go, each in a directory of its own: the system's temporary
+    /// directory but in tests.
+    temp: PathBuf,
 }
 
 impl Gradle {
@@ -115,6 +118,7 @@ impl Gradle {
             files: files.map(str::to_string),
             version,
             projects: None,
+            temp: std::env::temp_dir(),
         })
     }
 
@@ -131,7 +135,7 @@ impl Gradle {
 
     /// The projects Gradle says the build has, by the init script, run from the scope.
     fn query(&self) -> Option<Vec<Project>> {
-        let private = Private::new().ok()?;
+        let private = Private::under(&self.temp).ok()?;
         let script = private.file("projects.gradle");
         std::fs::write(&script, PROJECTS).ok()?;
         let (program, rest) = self.program.split_first()?;
@@ -250,8 +254,7 @@ impl Host for Gradle {
         task: Option<&str>,
         fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        let private = Private::new()
-            .map_err(|error| format!("couldn't make a temporary directory: {error}"))?;
+        let private = Private::under(&self.temp)?;
         let script = private.file("runtime.gradle");
         std::fs::write(&script, crate::runtime::RUNTIME)
             .map_err(|error| format!("couldn't write {}: {error}", script.display()))?;

@@ -33,7 +33,7 @@ fn the_test_runtime_is_mavens_test_class_path_and_the_jvm_given() {
                   out=${arg#-Dmdep.outputFile=};; esac; done\nprintf '/m2/proptastic-0.1.0.jar:/m2/junit.jar' > \"$out\"\n";
     let dir = tree(&[("pom.xml", "<project/>")]);
     script(&dir.join("mvnw"), text);
-    let maven = Maven::at(&dir, None, None).unwrap();
+    let mut maven = Maven::at(&dir, None, None).unwrap();
     let module = Module {
         dir: dir.clone(),
         files: dir.join(FILES),
@@ -53,6 +53,14 @@ fn the_test_runtime_is_mavens_test_class_path_and_the_jvm_given() {
         ]
     );
     assert_eq!(tests.proptastic().as_deref(), Some("0.1.0"));
+    let there = std::mem::replace(&mut maven.temp, dir.join("nowhere"));
+    let refused = maven.test_runtime(&module, None, Path::new("java"));
+    assert!(
+        refused
+            .unwrap_err()
+            .starts_with("couldn't make a temporary directory: ")
+    );
+    maven.temp = there;
     script(
         &dir.join("mvnw"),
         "#!/bin/sh\necho no dependency plugin\nexit 1\n",

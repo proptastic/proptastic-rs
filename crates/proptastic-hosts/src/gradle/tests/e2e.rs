@@ -258,6 +258,15 @@ fn each_init_script_is_where_no_one_else_can_write_it() {
     assert!(seen.lines().all(|line| line.starts_with("drwx------")));
     let scripts = std::fs::read_to_string(dir.join("scripts")).unwrap();
     assert!(scripts.lines().all(|script| !Path::new(script).exists()));
+    gradle.temp = dir.join("nowhere");
+    gradle.ask();
+    assert_eq!(gradle.projects, None);
+    let refused = gradle.test_runtime(&module, None, Path::new("java"));
+    assert!(
+        refused
+            .unwrap_err()
+            .starts_with("couldn't make a temporary directory: ")
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 

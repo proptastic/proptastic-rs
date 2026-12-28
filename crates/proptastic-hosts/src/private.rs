@@ -17,9 +17,10 @@ pub(crate) struct Private {
 }
 
 impl Private {
-    /// A new directory under the system's temporary one.
-    pub(crate) fn new() -> std::io::Result<Private> {
-        Private::made(&std::env::temp_dir(), unguessed)
+    /// A new directory under `temp`, the system's temporary one but in tests, or why there's none.
+    pub(crate) fn under(temp: &Path) -> Result<Private, String> {
+        Private::made(temp, unguessed)
+            .map_err(|error| format!("couldn't make a temporary directory: {error}"))
     }
 
     /// A new directory under `parent`, by the first of the names `name` gives that isn't taken.
@@ -72,17 +73,26 @@ fn create(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    fn new() -> Private {
+        Private::under(&std::env::temp_dir()).unwrap()
+    }
+
     #[test]
     fn a_name_thats_taken_is_never_used() {
-        let parent = Private::new().unwrap();
+        let parent = new();
         let taken = parent.file("taken");
         std::fs::create_dir(&taken).unwrap();
         std::fs::write(taken.join("theirs"), "").unwrap();
         let mut names = ["taken", "free"].into_iter().map(str::to_string);
         let made = Private::made(&parent.path, || names.next().unwrap()).unwrap();
         assert_eq!(made.path, parent.file("free"));
-        let refused = Private::made(&parent.path, || "taken".to_string()).unwrap_err();
-        assert_eq!(refused.kind(), ErrorKind::AlreadyExists);
+        let mut tried = 0;
+        let refused = Private::made(&parent.path, || {
+            tried += 1;
+            "taken".to_string()
+        });
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(tried, NAMES);
         assert!(taken.join("theirs").is_file());
         let nowhere = parent.file("nowhere");
         let missing = Private::made(&nowhere, unguessed).unwrap_err();
@@ -91,7 +101,7 @@ mod tests {
 
     #[test]
     fn it_goes_with_what_is_in_it_and_no_two_are_one() {
-        let (one, other) = (Private::new().unwrap(), Private::new().unwrap());
+        let (one, other) = (new(), new());
         assert_ne!(one.path, other.path);
         std::fs::write(one.file("a.gradle"), "").unwrap();
         let path = one.path.clone();
@@ -104,7 +114,7 @@ mod tests {
     #[test]
     fn only_this_person_can_open_it_and_a_link_is_never_followed() {
         use std::os::unix::fs::PermissionsExt;
-        let parent = Private::new().unwrap();
+        let parent = new();
         let mode = std::fs::metadata(&parent.path)
             .unwrap()
             .permissions()

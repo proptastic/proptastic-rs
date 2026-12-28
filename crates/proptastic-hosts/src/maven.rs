@@ -56,6 +56,9 @@ pub struct Maven {
     /// The poms' texts, from `scope`'s up to the build's top and down into its modules, which say
     /// which classes Surefire and Failsafe include.
     poms: Vec<String>,
+    /// Where the files handed to Maven go, each in a directory of its own: the system's temporary
+    /// directory but in tests.
+    temp: PathBuf,
 }
 
 impl Maven {
@@ -89,6 +92,7 @@ impl Maven {
             failsafe,
             modules,
             poms,
+            temp: std::env::temp_dir(),
         })
     }
 
@@ -159,8 +163,7 @@ impl Host for Maven {
         _task: Option<&str>,
         fallback: &Path,
     ) -> Result<crate::runtime::TestRuntime, String> {
-        let private = Private::new()
-            .map_err(|error| format!("couldn't make a temporary directory: {error}"))?;
+        let private = Private::under(&self.temp)?;
         let written = private.file("classpath.txt");
         let output = format!("-Dmdep.outputFile={}", written.display());
         let args = [
