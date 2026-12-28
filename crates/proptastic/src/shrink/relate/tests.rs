@@ -230,6 +230,22 @@ fn the_lower_is_zeroed_where_only_some_of_its_choices_are_simplest() {
 }
 
 #[test]
+fn draws_are_lowered_together_at_the_choice_where_they_differ() {
+    // (5, 10) and (5, 13) differ at their second choices, three apart: too far for the higher to
+    // be raised to from the lower, so only lowering those two together reaches (5, 0) and (5, 3).
+    let pairs = (
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+        (integers::<u8>(), integers::<u8>()).into_domain(),
+    )
+        .into_domain();
+    let fails = |&((a, x), (b, y)): &((u8, u8), (u8, u8))| (a, b) == (5, 5) && y == x + 3;
+    assert_eq!(
+        related_from(&pairs, "5/255 10/255 5/255 13/255", &fails, 100).0,
+        ((5, 0), (5, 3))
+    );
+}
+
+#[test]
 fn bringing_many_draws_together_stops_when_its_budget_is_spent() {
     let three = (integers::<u8>(), integers::<u8>(), integers::<u8>()).into_domain();
     let fails = |&(a, b, c): &(u8, u8, u8)| b == a + 1 && c == b + 1;

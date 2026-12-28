@@ -116,6 +116,7 @@ fn round(name: &str, plan: &Plan<'_>, script: &str, crashed: Option<u32>) -> Cam
     };
     let (mut left, mut searched) = (known.iter().collect(), Searched::default());
     let round = Round {
+        began: SystemTime::now(),
         time: None,
         seed: 1,
     };
@@ -149,6 +150,32 @@ fn finds(searched: &Searched) -> Vec<&str> {
         .iter()
         .filter_map(|(_, id)| id.as_deref())
         .collect()
+}
+
+#[test]
+fn a_clock_before_1970_is_said_and_nothing_runs() {
+    let host = Fake {
+        dir: PathBuf::from("/no/such/dir"),
+        script: String::new(),
+        crashed: Vec::new(),
+    };
+    let round = Round {
+        began: std::time::UNIX_EPOCH - Duration::from_secs(1),
+        time: None,
+        seed: 1,
+    };
+    let mut searched = Searched::default();
+    let said = one_round(
+        &plan(None, None),
+        (&host, Path::new("/")),
+        round,
+        &mut Vec::new(),
+        &mut searched,
+    );
+    assert_eq!(
+        said.unwrap_err().message,
+        "this computer's clock is before 1970."
+    );
 }
 
 #[test]

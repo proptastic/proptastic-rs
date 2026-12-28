@@ -604,7 +604,10 @@ fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
     );
     assert_eq!(before.status.code(), Some(3));
     assert!(
-        stderr(&before).contains("failed before its search began"),
+        stderr(&before).contains(
+            "failed before its search began, on a pinned example, its saved counterexample or an \
+             input in its corpus: / by zero\nFix that first, then fuzz. To see it:\n"
+        ),
         "{}",
         stderr(&before)
     );
@@ -1314,4 +1317,28 @@ fn under_tries_alone_those_a_failure_kept_from_running_have_a_round_of_their_own
     let (rounds, last) = rounds_run(&dir);
     assert_eq!(rounds.len(), 2);
     assert!(last.contains("aShortHeaderIsNone") && !last.contains("anyBytes"));
+}
+
+#[test]
+fn an_earlier_runs_event_isnt_reported_as_this_searchs() {
+    let dir = project("earlier", "25");
+    let events = dir.join("build/proptastic/events");
+    std::fs::create_dir_all(&events).unwrap();
+    for event in std::fs::read_dir(fixture().join("files/events")).unwrap() {
+        let event = event.unwrap();
+        let text = lines(event.path());
+        let (before, rest) = text.split_once(r#""started":""#).unwrap();
+        let (_, after) = rest.split_once('"').unwrap();
+        let earlier = format!(r#"{before}"started":"2001-01-01T00:00:00.000Z"{after}"#);
+        std::fs::write(events.join(event.file_name()), earlier).unwrap();
+    }
+    let before = proptastic(
+        &dir,
+        &["fuzz", "--for=5s", "--only=anyBytesReadAsAHeaderOrNone"],
+        &[("FAKE_WORKER", "before")],
+    );
+    assert_eq!(before.status.code(), Some(3), "{}", stderr(&before));
+    let report = json(dir.join("build/proptastic/report/report.json"));
+    assert_eq!(report["fuzz"]["alreadyFailing"], serde_json::json!([ANY]));
+    assert_eq!(report["properties"], serde_json::json!([]));
 }

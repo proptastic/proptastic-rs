@@ -66,6 +66,7 @@ pub fn search(
             ..Now::default()
         });
         let round = Round {
+            began: SystemTime::now(),
             time: round,
             seed: seeds.next_seed(),
         };
@@ -103,9 +104,10 @@ pub(super) fn next_round(
     Some(Some(left.min(super::SLICE)))
 }
 
-/// A round: its time, if it has one, and its seed.
+/// A round: when it began, its time, if it has one, and its seed.
 #[derive(Debug, Clone, Copy)]
 struct Round {
+    began: SystemTime,
     time: Option<Duration>,
     seed: u64,
 }
@@ -122,8 +124,7 @@ fn one_round(
 ) -> Result<bool, Failure> {
     let invocation = host.only(&pairs(left), &[], &[]);
     searched.ran = invocation.shown(here);
-    let began = SystemTime::now();
-    let start = time::Instant::from_system(began)
+    let start = time::Instant::from_system(round.began)
         .ok_or_else(|| Code::Other.with("this computer's clock is before 1970."))?;
     let share = round
         .time
@@ -136,7 +137,7 @@ fn one_round(
     // A crash ends the process, so the tests after it said nothing.
     if !ran.passed() && !tastic_terminal::stopping() {
         let replay = Replay {
-            began,
+            began: round.began,
             start,
             variables: unarmed(round_variables),
         };
