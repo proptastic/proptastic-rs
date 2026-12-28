@@ -129,8 +129,14 @@ pub(crate) struct Work {
 }
 
 impl Work {
-    /// A new directory under the system's temporary one.
+    /// A new directory under the system's temporary one, this person's alone: on a shared machine
+    /// that one is everyone's, and what's written here is run.
     pub(crate) fn new() -> Result<Self, String> {
+        Self::under(&std::env::temp_dir())
+    }
+
+    /// The same, under `temp`.
+    fn under(temp: &Path) -> Result<Self, String> {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let made = MADE.fetch_add(1, Ordering::Relaxed);
         // The time too, so a directory a process of the same id left behind isn't this one.
@@ -139,9 +145,8 @@ impl Work {
             .unwrap_or_default()
             .as_nanos();
         let name = format!("proptastic-tlc-{}-{made}-{now}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&path)
-            .map_err(|error| format!("couldn't make {}: {error}", path.display()))?;
+        let path = temp.join(name);
+        created(&path).map_err(|error| format!("couldn't make {}: {error}", path.display()))?;
         Ok(Self { path })
     }
 
@@ -151,6 +156,16 @@ impl Work {
         std::fs::write(&file, text)
             .map_err(|error| format!("couldn't write {}: {error}", file.display()))
     }
+}
+
+/// Makes the directory `path`, readable and writable by this person alone, and fails when anything
+/// is there already.
+fn created(path: &Path) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix has a mode to set"))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
 }
 
 impl Drop for Work {

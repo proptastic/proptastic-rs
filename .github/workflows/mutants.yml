@@ -235,7 +235,7 @@ jobs:
     steps:
       - id: shares
         run: |
-          jq -nc '{"proptastic": 28, "proptastic-cli": 10} | to_entries
+          jq -nc '{"proptastic": 44, "proptastic-cli": 16} | to_entries
             | map(.key as $crate | .value as $shares
               | range(1; $shares + 1) | {crate: $crate, share: ., shares: $shares})
             | "shares=\(.)"' -r >> "$GITHUB_OUTPUT"
@@ -246,8 +246,9 @@ jobs:
   # on 22 Dec 2026: proptastic's 8,700 mutants need about 12 hours of a runner, and each of its 8
   # shares was cut at 60 minutes, every night since the 17th at least, so the joined run never
   # judged the crate; in 28 each takes about 35. proptastic-cli's 6 took 30 to 37 then and 42 to
-  # over 60 on the 24th, two of them cut, so it has 10. Add shares when one nears 45 minutes; never
-  # raise the limit.
+  # over 60 on the 24th, two of them cut, so it had 10. On the 27th proptastic's 28 took 29 to over
+  # 60, three of them cut, and proptastic-cli's 10 took 33 to over 60, one cut, so they have 44 and
+  # 16. Add shares when one nears 45 minutes; never raise the limit.
   share:
     needs: shares
     name: share (${{ matrix.crate }} ${{ matrix.share }}/${{ matrix.shares }})
@@ -257,7 +258,7 @@ jobs:
       fail-fast: false
       # At most 4 shares at once: more took every job the organisation may run at once, and pull
       # requests' checks queued behind them for half an hour, as the whole runs on each push did
-      # before (#114). Four at a time, the shares take about 5 hours, which a nightly run can spare.
+      # before (#114). Four at a time, the shares take about 8 hours, which a nightly run can spare.
       max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.shares.outputs.shares) }}

@@ -39,6 +39,20 @@ fn tlc_runs_on_java_home_s_java_else_the_path_s() {
     assert_eq!(java(None), PathBuf::from("java"));
 }
 
+#[cfg(unix)]
+#[test]
+fn its_directory_is_its_own_and_no_one_elses() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = Work::new().unwrap();
+    let mode = std::fs::metadata(&work.path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    // One that's there already is never taken as its own.
+    let nowhere = Work::under(&work.path.join("nowhere")).err().unwrap();
+    assert!(nowhere.starts_with("couldn't make "), "{nowhere}");
+    let taken = created(&work.path).unwrap_err();
+    assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
+}
+
 #[test]
 fn tlc_s_first_word_on_what_went_wrong_is_said() {
     let parsed =

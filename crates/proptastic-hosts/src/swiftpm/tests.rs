@@ -304,6 +304,10 @@ fn a_try_that_trapped_since_is_found_by_its_running_files_mark() {
         2,
         "a file stamped a tick before `since` by a coarse clock is since"
     );
+    assert!(
+        !crashed(&dir, at_last + STAMPED_EARLY).is_empty(),
+        "a file stamped the whole lag before `since` is since"
+    );
     let past_lag = STAMPED_EARLY + std::time::Duration::from_millis(1);
     assert!(crashed(&dir, first.max(last) + past_lag).is_empty());
     assert!(crashed(&dir.join("nowhere"), since).is_empty());

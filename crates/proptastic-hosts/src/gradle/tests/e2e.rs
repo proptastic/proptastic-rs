@@ -235,6 +235,41 @@ fn a_build_of_one_project_runs_on_past_a_task_only_where_it_has_another() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Gradle runs the init script it's given as this person, so no other account may get at it.
+#[test]
+#[cfg(unix)]
+fn each_init_script_is_where_no_one_else_can_write_it() {
+    let dir = tree(&[("settings.gradle.kts", ""), ("gradlew", "")]);
+    let text = format!(
+        "#!/bin/sh\nwhile [ \"$1\" != -I ]; do shift; done\n\
+         ls -ld \"${{2%/*}}\" >> '{0}/seen'\n\
+         echo \"$2\" >> '{0}/scripts'\n\
+         printf 'proptastic-runtime\\ttest\\t/jdk/bin/java\\t/classes\\n'\n",
+        dir.display()
+    );
+    script(&dir.join("gradlew"), &text);
+    let mut gradle = Gradle::at(&dir, None, None).unwrap();
+    gradle.ask();
+    let module = gradle.module(&dir);
+    let tests = gradle.test_runtime(&module, None, Path::new("java"));
+    assert_eq!(tests.unwrap().java, PathBuf::from("/jdk/bin/java"));
+    let seen = std::fs::read_to_string(dir.join("seen")).unwrap();
+    assert_eq!(seen.lines().count(), 2);
+    assert!(seen.lines().all(|line| line.starts_with("drwx------")));
+    let scripts = std::fs::read_to_string(dir.join("scripts")).unwrap();
+    assert!(scripts.lines().all(|script| !Path::new(script).exists()));
+    gradle.temp = dir.join("nowhere");
+    gradle.ask();
+    assert_eq!(gradle.projects, None);
+    let refused = gradle.test_runtime(&module, None, Path::new("java"));
+    assert!(
+        refused
+            .unwrap_err()
+            .starts_with("couldn't make a temporary directory: ")
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 #[cfg(unix)]
 fn a_build_that_cant_say_its_projects_keeps_its_directories_paths() {
