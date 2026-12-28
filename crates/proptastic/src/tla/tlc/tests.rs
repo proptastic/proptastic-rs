@@ -47,6 +47,8 @@ fn its_directory_is_its_own_and_no_one_elses() {
     let mode = std::fs::metadata(&work.path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     // One that's there already is never taken as its own.
+    let nowhere = Work::under(&work.path.join("nowhere")).err().unwrap();
+    assert!(nowhere.starts_with("couldn't make "), "{nowhere}");
     let taken = created(&work.path).unwrap_err();
     assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
 }

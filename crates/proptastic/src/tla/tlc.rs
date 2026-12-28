@@ -132,6 +132,11 @@ impl Work {
     /// A new directory under the system's temporary one, this person's alone: on a shared machine
     /// that one is everyone's, and what's written here is run.
     pub(crate) fn new() -> Result<Self, String> {
+        Self::under(&std::env::temp_dir())
+    }
+
+    /// The same, under `temp`.
+    fn under(temp: &Path) -> Result<Self, String> {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let made = MADE.fetch_add(1, Ordering::Relaxed);
         // The time too, so a directory a process of the same id left behind isn't this one.
@@ -140,7 +145,7 @@ impl Work {
             .unwrap_or_default()
             .as_nanos();
         let name = format!("proptastic-tlc-{}-{made}-{now}", std::process::id());
-        let path = std::env::temp_dir().join(name);
+        let path = temp.join(name);
         created(&path).map_err(|error| format!("couldn't make {}: {error}", path.display()))?;
         Ok(Self { path })
     }
