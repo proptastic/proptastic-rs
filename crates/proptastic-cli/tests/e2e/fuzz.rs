@@ -604,7 +604,10 @@ fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
     );
     assert_eq!(before.status.code(), Some(3));
     assert!(
-        stderr(&before).contains("failed before its search began"),
+        stderr(&before).contains(
+            "failed before its search began, on a pinned example, its saved counterexample or an \
+             input in its corpus: / by zero\nFix that first, then fuzz. To see it:\n"
+        ),
         "{}",
         stderr(&before)
     );
