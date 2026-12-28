@@ -608,6 +608,11 @@ fn a_hang_a_crash_and_a_failure_before_the_search_are_said() {
         "{}",
         stderr(&before)
     );
+    assert!(
+        stderr(&before).contains("To see it:\n  proptastic run --only="),
+        "{}",
+        stderr(&before)
+    );
     for (worker, said) in [
         (
             "crash",
