@@ -264,3 +264,10 @@ fn a_failed_build_says_its_fix_before_how_to_see_it() {
     ));
     assert!(said("no space").contains("  no space\nTo see why"));
 }
+
+#[test]
+fn what_a_failure_said_follows_a_colon_and_nothing_follows_nothing() {
+    assert_eq!(colon(" no\nat bank.rs:3"), ": no");
+    assert_eq!(colon(""), "");
+    assert_eq!(colon(" \nat bank.rs:3"), "");
+}
