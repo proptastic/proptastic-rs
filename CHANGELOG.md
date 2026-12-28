@@ -9,6 +9,220 @@ for it in `release-notes/`.
 What's merged since the last release waits in [`changes/`](changes/), one file for each entry,
 until the next release gathers it here.
 
+## 1.4.0 (2026-12-28)
+
+### Breaking changes
+
+- **proptastic-files reads the C# edition's files, and `Edition` is `#[non_exhaustive]`.** The
+  manifest and events the C# edition writes name it `csharp`, which `Edition::Csharp` now reads. A
+  `match` on `Edition` that lists every edition no longer compiles: give it a `_` arm. This breaks
+  a 1.x API on purpose: an exhaustive `Edition` could never gain an edition without a major
+  release, the family gains editions, and the enum is how the CLI reads them, not an API anyone
+  else is known to match on. Marking it non-exhaustive now means the next edition is no break.
+
+### Security
+
+- **Nothing proptastic hands a build tool can be swapped by another account.** `run` and `fuzz` wrote
+  the script Gradle runs, and read the class path Maven gave, at a name in the shared temporary
+  folder that anyone on the machine could guess. Someone else with an account there could put their
+  own file at that name first, and have it run as you. Each is now in a new folder only you can
+  open, as is what TLC runs on.
+
+### Additions
+
+- **`proptastic` runs C# properties.** In a folder with a `.slnx`, `.sln` or `.csproj`, or below
+  one, the commands run the C# edition's properties through `dotnet test`: every test on a first
+  run, then each property by its test's full name, `--filter-method` where every test project is
+  xUnit v3's on the Microsoft Testing Platform and a `--filter` expression elsewhere, with the
+  settings as variables. The files are read from each test project's `bin/proptastic`, so `explain`
+  and `corpus` read a C# project as any other, `explain`'s advice naming `.Edges(…)` and
+  `.Example(…)`, and `example` pins a counterexample as `.Example(…).Via("proptastic: <id>")`, built
+  first with `dotnet build`. `--edition=csharp` and `--host=dotnet` choose it.
+- **`fuzz` searches C# properties in their test apps.** On the Microsoft Testing Platform, fuzz
+  builds the tests with `dotnet build` and searches each property in a process of its own, its
+  test project's app started for that test alone and armed through `PROPTASTIC_FUZZ`, answering as
+  the Swift and Rust test binaries do. The C# edition counts no branches yet, so the search is
+  unguided, each input drawn at random, and the first line says so. On VSTest, whose test projects
+  aren't apps fuzz can start, it runs host rounds of `dotnet test` and says why.
+- **`fuzz` counts the branches a C# search reaches.** After the build it copies each test app's
+  folder to `bin/proptastic-cover` and rewrites the code under test there with probes, by the
+  `proptastic-cover` tool in the Proptastic package, so the project's own build is left as it was.
+  The search then runs in the copies, and the first line and the summary name the assemblies it
+  counts branches in. Where the restore found no Proptastic with the tool, or the tool refuses,
+  fuzz searches the apps as built, unguided, and the first line says why.
+- **`example` pins an F# counterexample.** It wrote only into C# sources, so an F# property's
+  counterexample had to be pasted by hand. In a `.fs`, the pin is the failure's own, `|> example
+  ((* totalInCents *) 1L, (* people *) 2)`, then `|> via "proptastic: c8f834ece"`, on a line of its
+  own after the pipeline's last example, else after its `forAll`; steps over several lines go in
+  whole, and a pipeline on one line is broken to take it. `--remove` takes out all its lines. Where
+  `dotnet` isn't on the PATH, an F# project is now said to be one.
+- **A stateful test can visit every state of a small model.** `.in_every_state(state)` takes every
+  step from every state, in place of random runs, and a pass says so: `passed in every state: 90,
+  the furthest 7 steps in`. The states nearest the start come first, so a failure is short. Say what
+  the next step depends on, as a value that can be compared; the test fails if it sees that leaves
+  something out, or if there are too many states to visit. `.omnistatewise(state)` is the same by
+  another name (decision 223).
+
+### Changes
+
+- **Steps written as an enum get tries for each variant.** A stateful test makes 500 tries for each
+  step it can take, but the values of `steps_of(…)` counted as one step however many variants there
+  are, so such a test made 1,000 tries where the same steps by name made 500 each. Each case its
+  domain picks between now counts: a derived enum's variants, `one_of`'s parts, the variants among
+  `elements`. A test of three or more makes more tries, so takes longer and can find a failure it
+  missed; `.tries(…)` still wins. An enum with an `Arbitrary` written by hand still counts as one.
+- **Stateful tests find bugs that need one step many times over.** Each try picked its steps from
+  all of them, so a run of nothing but `put`, long enough to fill a buffer, hardly ever came up. Now
+  a quarter of the runs leave some steps out, each kept or not as a coin falls. A buffer that breaks
+  at its ninth item, seldom found before, is found from every seed tried; a bug that needs every
+  step takes at most a third more tries. A stateful seed draws other runs than it did; saved
+  failures, corpus entries and pins replay as before (decision 222).
+
+### Fixes
+
+- **The installer says `proptastic run` works in a Swift project.** On macOS and Linux its last line
+  named Gradle, Maven and cargo only, though `run` has driven SwiftPM and Xcode since 1.2.1.
+- **Large numbers that overflow when added shrink to the smallest pair.** Two `u64`s whose sum goes
+  past `u64::MAX`, or a list of `i64`s past `i64::MAX`, could stop at two huge numbers, as shrinking
+  ran out of tries on small gains. It now ends at `1, u64::MAX`, whichever seed found it. Such a
+  failure's counterexample changes, and so does its id (decision 212).
+- **A budget no longer lets a property pass without a try.** Where `PROPTASTIC_BUDGET` ran out
+  before the first try, as a short one could on a busy machine, the property passed having checked
+  nothing. At least one try now always runs (decision 213).
+- **Big numbers shrink to the smallest that fails.** A `BigInt` or an `i128` that had to stay under
+  1,000 often stopped at a number like `9223372036854774840`, as shrinking ran out of tries stepping
+  down two at a time. It now ends at 1,000, whichever seed found it. A value found at an edge, such
+  as the largest decimal, also shrinks sooner beside other large numbers. Such a failure's
+  counterexample changes, and so does its id (decision 215).
+- **A C# property of a fixture whose type argument is generic itself runs.** For NUnit's
+  `Deep<Int32,List<String>>`, or a fixture of an array, `Box<Int32[]>`, the CLI's `--filter` named
+  the class as no test is named, so it selected none of its tests; it now names it as NUnit does.
+- **A Swift binary that traps at once is still replayed and found.** fuzz and `run` took a
+  running file marked `crashed` as this search's only when the file system stamped it at or after
+  the search began, but Linux stamps files by a clock that moves a tick at a time, so a try that
+  trapped within a few milliseconds of the start was missed and called the binary's failure. A
+  running file stamped up to a second before the start now counts.
+- **`fuzz` searches coverage-guided on Linux with Swift 6.4.** Swift 6.4 builds a package with
+  Swift Build, which makes a `<Target>-test-runner` for each test target instead of one
+  `….xctest`, so fuzz found no test binary and ran host rounds. Each property now runs in its own
+  test target's runner, or in the package's `….xctest` with Swift 6.3 and before.
+- **A value's own `Debug` can't hide anything in a report.** A line feed or an invisible character
+  in a `Debug` written by hand, such as U+202E, which reorders the text after it, was printed as it
+  is, in a value and in a stateful test's state. It's now escaped, as a string's text already was.
+- **Two numbers that start at different minimums shrink to the smallest pair.** One from 1 and one
+  from 0 that overflow when added could stop at two huge numbers, as shrinking only moved an amount
+  between numbers with the same range. It now also does where both have the same type and the same
+  maximum and neither goes below 0. Such a failure's counterexample changes, and so does its id
+  (decision 216).
+- **A C# property file edited since the last run runs again on xUnit v3 before 4.0.** On the
+  Microsoft Testing Platform, `run` selected the properties and a changed file's class together by
+  one `--filter` expression, which xUnit v3 refuses before 4.0, so the build stopped with exit 5
+  and `run` said it failed before any property ran. It now names the class's methods,
+  `--filter-method 'Bank.NewTests.*'`, which every xUnit v3 takes.
+- **`--at` says C#'s `ForAll` on C#.** A line with no property on it was refused as having no
+  `forAll`, Java's word; on a `.cs` file it now says `ForAll`, as Rust's says `for_all`.
+- **`fuzz --cover` names the assemblies counted on C#.** It was never given to `proptastic-cover`,
+  so on C# it changed nothing. Its comma-separated names are now the assemblies rewritten with
+  probes, in place of the projects the tests reference.
+- **`fuzz` starts an xUnit v3 app whose runner is the testing platform.** A C# project that sets
+  `UseMicrosoftTestingPlatformRunner` makes its xUnit v3 test app the platform's whatever starts
+  it, so the `-method` fuzz selected a property by was refused, the app printed its help, and fuzz
+  said the test binary failed. Such an app is now given `--filter-method`, read from the project
+  and the `Directory.Build.props` above it.
+- **`run --statistics` shows what `Classify` counted.** It only set `PROPTASTIC_STATISTICS=on`,
+  and the library printed the counts in the test's own output, which `dotnet test`, and most
+  builds, hide on a pass, so nothing was shown. The summary now has a `Classified` section, each
+  property's counts read from its event, pass or fail.
+- **A counterexample no longer says `_` for a value where part of it mattered.** A list of versions,
+  each made from a major and a minor number by `domain_of`, could print `[_]` when only the minor
+  didn't matter, though `["0.0"]` passes. It prints `["1.0"]` now (decision 217).
+- **A C# pin of steps on threads goes after `.Threads(…)`.** An example of steps on threads is
+  `Thread(…)`s, which only the chain after `.Threads(n)` takes, and the pin went in after the
+  `ForAll(…)` line, before it, where it didn't compile. It now goes after `.Threads(…)`, as Rust's
+  does, and a line that goes on past it, `.Threads(2).Tries(50).Check();`, is broken after it to
+  take the pin.
+- **A pin that doesn't compile says the build's errors.** It quoted the build's last lines, where a
+  project's analyzer warnings could bury the error that mattered; the compiler's errors are now
+  kept before other lines, and said alone, each once.
+- **`proptastic example` adds the `using static` a C# typed pin needs.** A step builder's pin,
+  `.Example(Write([0, 0]))`, calls methods of the generated `<Name>Step` class, and the pin went in
+  without the `using static` its failure's note names, so it didn't compile and was taken out
+  again. The using now goes in with the pin, after the file's last `using`, else above its
+  `namespace`, marked `// proptastic: <id>`, unless the file or the project's global usings have
+  it; `--remove` takes the usings it marked out with the file's last pin.
+- **`fuzz` names an input that never returns.** A Rust check that looped for ever held its search until
+  the time ran out, and without `--for` it never ended, with nothing said of the input. Now an input
+  that runs for more than a second ends the search: it's written to `fuzz/hang-<hash>` in
+  proptastic's directory, and `fuzz` says which property it was and goes on with the others, as on
+  Java. A try that's waiting, and steps on threads, keep their own 10 seconds. The command line reads
+  the same from a Swift or C# test process.
+- **A property that fails a health check is no longer said not to have run.** A property that
+  failed a health check, gave up or was stopped leaves no result behind, and `proptastic run` said
+  the build ran no test by its name and to delete the manifest, which changed nothing. It now says
+  the property started but ended before its tries were done, and that the build's output says why.
+- **`fuzz` names the input that crashed a C# test process.** Where one ended the process, `fuzz` said
+  that the test binary failed, with its last lines, and not on what. It now says which file the
+  input is in too. Java's worker already had its crashes said.
+- **A property that fails with no counterexample is recorded as a failure.** One that failed a
+  health check, gave up, or never reached a case it had to check wrote no result, so `proptastic
+  run` said the build had failed and exited 3. The library now writes an event for it,
+  `property-inconclusive`, with why and the whole message. `run`, `explain`, `example` and the
+  reports show it as a failed property, and `run` exits 1. A library from before this still has the
+  old message.
+- **`explain` says when a failure came from its saved counterexample.** A saved counterexample runs
+  before any try, so one that failed again read "after 0 tries". It now reads "on its saved
+  counterexample", as the failure itself does.
+- **A thread failure whose steps never overlapped says why it can still fail.** It ended with `no two
+  of the threads' steps overlapped`, which reads as no race at all. It now goes on to say that the
+  steps ended otherwise when run again in that order, so they use something outside their state,
+  such as what every run shares, a clock, a random number or the thread they run on (decision 219).
+- **`run` runs an F# project.** It looked only for a `.slnx`, `.sln` or `.csproj` depending on
+  `Proptastic`, so from an F# project's folder it walked up to a solution above it and ran what
+  that held, and an F# project's own solution had "no project in it" that depended on proptastic.
+  It now runs a `.fsproj` as a `.csproj`, the nearest first, and takes a reference to
+  `Proptastic.FSharp`, its package or its project, as depending on proptastic. An F# test named
+  with spaces, `splitting a bill keeps every cent`, which its id writes with a `_` for each, is
+  selected by its own name, so its rerun line runs it.
+- **`--only` takes an F# test's name with its spaces.** Its id writes each space with a `_`,
+  `Codec.Tests.HeaderTests#any_bytes_read_as_a_header_or_none`, and `--only`, `--skip` and
+  `explain` took only that spelling of the id, though a failure names the test as it's written.
+  They now take a C# property's id, or any of its names, with spaces or with the id's `_` for
+  each: `Codec.Tests.HeaderTests#any bytes read as a header or none` too. A name as it's written
+  still wins over another property's spelled the id's way, and one that two properties' names
+  are, so spelled, asks for an id.
+- **A .NET build that fails for want of a test runner says how to fix it.** From the .NET 10 SDK,
+  xUnit v3 4.0's tests don't build for VSTest, so `run` and `fuzz` stopped with the build's own
+  error, or nothing after it. They now say what to put in `global.json`:
+  `{ "test": { "runner": "Microsoft.Testing.Platform" } }`.
+- **A build that fails no longer says a property is gone.** When the build failed before a property
+  could run, `proptastic run` also said the build ran no test by its name, and to delete the
+  manifest if it was renamed. It now says only that the build failed, and names what didn't run
+  where other properties did.
+- **A step is picked as often wherever it's declared.** With more than four steps, a stateful test
+  picked the first four more than the rest, so a bug in the steps declared last could take twenty
+  times as many tries to find. Each is now as likely as another (decision 222).
+- **Install says how to uninstall the command safely.** It said to remove `~/.local/bin`, where
+  other tools keep their commands too. Delete `~/.proptastic` and only our link in
+  `~/.local/bin`
+- **`--help` says when exit 3 is given.** It's when the build, or a test that isn't a property,
+  failed and no property did, whether or not properties ran. It said only before any had run
+- **The `↳` line keeps the bracket a statement starts with.** Dividing by zero in
+  `(items + per_page - 1) / per_page` was shown as `items + per_page - 1) / per_page`
+
+### Internal
+
+- **Numbers are checked against the contract's own model.** The contract says how a failure writes a
+  number at its type's bound, `u64::MAX`, and that rule is now also a program with its promises
+  proved. CI draws 10,000 numbers of each of the 12 types, half at the rule's edges, and compares.
+- **The Swift tests run on proptastic-swift 1.3.0.** The three Swift packages the CLI's tests build
+  were pinned before Swift named a property by its suites, `Balances/sharesAreFair()`, so the tests
+  and the run page's output now expect those names, and a new test holds that a Swift property is
+  still chosen by its test's name alone and its innermost suite's.
+- **Scenario C11, `assume` in a step.** The contract's new scenario pins a run whose first step
+  assumes and doesn't hold: the step is skipped, the run goes on, and the failure lists the two
+  steps taken. The conformance test's masks now take a fact stacked under its key, as a stateful
+  failure prints it.
+
 ## 1.3.0 (2026-12-24)
 
 ### Additions
