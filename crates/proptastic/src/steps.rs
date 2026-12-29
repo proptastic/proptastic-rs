@@ -847,7 +847,7 @@ impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     }
 
     fn draw_for_check(&self, source: &mut Source) -> Run<S> {
-        if !self.as_it_goes() {
+        if !self.as_it_goes() && !source.followed() {
             return self.draw(source);
         }
         Run {

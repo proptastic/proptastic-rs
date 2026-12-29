@@ -72,6 +72,8 @@ pub struct Source {
     /// Where each choice is noted as it's drawn, for a search that may have to say what an input
     /// that hangs has drawn.
     noted: Option<Noted>,
+    /// Whether a run of steps is drawn as it goes, each step told to a search over every state.
+    followed: bool,
     /// Which steps a run being drawn picks from.
     swarm: Swarm,
 }
@@ -134,6 +136,35 @@ impl Source {
         }
     }
 
+    /// This source, a run of steps drawn from it drawn as it goes, a search over every state told
+    /// of each step, so it may have it go on.
+    pub(crate) fn following(self) -> Self {
+        Self {
+            followed: true,
+            ..self
+        }
+    }
+
+    /// Whether a search over every state is told of each step.
+    pub(crate) fn followed(&self) -> bool {
+        self.followed
+    }
+
+    /// The choices drawn so far.
+    pub(crate) fn so_far(&self) -> &[Choice] {
+        &self.drawn
+    }
+
+    /// Has a replay read one step more, once it's read the steps it was given: the flag that says
+    /// it follows, then the choices `step` adds.
+    pub(crate) fn goes_on(&mut self, step: impl FnOnce(&mut Vec<Choice>)) {
+        if let Origin::Replay { choices, next } = &mut self.origin {
+            choices.resize(*next, Choice { value: 0, bound: 0 });
+            choices.push(Choice { value: 1, bound: 1 });
+            step(choices);
+        }
+    }
+
     /// Choices read back from `choices`, as a saved counterexample or a corpus entry replays them.
     /// A value past the bound it's drawn under now is clamped to that bound, and every choice past
     /// the last is 0, so choices from older domains still draw an input.
@@ -171,6 +202,7 @@ impl Source {
             origin,
             drawn: Vec::new(),
             noted: None,
+            followed: false,
             spans: None,
             plainly: Forms::default(),
             as_edges: Forms::default(),
