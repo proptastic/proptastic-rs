@@ -271,8 +271,8 @@ impl Run {
     }
 
     /// That a pass ran every value, or, for a random pass over draws with no more values than it
-    /// tried, how to check them all (decision 47); nothing when it tried nothing, or its budget ran
-    /// out first, as then it tried fewer than it meant to.
+    /// tried, nor than `.exhaustively()` runs, how to check them all (decision 47); nothing when it
+    /// tried nothing, or its budget ran out first, as then it tried fewer than it meant to.
     pub(super) fn pass_line<T>(&self, tries: &Tries, domain: &impl Domain<T>) -> Option<String> {
         let ran = u64::from(tries.count.tried);
         let name = &self.identity.name;
@@ -289,7 +289,7 @@ impl Run {
         if ran == 0 || self.stateful {
             return None;
         }
-        let every = exhaustive::every(domain, tries.count.tried as usize)?;
+        let every = exhaustive::every(domain, exhaustive::MOST.min(tries.count.tried as usize))?;
         Some(exhaustive::hint(name, ran, every.len() as u64))
     }
 
