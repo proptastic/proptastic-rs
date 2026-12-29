@@ -508,6 +508,14 @@ fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     assert!(source.flag(1.0));
 }
 
+/// A lean is taken when what's drawn is below its chance, not at it.
+#[test]
+fn a_lean_at_its_chance_is_not_taken() {
+    let first = SplitMix64(3).unit();
+    assert_eq!(Source::random(3).lean(first, || 4), None);
+    assert!(Source::random(3).lean(first.next_up(), || 4).is_some());
+}
+
 /// The bounds a wide draw up to `bound` asks each limb of a replay by, which has `limbs`.
 fn asked(bound: &[u64], limbs: &[u64]) -> Vec<u64> {
     let (mut asked, mut limbs) = (vec![], limbs.iter());
