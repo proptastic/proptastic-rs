@@ -71,6 +71,28 @@ fn a_domain_with_more_sequences_than_the_most_is_refused() {
     assert!(every(&lists(booleans()), MOST).is_none());
 }
 
+/// A random pass counts its domains' values for its hint, so a choice that alone has too many says
+/// so on the first draw, and several that do together as soon as one draw has them, never after as
+/// many draws as the pass made.
+#[test]
+fn a_choice_with_too_many_values_is_refused_without_counting_them() {
+    let drew = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = |most: u8| {
+        let drew = drew.clone();
+        crate::domain(move |source| {
+            drew.set(drew.get() + 1);
+            source.draw(0..=most)
+        })
+    };
+    assert!(every(&counted(100), 100).is_none());
+    assert_eq!(drew.replace(0), 1);
+    assert_eq!(every(&counted(99), 100).map(|every| every.len()), Some(100));
+    assert_eq!(drew.take(), 100);
+    // A list of nothing but its flags: half of `most` of them say there are more.
+    assert!(every(&lists(counted(1)), 20).is_none());
+    assert_eq!(drew.take(), 55);
+}
+
 #[test]
 fn a_domain_that_goes_on_growing_is_refused_without_counting_it() {
     // Each sequence two choices longer than the last: past the longest, it isn't small.

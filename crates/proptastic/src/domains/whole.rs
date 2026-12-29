@@ -100,18 +100,15 @@ impl Whole {
 
     /// The indices, as drawn, of the widths in range that are neither end nor left out, in the
     /// contract's order: none unless [`with_widths`](Self::with_widths) asked for them.
-    pub(crate) fn widths(&self) -> Vec<u128> {
-        if !self.widths {
-            return Vec::new();
-        }
+    pub(crate) fn widths(&self) -> impl Iterator<Item = u128> {
         let near = (self.near > 0).then(|| self.near_index());
-        WIDTHS
+        let asked: &[i128] = if self.widths { &WIDTHS } else { &[] };
+        asked
             .iter()
             .filter_map(|&width| self.index_of(self.key_of(width)?))
-            .filter(|&index| index != self.span && Some(index) != near)
+            .filter(move |&index| index != self.span && Some(index) != near)
             .filter(|index| self.skipped.binary_search(index).is_err())
             .map(|index| index - self.before(index))
-            .collect()
     }
 
     /// The index of the near end, the last of the pairs either side of the origin.

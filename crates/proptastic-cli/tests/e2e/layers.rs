@@ -17,8 +17,8 @@ use serde_json::Value;
 const LAYERS: &[&[&str]] = &[
     // The repository's own tasks (`cargo xtask`), which read the code and use none of it.
     &["xtask"],
-    // The docs' code, as a reader's tests: the library's users.
-    &["docs", "sort"],
+    // The docs' code, as a reader's tests, and what times the library: its users.
+    &["bench", "docs", "sort"],
     &["proptastic-cli"],
     &["proptastic-hosts", "proptastic-pin"],
     &["proptastic"],

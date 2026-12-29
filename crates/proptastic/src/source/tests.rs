@@ -492,10 +492,10 @@ fn the_values_since_a_mark_are_the_choices_drawn_after_it() {
 #[test]
 fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     let mut replay = Source::replay(&parsed("1 1 1"));
-    assert_eq!(replay.lean(1.0, 4), None);
+    assert_eq!(replay.lean(1.0, || 4), None);
     let mut source = Source::random(3);
-    assert_eq!(source.lean(0.0, 4), None);
-    let picked: Vec<usize> = (0..400).filter_map(|_| source.lean(1.0, 4)).collect();
+    assert_eq!(source.lean(0.0, || 4), None);
+    let picked: Vec<usize> = (0..400).filter_map(|_| source.lean(1.0, || 4)).collect();
     assert_eq!(picked.len(), 400);
     assert!((0..4).all(|at| picked.contains(&at)));
     assert!(picked.iter().all(|&at| at < 4));
@@ -506,6 +506,14 @@ fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     assert!(!source.flag(1.0));
     assert_eq!(source.choices().text(), "1/1 255/255 0/1");
     assert!(source.flag(1.0));
+}
+
+/// A lean is taken when what's drawn is below its chance, not at it.
+#[test]
+fn a_lean_at_its_chance_is_not_taken() {
+    let first = SplitMix64(3).unit();
+    assert_eq!(Source::random(3).lean(first, || 4), None);
+    assert!(Source::random(3).lean(first.next_up(), || 4).is_some());
 }
 
 /// The bounds a wide draw up to `bound` asks each limb of a replay by, which has `limbs`.

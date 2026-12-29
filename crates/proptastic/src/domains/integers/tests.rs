@@ -227,7 +227,6 @@ fn widths<T: Integer>(domain: &Integers<T>) -> Vec<T> {
     domain
         .whole
         .widths()
-        .into_iter()
         .map(|index| replayed(domain, &index_text(index)).0)
         .collect()
 }
