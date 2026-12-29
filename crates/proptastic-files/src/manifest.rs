@@ -172,9 +172,7 @@ fn record_taking(
     let mut lines = Lines::known(last.take(), &found);
     lines.put(property);
     let text = lines.text(edition);
-    crate::replace(&file, &text)?;
-    *last = Some(Written { text, lines });
-    Ok(())
+    crate::replace(&file, &text).map(|()| *last = Some(Written { text, lines }))
 }
 
 /// What [`record`] last wrote in this process. A suite's properties each record themselves, so
