@@ -223,7 +223,7 @@ impl Table {
 
 /// The model `seed` generates: steps drawn ahead or from the state, some discarded, some not
 /// allowed; `hidden` where its key leaves out what a step depends on.
-fn generated(seed: u64, hidden: bool) -> Steps<At> {
+pub(super) fn generated(seed: u64, hidden: bool) -> Steps<At> {
     model(seed, hidden).0
 }
 

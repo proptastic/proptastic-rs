@@ -582,7 +582,10 @@ impl Run {
         entries: &[Entry],
         check: &mut impl Checker<T>,
     ) -> Result<(), String> {
-        while tries.count.tried < tries.count.limit && !self.out_of_time(tries, entries) {
+        // A search over every state keeps to its own limit, but for the runs that show why it stops.
+        while (tries.visiting.is_some() || tries.count.tried < tries.count.limit)
+            && !self.out_of_time(tries, entries)
+        {
             let Some((mut source, by)) = self.next(tries, entries) else {
                 break;
             };

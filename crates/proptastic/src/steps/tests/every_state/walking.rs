@@ -53,12 +53,12 @@ fn a_run_that_walks_counts_as_one_for_each_way_and_a_far_failure_is_shown_in_the
 fn a_label_first_marked_by_a_walk_is_counted_run_by_run() {
     let (tries, labels) = dialled(dial(|at, by| {
         if at >= 398 {
-            crate::classify(by >= 100, "far");
+            crate::classify(by < 100, "far");
         }
     }))
     .unwrap();
     // Each way on from the last two places, which no run compared passes.
-    assert_eq!((tries, labels["far"]), (DIALLED, 400));
+    assert_eq!((tries, labels["far"]), (DIALLED, 200));
 }
 
 #[test]
@@ -186,6 +186,18 @@ fn a_run_that_isn_t_followed_draws_its_steps_before_it_takes_any() {
     let dir = scratch();
     let property = for_all(steps).in_every_state(|at| at.1);
     property.played(settings(&dir)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_search_that_finds_runs_apart_with_its_last_runs_still_shows_them() {
+    let dir = scratch();
+    // As many runs as visiting takes, so as many compare.
+    for (seed, most) in [(130, 18), (197, 22), (225, 34), (245, 14)] {
+        let property = for_all(e2e::generated(seed, true)).in_every_state(|at| at.0);
+        let said = property.limit(most).played(settings(&dir)).unwrap_err();
+        assert!(said.contains("then go on differently"), "{seed}: {said}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
