@@ -58,20 +58,40 @@ struct AsItGoes {
     lent: Lent,
     drawn: usize,
     step: Option<Opened>,
+    /// Where the step being drawn began, past its flag.
+    from: usize,
+    /// Whether a search over every state is told of each step.
+    followed: bool,
+    /// Whether steps drawn ahead are drawn as they go only to be followed, with their stop still
+    /// to read.
+    stops: bool,
     _steps: Opened,
+}
+
+impl Drop for AsItGoes {
+    /// Steps drawn ahead have read the flag that says stop before one fails, so these do too: the
+    /// same choices, for the counterexample. Not where a step's own draw ended the run.
+    fn drop(&mut self) {
+        if self.stops && self.step.is_none() && self.drawn < LONGEST {
+            self.lent.drawn(|source| source.flag(ANOTHER));
+        }
+    }
 }
 
 impl AsItGoes {
     /// Steps drawn from `lent`, the span of the steps opened.
-    fn new(lent: Lent) -> Self {
-        let steps = lent
+    fn new(lent: Lent, ahead: bool) -> Self {
+        let (steps, followed) = lent
             .drawn(|source| {
                 let steps = source.open(Label::Steps);
                 source.swarming();
-                steps
+                (steps, source.followed())
             })
-            .flatten();
+            .unwrap_or_default();
         Self {
+            from: 0,
+            followed,
+            stops: ahead,
             _steps: Opened::new(&lent, steps),
             lent,
             drawn: 0,
@@ -86,20 +106,27 @@ impl AsItGoes {
             return None;
         }
         self.drawn += 1;
-        let (span, pick) = self.lent.drawn(|source| {
+        let next = self.lent.drawn(|source| {
             let flag = source.mark();
             if !source.flag(ANOTHER) {
                 return None;
             }
             let span = source.open_at(Label::Step, flag);
-            Some((span, steps.picked(source)))
-        })??;
+            let from = source.mark();
+            Some((span, steps.picked(source), from))
+        })?;
+        let Some((span, pick, from)) = next else {
+            self.stops = false;
+            return None;
+        };
+        self.from = from;
         self.step = Some(Opened::new(&self.lent, span));
         Some(pick)
     }
 
     /// The step `pick`'s arguments, drawn from the state and the handles `drawing` has when its
     /// precondition holds, `allowed`, then its span ended: none when it doesn't, as it's skipped.
+    /// Steps drawn as they go only to be followed draw them either way, as when drawn ahead.
     fn drawn<S: 'static, W>(
         &mut self,
         steps: &Steps<S, W>,
@@ -107,23 +134,35 @@ impl AsItGoes {
         allowed: bool,
         drawing: &Drawing<'_, S>,
     ) -> Option<Drawn<S>> {
-        let drawn = allowed
+        let kind = &steps.kinds[pick];
+        let drawn = (allowed || !steps.as_it_goes())
             .then(|| {
-                self.lent
-                    .drawn(|source| (steps.kinds[pick].draw)(source, Some(drawing)))
+                let drawing = kind.as_it_goes.then_some(drawing);
+                self.lent.drawn(|source| (kind.draw)(source, drawing))
             })
             .flatten();
         self.step = None;
-        drawn
+        drawn.filter(|_| allowed)
     }
 }
 
 impl<S: 'static> Next<S> {
-    /// The steps of `run`, as its play reaches them.
-    fn of(run: Run<S>) -> Self {
+    /// The steps of `run`, as its play reaches them; `ahead` where they'd be drawn before it.
+    fn of(run: Run<S>, ahead: bool) -> Self {
         match run.lent {
-            Some(lent) => Self::AsItGoes(AsItGoes::new(lent)),
+            Some(lent) => Self::AsItGoes(AsItGoes::new(lent, ahead)),
             None => Self::Drawn(run.steps.into_iter()),
+        }
+    }
+
+    /// Tells a search over every state that follows the run that a step left it at `state`: it may
+    /// have it draw one more.
+    fn stepped<W>(&self, steps: &Steps<S, W>, state: &S) {
+        if let (Self::AsItGoes(going), Some(ends)) = (self, &steps.ends) {
+            if going.followed {
+                let from = going.from;
+                going.lent.drawn(|source| ends.stepped(state, source, from));
+            }
         }
     }
 
@@ -224,9 +263,10 @@ impl<S: 'static, W> Steps<S, W> {
         let mut said = Vec::new();
         self.watched(&state, &said, |watch| watch.start(&state));
         self.holds(&state, &taken);
-        let mut steps = Next::of(run);
+        let mut steps = Next::of(run, !self.as_it_goes());
         while let Some(drawn) = steps.next(self, &state, &pool) {
             let Some(drawn) = drawn else {
+                steps.stepped(self, &state);
                 continue;
             };
             let (outcome, kept) = take_on(drawn.take, &mut state, &pool).await;
@@ -234,7 +274,10 @@ impl<S: 'static, W> Steps<S, W> {
             let step = Taken { told, kept };
             match took(outcome) {
                 Took::Done => {}
-                Took::Skipped => continue,
+                Took::Skipped => {
+                    steps.stepped(self, &state);
+                    continue;
+                }
                 Took::Failed(failure, ending) => {
                     taken.push(step);
                     let steps = self.trace(Taken::all(&taken), &state, ending);
@@ -250,6 +293,7 @@ impl<S: 'static, W> Steps<S, W> {
             taken.push(step);
             self.watched(&state, &said, |watch| watch.step(&state, &said));
             self.holds(&state, &taken);
+            steps.stepped(self, &state);
         }
         self.watched(&state, &said, |watch| watch.end());
         if let Some(ends) = &self.ends {

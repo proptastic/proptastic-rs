@@ -604,9 +604,9 @@ impl Run {
                 let ended = Ended::of(&tries.count);
                 self.drew(&mut tries.health, &source, (&outcome, one.drawing), ended)?;
             }
-            if by == By::Every {
-                self.went(tries, &source, &outcome)?;
-            }
+            let Some(outcome) = self.went(tries, (&source, by), outcome)? else {
+                continue;
+            };
             if by == By::Random && outcome == Outcome::Passed {
                 tries.passed.add(tries.count.tried + 1, source.choices());
             }
@@ -631,21 +631,35 @@ impl Run {
         Ok(())
     }
 
-    /// Tells a search over every state how the run it asked for went, unless it failed, as then
-    /// that's how the property ends.
-    fn went(&self, tries: &mut Tries, source: &Source, outcome: &Outcome) -> Result<(), String> {
-        let Some(search) = &mut tries.visiting else {
-            return Ok(());
+    /// Tells a search over every state, if there is one, how the run it asked for went: its
+    /// `outcome`, but none where the run failed past what it was asked for, which the search leaves
+    /// for a shorter run. A run that walked on counts as one for each way it took.
+    fn went(
+        &self,
+        tries: &mut Tries,
+        (source, by): (&Source, By),
+        outcome: Outcome,
+    ) -> Result<Option<Outcome>, String> {
+        let Some(search) = tries.visiting.as_mut().filter(|_| by == By::Every) else {
+            return Ok(Some(outcome));
         };
-        if matches!(outcome, Outcome::Failed(_)) {
-            return Ok(());
-        }
-        search.went(&source.choices()).map_err(|stopped| {
+        let outcome = search.broken(outcome);
+        let (went, left) = if let Outcome::Failed(failure) = &outcome {
+            let Some(ways) = search.failed(&source.choices(), failure) else {
+                return Ok(Some(outcome));
+            };
+            (search.left().map(|()| ways), true)
+        } else {
+            (search.went(&source.choices()), false)
+        };
+        let ways = went.map_err(|stopped| {
             let message = stopped.message(&self.identity.name, self.width);
             let ended = Ended::of(&tries.count);
             self.inconclusive("states", Vec::new(), ended, &message);
             self.painted(message)
-        })
+        })?;
+        tries.count.tried += ways;
+        Ok((!left).then_some(outcome))
     }
 
     /// Whether the budget ran out before the next try, as the pass then says; never before a try has
@@ -660,6 +674,9 @@ impl Run {
         };
         tries.ran_out =
             tries.count.tried > 0 && !nothing_left && spent(self.budget, self.clock.elapsed());
+        // A walk that failed is still how it ends.
+        let breaks = tries.ran_out && tries.visiting.as_mut().is_some_and(Search::breaks);
+        tries.ran_out &= !breaks;
         tries.ran_out
     }
 
@@ -672,8 +689,16 @@ impl Run {
             tries.next += 1;
             return Some((Source::replay(&entry.choices), By::Corpus));
         }
-        if let Some(search) = &tries.visiting {
-            return Some((Source::replay(&search.next()?), By::Every));
+        if let Some(search) = &mut tries.visiting {
+            let source = Source::replay(&search.next()?);
+            // A spec it follows, and a label it marks, need each run to be one.
+            let may = self.following.is_none() && self.labels.borrow().is_empty();
+            let source = if search.follows(may) {
+                source.following()
+            } else {
+                source
+            };
+            return Some((source, By::Every));
         }
         if let Some(every) = &tries.every {
             let source = Source::replay(every.get(tries.of_every)?);

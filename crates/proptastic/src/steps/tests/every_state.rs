@@ -35,11 +35,16 @@ fn searched<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
 /// Every run `search` asks for of `steps`, made: what it found.
 fn search<S: 'static>(steps: &Steps<S>, mut search: Search) -> Result<Search, Stopped> {
     while let Some(choices) = search.next() {
-        let mut source = Source::replay(&choices);
-        let _ = caught(|| {
-            let run = source.draw(steps);
-            now(steps.play(run));
-        });
+        let source = Source::replay(&choices);
+        let mut source = if search.follows(true) {
+            source.following()
+        } else {
+            source
+        };
+        let run = caught(|| steps.draw_for_check(&mut source));
+        let lent = source.lent();
+        let _ = run.and_then(|run| caught(|| now(steps.play(run))));
+        source.returned(lent);
         search.went(&source.choices())?;
     }
     Ok(search)
@@ -217,6 +222,8 @@ fn desk(waits: bool) -> Steps<Desk> {
     })
     .invariant("within the limit", |desk| desk.position <= 100)
 }
+
+mod walking;
 
 /// The tests that play steps themselves, as a followed spec's start TLC: the end-to-end tier.
 #[path = "every_state/e2e.rs"]
