@@ -201,15 +201,14 @@ impl Lines {
         }
     }
 
-    /// The properties of the manifest `text`, none when it can't be read as one.
+    /// The properties of the manifest `text`, the later of two with one `id`; none when it can't be
+    /// read as one.
     fn of(text: &str) -> Self {
-        let properties = parse(text).map_or_else(|_| Vec::new(), |manifest| manifest.properties);
-        let mut lines: Vec<(String, String)> = properties
-            .into_iter()
-            .map(|property| (property.id.clone(), json(&property)))
-            .collect();
-        lines.sort_by(|a, b| a.0.cmp(&b.0));
-        Self(lines)
+        let mut lines = Self(Vec::new());
+        for property in parse(text).iter().flat_map(|found| &found.properties) {
+            lines.put(property);
+        }
+        lines
     }
 
     /// Puts `property`'s line in its place, over any its `id` had.
@@ -464,6 +463,33 @@ mod tests {
             thread.join().unwrap();
         }
         assert_eq!(read_ids(&dir).len(), 40);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_out_of_order_is_written_in_order_the_later_of_two_kept() {
+        let dir = scratch("unordered");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut later = property("c");
+        later.tries += 1;
+        let lines = [property("c"), property("a"), later.clone()];
+        let lines: Vec<String> = lines.iter().map(json).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        std::fs::write(dir.join(FILE), written(SCHEMA, Edition::Rust, &lines)).unwrap();
+        record(&dir, Edition::Rust, &property("b")).unwrap();
+        let kept = read(&dir).unwrap().unwrap().properties;
+        assert_eq!(kept, [property("a"), property("b"), later]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_that_can_t_be_read_as_text_is_an_error_and_left() {
+        let dir = scratch("not-text");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE);
+        std::fs::write(&file, [0xff]).unwrap();
+        assert!(record(&dir, Edition::Rust, &property("a")).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), [0xff]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
