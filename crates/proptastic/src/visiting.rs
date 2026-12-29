@@ -20,7 +20,7 @@ use crate::steps::{LONGEST, Said};
 
 /// What a stateful test's play tells of the state its steps ended at.
 pub(crate) trait Ends<S> {
-    fn ended(&self, state: &S, taken: &[Said]);
+    fn ended(&self, state: &S, taken: Vec<Said>);
 
     /// The states told.
     fn places(self: Rc<Self>) -> Rc<dyn Places>;
@@ -46,7 +46,7 @@ pub(crate) trait Places {
 pub(crate) struct Keys<S, K> {
     of: Box<dyn Fn(&S) -> K>,
     last: RefCell<Option<K>>,
-    taken: RefCell<Vec<String>>,
+    taken: RefCell<Vec<Said>>,
     places: RefCell<HashMap<K, usize>>,
 }
 
@@ -62,9 +62,9 @@ impl<S, K> Keys<S, K> {
 }
 
 impl<S: 'static, K: Eq + Hash + Debug + 'static> Ends<S> for Keys<S, K> {
-    fn ended(&self, state: &S, taken: &[Said]) {
+    fn ended(&self, state: &S, taken: Vec<Said>) {
         *self.last.borrow_mut() = Some((self.of)(state));
-        *self.taken.borrow_mut() = taken.iter().map(|said| said.shown.flat()).collect();
+        *self.taken.borrow_mut() = taken;
     }
 
     fn places(self: Rc<Self>) -> Rc<dyn Places> {
@@ -91,7 +91,8 @@ impl<S, K: Eq + Hash + Debug> Places for Keys<S, K> {
     }
 
     fn taken(&self) -> Vec<String> {
-        self.taken.borrow().clone()
+        let taken = self.taken.borrow();
+        taken.iter().map(|said| said.shown.flat()).collect()
     }
 }
 
@@ -108,12 +109,13 @@ struct Way {
     to: Option<usize>,
 }
 
-/// A state reached: the shortest run to it, each way on from there, and the other runs to it.
+/// A state reached: the shortest run to it, each way on from there, and the other runs to it, each
+/// the place it goes on from and which of that state's ways it takes, as a search keeps many.
 #[derive(Default)]
 struct State {
     first: Reaching,
     ways: Vec<Way>,
-    others: Vec<Reaching>,
+    others: Vec<(usize, usize)>,
 }
 
 /// One step more being taken after a run to the state at `place`: the next step's choices to
@@ -180,6 +182,7 @@ pub(crate) enum Stopped {
     TooMany {
         states: usize,
         furthest: usize,
+        most: usize,
         steps: bool,
     },
     /// Two runs reach a state, and go on from it differently: each as a failure shows it.
@@ -203,12 +206,14 @@ impl Stopped {
             Self::TooMany {
                 states,
                 furthest,
+                most,
                 steps,
             } => {
-                let limit = if *steps {
-                    format!("the {LONGEST} steps a run may take")
+                let (limit, more) = if *steps {
+                    (format!("the {LONGEST} steps a run may take"), "")
                 } else {
-                    format!("{} runs", grouped(MOST as u64))
+                    let runs = format!("{} runs", grouped(*most as u64));
+                    (runs, "allow more with .limit(…), ")
                 };
                 (
                     format!("{name} failed: {limit} didn't reach every state"),
@@ -219,9 +224,11 @@ impl Stopped {
                             counted(*furthest as u64, "step in", "steps in"),
                         ),
                     ],
-                    "bound what the steps draw or how far the state can go, leave out of \
-                     .in_every_state(…) what no step depends on, or take it off to sample runs"
-                        .to_string(),
+                    format!(
+                        "bound what the steps draw or how far the state can go, leave out of \
+                         .in_every_state(…) what no step depends on, {more}or take it off to \
+                         sample runs"
+                    ),
                 )
             }
             Self::Unlike { state, runs } => (
@@ -253,10 +260,9 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub(crate) fn new(places: Rc<dyn Places>) -> Self {
-        Self::of_at_most(places, MOST)
-    }
-
+    /// A search that makes at most `most` runs to visit the states, and as many to
+    /// compare, up to [`MOST`]: the other runs grow with the ways on squared, so a search given more
+    /// to visit would spend far longer comparing.
     pub(crate) fn of_at_most(places: Rc<dyn Places>, most: usize) -> Self {
         places.forget();
         Self {
@@ -268,11 +274,6 @@ impl Search {
             others: Vec::new(),
             compared: 0,
         }
-    }
-
-    /// The most runs it makes: those that visit the states, then those that compare.
-    pub(crate) fn limit() -> u32 {
-        2 * MOST as u32
     }
 
     /// The next run's choices; none once every state has been visited and compared.
@@ -288,7 +289,7 @@ impl Search {
 
     /// Whether there's nothing left to run.
     pub(crate) fn done(&self) -> bool {
-        self.next().is_none()
+        matches!(self.at, At::Done)
     }
 
     /// The run of `drawn` passed, or its draw was discarded: chooses the next.
@@ -343,6 +344,7 @@ impl Search {
         Stopped::TooMany {
             states: self.states.len(),
             furthest: self.furthest(),
+            most: self.most,
             steps,
         }
     }
@@ -356,7 +358,9 @@ impl Search {
     ) -> Result<(), Stopped> {
         let (reached, step) = onward.took(drawn, to.is_some());
         let following = next(&step);
-        self.states[onward.place].ways.push(Way { step, to });
+        let ways = &mut self.states[onward.place].ways;
+        let way = (onward.place, ways.len());
+        ways.push(Way { step, to });
         if let Some(to) = to {
             if to == self.states.len() {
                 self.states.push(State {
@@ -364,7 +368,7 @@ impl Search {
                     ..State::default()
                 });
             } else if reached.steps < LONGEST {
-                self.states[to].others.push(reached);
+                self.states[to].others.push(way);
             }
         }
         let Some(step) = following else {
@@ -394,8 +398,9 @@ impl Search {
     fn compare(&mut self, other: usize) {
         self.compared = other;
         self.at = match self.others.get(other) {
-            Some(&(place, which)) if self.runs < self.most => {
-                let from = self.states[place].others[which].clone();
+            Some(&(place, which)) if self.runs < self.most.min(MOST) => {
+                let (before, way) = self.states[place].others[which];
+                let from = self.states[before].on(way);
                 At::Comparing {
                     onward: Onward::new(place, from),
                     other,
@@ -504,6 +509,16 @@ impl Search {
     /// How many states it has visited, for a budget that ran out first.
     pub(crate) fn states(&self) -> usize {
         self.states.len()
+    }
+}
+
+impl State {
+    /// The shortest run to this state, then its `way`th way on.
+    fn on(&self, way: usize) -> Reaching {
+        Reaching {
+            choices: self.first.then(&self.ways[way].step),
+            steps: self.first.steps + 1,
+        }
     }
 }
 

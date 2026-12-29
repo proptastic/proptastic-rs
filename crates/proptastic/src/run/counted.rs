@@ -33,8 +33,9 @@ impl Run {
         self
     }
 
-    /// With where its steps' runs end, when `.in_every_state(…)` was said.
-    pub(crate) fn visiting(mut self, places: Option<Rc<dyn Places>>) -> Self {
+    /// With where its steps' runs end, when `.in_every_state(…)` was said, and the most runs to
+    /// visit every state in.
+    pub(crate) fn visiting(mut self, places: Option<(Rc<dyn Places>, u32)>) -> Self {
         self.visiting = places;
         self
     }

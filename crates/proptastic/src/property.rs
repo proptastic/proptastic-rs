@@ -69,6 +69,7 @@ pub fn for_all<T, I: IntoDomain<T>>(domain: I) -> Property<T, I::Domain> {
         id: None,
         allowed: Vec::new(),
         exhaustively: false,
+        limit: None,
         stateful: false,
         threaded: false,
         unreachable: Vec::new(),
@@ -100,6 +101,8 @@ pub struct Chain<T, D> {
     id: Option<String>,
     allowed: Vec<(&'static str, String)>,
     exhaustively: bool,
+    /// The most runs `.in_every_state(…)` may take to visit them, if `.limit(…)` said.
+    limit: Option<u32>,
     /// Whether it's a stateful test's, `for_all(steps)`.
     stateful: bool,
     /// Whether its steps run on threads, `.threads(n)`.
@@ -559,6 +562,7 @@ impl<T, D> Property<T, D> {
             id: chain.id,
             allowed: chain.allowed,
             exhaustively: chain.exhaustively,
+            limit: chain.limit,
             stateful: chain.stateful,
             threaded: chain.threaded,
             unreachable: chain.unreachable,

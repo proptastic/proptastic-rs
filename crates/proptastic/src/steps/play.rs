@@ -227,7 +227,7 @@ impl<S: 'static, W> Steps<S, W> {
         }
         self.watched(&state, &taken, |watch| watch.end());
         if let Some(ends) = &self.ends {
-            ends.ended(&state, &taken);
+            ends.ended(&state, taken);
         }
     }
 

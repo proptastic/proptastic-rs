@@ -15,6 +15,7 @@
 //! is refused rather than guessed at.
 
 use std::fmt;
+use std::sync::OnceLock;
 
 /// One choice: its value, and the largest value it could take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,10 +26,11 @@ pub struct Choice {
     pub bound: u64,
 }
 
-/// A choice sequence, and its text as the file wrote it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A choice sequence, and its text as the file wrote it, or, for choices a run drew, as a writer
+/// writes them, worked out once it's asked for: a run draws many sequences and writes few.
+#[derive(Debug, Clone)]
 pub struct Choices {
-    text: String,
+    text: OnceLock<String>,
     choices: Vec<Choice>,
 }
 
@@ -48,7 +50,7 @@ impl Choices {
                 .collect::<Result<Vec<_>, _>>()?
         };
         Ok(Self {
-            text: text.to_string(),
+            text: OnceLock::from(text.to_string()),
             choices,
         })
     }
@@ -57,7 +59,7 @@ impl Choices {
     /// worked from, never written again from the numbers. [`Choices`]' `Display` is the text a
     /// writer writes, each choice with its bound.
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.get_or_init(|| written(&self.choices))
     }
 
     /// Each choice in order, as replaying them draws them.
@@ -79,10 +81,22 @@ impl Choices {
 /// Choices a run drew, each with its bound: their text is the text a writer writes.
 impl From<Vec<Choice>> for Choices {
     fn from(choices: Vec<Choice>) -> Self {
-        let text = written(&choices);
-        Self { text, choices }
+        Self {
+            text: OnceLock::new(),
+            choices,
+        }
     }
 }
+
+/// Equal when their texts are, as a text says its choices: `7` and `7/18446744073709551615` hold
+/// the same choice, but name different files.
+impl PartialEq for Choices {
+    fn eq(&self, other: &Self) -> bool {
+        self.text() == other.text()
+    }
+}
+
+impl Eq for Choices {}
 
 /// The text a writer writes: each choice as its value, a slash and its bound, one space apart.
 impl fmt::Display for Choices {
@@ -167,6 +181,21 @@ mod tests {
         assert_eq!(choices.text(), "1/1 124/255");
         assert_eq!(choices.choices(), drawn);
         assert_eq!(Choices::from(Vec::new()).text(), "");
+    }
+
+    #[test]
+    fn choices_are_equal_when_their_texts_are() {
+        let any = Choice {
+            value: 7,
+            bound: u64::MAX,
+        };
+        let drawn = Choices::from(vec![any]);
+        let written = Choices::parse("7/18446744073709551615").unwrap();
+        assert_eq!(drawn, written);
+        assert_ne!(drawn, Choices::parse("7").unwrap());
+        assert_ne!(drawn, Choices::parse("7/9").unwrap());
+        // Whether a text was asked for yet doesn't matter.
+        assert_eq!(drawn, Choices::from(vec![any]));
     }
 
     #[test]
