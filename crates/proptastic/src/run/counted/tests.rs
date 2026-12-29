@@ -643,6 +643,14 @@ fn a_pass_says_it_ran_every_value_or_how_to_check_them_all() {
         run.pass_line(&made(10, 0, None), &digits).as_deref(),
         Some("p passed 10 tries · this draws 10 ways: .exhaustively() checks them all")
     );
+    // Nor past the most `.exhaustively()` runs, however many it tried.
+    let most = |most| integers::<u32>().at_least(1).at_most(most);
+    assert_eq!(
+        run.pass_line(&made(100_001, 0, None), &most(100_000))
+            .as_deref(),
+        Some("p passed 100,001 tries · this draws 100,000 ways: .exhaustively() checks them all")
+    );
+    assert_eq!(run.pass_line(&made(100_001, 0, None), &most(100_001)), None);
     // A stateful test's runs are never hinted to run exhaustively, as Java's aren't.
     let stateful = run_of(&settings(&dir, &[]).unwrap()).stateful(true);
     assert_eq!(stateful.pass_line(&made(10, 0, None), &digits), None);
