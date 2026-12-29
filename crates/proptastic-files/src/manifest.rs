@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -162,29 +163,80 @@ fn record_taking(
     take: impl Fn(&Path) -> Result<crate::lock::Lock, Error>,
 ) -> Result<(), Error> {
     crate::folder::create_dir_all(dir).map_err(|error| Error::new(dir, error.to_string()))?;
+    // This process's threads queue here, where a wait ends as soon as the turn does, before they
+    // take their turn among the processes.
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     let _turn = take(&dir.join(LOCK))?;
     let file = dir.join(FILE);
-    let kept = crate::read_if_there(&file)?.and_then(|text| parse(&text).ok());
-    let mut properties = kept.map_or_else(Vec::new, |manifest| manifest.properties);
-    properties.retain(|other| other.id != property.id);
-    properties.push(property.clone());
-    properties.sort_by(|a, b| a.id.cmp(&b.id));
-    let manifest = Manifest {
-        schema: SCHEMA.to_string(),
-        edition,
-        properties,
-    };
-    crate::replace(&file, &text(&manifest))
+    let found = crate::read_if_there(&file)?.unwrap_or_default();
+    let mut lines = Lines::known(last.take(), &found);
+    lines.put(property);
+    let text = lines.text(edition);
+    crate::replace(&file, &text).map(|()| *last = Some(Written { text, lines }))
+}
+
+/// What [`record`] last wrote in this process. A suite's properties each record themselves, so
+/// reading the manifest as JSON for each one costs more with every property the suite has: while
+/// the file still says what was written last, its lines are known without reading them.
+static LAST: Mutex<Option<Written>> = Mutex::new(None);
+
+/// A manifest's text as it was written, and its lines.
+struct Written {
+    text: String,
+    lines: Lines,
+}
+
+/// A manifest's properties in order of `id`, each its `id` and its line.
+struct Lines(Vec<(String, String)>);
+
+impl Lines {
+    /// The lines of the manifest `found`: those written `last`, while it's what `found` still says,
+    /// else read from it.
+    fn known(last: Option<Written>, found: &str) -> Self {
+        match last {
+            Some(last) if last.text == found => last.lines,
+            _ => Self::of(found),
+        }
+    }
+
+    /// The properties of the manifest `text`, the later of two with one `id`; none when it can't be
+    /// read as one.
+    fn of(text: &str) -> Self {
+        let mut lines = Self(Vec::new());
+        for property in parse(text).iter().flat_map(|found| &found.properties) {
+            lines.put(property);
+        }
+        lines
+    }
+
+    /// Puts `property`'s line in its place, over any its `id` had.
+    fn put(&mut self, property: &Property) {
+        let from = self.0.partition_point(|(id, _)| *id < property.id);
+        let to = self.0.partition_point(|(id, _)| *id <= property.id);
+        let line = (property.id.clone(), json(property));
+        self.0.splice(from..to, [line]);
+    }
+
+    fn text(&self, edition: Edition) -> String {
+        let lines: Vec<&str> = self.0.iter().map(|(_, line)| line.as_str()).collect();
+        written(SCHEMA, edition, &lines)
+    }
 }
 
 /// A manifest's text as the libraries write it: the schema and the edition, then each property on
 /// a line of its own, its fields in the contract's order.
 pub fn text(manifest: &Manifest) -> String {
     let lines: Vec<String> = manifest.properties.iter().map(json).collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    written(&manifest.schema, manifest.edition, &lines)
+}
+
+/// A manifest's text from its properties' `lines`.
+fn written(schema: &str, edition: Edition, lines: &[&str]) -> String {
     format!(
         "{{\"schema\":{},\"edition\":{},\"properties\":[\n{}\n]}}\n",
-        json(&manifest.schema),
-        json(&manifest.edition),
+        json(&schema),
+        json(&edition),
         lines.join(",\n")
     )
 }
@@ -359,6 +411,35 @@ mod tests {
         manifest.properties.into_iter().map(|p| p.id).collect()
     }
 
+    #[test]
+    fn what_was_written_last_is_read_only_where_the_file_says_otherwise() {
+        let kept = Lines(vec![("kept".to_owned(), "a line".to_owned())]);
+        let last = || {
+            Some(Written {
+                text: "as written".to_owned(),
+                lines: Lines(kept.0.clone()),
+            })
+        };
+        assert_eq!(Lines::known(last(), "as written").0, kept.0);
+        assert!(Lines::known(last(), "changed since").0.is_empty());
+        assert!(Lines::known(None, "as written").0.is_empty());
+    }
+
+    /// Another process's property, recorded between two of this one's, is kept.
+    #[test]
+    fn a_property_another_process_records_between_two_is_kept() {
+        let dir = scratch("between");
+        record(&dir, Edition::Rust, &property("b")).unwrap();
+        let file = dir.join(FILE);
+        let theirs = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("\"id\":\"b\"", "\"id\":\"c\"");
+        std::fs::write(&file, theirs).unwrap();
+        record(&dir, Edition::Rust, &property("a")).unwrap();
+        assert_eq!(read_ids(&dir), ["a", "c"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Records five properties of `thread`'s own.
     fn record_five(dir: &Path, thread: usize) {
         for each in 0..5 {
@@ -380,6 +461,33 @@ mod tests {
             thread.join().unwrap();
         }
         assert_eq!(read_ids(&dir).len(), 40);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_out_of_order_is_written_in_order_the_later_of_two_kept() {
+        let dir = scratch("unordered");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut later = property("c");
+        later.tries += 1;
+        let lines = [property("c"), property("a"), later.clone()];
+        let lines: Vec<String> = lines.iter().map(json).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        std::fs::write(dir.join(FILE), written(SCHEMA, Edition::Rust, &lines)).unwrap();
+        record(&dir, Edition::Rust, &property("b")).unwrap();
+        let kept = read(&dir).unwrap().unwrap().properties;
+        assert_eq!(kept, [property("a"), property("b"), later]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_that_can_t_be_read_as_text_is_an_error_and_left() {
+        let dir = scratch("not-text");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE);
+        std::fs::write(&file, [0xff]).unwrap();
+        assert!(record(&dir, Edition::Rust, &property("a")).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), [0xff]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

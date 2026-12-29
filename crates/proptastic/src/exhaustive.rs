@@ -30,17 +30,25 @@ pub(crate) fn every<T>(domain: &impl Domain<T>, most: usize) -> Option<Vec<Choic
         let mut source = Source::replay(&Choices::from(prefix));
         let _ = caught(|| source.draw(domain));
         let drawn = source.choices();
-        if drawn.len() > LONGEST {
+        if drawn.len() > LONGEST || at_least(found.len() + 1, drawn.choices()) > most as u64 {
             return None;
         }
         let next = next(drawn.choices());
         found.push(drawn);
         match next {
             None => return Some(found),
-            Some(_) if found.len() >= most => return None,
             Some(next) => prefix = next,
         }
     }
+}
+
+/// The fewest sequences there can be, `found` of them so far, `drawn` the last: each choice still
+/// takes the values up to its bound in turn, each at least one sequence of its own, so a domain
+/// with too many is told by its first few draws, not after counting them.
+fn at_least(found: usize, drawn: &[Choice]) -> u64 {
+    drawn.iter().fold(found as u64, |least, choice| {
+        least.saturating_add(choice.bound - choice.value)
+    })
 }
 
 /// The sequence after `drawn`: its last choice below its bound raised by 1, those after it

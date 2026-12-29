@@ -1,4 +1,5 @@
 audit
+bench
 build
 changelog-check
 changelog-preview

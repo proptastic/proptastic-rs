@@ -3,7 +3,7 @@
 //!
 //! [`Source::wider`]: super::Source::wider
 
-use super::SplitMix64;
+use super::{SplitMix64, leaning};
 
 /// `number`'s limbs, the most significant first: one for a number that fits 64 bits, else two.
 pub(crate) fn limbs_of(number: u128) -> Vec<u64> {
@@ -65,6 +65,31 @@ pub(crate) fn at_random(
         _ => bound.to_vec(),
     };
     up_to(random, &most)
+}
+
+/// An index of one choice at random, by the law [`at_random`] draws a wide one by, from the same
+/// draws: so a number draws the same however its index is kept. `widths` is asked for only where
+/// the draw turns on them.
+pub(crate) fn one_at_random<W: Iterator<Item = u128>>(
+    random: &mut SplitMix64,
+    bound: u64,
+    (near, p): (Option<u64>, f64),
+    widths: impl Fn() -> W,
+) -> u64 {
+    if near.is_some() || widths().next().is_some() {
+        let unit = random.unit();
+        if let Some(near) = near.filter(|_| unit < p) {
+            return near;
+        }
+        let past_near = if near.is_some() { unit - p } else { unit };
+        if past_near < WIDTH {
+            let widths: Vec<u128> = widths().collect();
+            if !widths.is_empty() {
+                return widths[random.up_to(widths.len() as u64 - 1) as usize] as u64;
+            }
+        }
+    }
+    leaning(random, bound)
 }
 
 /// `number`, a small one, in as many limbs as `bound`, or `bound` where it's less.
@@ -141,6 +166,35 @@ mod tests {
                 reached |= drawn[lead] == bound[lead];
             }
             assert_eq!(reached, bound != [1, 0, 0], "{bound:?}");
+        }
+    }
+
+    /// A number of one choice draws what the wide law would, near end, widths and all, and leaves
+    /// the random stream where it would.
+    #[test]
+    fn one_choice_draws_as_one_limb_does() {
+        let listed: [&[u128]; 2] = [&[], &[127, 255, 200]];
+        for (bound, near, widths) in [2, 300, u64::MAX]
+            .into_iter()
+            .flat_map(|bound| {
+                let nears = [None, Some(1)];
+                nears.map(|near| listed.map(|widths| (bound, near, widths)))
+            })
+            .flatten()
+        {
+            let (mut one, mut wide) = (SplitMix64(5), SplitMix64(5));
+            let limbs: Vec<Vec<u64>> = widths.iter().map(|&width| vec![width as u64]).collect();
+            let near_limbs = near.map(|near| vec![near]);
+            for _ in 0..500 {
+                let near = (near, 1.0 / 16.0);
+                let drawn = one_at_random(&mut one, bound, near, || widths.iter().copied());
+                let near = (near_limbs.as_deref(), 1.0 / 16.0);
+                assert_eq!(
+                    [drawn].as_slice(),
+                    at_random(&mut wide, &[bound], near, &limbs)
+                );
+            }
+            assert_eq!(one.0, wide.0);
         }
     }
 

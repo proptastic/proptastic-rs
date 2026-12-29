@@ -53,7 +53,7 @@ fn steps_drawn_as_the_run_goes_fill_a_buffer() {
 #[test]
 fn steps_given_as_values_fill_a_buffer() {
     let shown = |step: &Drawn<()>| {
-        let said = step.said.shown.flat();
+        let said = step.told.said().shown.flat();
         said.parse::<usize>().unwrap()
     };
     let full = |run: &Run<()>| overflows(run.steps.iter().map(shown));
@@ -98,7 +98,7 @@ fn a_named_steps_arguments_are_drawn_from_all() {
     for seed in 0..20_000 {
         let run = named.draw(&mut Source::random(seed));
         let puts = run.steps.iter().filter(|step| step.kind == 0);
-        let items: Vec<String> = puts.map(|step| step.said.shown.flat()).collect();
+        let items: Vec<String> = puts.map(|step| step.told.said().shown.flat()).collect();
         if items.len() >= 10 {
             long += 1;
             alike += u32::from(items.iter().all(|item| *item == items[0]));

@@ -14,6 +14,7 @@ use crate::attempt::caught;
 use crate::branches::{self, Branches};
 use crate::domains::Whole;
 use crate::search::hang::Noted;
+use crate::source_form::written::is_writing;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
 use crate::typed::{Amount, Forms, Typed};
@@ -71,6 +72,8 @@ pub struct Source {
     /// Where each choice is noted as it's drawn, for a search that may have to say what an input
     /// that hangs has drawn.
     noted: Option<Noted>,
+    /// Whether a run of steps is drawn as it goes, each step told to a search over every state.
+    followed: bool,
     /// Which steps a run being drawn picks from.
     swarm: Swarm,
 }
@@ -133,6 +136,35 @@ impl Source {
         }
     }
 
+    /// This source, a run of steps drawn from it drawn as it goes, a search over every state told
+    /// of each step, so it may have it go on.
+    pub(crate) fn following(self) -> Self {
+        Self {
+            followed: true,
+            ..self
+        }
+    }
+
+    /// Whether a search over every state is told of each step.
+    pub(crate) fn followed(&self) -> bool {
+        self.followed
+    }
+
+    /// The choices drawn so far.
+    pub(crate) fn so_far(&self) -> &[Choice] {
+        &self.drawn
+    }
+
+    /// Has a replay read one step more, once it's read the steps it was given: the flag that says
+    /// it follows, then the choices `step` adds.
+    pub(crate) fn goes_on(&mut self, step: impl FnOnce(&mut Vec<Choice>)) {
+        if let Origin::Replay { choices, next } = &mut self.origin {
+            choices.resize(*next, Choice { value: 0, bound: 0 });
+            choices.push(Choice { value: 1, bound: 1 });
+            step(choices);
+        }
+    }
+
     /// Choices read back from `choices`, as a saved counterexample or a corpus entry replays them.
     /// A value past the bound it's drawn under now is clamped to that bound, and every choice past
     /// the last is 0, so choices from older domains still draw an input.
@@ -170,6 +202,7 @@ impl Source {
             origin,
             drawn: Vec::new(),
             noted: None,
+            followed: false,
             spans: None,
             plainly: Forms::default(),
             as_edges: Forms::default(),
@@ -243,6 +276,12 @@ impl Source {
     /// The choices drawn from `mark` on, with their bounds.
     pub(crate) fn drawn_since(&self, mark: usize) -> Vec<Choice> {
         self.drawn[mark..].to_vec()
+    }
+
+    /// Whether the choices drawn from here draw the same values again: not while hints change what
+    /// they draw, nor while a pin line notes each value drawn.
+    pub(crate) fn draws_again(&self) -> bool {
+        self.hints.is_empty() && !is_writing()
     }
 
     /// `choices` read back, as only a check of what they draw, as [`again`](Self::again) reads
@@ -521,11 +560,11 @@ impl Source {
     /// At random, with chance `p`, which of `count` leans the draw takes, each as likely; none on a
     /// replay. It records no choice, as a lean is only where the random draw lands: what it picks
     /// it writes as plain choices (decision 136).
-    pub(crate) fn lean(&mut self, p: f64, count: usize) -> Option<usize> {
+    pub(crate) fn lean(&mut self, p: f64, count: impl FnOnce() -> usize) -> Option<usize> {
         let Origin::Random(random) = &mut self.origin else {
             return None;
         };
-        (random.unit() < p).then(|| random.up_to(count as u64 - 1) as usize)
+        (random.unit() < p).then(|| random.up_to(count() as u64 - 1) as usize)
     }
 
     /// The next choice written ahead, clamped to `bound`, if any is.
@@ -595,17 +634,29 @@ impl Source {
 
     /// A choice in `0..=bound`, `bound` up to 128 bits wide, drawn as [`wider`](Self::wider)
     /// draws one, and at random one of `widths` one try in 16, where there are any.
-    pub(crate) fn wide(
+    pub(crate) fn wide<W: Iterator<Item = u128>>(
         &mut self,
         bound: u128,
         (near, p): (Option<u128>, f64),
-        widths: &[u128],
+        widths: impl Fn() -> W,
     ) -> u128 {
+        if let Ok(bound) = u64::try_from(bound) {
+            // One choice, as nearly every number is, drawn with nothing allocated.
+            let value = match &mut self.origin {
+                Origin::Random(random) if self.written.is_empty() => {
+                    let near = near.map(|near| near as u64);
+                    wide::one_at_random(random, bound, (near, p), widths)
+                }
+                Origin::Random(_) => self.written.pop().unwrap_or_default().min(bound),
+                Origin::Replay { choices, next } => replayed(choices, next, bound),
+                Origin::Branches(tree) => tree.next(bound),
+            };
+            return self.record(value, bound).into();
+        }
         let bound = wide::limbs_of(bound);
         let near = near.map(|near| wide::limbs_as(near, bound.len()));
-        let widths: Vec<Vec<u64>> = widths
-            .iter()
-            .map(|&width| wide::limbs_as(width, bound.len()))
+        let widths: Vec<Vec<u64>> = widths()
+            .map(|width| wide::limbs_as(width, bound.len()))
             .collect();
         let limbs = self.wider(&bound, (near.as_deref(), p), &widths);
         limbs

@@ -26,6 +26,22 @@ start-here:
 run *args:
     cargo run --locked --quiet --bin proptastic -- "$@"
 
+# Times the library's run of a property, scenario by scenario, or those the arguments pick, in a
+# debug build as cargo test makes: just bench list --slow, or just bench --release
+[group('run')]
+[script('bash')]
+bench *args:
+    set -euo pipefail
+    words=() profile=debug
+    for word in "$@"; do
+        if [ "$word" = --release ]; then profile=release; else words+=("$word"); fi
+    done
+    if [ "$profile" = release ]; then
+        cargo run --locked --quiet --release --package bench -- "${words[@]}"
+    else
+        cargo run --locked --quiet --package bench -- "${words[@]}"
+    fi
+
 # Compiles proptastic
 [group('build')]
 build:

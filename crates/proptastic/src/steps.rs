@@ -62,7 +62,8 @@ pub use play::Run;
 use play::{Drawn, Taking, take, take_on};
 #[cfg(test)]
 pub(crate) use trace::Ending;
-pub(crate) use trace::{Later, Said, Trace};
+use trace::{Again, Told};
+pub(crate) use trace::{Later, Said, Taken, Trace};
 
 use crate::argument::{Argument, Drawing, Part};
 use crate::attempt::CheckResult;
@@ -399,6 +400,35 @@ fn acting<S, V>(act: impl for<'a> Fn(&'a mut S, V) -> Taking<'a> + 'static) -> A
     Rc::new(act)
 }
 
+/// What a step drawn from `arguments` says, as `said` says it, by drawing them again from the
+/// choices they were drawn from: the same choices draw the same arguments.
+/// A draw that's rejected this time, as only one that isn't a function of its choices is, names the
+/// step alone.
+fn drawn_again<S: 'static, M, X: Argument<S, M> + 'static>(
+    name: &str,
+    arguments: Rc<X>,
+    said: Rc<impl Fn(&X::Drawn) -> Said + 'static>,
+) -> Again {
+    let name = name.to_string();
+    Rc::new(move |choices| {
+        let part = Part::new(&*arguments, None);
+        let mut source = Source::replaying(choices, Vec::new());
+        caught(|| said(&source.draw_in(Label::Argument, &part)))
+            .unwrap_or_else(|_| unsaid(&format!("{name}(…)")))
+    })
+}
+
+/// A step shown as `shown`, with nothing to pin.
+fn unsaid(shown: &str) -> Said {
+    Said {
+        shown: Form::text(shown),
+        source: None,
+        by_name: false,
+        uses: None,
+        plain: None,
+    }
+}
+
 impl<S: 'static> Kind<S> {
     /// The step at `index` that draws its arguments from `arguments`, shows them as `said` says,
     /// and takes them as `act` does, each handle among them its value.
@@ -409,11 +439,11 @@ impl<S: 'static> Kind<S> {
         act: Act<S, X::Value>,
         index: usize,
     ) -> Self {
-        let drawn = Rc::new(move |drawn: X::Drawn| {
+        let drawn = Rc::new(move |drawn: X::Drawn, told: Told| {
             let act = Rc::clone(&act);
             Drawn {
                 kind: index,
-                said: said(&drawn),
+                told,
                 take: take(move |state, pool| match X::resolved(drawn, pool) {
                     Some(arguments) => act(state, arguments),
                     None => Box::pin(ready(None)),
@@ -422,19 +452,32 @@ impl<S: 'static> Kind<S> {
         });
         let pinned = Rc::clone(&drawn);
         let as_it_goes = arguments.as_it_goes();
+        let (arguments, said) = (Rc::new(arguments), Rc::new(said));
+        let pinned_said = Rc::clone(&said);
+        let again = drawn_again(name, Rc::clone(&arguments), Rc::clone(&said));
         Self {
             name: name.to_string(),
             draw: Rc::new(
                 move |source: &mut Source, drawing: Option<&Drawing<'_, S>>| {
-                    let part = Part::new(&arguments, drawing);
-                    drawn(source.draw_in(Label::Argument, &part))
+                    let part = Part::new(&*arguments, drawing);
+                    let from = source.mark();
+                    let arguments = source.draw_in(Label::Argument, &part);
+                    // Drawn from what the run has done, they can't be drawn again without it.
+                    let told = if drawing.is_none() && source.draws_again() {
+                        Told::Drawn {
+                            choices: source.drawn_since(from),
+                            again: Rc::clone(&again),
+                        }
+                    } else {
+                        Told::Said(Box::new(said(&arguments)))
+                    };
+                    drawn(arguments, told)
                 },
             ),
             pinned: Rc::new(move |given: Box<dyn Any>| {
-                given
-                    .downcast::<X::Drawn>()
-                    .ok()
-                    .map(|given| pinned(*given))
+                let given = *given.downcast::<X::Drawn>().ok()?;
+                let told = Told::Said(Box::new(pinned_said(&given)));
+                Some(pinned(given, told))
             }),
             takes: type_name::<X::Drawn>(),
             when: None,
@@ -804,7 +847,7 @@ impl<S: 'static, W> Domain<Run<S>> for Steps<S, W> {
     }
 
     fn draw_for_check(&self, source: &mut Source) -> Run<S> {
-        if !self.as_it_goes() {
+        if !self.as_it_goes() && !source.followed() {
             return self.draw(source);
         }
         Run {
@@ -918,13 +961,7 @@ impl<S: 'static, W> Steps<S, W> {
 fn skipped<S>(kind: usize, name: &str) -> Drawn<S> {
     Drawn {
         kind,
-        said: Said {
-            shown: Form::text(format!("{name}()")),
-            source: None,
-            by_name: false,
-            uses: None,
-            plain: None,
-        },
+        told: Told::Said(Box::new(unsaid(&format!("{name}()")))),
         take: take(|_, _| Box::pin(ready(None))),
     }
 }

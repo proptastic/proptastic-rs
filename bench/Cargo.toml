@@ -1,0 +1,21 @@
+[package]
+name = "bench"
+description = "How long proptastic's Rust library takes to run a property, scenario by scenario"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# It has no tests, so `cargo test` needn't build it.
+[[bin]]
+name = "bench"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+proptastic = { path = "../crates/proptastic" }
+
+[lints]
+workspace = true

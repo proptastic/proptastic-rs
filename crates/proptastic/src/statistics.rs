@@ -123,6 +123,25 @@ pub fn require(percent: impl Into<f64>, condition: bool, label: &str) {
     }
 }
 
+/// What `of` gives, the labels it marks not this try's.
+pub(crate) fn unmarked<T>(of: impl FnOnce() -> T) -> T {
+    let mut none = Marking(None);
+    none.swap();
+    let given = of();
+    none.swap();
+    given
+}
+
+/// Whether the try running on this thread has marked a label.
+pub(crate) fn marked() -> bool {
+    COUNTING.with(|counting| {
+        let counting = counting.borrow();
+        counting
+            .as_ref()
+            .is_some_and(|counting| !counting.held.is_empty())
+    })
+}
+
 /// `label` marked in `held`, held if it held at any mark this try.
 fn mark(held: &mut Held, label: &str, condition: bool) {
     match held.iter_mut().find(|(marked, _)| marked == label) {
