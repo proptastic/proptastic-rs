@@ -877,7 +877,7 @@ fn a_pass_in_every_state_says_how_many_or_how_many_so_far() {
     let run = run_of(&settings(&dir, &[("PROPTASTIC_BUDGET", "2s")]).unwrap());
     let one = || {
         let mut tries = made(4, 0, None);
-        tries.visiting = Some(Search::new(Keys::new(|n: &u8| *n)));
+        tries.visiting = Some(Search::of_at_most(Keys::new(|n: &u8| *n), 10));
         tries
     };
     assert_eq!(
