@@ -84,6 +84,21 @@ until the next release gathers it here.
   as text, though only a saved failure needs them, and `.in_every_state(…)` wrote out each run's
   steps as well. Both now wait until something reads them. A model of 2,701 states that took 17.2 s
   in a debug build takes 12.9 s, and 2.6 s in place of 3.7 s in a release build.
+- **A long search of every state is about 14 times faster, and holds far less.** Past 100,000 runs,
+  `.in_every_state(…)` has a run walk on to the next step not yet taken, in place of starting
+  another: a shop of up to 100 gold, 80,601 states, takes 16 seconds and 106 MB, from 3 minutes 35
+  seconds and 2.3 GB. It visits the same states, and a failure still takes the fewest steps
+  (decision 225).
+- **A passing property takes a fraction of the time.** In a debug build, as `cargo test` makes, 100
+  tries of a list of integers take 1.3 ms in place of 15.9, a filtered integer 0.8 ms in place of 22
+  and a string 1.7 ms in place of 9.9. A pass counted its draws' values one by one to see whether
+  `.exhaustively()` could check them all; now the first few say when there are too many. A test
+  binary's other properties no longer slow each one down, either: 300 of one try each take 0.2 s in
+  place of 1.5 s. The same seed draws the same values.
+- **A stateful test writes its steps out only when it fails.** Each step was written as text, and as
+  the source that pins it, as it was drawn, though a passing run shows neither. 200,000 random runs
+  of a two-step model take 1.0 s in place of 2.3 s in a release build, and `.in_every_state(…)` on a
+  model of 2,701 states 0.6 s in place of 2.0 s.
 
 ### Fixes
 
@@ -229,6 +244,10 @@ until the next release gathers it here.
   assumes and doesn't hold: the step is skipped, the run goes on, and the failure lists the two
   steps taken. The conformance test's masks now take a fact stacked under its key, as a stateful
   failure prints it.
+- **`just bench` times a property's run.** It runs the scenarios every edition of proptastic times by
+  the same names, each in a process of its own, and prints its first check and the median of those
+  after it. `just bench list` picks some, `--release` builds optimised and `--slow` adds those that
+  take minutes.
 
 ## 1.3.0 (2026-12-24)
 
