@@ -214,13 +214,13 @@ struct Unlike {
     runs: [Going; 2],
     /// The run that did go on as the first of the two is said to, and where it led, where that
     /// one, the state's shortest, may not.
-    longer: Option<(Reaching, Option<u32>)>,
+    longer: Option<(Reaching, u32)>,
     left: Vec<Vec<Choice>>,
     shown: Vec<(Vec<String>, Option<usize>)>,
 }
 
 impl Unlike {
-    fn new(state: u32, runs: [Going; 2], longer: Option<(Reaching, Option<u32>)>) -> Self {
+    fn new(state: u32, runs: [Going; 2], longer: Option<(Reaching, u32)>) -> Self {
         let mut left: Vec<Vec<Choice>> = runs.iter().flat_map(going).collect();
         left.reverse();
         Self {
@@ -244,9 +244,10 @@ impl Unlike {
         let (from, step) = &mut self.runs[0];
         let asked = from.then(step.as_deref().unwrap_or_default());
         let values = |choices: &[Choice]| choices.iter().map(|c| c.value).collect::<Vec<_>>();
-        let ended = self.shown.iter().map(|(_, to)| *to);
-        let went = ended.eq([Some(self.state as usize), to.map(|to| to as usize)])
-            && values(drawn.choices()).starts_with(&values(&asked));
+        let ended = self.shown.iter();
+        let ended = ended.map(|(_, to)| to.map_or(NOWHERE, |to| to as u32));
+        let went =
+            ended.eq([self.state, to]) && values(drawn.choices()).starts_with(&values(&asked));
         if !went {
             *from = longer;
             self.shown.clear();
@@ -731,7 +732,7 @@ impl Search {
             path.extend(run.into_iter().map(leg));
             self.along(&path)
         });
-        let to = graph.leads(way).filter(|to| *to != NOWHERE);
+        let to = graph.leads(way).unwrap_or(NOWHERE);
         let (one, longer) = match (longer, &step) {
             // Nothing the shortest run draws would say whether it has the step.
             (Some(longer), None) => (longer, None),
@@ -784,10 +785,8 @@ impl Search {
         // Each led where it did this time, so it's sent again.
         match *retrace.then {
             At::Visiting(place) => self.go_on(place),
-            At::Comparing { other, .. } if self.runs >= self.most.min(MOST) => {
-                self.compare(other);
-                Ok(())
-            }
+            // None is left to send it again, so that's all.
+            At::Comparing { .. } if self.runs >= self.most.min(MOST) => Ok(()),
             then => {
                 self.at = then;
                 Ok(())
