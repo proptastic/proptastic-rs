@@ -88,11 +88,11 @@ impl From<Vec<Choice>> for Choices {
     }
 }
 
-/// Equal when their choices are and their texts are: `7` and `7/18446744073709551615` hold the
-/// same choice, but name different files.
+/// Equal when their texts are, as a text says its choices: `7` and `7/18446744073709551615` hold
+/// the same choice, but name different files.
 impl PartialEq for Choices {
     fn eq(&self, other: &Self) -> bool {
-        self.choices == other.choices && self.text() == other.text()
+        self.text() == other.text()
     }
 }
 
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn choices_are_equal_when_their_texts_are_too() {
+    fn choices_are_equal_when_their_texts_are() {
         let any = Choice {
             value: 7,
             bound: u64::MAX,
