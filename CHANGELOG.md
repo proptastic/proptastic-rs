@@ -9,7 +9,7 @@ for it in `release-notes/`.
 What's merged since the last release waits in [`changes/`](changes/), one file for each entry,
 until the next release gathers it here.
 
-## 1.4.0 (2026-12-28)
+## 1.4.0 (2027-01-01)
 
 ### Breaking changes
 
@@ -62,6 +62,9 @@ until the next release gathers it here.
   the next step depends on, as a value that can be compared; the test fails if it sees that leaves
   something out, or if there are too many states to visit. `.omnistatewise(state)` is the same by
   another name (decision 223).
+- **A search of every state can be given more runs.** `.in_every_state(…).limit(1_000_000)` visits
+  a model that 100,000 runs, the limit unless it says, don't cover. The failure that runs out
+  names it.
 
 ### Changes
 
@@ -77,6 +80,10 @@ until the next release gathers it here.
   at its ninth item, seldom found before, is found from every seed tried; a bug that needs every
   step takes at most a third more tries. A stateful seed draws other runs than it did; saved
   failures, corpus entries and pins replay as before (decision 222).
+- **A property spends less time on what it never shows.** The choices each try drew were written out
+  as text, though only a saved failure needs them, and `.in_every_state(…)` wrote out each run's
+  steps as well. Both now wait until something reads them. A model of 2,701 states that took 17.2 s
+  in a debug build takes 12.9 s, and 2.6 s in place of 3.7 s in a release build.
 
 ### Fixes
 
