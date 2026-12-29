@@ -16,11 +16,11 @@ use proptastic_files::choices::{Choice, Choices};
 use crate::exhaustive::{MOST, next};
 use crate::report::{Fact, block};
 use crate::run::{counted, grouped};
-use crate::steps::{LONGEST, Said};
+use crate::steps::{LONGEST, Taken};
 
 /// What a stateful test's play tells of the state its steps ended at.
 pub(crate) trait Ends<S> {
-    fn ended(&self, state: &S, taken: Vec<Said>);
+    fn ended(&self, state: &S, taken: Vec<Taken>);
 
     /// The states told.
     fn places(self: Rc<Self>) -> Rc<dyn Places>;
@@ -46,7 +46,7 @@ pub(crate) trait Places {
 pub(crate) struct Keys<S, K> {
     of: Box<dyn Fn(&S) -> K>,
     last: RefCell<Option<K>>,
-    taken: RefCell<Vec<Said>>,
+    taken: RefCell<Vec<Taken>>,
     places: RefCell<HashMap<K, usize>>,
 }
 
@@ -62,7 +62,7 @@ impl<S, K> Keys<S, K> {
 }
 
 impl<S: 'static, K: Eq + Hash + Debug + 'static> Ends<S> for Keys<S, K> {
-    fn ended(&self, state: &S, taken: Vec<Said>) {
+    fn ended(&self, state: &S, taken: Vec<Taken>) {
         *self.last.borrow_mut() = Some((self.of)(state));
         *self.taken.borrow_mut() = taken;
     }
@@ -92,7 +92,7 @@ impl<S, K: Eq + Hash + Debug> Places for Keys<S, K> {
 
     fn taken(&self) -> Vec<String> {
         let taken = self.taken.borrow();
-        taken.iter().map(|said| said.shown.flat()).collect()
+        taken.iter().map(|step| step.said().shown.flat()).collect()
     }
 }
 

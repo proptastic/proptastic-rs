@@ -260,7 +260,7 @@ fn a_seed_or_its_choices_draw_the_same_run_again() {
     let shown = |run: Run<Bank>| -> Vec<String> {
         run.steps
             .iter()
-            .map(|drawn| drawn.said.shown.flat())
+            .map(|drawn| drawn.told.said().shown.flat())
             .collect()
     };
     for seed in 0..10 {

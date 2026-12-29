@@ -6,16 +6,17 @@
 //! has done are drawn here, from the try's source, each as the run reaches it, so each is taken
 //! once, on the one state the try made (decision 167).
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::panic::{self, Location};
 use std::pin::Pin;
+use std::task::Poll;
 use std::vec;
 
-use super::trace::{self, Ending, Said, Trace};
+use super::trace::{self, Ending, Said, Taken, Told, Trace};
 use super::{ANOTHER, LONGEST, Left, Played, Steps, Watch};
 use crate::argument::Drawing;
-use crate::attempt::{Failure, Outcome, Place, Traced, caught_polls};
-use crate::checker::within;
+use crate::attempt::{Failure, Outcome, Place, Traced, caught};
+use crate::checker::Scope;
 use crate::handles::{Kept, Pool};
 use crate::source::{Lent, Opened};
 use crate::spans::Label;
@@ -144,11 +145,11 @@ impl<S: 'static> Next<S> {
     }
 }
 
-/// One step as drawn: which step, how a failure shows it, and the step itself with its arguments,
+/// One step as drawn: which step, what tells how a failure shows it, and the step itself with its arguments,
 /// taken at most once.
 pub(crate) struct Drawn<S> {
     pub kind: usize,
-    pub said: Said,
+    pub told: Told,
     pub take: Take<S>,
 }
 
@@ -177,8 +178,27 @@ pub(crate) async fn take_on<S>(
 ) -> (Result<Option<Option<String>>, Outcome>, Vec<Kept>) {
     let mut taking = pool.taking_polls();
     let mut slot = Recording::closed();
-    let step = caught_polls(async { take(state, pool).await });
-    let outcome = within(&mut taking, within(&mut slot, step)).await;
+    // One future for both scopes and the panic caught, as a run takes many steps.
+    let mut untaken = Some((take, state));
+    let mut step: Option<Taking<'_>> = None;
+    let outcome = poll_fn(|cx| {
+        taking.swap();
+        slot.swap();
+        let polled = caught(|| {
+            if let Some((take, state)) = untaken.take() {
+                step = Some(take(state, pool));
+            }
+            step.as_mut()
+                .map_or(Poll::Ready(None), |step| step.as_mut().poll(cx))
+        });
+        slot.swap();
+        taking.swap();
+        match polled {
+            Ok(polled) => polled.map(Ok),
+            Err(ended) => Poll::Ready(Err(ended)),
+        }
+    })
+    .await;
     (outcome, taking.kept())
 }
 
@@ -200,7 +220,9 @@ impl<S: 'static, W> Steps<S, W> {
         let mut state = (self.start)();
         let pool = Pool::default();
         let mut taken = Vec::new();
-        self.watched(&state, &taken, |watch| watch.start(&state));
+        // What the steps follow reads each step taken; nothing else does before the run fails.
+        let mut said = Vec::new();
+        self.watched(&state, &said, |watch| watch.start(&state));
         self.holds(&state, &taken);
         let mut steps = Next::of(run);
         while let Some(drawn) = steps.next(self, &state, &pool) {
@@ -208,24 +230,28 @@ impl<S: 'static, W> Steps<S, W> {
                 continue;
             };
             let (outcome, kept) = take_on(drawn.take, &mut state, &pool).await;
-            let said = drawn.said.keeping(&kept);
+            let told = drawn.told;
+            let step = Taken { told, kept };
             match took(outcome) {
                 Took::Done => {}
                 Took::Skipped => continue,
                 Took::Failed(failure, ending) => {
-                    taken.push(said);
-                    let steps = self.trace(taken, &state, ending);
+                    taken.push(step);
+                    let steps = self.trace(Taken::all(&taken), &state, ending);
                     unwind(Failure {
                         steps: Some(Box::new(Played::Alone(steps))),
                         ..failure
                     });
                 }
             }
-            taken.push(said);
-            self.watched(&state, &taken, |watch| watch.step(&state, &taken));
+            if self.watch.is_some() {
+                said.push(step.said());
+            }
+            taken.push(step);
+            self.watched(&state, &said, |watch| watch.step(&state, &said));
             self.holds(&state, &taken);
         }
-        self.watched(&state, &taken, |watch| watch.end());
+        self.watched(&state, &said, |watch| watch.end());
         if let Some(ends) = &self.ends {
             ends.ended(&state, taken);
         }
@@ -266,7 +292,7 @@ impl<S: 'static, W> Steps<S, W> {
 
     /// Each invariant, after `taken`: the first that doesn't hold ends the run, failing where it
     /// was given.
-    fn holds(&self, state: &S, taken: &[Said]) {
+    fn holds(&self, state: &S, taken: &[Taken]) {
         let Some(broken) = self
             .invariants
             .iter()
@@ -274,14 +300,15 @@ impl<S: 'static, W> Steps<S, W> {
         else {
             return;
         };
+        let taken = Taken::all(taken);
         let failure = Failure {
-            message: trace::broke(&broken.name, taken),
+            message: trace::broke(&broken.name, &taken),
             at: Some(place(broken.at)),
             steps: None,
             key: None,
         };
         let ending = Ending::Broke(broken.name.clone());
-        let steps = self.trace(taken.to_vec(), state, ending);
+        let steps = self.trace(taken, state, ending);
         unwind(Failure {
             steps: Some(Box::new(Played::Alone(steps))),
             ..failure

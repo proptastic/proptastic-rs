@@ -3,7 +3,10 @@
 //! replays them (decision 32).
 
 use std::fmt::{self, Debug};
+use std::rc::Rc;
 use std::sync::Arc;
+
+use proptastic_files::choices::Choice;
 
 use crate::form::Form;
 use crate::handles::Kept;
@@ -45,6 +48,46 @@ impl Said {
                 .followed_by(&format!("  // keeps {}", several.join(", "))),
         };
         Self { shown, ..self }
+    }
+}
+
+/// What draws a step's arguments again, from the choices they were drawn from, to say the step.
+pub(crate) type Again = Rc<dyn Fn(&[Choice]) -> Said>;
+
+/// What a step says of itself, once it's asked: a run that passes shows none of its steps, and
+/// writing them out would cost more than taking them.
+pub(crate) enum Told {
+    Said(Box<Said>),
+    /// The choices its arguments were drawn from, and what says it from them.
+    Drawn {
+        choices: Vec<Choice>,
+        again: Again,
+    },
+}
+
+impl Told {
+    pub(crate) fn said(&self) -> Said {
+        match self {
+            Self::Said(said) => (**said).clone(),
+            Self::Drawn { choices, again } => again(choices),
+        }
+    }
+}
+
+/// A step a run took, and the handles it kept.
+pub(crate) struct Taken {
+    pub told: Told,
+    pub kept: Vec<Kept>,
+}
+
+impl Taken {
+    pub(crate) fn said(&self) -> Said {
+        self.told.said().keeping(&self.kept)
+    }
+
+    /// Each of `taken` as a failure shows it.
+    pub(crate) fn all(taken: &[Self]) -> Vec<Said> {
+        taken.iter().map(Self::said).collect()
     }
 }
 

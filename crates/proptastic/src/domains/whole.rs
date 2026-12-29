@@ -163,7 +163,7 @@ impl Whole {
     pub(crate) fn draw(&self, source: &mut Source) -> u128 {
         let at = source.mark();
         let bound = self.bound();
-        let index = source.wide(bound, (self.near_end(), NEAR_END), &self.widths());
+        let index = source.wide(bound, (self.near_end(), NEAR_END), || self.widths());
         if bound >> 64 == 0 {
             source.encoded(at, self.clone());
         }
