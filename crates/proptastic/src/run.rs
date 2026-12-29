@@ -171,8 +171,8 @@ pub(crate) struct Run {
     /// Whether every value runs in place of random tries: `.exhaustively()`.
     exhaustively: bool,
     /// Where its steps' runs end, when every state is visited in place of random tries:
-    /// `.in_every_state(…)`.
-    visiting: Option<Rc<dyn Places>>,
+    /// `.in_every_state(…)`; and the most runs that takes, `.limit(…)`.
+    visiting: Option<(Rc<dyn Places>, u32)>,
     /// How many times each draw of a shrunk failure is drawn afresh: `PROPTASTIC_REDRAWS`.
     redraws: u32,
     /// Whether the property is a stateful test's, whose tries are runs of steps.
@@ -479,7 +479,8 @@ impl Run {
         check: &mut impl Checker<T>,
     ) -> Result<u32, String> {
         let every = self.every(domain)?;
-        let visiting = self.visiting.clone().map(Search::new);
+        let visiting = self.visiting.clone();
+        let visiting = visiting.map(|(places, most)| Search::of_at_most(places, most as usize));
         let mut tries = Tries {
             stream: SplitMix64(stream_seed(self.seeding.seed, &self.identity.name)),
             count: Count {
@@ -693,8 +694,9 @@ impl Run {
     /// with every value of a small domain, every entry, then every value.
     fn limit(&self, entries: usize, every: Option<&[Choices]>) -> u32 {
         let entries = u32::try_from(entries).unwrap_or(u32::MAX);
-        if self.visiting.is_some() {
-            entries.saturating_add(Search::limit())
+        if let Some((_, most)) = &self.visiting {
+            // Those that visit the states, then those that compare.
+            entries.saturating_add(most.saturating_mul(2))
         } else if let Some(every) = every {
             entries.saturating_add(u32::try_from(every.len()).unwrap_or(u32::MAX))
         } else if self.profile != Profile::Pr && self.tries > 0 {

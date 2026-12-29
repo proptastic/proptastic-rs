@@ -25,15 +25,17 @@ fn a_model_with_no_end_fails_and_says_how_far_it_got() {
     let ended = stopped(searched(count(), |n| *n, 200));
     assert_eq!(
         ended,
-        "p failed: 100,000 runs didn't reach every state\n  states so far: 28\n   the furthest: 3 \
+        "p failed: 200 runs didn't reach every state\n  states so far: 28\n   the furthest: 3 \
          steps in\n  ! bound what the steps draw or how far the state can go, leave out of \
-         .in_every_state(…) what no step depends on, or take it off to sample runs"
+         .in_every_state(…) what no step depends on, allow more with .limit(…), or take it \
+         off to sample runs"
     );
     let slow = steps(|| 0_u64).step("add", (), |n: &mut u64, ()| *n += 1);
     let ended = stopped(searched(slow, |n| *n, MOST));
     assert!(ended.starts_with(
         "p failed: the 50 steps a run may take didn't reach every state\n  states so far: 51\n"
     ));
+    assert!(!ended.contains("limit"), "{ended}");
 }
 
 #[test]

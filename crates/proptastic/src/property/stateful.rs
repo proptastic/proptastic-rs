@@ -9,6 +9,7 @@ use std::hash::Hash;
 
 use super::{Begun, Chain, Property, checked};
 use crate::checker::{Asynchronous, now};
+use crate::exhaustive::MOST;
 use crate::how_sure;
 use crate::report::ByValue;
 use crate::run::Example;
@@ -63,9 +64,10 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     /// every step there is to take, the states fewest steps in first, so the first failure is in as
     /// few steps as any. The seed draws nothing.
     ///
-    /// It's for a small model: one with more states than 100,000 runs visit, or with states past 50
-    /// steps in, fails, saying how far it got. So does one whose `state` leaves out something the
-    /// next step depends on, where two runs to a state are seen to go on differently.
+    /// It's for a small model: one with more states than 100,000 runs visit, or as many as
+    /// [`limit`](Self::limit) says, or with states past 50 steps in, fails, saying how far it got.
+    /// So does one whose `state` leaves out something the next step depends on, where two runs to a
+    /// state are seen to go on differently.
     ///
     /// # Examples
     ///
@@ -89,6 +91,30 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         state: impl Fn(&S) -> K + 'static,
     ) -> Self {
         self.domain = self.domain.clone().ending_at(Keys::new(state));
+        self
+    }
+
+    /// The most runs [`in_every_state`](Self::in_every_state) may take to visit every state, in
+    /// place of 100,000: `.in_every_state(…).limit(1_000_000)`. It may take as many again, up to
+    /// 100,000, to check that runs to one state go on alike. Each run is taken from the start, so a
+    /// model of more states takes longer: a failure that ran out says how many states it reached.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use proptastic::{for_all, integers, steps};
+    ///
+    /// let dial = steps(|| 0_u32)
+    ///     .step("turn", integers::<u32>().at_most(9), |at: &mut u32, by| *at = (*at + by) % 40)
+    ///     .invariant("stays on the dial", |at| *at < 40);
+    /// for_all(dial)
+    ///     .id("a_dial_turns")
+    ///     .in_every_state(|at| *at)
+    ///     .limit(400_000)
+    ///     .check();
+    /// ```
+    pub fn limit(mut self, runs: u32) -> Self {
+        self.limit = Some(runs);
         self
     }
 
@@ -272,6 +298,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
             id: self.id.take(),
             allowed: std::mem::take(&mut self.allowed),
             exhaustively: self.exhaustively,
+            limit: self.limit,
             stateful: self.stateful,
             threaded: self.threaded,
             unreachable: std::mem::take(&mut self.unreachable),
@@ -294,6 +321,21 @@ impl<S: 'static, W> Chain<Run<S>, Steps<S, W>> {
     /// The run begun, visiting every state its steps end at when `.in_every_state(…)` was said.
     fn begun_visiting(&self, settings: Result<Settings, String>) -> Begun {
         let (settings, run) = self.begun(settings)?;
-        Ok((settings, run.visiting(self.domain.places())))
+        let places = self.domain.places();
+        if self.limit == Some(0) {
+            return Err(format!(
+                "proptastic: {}: .limit(n) takes at least 1 run: 0",
+                run.identity.name
+            ));
+        }
+        if places.is_none() && self.limit.is_some() {
+            return Err(format!(
+                "proptastic: {}: .limit(…) is how many runs .in_every_state(…) may take to \
+                 visit every state: add that, or say how many random runs to make with .tries(…)",
+                run.identity.name
+            ));
+        }
+        let most = self.limit.unwrap_or(MOST as u32);
+        Ok((settings, run.visiting(places.map(|places| (places, most)))))
     }
 }
