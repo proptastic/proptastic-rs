@@ -278,22 +278,20 @@ impl CodePoints {
         room: usize,
         flagged: impl Fn(usize) -> bool,
     ) {
-        let fitting: Vec<&Vec<u64>> = self
-            .in_strings
-            .iter()
-            .filter(|edge| edge.len() <= room)
-            .collect();
-        let Some(at) = source.lean(EDGE, fitting.len()) else {
+        let fitting = || self.in_strings.iter().filter(|edge| edge.len() <= room);
+        let Some(at) = source.lean(EDGE, || fitting().count()) else {
             return;
         };
         if let Some(trigger) = first
-            .then(|| source.lean(TRIGGER, self.triggers.len()))
+            .then(|| source.lean(TRIGGER, || self.triggers.len()))
             .flatten()
         {
             source.write(&[self.triggers[trigger]]);
             return;
         }
-        let picked = fitting[at];
+        let Some(picked) = fitting().nth(at) else {
+            return;
+        };
         let mut choices = vec![picked[0]];
         for (after, &place) in picked.iter().enumerate().skip(1) {
             if flagged(after) {

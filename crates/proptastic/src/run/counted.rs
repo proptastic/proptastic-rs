@@ -130,7 +130,7 @@ impl Run {
         ended: Ended,
     ) -> Result<(), String> {
         let discarded = !counts(outcome);
-        health.count(source.choices().len(), discarded, drawing);
+        health.count(source.mark(), discarded, drawing);
         if health.full() {
             self.healthy(health, ended)?;
         }

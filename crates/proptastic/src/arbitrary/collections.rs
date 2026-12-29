@@ -69,7 +69,7 @@ pub(super) const UNPAIRED_UNITS: [&[u16]; 4] =
 /// each unit after a flag of 1, its choice the number itself, then the end's flag of 0. So it
 /// replays, shrinks and reads in another edition as any list of `u16`s (decision 136).
 fn unpaired(source: &mut Source) {
-    if let Some(at) = source.lean(UNPAIRED, UNPAIRED_UNITS.len()) {
+    if let Some(at) = source.lean(UNPAIRED, || UNPAIRED_UNITS.len()) {
         let units = UNPAIRED_UNITS[at]
             .iter()
             .flat_map(|&unit| [1, u64::from(unit)]);
