@@ -14,6 +14,7 @@ use crate::attempt::caught;
 use crate::branches::{self, Branches};
 use crate::domains::Whole;
 use crate::search::hang::Noted;
+use crate::source_form::written::is_writing;
 use crate::spans::{Label, Recorder};
 use crate::statistics::sizes::{Drawing, Drawn, Kind};
 use crate::typed::{Amount, Forms, Typed};
@@ -243,6 +244,12 @@ impl Source {
     /// The choices drawn from `mark` on, with their bounds.
     pub(crate) fn drawn_since(&self, mark: usize) -> Vec<Choice> {
         self.drawn[mark..].to_vec()
+    }
+
+    /// Whether the choices drawn from here draw the same values again: not while hints change what
+    /// they draw, nor while a pin line notes each value drawn.
+    pub(crate) fn draws_again(&self) -> bool {
+        self.hints.is_empty() && !is_writing()
     }
 
     /// `choices` read back, as only a check of what they draw, as [`again`](Self::again) reads
@@ -599,13 +606,20 @@ impl Source {
         &mut self,
         bound: u128,
         (near, p): (Option<u128>, f64),
-        widths: &[u128],
+        widths: impl FnOnce() -> Vec<u128>,
     ) -> u128 {
+        if let (Ok(bound), Origin::Replay { choices, next }) =
+            (u64::try_from(bound), &mut self.origin)
+        {
+            // One choice read back, where nothing leans.
+            let value = replayed(choices, next, bound);
+            return self.record(value, bound).into();
+        }
         let bound = wide::limbs_of(bound);
         let near = near.map(|near| wide::limbs_as(near, bound.len()));
-        let widths: Vec<Vec<u64>> = widths
-            .iter()
-            .map(|&width| wide::limbs_as(width, bound.len()))
+        let widths: Vec<Vec<u64>> = widths()
+            .into_iter()
+            .map(|width| wide::limbs_as(width, bound.len()))
             .collect();
         let limbs = self.wider(&bound, (near.as_deref(), p), &widths);
         limbs

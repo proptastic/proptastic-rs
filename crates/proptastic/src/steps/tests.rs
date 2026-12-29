@@ -458,7 +458,7 @@ fn a_run_draws_each_step_as_a_span_of_its_flag_pick_and_arguments() {
     let said: Vec<String> = run
         .steps
         .iter()
-        .map(|step| step.said.shown.flat())
+        .map(|step| step.told.said().shown.flat())
         .collect();
     assert_eq!(said, ["spend(5)", "pay(3)"]);
     // Drawn as a part of a domain of one's own, the steps' span ends where they do.
@@ -535,4 +535,73 @@ fn steps_have_a_state_s_text_only_once_shown() {
     assert!(counting().text().is_none());
     let text = counting().show().text().unwrap();
     assert_eq!(text(&4), "4");
+}
+
+thread_local! {
+    /// How many times a [`Coin`] was written out on this test's thread.
+    static WRITTEN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// A coin that counts each time it's written out.
+#[derive(Clone)]
+struct Coin(i64);
+
+impl Debug for Coin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        WRITTEN.set(WRITTEN.get() + 1);
+        write!(f, "Coin({})", self.0)
+    }
+}
+
+impl SourceForm for Coin {
+    fn source_form(&self) -> Option<Form> {
+        Some(Form::text(format!("{self:?}")))
+    }
+}
+
+/// A purse of coins, that breaks once it holds more than `most`.
+fn coins(most: i64) -> Steps<i64> {
+    steps(|| 0_i64)
+        .step("pay", cents().map(Coin), |held: &mut i64, coin: Coin| {
+            *held += coin.0
+        })
+        .invariant("not too heavy", move |held| *held <= most)
+}
+
+#[test]
+fn a_passing_run_writes_out_none_of_its_steps() {
+    let dir = scratch();
+    let passed = for_all(coins(i64::MAX)).tries(50).played(settings(&dir));
+    let every = for_all(coins(i64::MAX).step("empty", (), |held: &mut i64, ()| *held = 0))
+        .in_every_state(|held| *held > 0)
+        .played(settings(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(passed, Ok(()));
+    assert_eq!(every, Ok(()));
+    assert_eq!(WRITTEN.get(), 0);
+}
+
+#[test]
+fn a_failing_run_writes_its_steps_from_their_choices() {
+    let message = failure(coins(100), |property| property);
+    assert!(
+        message.starts_with("invariant \"not too heavy\" broke after step 2: pay(Coin("),
+        "{message}"
+    );
+    assert!(WRITTEN.get() > 0);
+}
+
+#[test]
+fn a_step_whose_second_draw_is_rejected_is_named_alone() {
+    // Not a function of its choices: each draw after the first is rejected.
+    let drawn = Cell::new(0);
+    let once = cents().map(move |cents| {
+        drawn.set(drawn.get() + 1);
+        assume(drawn.get() == 1);
+        cents
+    });
+    let steps = steps(|| 0_i64).step("pay", once, |held: &mut i64, cents| *held += cents);
+    let choices = [1, 0, 4, 0].map(|value| Choice { value, bound: 100 });
+    let run = Source::replay(&Choices::from(choices.to_vec())).draw(&steps);
+    assert_eq!(run.steps[0].told.said().shown.flat(), "pay(…)");
 }
