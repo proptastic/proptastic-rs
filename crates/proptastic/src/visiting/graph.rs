@@ -223,29 +223,29 @@ impl Graph {
     }
 
     /// The run drew one step more, of `drawn`'s choices the last from `from`, past the flag that
-    /// says it follows, and is at the state `place` gives, a new one only where it's told there may
-    /// be: the state it goes on from, if it does. Not once it `marked` a label, as it's then a run
+    /// says it follows, and is at the state `place` gives, told whether the run could end
+    /// there: the state it goes on from, if it does. Not once it `marked` a label, as it's then a run
     /// to count by itself.
     pub(super) fn stepped(
         &mut self,
         (drawn, from): (&[Choice], usize),
         marked: impl FnOnce() -> bool,
-        place: impl FnOnce(bool) -> Option<u32>,
+        place: impl FnOnce(bool) -> u32,
     ) -> Option<u32> {
         let walk = self.walk.as_mut()?;
         walk.steps += 1;
         walk.drew = drawn.len();
         if walk.steps <= walk.lead {
             if walk.steps == walk.lead {
-                walk.at = place(false).filter(|at| *at == walk.sent);
+                walk.at = Some(place(false)).filter(|at| *at == walk.sent);
             }
             return None;
         }
         let from_state = walk.at.filter(|_| walk.goes_on)?;
-        let to = place(true)?;
+        let to = place(true);
         (walk.at, walk.from) = (Some(to), Some(from_state));
         walk.ways += 1;
-        let long = walk.began.is_some_and(|began| began.elapsed() > LONG);
+        let long = walk.began.is_some_and(|began| took_long(began.elapsed()));
         let stops = marked() || long || walk.steps == LONGEST;
         self.took(from_state, &drawn[from..], to);
         if stops || self.spent() || self.states[to as usize].left || !self.goes_on(to) {
@@ -328,6 +328,11 @@ impl Graph {
     }
 }
 
+/// Whether a run that has gone on for `walked` has for as long as it may.
+fn took_long(walked: Duration) -> bool {
+    walked > LONG
+}
+
 impl Walk {
     fn ended(&self) -> Walked {
         Walked {
@@ -354,7 +359,7 @@ mod tests {
             let walk = graph.walk.as_mut().unwrap();
             walk.began = Instant::now().checked_sub(LONG * 2);
         }
-        let on = graph.stepped((&step(0), 0), || marked, |new| new.then_some(1));
+        let on = graph.stepped((&step(0), 0), || marked, |_| 1);
         (graph, on == Some(1))
     }
 
@@ -367,6 +372,66 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_takes_as_many_steps_as_a_run_may() {
+        let mut graph = Graph::new(99);
+        graph.follow(0, 0, true);
+        let mut on = || graph.stepped((&step(0), 0), || false, |_| 1);
+        assert_eq!(on(), Some(1));
+        let mut on = |way| graph.stepped((&step(way), 0), || false, |_| way as u32 + 2);
+        assert!((1..LONGEST as u64 - 1).all(|way| on(way).is_some()));
+        assert_eq!(on(LONGEST as u64), None);
+    }
+
+    #[test]
+    fn a_walk_goes_on_for_a_second() {
+        assert!(!took_long(LONG));
+        assert!(took_long(LONG + Duration::from_nanos(1)));
+    }
+
+    /// Where a graph's run sent to state 1, `lead` steps in, says it arrived, having been at each
+    /// state of `passing` in turn.
+    fn arrived(lead: usize, passing: &[u32]) -> bool {
+        let mut graph = Graph::new(9);
+        graph.took(0, &step(0), 1);
+        graph.follow(1, lead, true);
+        for state in passing {
+            graph.stepped((&step(0), 0), || false, |_| *state);
+        }
+        graph.ended(None).unwrap().arrived
+    }
+
+    #[test]
+    fn a_run_arrives_where_its_lead_ends_at_the_state_it_was_sent_to() {
+        assert!(arrived(2, &[0, 1]));
+        assert!(!arrived(2, &[1, 0]));
+        // It ended before its lead did.
+        assert!(!arrived(2, &[1]));
+        assert!(!arrived(2, &[]));
+    }
+
+    #[test]
+    fn a_walk_stops_at_a_state_left_for_a_shorter_run() {
+        let (mut graph, _) = walked(9, false, false);
+        graph.failed().unwrap();
+        graph.follow(0, 0, true);
+        let on = graph.stepped((&step(1), 0), || false, |_| 1);
+        assert_eq!(on, None);
+        assert_eq!(graph.ended(None).unwrap().ways, 1);
+        // Taken by a run straight to it, it's as any other.
+        graph.took(1, &step(0), 0);
+        graph.follow(0, 0, true);
+        assert_eq!(graph.stepped((&step(2), 0), || false, |_| 1), Some(1));
+    }
+
+    #[test]
+    fn a_step_that_draws_nothing_is_a_way_too() {
+        let mut graph = Graph::new(9);
+        graph.took(0, &[], 0);
+        assert_eq!(graph.steps(0).len(), 1);
+        assert!(!graph.goes_on(0));
+    }
+
+    #[test]
     fn states_that_go_on_alike_share_their_steps() {
         let mut graph = Graph::new(99);
         for state in 0..3 {
@@ -375,9 +440,12 @@ mod tests {
             }
         }
         assert_eq!(graph.steps.len(), 1 + 3);
+        // The first step after another is found without the map.
+        assert!(graph.forks.is_empty());
         graph.took(3, &step(1), 4);
         graph.took(4, &step(1), 0);
         assert_eq!(graph.steps.len(), 1 + 3 + 1);
+        assert_eq!(graph.forks.len(), 1);
         let taken = |way| graph.step((1, way)).map(|step| graph.choices(step));
         assert_eq!(taken(1), Some(&*step(1)));
         assert_eq!(taken(3), None);
@@ -388,8 +456,8 @@ mod tests {
     #[test]
     fn the_run_that_took_a_way_is_the_one_sent_and_the_ways_before_it() {
         let (mut graph, _) = walked(9, false, false);
-        graph.stepped((&step(0), 0), || false, |_| Some(0));
-        graph.stepped((&step(1), 0), || false, |_| Some(1));
+        graph.stepped((&step(0), 0), || false, |_| 0);
+        graph.stepped((&step(1), 0), || false, |_| 1);
         let walked = graph.failed().unwrap();
         assert_eq!((walked.arrived, walked.ways), (true, 3));
         // The way it failed on is taken by a run straight to it.

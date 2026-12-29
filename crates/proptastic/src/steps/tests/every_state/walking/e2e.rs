@@ -14,15 +14,28 @@ struct Found {
 fn found<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
     steps: Steps<S>,
     state: impl Fn(&S) -> K + 'static,
-    (most, after): (usize, usize),
+    limits: (usize, usize),
 ) -> Found {
+    made(steps, state, limits, |_| true).0
+}
+
+/// What [`found`] gives, and whether each run made was followed; `may` says whether nothing else
+/// needs a run, by how many came before it, to take one way.
+fn made<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
+    steps: Steps<S>,
+    state: impl Fn(&S) -> K + 'static,
+    (most, after): (usize, usize),
+    may: impl Fn(usize) -> bool,
+) -> (Found, Vec<bool>) {
     let keys = Keys::new(state);
     let steps = steps.ending_at(keys.clone());
     let mut search = Search::of_at_most(keys, most).walking_after(after);
     let mut tries = 0;
+    let mut runs = Vec::new();
     while let Some(choices) = search.next() {
         let source = Source::replay(&choices);
-        let mut source = if search.follows(true) {
+        runs.push(search.follows(may(runs.len())));
+        let mut source = if runs.ends_with(&[true]) {
             source.following()
         } else {
             source
@@ -41,7 +54,7 @@ fn found<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
                 }
                 None => {
                     let said = Err(format!("{} on {}", failure.message, drawn.text()));
-                    return Found { said, tries };
+                    return (Found { said, tries }, runs);
                 }
             },
             outcome => {
@@ -51,13 +64,11 @@ fn found<S: 'static, K: Eq + std::hash::Hash + Debug + 'static>(
         };
         if let Err(stopped) = went {
             let said = Err(stopped.message("p", 100));
-            return Found { said, tries };
+            return (Found { said, tries }, runs);
         }
     }
-    Found {
-        said: Ok(search.passed("p")),
-        tries,
-    }
+    let said = Ok(search.passed("p"));
+    (Found { said, tries }, runs)
 }
 
 const NEVER: usize = usize::MAX;
@@ -70,6 +81,70 @@ fn walking_finds_the_same_states_in_as_many_tries() {
             found(switches(5), |set| *set, (MOST, NEVER)),
         );
     }
+}
+
+/// A run of `steps` steps' first state on, 60 of them round, one way on from each.
+fn ring(breaks: Option<u32>) -> Steps<u32> {
+    let step = move |at: &mut u32, ()| {
+        *at = (*at + 1) % 60;
+        assert!(Some(*at) != breaks, "broke");
+    };
+    steps(|| 0).step("on", (), step)
+}
+
+#[test]
+fn a_walk_is_as_long_as_the_longest_run_from_the_start() {
+    for breaks in [None, Some(49), Some(50), Some(51)] {
+        let search = |after| found(ring(breaks), |at| *at, (MOST, after)).said;
+        assert_eq!(search(0), search(NEVER), "{breaks:?}");
+    }
+    // Two of no steps, and the 48 a walk took before it failed on the next, which is then run to.
+    assert_eq!(found(ring(Some(49)), |at| *at, (MOST, 0)).tries, 2 + 48);
+}
+
+#[test]
+fn walks_make_fewer_runs_and_once_one_has_every_run_is_followed() {
+    let made = |after, may: fn(usize) -> bool| {
+        let (found, runs) = made(switches(3), |set| *set, (MOST, after), may);
+        let first = runs.iter().position(|followed| *followed);
+        assert!(runs[first.unwrap_or(runs.len())..].iter().all(|on| *on));
+        (found.tries, first, runs.len())
+    };
+    assert_eq!(made(NEVER, |_| true), (296, None, 296));
+    // The two runs at the start aren't sent to a state.
+    assert_eq!(made(0, |_| true), (296, Some(2), 256));
+    assert_eq!(made(20, |_| true), (296, Some(20), 276));
+    // From the first that may walk on, though none after may.
+    assert_eq!(made(20, |run| run == 25), (296, Some(25), 296));
+}
+
+#[test]
+fn a_walk_that_the_limit_stops_says_what_it_found() {
+    let said = found(switches(5), |set| *set, (55, 0)).said.unwrap_err();
+    let found = "states so far: 18\n   the furthest: 4 steps in";
+    assert!(said.contains(found), "{said}");
+}
+
+#[test]
+fn once_a_walk_failed_the_limit_ends_the_search_as_it_did() {
+    let mut stopped = 0;
+    for most in 1..80 {
+        let failed = Rc::new(Cell::new(false));
+        let fails = Rc::clone(&failed);
+        let steps = steps(|| 0_u32).step(
+            "add",
+            integers::<u32>().at_most(2),
+            move |at: &mut u32, by| {
+                *at = (*at + by) % 20;
+                fails.set(fails.get() || *at == 13);
+                assert!(*at != 13, "unlucky");
+            },
+        );
+        let said = found(steps, |at| *at, (most, 0)).said.unwrap_err();
+        assert_eq!(failed.get(), said.starts_with("unlucky"), "{most}: {said}");
+        stopped += u32::from(!failed.get());
+    }
+    assert!((5..60).contains(&stopped), "{stopped}");
 }
 
 /// Where a generated model's step leads.
@@ -87,6 +162,8 @@ type At = (u32, u32);
 /// What a generated model's steps do.
 struct Table {
     to: Vec<Vec<To>>,
+    /// The ways the first step has, the second's coming after them.
+    first: u32,
     /// After how many steps it goes back to 0, whatever its key says; none where its key says all.
     trips: Option<u32>,
 }
@@ -108,7 +185,8 @@ impl Table {
             to[state][way] = [To::Broken, To::Panics][next(2) as usize];
         }
         let trips = hidden.then(|| 2 + next(6));
-        Self { to, trips }
+        let first = ways / 2;
+        Self { to, first, trips }
     }
 
     fn take(&self, at: &mut At, way: u32) {
@@ -124,19 +202,41 @@ impl Table {
             To::Panics => panic!("boom"),
         }
     }
+
+    /// The state a shown run was at, `one(0), two(3), then one(2) → 7`, and where its last step led,
+    /// where it took it.
+    fn goes(&self, run: &str) -> (u32, Option<u32>) {
+        let mut at = (0, 0);
+        let mut take = |step: &str| {
+            let (name, way) = step.trim_end_matches(')').split_once('(').unwrap();
+            let way: u32 = way.parse().unwrap();
+            self.take(&mut at, if name == "one" { way } else { self.first + way });
+            at.0
+        };
+        let (before, then) = run.split_once(", then ").unwrap();
+        let taken = before.split(", ").filter(|step| *step != "no steps");
+        let state = taken.map(&mut take).last().unwrap_or(0);
+        let last = then.split_once(" → ").map(|(step, _)| take(step));
+        (state, last)
+    }
 }
 
 /// The model `seed` generates: steps drawn ahead or from the state, some discarded, some not
 /// allowed; `hidden` where its key leaves out what a step depends on.
 fn generated(seed: u64, hidden: bool) -> Steps<At> {
+    model(seed, hidden).0
+}
+
+/// That model, and what its steps do.
+fn model(seed: u64, hidden: bool) -> (Steps<At>, Rc<Table>) {
     let mut random = SplitMix64(seed);
     let states = 1 + (random.next() % 40) as u32;
     let most = (random.next() % 6) as u32;
     let kind = random.next() % 4;
     let gated = (random.next() % u64::from(states)) as u32;
     let table = Table::drawn(&mut random, (states, 2 * most + 2), hidden);
-    let (first, second) = (Rc::new(table), most + 1);
-    let table = Rc::clone(&first);
+    let given = Rc::new(table);
+    let (first, table) = (Rc::clone(&given), Rc::clone(&given));
     let args = move || integers::<u32>().at_most(most);
     let start = steps(|| (0, 0));
     let act = move |at: &mut At, way: u32| first.take(at, way);
@@ -155,10 +255,12 @@ fn generated(seed: u64, hidden: bool) -> Steps<At> {
         }
         _ => start.step("one", args(), act).when(move |at| at.0 != gated),
     };
-    one.step("two", args(), move |at: &mut At, way| {
-        table.take(at, second + way)
-    })
-    .invariant("whole", |at| at.0 != u32::MAX)
+    let steps = one
+        .step("two", args(), move |at: &mut At, way| {
+            table.take(at, table.first + way)
+        })
+        .invariant("whole", |at| at.0 != u32::MAX);
+    (steps, given)
 }
 
 #[test]
@@ -194,19 +296,53 @@ fn walking_never_passes_a_model_whose_hidden_state_runs_from_the_start_find() {
             let Err(said) = walked.said else {
                 continue;
             };
-            let Some((_, runs)) = said.split_once("  one run: ") else {
+            // Each is on its key's line, or on those after it.
+            let words: Vec<&str> = said.split_whitespace().collect();
+            let words = words.join(" ");
+            let Some((before, runs)) = words.split_once(" one run: ") else {
                 continue;
             };
-            let (one, another) = runs.split_once("\n  another: ").unwrap();
-            assert_ne!(
-                one,
-                another.split_once('\n').unwrap().0,
-                "model {seed}: {said}"
-            );
+            let (one, another) = runs.split_once(" another: ").unwrap();
+            let another = another.split_once(" ! ").unwrap().0;
+            assert_ne!(one, another, "model {seed}: {said}");
+            // Both do as they're said to.
+            let table = model(seed, true).1;
+            for run in [one, another] {
+                let (state, last) = table.goes(run);
+                assert!(
+                    before.ends_with(&format!("state: {state}")),
+                    "{seed}: {said}"
+                );
+                let to = run.split_once(" → ").map(|(_, to)| to.parse().unwrap());
+                assert_eq!(last, to, "model {seed}: {said}");
+            }
             found += 1;
         }
     }
     assert!(found > 100, "{found} models told apart");
+}
+
+#[test]
+fn the_run_shown_is_the_shortest_where_that_goes_on_so() {
+    let shown = |seed| {
+        let said = found(generated(seed, true), |at| at.0, (MOST, 0)).said;
+        let said = said.unwrap_err();
+        let words: Vec<&str> = said.split_whitespace().collect();
+        let words = words.join(" ");
+        let (_, runs) = words.split_once("one run: ").unwrap();
+        runs.split_once(" ! ").unwrap().0.to_owned()
+    };
+    // The walk that took it had gone `one(2), one(0), one(0), one(4)`.
+    assert_eq!(
+        shown(4),
+        "one(4), then one(0) → 6 another: one(2), one(1), then one(0) → 0"
+    );
+    // The shortest, `one(0), two(0)`, went on to 3, as the other does.
+    assert_eq!(
+        shown(0),
+        "one(0), one(0), one(0), one(0), one(0), one(0), two(0), two(0), one(0), one(0), two(0), \
+         then two(0) → 0 another: one(0), two(0), then two(0) → 3"
+    );
 }
 
 #[test]
@@ -244,4 +380,34 @@ fn a_search_stopped_early_still_fails_as_a_walk_did() {
         panic!("it passed");
     };
     assert_eq!(failure.message, "sticks");
+}
+
+/// A ring of six states, two ways on from each to the next, whose `odd`th step, of all the runs',
+/// stays where it is.
+fn sticking(odd: u32) -> Steps<u32> {
+    let taken = Rc::new(Cell::new(0));
+    steps(|| 0).step("on", booleans(), move |at: &mut u32, _| {
+        taken.set(taken.get() + 1);
+        if taken.get() != odd {
+            *at = (*at + 1) % 6;
+        }
+    })
+}
+
+#[test]
+fn a_run_that_strays_once_is_sent_again() {
+    // How many of the 149 end as with no stray, and the runs they took to find it did: with a
+    // limit for them all, with one that's soon reached, and with as many as visiting takes.
+    for (most, passes, more) in [(MOST, 123, 310), (20, 117, 268), (19, 99, 142), (14, 68, 0)] {
+        let steady = found(sticking(0), |at| *at, (most, 3));
+        let strayed = (1..150).map(|odd| found(sticking(odd), |at| *at, (most, 3)));
+        let same: Vec<Found> = strayed
+            .filter(|strayed| strayed.said == steady.said)
+            .collect();
+        let runs: u32 = same
+            .iter()
+            .map(|strayed| strayed.tries - steady.tries)
+            .sum();
+        assert_eq!((same.len(), runs), (passes, more), "of {most}");
+    }
 }

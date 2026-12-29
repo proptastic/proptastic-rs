@@ -11,7 +11,7 @@
 //! run is still the first way to it, breadth first, and a failure on a walk is left for the
 //! shortest run to meet.
 
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -91,21 +91,16 @@ impl<S: 'static, K: Eq + Hash + Debug + 'static> Ends<S> for Keys<S, K> {
     }
 
     fn stepped(&self, state: &S, source: &mut Source, from: usize) {
-        let place = |new: bool| {
+        let place = |ends: bool| {
             // On its way to where it's sent, the run hasn't ended here, so marks nothing.
-            let key = if new {
+            let key = if ends {
                 (self.of)(state)
             } else {
                 statistics::unmarked(|| (self.of)(state))
             };
             let mut places = self.places.borrow_mut();
             let next = places.len();
-            let place = if new {
-                Some(*places.entry(key).or_insert(next))
-            } else {
-                places.get(&key).copied()
-            };
-            place.map(|place| place as u32)
+            *places.entry(key).or_insert(next) as u32
         };
         let mut graph = self.graph.borrow_mut();
         if let Some(state) = graph.stepped((source.so_far(), from), statistics::marked, place) {
@@ -208,6 +203,10 @@ struct Retrace {
 /// A run to a state, and the step it goes on from there with, none where it can't take it.
 type Going = (Reaching, Option<Vec<Choice>>);
 
+/// A way on, the step a state's first run takes by it, and the one another run to it takes: none
+/// where it has no such step.
+type Differs = (Way, Option<Vec<Choice>>, Option<Vec<Choice>>);
+
 /// Two runs to one state that go on from it differently, run again to be shown: each with the step
 /// they differ at; what's left to run; and what ran.
 struct Unlike {
@@ -233,28 +232,26 @@ impl Unlike {
         }
     }
 
-    /// Whether the first run, shown, went on another way than it's said to: then the longer one
-    /// that did takes its place.
-    fn lengthened(&mut self, drawn: &Choices) -> bool {
+    /// Where the first run, shown, went on another way than it's said to, has the longer one that
+    /// did take its place.
+    fn lengthened(&mut self, drawn: &Choices) {
         if self.shown.len() < 2 {
-            return false;
+            return;
         }
         let Some((longer, to)) = self.longer.take() else {
-            return false;
+            return;
         };
         let (from, step) = &mut self.runs[0];
         let asked = from.then(step.as_deref().unwrap_or_default());
         let values = |choices: &[Choice]| choices.iter().map(|c| c.value).collect::<Vec<_>>();
-        let went = self.shown[0].1 == Some(self.state as usize)
-            && self.shown[1].1 == to.map(|to| to as usize)
+        let ended = self.shown.iter().map(|(_, to)| *to);
+        let went = ended.eq([Some(self.state as usize), to.map(|to| to as usize)])
             && values(drawn.choices()).starts_with(&values(&asked));
-        if went {
-            return false;
+        if !went {
+            *from = longer;
+            self.shown.clear();
+            self.left.extend(going(&self.runs[0]).into_iter().rev());
         }
-        *from = longer;
-        self.shown.clear();
-        self.left.extend(going(&self.runs[0]).into_iter().rev());
-        true
     }
 }
 
@@ -529,13 +526,10 @@ impl Search {
         let graph = self.places.graph().borrow();
         self.placed.resize(graph.len(), UNPLACED);
         let First { state, steps, .. } = self.order[place];
-        let mut taken = Vec::new();
+        let taken = LazyCell::new(|| graph.steps(state));
         for (way, to) in graph.to(state).enumerate() {
             if to == NOWHERE || self.placed[to as usize] != UNPLACED {
                 continue;
-            }
-            if taken.is_empty() {
-                taken = graph.steps(state);
             }
             self.placed[to as usize] = self.order.len();
             self.order.push(First {
@@ -694,6 +688,18 @@ impl Search {
         following: Option<&[Choice]>,
         to: Option<usize>,
     ) -> Option<Unlike> {
+        let (way, one, another) = self.differs(onward, step, following, to)?;
+        Some(self.unlike(way, one, (onward.from.clone(), another)))
+    }
+
+    /// The way on that the first differs at, its step there, and the other run's.
+    fn differs(
+        &self,
+        onward: &Onward,
+        step: &[Choice],
+        following: Option<&[Choice]>,
+        to: Option<usize>,
+    ) -> Option<Differs> {
         let graph = self.places.graph().borrow();
         let way = (onward.state, onward.ways);
         let after = (onward.state, onward.ways + 1);
@@ -701,17 +707,15 @@ impl Search {
         let one = choices(way).unwrap_or_default();
         let went = graph.leads(way) == Some(to.map_or(NOWHERE, |to| to as u32));
         let values = one.iter().map(|choice| choice.value);
-        let (way, one, another) = if !went || !values.eq(step.iter().map(|choice| choice.value)) {
-            (way, Some(one), Some(step.to_vec()))
+        if !went || !values.eq(step.iter().map(|choice| choice.value)) {
+            Some((way, Some(one), Some(step.to_vec())))
         } else if graph.leads(after).is_some() != following.is_some() {
             // Where the first has no more ways, its last says so.
             let way = graph.leads(after).map_or(way, |_| after);
-            (way, choices(after), following.map(<[Choice]>::to_vec))
+            Some((way, choices(after), following.map(<[Choice]>::to_vec)))
         } else {
-            return None;
-        };
-        drop(graph);
-        Some(self.unlike(way, one, (onward.from.clone(), another)))
+            None
+        }
     }
 
     /// The first run to a state goes on by its `way`, with `step` or without it, and `another`
@@ -801,7 +805,8 @@ impl Search {
         unlike.left.pop();
         let taken = to.map(|_| self.places.taken()).unwrap_or_default();
         unlike.shown.push((taken, to));
-        if unlike.lengthened(drawn) || !unlike.left.is_empty() {
+        unlike.lengthened(drawn);
+        if !unlike.left.is_empty() {
             self.at = At::Showing(unlike);
             return Ok(());
         }
@@ -879,3 +884,6 @@ impl Reaching {
         &drawn[self.choices.len() + 1..drawn.len() - stops]
     }
 }
+
+#[cfg(test)]
+mod tests;

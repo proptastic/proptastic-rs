@@ -60,8 +60,6 @@ struct AsItGoes {
     step: Option<Opened>,
     /// Where the step being drawn began, past its flag.
     from: usize,
-    /// Whether a search over every state is told of each step.
-    followed: bool,
     /// Whether steps drawn ahead are drawn as they go only to be followed, with their stop still
     /// to read.
     stops: bool,
@@ -81,16 +79,15 @@ impl Drop for AsItGoes {
 impl AsItGoes {
     /// Steps drawn from `lent`, the span of the steps opened.
     fn new(lent: Lent, ahead: bool) -> Self {
-        let (steps, followed) = lent
+        let steps = lent
             .drawn(|source| {
                 let steps = source.open(Label::Steps);
                 source.swarming();
-                (steps, source.followed())
+                steps
             })
             .unwrap_or_default();
         Self {
             from: 0,
-            followed,
             stops: ahead,
             _steps: Opened::new(&lent, steps),
             lent,
@@ -155,14 +152,12 @@ impl<S: 'static> Next<S> {
         }
     }
 
-    /// Tells a search over every state that follows the run that a step left it at `state`: it may
-    /// have it draw one more.
+    /// Tells a search over every state that a step left the run at `state`: where it follows the run,
+    /// it may have it draw one more.
     fn stepped<W>(&self, steps: &Steps<S, W>, state: &S) {
         if let (Self::AsItGoes(going), Some(ends)) = (self, &steps.ends) {
-            if going.followed {
-                let from = going.from;
-                going.lent.drawn(|source| ends.stepped(state, source, from));
-            }
+            let from = going.from;
+            going.lent.drawn(|source| ends.stepped(state, source, from));
         }
     }
 
