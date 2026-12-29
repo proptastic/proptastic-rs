@@ -101,6 +101,42 @@ fn a_failure_only_another_run_to_a_state_reaches_is_found() {
 }
 
 #[test]
+fn a_search_makes_as_many_runs_as_it_s_given() {
+    let checked = |most: Option<u32>| {
+        let dir = scratch();
+        let mut property = for_all(switches(2)).in_every_state(|set| *set);
+        if let Some(most) = most {
+            property = property.limit(most);
+        }
+        let ended = property.played(settings(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        ended
+    };
+    // Two runs of no steps, and four ways on from each of four states.
+    assert_eq!(checked(Some(18)), Ok(()));
+    let failed = checked(Some(17)).unwrap_err();
+    assert!(
+        failed.contains("failed: 17 runs didn't reach every state"),
+        "{failed}"
+    );
+    assert_eq!(checked(None), Ok(()));
+    let refused = checked(Some(0)).unwrap_err();
+    assert!(
+        refused.ends_with(": .limit(n) takes at least 1 run: 0"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_limit_without_every_state_is_refused() {
+    let dir = scratch();
+    let refused = for_all(switches(2)).limit(9).played(settings(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    let refused = refused.unwrap_err();
+    assert!(refused.contains(".limit(…) is how many"), "{refused}");
+}
+
+#[test]
 fn every_state_wins_over_every_value() {
     let property = for_all(switches(2)).exhaustively();
     let dir = scratch();

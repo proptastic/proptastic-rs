@@ -47,7 +47,7 @@ function filled(text, docs) {
   return text
     .replaceAll('{label}', docs.label)
     .replaceAll('{language}', docs.language)
-    .replaceAll('{reference}', docs.reference.split('{version}')[0]);
+    .replaceAll('{reference}', docs.reference.replace(/[^/]*\{version\}.*/, ''));
 }
 
 /** `text` with each character a regular expression reads as syntax escaped. */
