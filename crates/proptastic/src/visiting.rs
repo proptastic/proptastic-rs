@@ -20,7 +20,7 @@ use crate::steps::{LONGEST, Said};
 
 /// What a stateful test's play tells of the state its steps ended at.
 pub(crate) trait Ends<S> {
-    fn ended(&self, state: &S, taken: &[Said]);
+    fn ended(&self, state: &S, taken: Vec<Said>);
 
     /// The states told.
     fn places(self: Rc<Self>) -> Rc<dyn Places>;
@@ -46,7 +46,7 @@ pub(crate) trait Places {
 pub(crate) struct Keys<S, K> {
     of: Box<dyn Fn(&S) -> K>,
     last: RefCell<Option<K>>,
-    taken: RefCell<Vec<String>>,
+    taken: RefCell<Vec<Said>>,
     places: RefCell<HashMap<K, usize>>,
 }
 
@@ -62,9 +62,9 @@ impl<S, K> Keys<S, K> {
 }
 
 impl<S: 'static, K: Eq + Hash + Debug + 'static> Ends<S> for Keys<S, K> {
-    fn ended(&self, state: &S, taken: &[Said]) {
+    fn ended(&self, state: &S, taken: Vec<Said>) {
         *self.last.borrow_mut() = Some((self.of)(state));
-        *self.taken.borrow_mut() = taken.iter().map(|said| said.shown.flat()).collect();
+        *self.taken.borrow_mut() = taken;
     }
 
     fn places(self: Rc<Self>) -> Rc<dyn Places> {
@@ -91,7 +91,8 @@ impl<S, K: Eq + Hash + Debug> Places for Keys<S, K> {
     }
 
     fn taken(&self) -> Vec<String> {
-        self.taken.borrow().clone()
+        let taken = self.taken.borrow();
+        taken.iter().map(|said| said.shown.flat()).collect()
     }
 }
 
@@ -288,7 +289,7 @@ impl Search {
 
     /// Whether there's nothing left to run.
     pub(crate) fn done(&self) -> bool {
-        self.next().is_none()
+        matches!(self.at, At::Done)
     }
 
     /// The run of `drawn` passed, or its draw was discarded: chooses the next.
