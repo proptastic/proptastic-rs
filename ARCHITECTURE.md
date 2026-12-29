@@ -18,9 +18,10 @@ four; the plan adds the rest as their slices land, each with what it alone knows
 | `proptastic-macros` | The library's derives and attributes, re-exported by `proptastic`: a proc-macro is a crate of its own. MSRV 1.85 | Now: `#[derive(SourceForm)]`, `#[derive(Arbitrary)]`, `#[step_builder]` with its `#[handle("…")]`, and `#[property]`, the draws' names |
 | `proptastic-probes` | The coverage probes (decision 66, E22): the sanitizer-coverage callbacks the instrumented code calls, and a safe interface over its counters, PC table and comparisons; the rules of the `RUSTC_WORKSPACE_WRAPPER` that instruments the workspace's crates. The one crate here with `unsafe` (D13). MSRV 1.85 | Now: the probes, buckets and features, the branches loaded, read by the library's search; the wrapper rules the CLI's instrumented build (RH6) follows |
 | `xtask` | The repository's own tasks, `cargo xtask <task>`: `tiers` reads every test and the functions it calls, and holds each to its tier (see [Test tiers](#test-tiers)). Never published | Now: `tiers` |
+| `bench` | How long the library takes to run a property, the scenarios every edition of proptastic times by the same names: `just bench`. Never published | Now |
 | `docs` and `sort` (in `docs/`) | The Rust code proptastic's docs site shows, as tests that compile and run, and what its properties print, gathered into `docs/rust.json` for the site to pin; `sort` is the quickstart's project. Never published | Now: the overview and the quickstart; each page's code as its Rust side lands |
 
-The order holds: `xtask` reads the code and uses none of it; the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
+The order holds: `xtask` reads the code and uses none of it; `bench` and the docs' crates use the library, as a reader's tests do; `cli` uses `search`, `pin`, `hosts` and `files`; `proptastic` uses
 `proptastic-macros`, `files` and `proptastic-probes`; nothing reaches up, and no CLI crate uses the
 library's, as the CLI reads what the library writes, never its code. `proptastic-probes` sits below
 the library and uses nothing: the library's search reads coverage through it, and so every test

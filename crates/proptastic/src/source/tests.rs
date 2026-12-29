@@ -492,10 +492,10 @@ fn the_values_since_a_mark_are_the_choices_drawn_after_it() {
 #[test]
 fn a_lean_picks_at_random_only_and_what_it_writes_is_drawn_next() {
     let mut replay = Source::replay(&parsed("1 1 1"));
-    assert_eq!(replay.lean(1.0, 4), None);
+    assert_eq!(replay.lean(1.0, || 4), None);
     let mut source = Source::random(3);
-    assert_eq!(source.lean(0.0, 4), None);
-    let picked: Vec<usize> = (0..400).filter_map(|_| source.lean(1.0, 4)).collect();
+    assert_eq!(source.lean(0.0, || 4), None);
+    let picked: Vec<usize> = (0..400).filter_map(|_| source.lean(1.0, || 4)).collect();
     assert_eq!(picked.len(), 400);
     assert!((0..4).all(|at| picked.contains(&at)));
     assert!(picked.iter().all(|&at| at < 4));
