@@ -123,6 +123,7 @@ pub(super) fn found_by(choices: Choices, failure: Failure, seed: u64) -> Found {
         shrunk: false,
         flaky: false,
         searched: false,
+        replayed: false,
         saved_under: None,
     }
 }

@@ -19,7 +19,7 @@ const WRAPPER: &str = r#"#!/bin/sh
 case "$*" in *-I*) exit 1;; esac
 printf '%s\n' "$@" > host-args.txt
 printf '%s\n' "$PROPTASTIC_COMMANDS" "${PROPTASTIC_SEED:-}" "${PROPTASTIC_EVENTS:-unset}" \
-  "${PROPTASTIC_TRIES:-}" > host-env.txt
+  "${PROPTASTIC_TRIES:-}" "${PROPTASTIC_REPLAY:-}" "${PROPTASTIC_TOKENS:-}" > host-env.txt
 echo "> Task :test"
 if [ -n "$FAKE_RUN" ]; then
   mkdir -p FILES
@@ -165,7 +165,7 @@ fn the_quickstart_runs_as_the_docs_show() {
     assert_eq!(lines(dir.join("host-args.txt")), ["test", "--rerun"]);
     assert_eq!(
         lines(dir.join("host-env.txt")),
-        ["proptastic", "", "unset", ""]
+        ["proptastic", "", "unset", "", "", ""]
     );
     let stderr = text(&first.stderr);
     assert!(stderr.starts_with(
@@ -602,6 +602,18 @@ fn settings_reach_the_build_as_variables() {
     assert_eq!(
         lines(dir.join("host-args.txt")).last().unwrap(),
         "--offline"
+    );
+    let one = [
+        "run",
+        "--replay=pt1_50f2b393_1_z3",
+        "--only=sortKeepsSize",
+        "--tokens",
+    ];
+    let token = proptastic(&dir, &one, Some("quickstart/passes"), &[]);
+    assert_eq!(token.status.code(), Some(0));
+    assert_eq!(
+        lines(dir.join("host-env.txt"))[3..],
+        ["", "pt1_50f2b393_1_z3", "on"]
     );
     let both = proptastic(&dir, &["run", "--replay", "--tries=7"], None, &[]);
     assert_eq!(both.status.code(), Some(2));

@@ -3,12 +3,16 @@
 //! the build's own arguments after `--`. A line it can't read is said in the person's own words,
 //! with the one close name and the line again to copy (`tastic_cli::mistyped`).
 
+use proptastic_files::token::Token;
 use tastic_cli::commands::{self, CliOption, Command, Declaring, Kind};
 use tastic_cli::failure::corrected_line;
 use tastic_cli::{help, mistyped};
 
 use crate::declared::Proptastic;
 use crate::failure::{self, Code, Failure};
+
+/// The one flag that may have a value: a failure's replay token.
+const REPLAY: &str = "replay";
 
 /// What the line asks for.
 #[derive(Debug)]
@@ -55,6 +59,11 @@ impl Line {
             .map(|(_, value)| value.as_str())
     }
 
+    /// The replay token `--replay` was given, `--replay=pt1_…`, if one was (decision 226).
+    pub fn token(&self) -> Option<&str> {
+        self.value(REPLAY).filter(|token| !token.is_empty())
+    }
+
     /// Every value given to `name`, in order.
     pub fn values(&self, name: &str) -> Vec<&str> {
         self.options
@@ -93,6 +102,7 @@ pub fn read(args: &[String]) -> Result<Asked, Failure> {
     for at in 1..ours.len() {
         read_word(&mut line, &ours, at)?;
     }
+    replays_one_property(&line)?;
     if !line.build.is_empty() && command.name != "run" {
         return Err(Code::ExtraWords.with(format!(
             "{} doesn't take build arguments after --, only run does: {}",
@@ -100,6 +110,19 @@ pub fn read(args: &[String]) -> Result<Asked, Failure> {
         )));
     }
     Ok(Asked::Command(line))
+}
+
+/// A replay token's input is one property's, so `line` says which.
+fn replays_one_property(line: &Line) -> Result<(), Failure> {
+    let names = line.value("only").or(line.value("at"));
+    match (line.token(), names) {
+        (Some(_), None) => Err(Code::OptionValue.with(
+            "--replay with a token runs one property's input: say which property with --only or \
+             --at, as the failure's replay line does."
+                .to_string(),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// `--tries 50` as `--tries=50`, for an option that takes a value, as a shell would have split it.
@@ -146,6 +169,11 @@ fn read_word(parsed: &mut Line, line: &[String], at: usize) -> Result<(), Failur
     if !declared.commands.contains(&parsed.command.name) {
         return Err(not_taken(parsed.command.name, declared, line));
     }
+    if let Some(token) = value.filter(|token| name == REPLAY && !token.is_empty()) {
+        whole(token)?;
+        parsed.options.push((declared.name, token.to_string()));
+        return Ok(());
+    }
     commands::accepts::<Proptastic>(command, name, value)
         .map_err(|raised| failure::from_family(raised, line))?;
     let Some(value) = value else {
@@ -158,6 +186,17 @@ fn read_word(parsed: &mut Line, line: &[String], at: usize) -> Result<(), Failur
     checked(declared, line, at, value)?;
     parsed.options.push((declared.name, value.to_string()));
     Ok(())
+}
+
+/// `token`, given to `--replay`, is a whole replay token, as a failure prints it.
+fn whole(token: &str) -> Result<(), Failure> {
+    match Token::parse(token) {
+        Some(_) => Ok(()),
+        None => Err(Code::OptionValue.with(format!(
+            "--replay takes nothing, or a whole replay token, as a failure prints it, pt1_ and \
+             what follows, not {token}."
+        ))),
+    }
 }
 
 /// `option`, given to `command`, which doesn't take it: the commands that do, and the line again
@@ -302,6 +341,12 @@ mod tests {
         assert_eq!(read.build, ["--offline", "-x"]);
         assert!(!read.flag("replay"));
         assert!(line("run --replay").flag("replay"));
+        assert_eq!(line("run --replay").token(), None);
+        for which in ["--only=sorts", "--at=SortTest.java:9"] {
+            let one = line(&format!("run --replay=pt1_50f2b393_1_z3 {which}"));
+            assert!(one.flag("replay"), "{which}");
+            assert_eq!(one.token(), Some("pt1_50f2b393_1_z3"), "{which}");
+        }
         let id = line("run --only=shop.SortTest#sortKeepsSize(java.util.List)");
         assert_eq!(
             id.values("only"),
@@ -362,7 +407,18 @@ mod tests {
                 "--at takes a file and a line, PATH:LINE, such as SortTest.java:31, not SortTest.java",
             ),
             ("run --only=", "--only needs a value: --only=PROPERTY"),
-            ("run --replay=yes", "--replay takes no value"),
+            ("run --replay=", "--replay takes no value"),
+            ("run --no-shrink=yes", "--no-shrink takes no value"),
+            (
+                "run --replay=yes",
+                "--replay takes nothing, or a whole replay token, as a failure prints it, pt1_ \
+                 and what follows, not yes.",
+            ),
+            (
+                "run --replay=pt1_50f2b393_1_z3 --skip=other",
+                "--replay with a token runs one property's input: say which property with --only \
+                 or --at, as the failure's replay line does.",
+            ),
         ];
         for (text, said) in cases {
             let error = refused(text);

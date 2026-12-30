@@ -19,6 +19,7 @@ use proptastic_files::choices::Choices;
 use proptastic_files::corpus::{Against, Entry};
 use proptastic_files::events::{self, Event, Failed, HowSure, Incomplete, Passed, Stamp};
 use proptastic_files::manifest::{self, At, Edition, Seeded};
+use proptastic_files::token::Token;
 
 use crate::agent;
 use crate::attempt::{Failure, Outcome, caught};
@@ -52,6 +53,7 @@ use crate::visiting::{Places, Search};
 use crate::{Domain, Source};
 
 mod counted;
+pub(crate) mod replayed;
 mod searched;
 
 /// At most this many discarded tries per try asked for before the property gives up.
@@ -186,9 +188,11 @@ pub(crate) struct Run {
     read_each: bool,
     /// The model it follows, whose floor is checked after the tries ([`crate::following`]).
     pub(crate) following: Option<std::rc::Rc<dyn Floor>>,
-    /// The command that runs its test alone, without the seed, for the rerun line; none where
-    /// it can't be told, or the chain fixes the seed ([`crate::rerun`]).
-    rerun: Option<String>,
+    /// The command that runs its test alone, without the seed, for the rerun and replay lines; none
+    /// where it can't be told ([`crate::rerun`]).
+    command: Option<String>,
+    /// Whether every failure on an input prints its replay token: `PROPTASTIC_TOKENS`.
+    tokens: bool,
     /// The settings that shaped the run, which the rerun line keeps (decision 142).
     shaping: rerun::Shaping,
     /// Whether what it prints is painted ([`crate::colour`]).
@@ -236,7 +240,8 @@ impl Run {
             names: Vec::new(),
             read_each: false,
             following: None,
-            rerun: None,
+            command: None,
+            tokens: settings.tokens,
             shaping: settings.shaping.clone(),
             colours: settings.colours,
             agent: settings.agent,
@@ -299,8 +304,10 @@ impl Run {
                 shown,
                 shrunk: false,
                 seed: None,
+                replayed: false,
                 at: failed.at.as_ref(),
                 rerun: None,
+                replay: None,
                 tzdb: None,
             },
             warnings: Vec::new(),
@@ -313,20 +320,22 @@ impl Run {
                 ..self.failing(failed, shown, rendered)
             }))
         };
-        self.reported(&report, "a pinned example failed", event)
+        self.reported(&report, "a pinned example failed", event, None)
     }
 
     /// The failure's report and event: written with the `saved` fact, which is taken out again
-    /// when the event couldn't be written; then the panic's text, for an agent under `verdict`.
+    /// when the event couldn't be written; then the panic's text, for an agent under `verdict`. The
+    /// event has the input's `token`, if it has one.
     fn reported(
         &self,
         report: &Report<'_>,
         verdict: &str,
         event: impl Fn(&str) -> Event,
+        token: Option<&Token>,
     ) -> String {
         let saved = self.files.event_file();
         let mut rendered = report.block(saved.as_deref(), self.width);
-        if !self.files.event(&event(&rendered)) {
+        if !self.files.event(&event(&rendered), token) {
             rendered = report.block(None, self.width);
         }
         let failure = failure(report.message, &rendered);
@@ -358,9 +367,13 @@ impl Run {
         colour::painted_if(self.colours, text)
     }
 
-    /// The rerun line for `seed`, where the test's command is known.
+    /// The rerun line for `seed`, where the test's command is known, and the chain doesn't fix the
+    /// seed, which would win over the line's.
     pub(crate) fn rerun_line(&self, seed: u64) -> Option<String> {
-        let command = self.rerun.as_deref()?;
+        if self.seeding.seeded == Seeded::Chain {
+            return None;
+        }
+        let command = self.command.as_deref()?;
         Some(rerun::line(command, &hex(seed), &self.shaping))
     }
 
@@ -417,6 +430,7 @@ impl Run {
                 shrunk: false,
                 flaky: false,
                 searched: false,
+                replayed: false,
                 saved_under: saved.tzdb,
             };
             return Err(self.found(domain, check, found).await);
@@ -516,7 +530,9 @@ impl Run {
         self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
-        let _ = self.files.event(&self.passed(&tries, incomplete, followed));
+        let _ = self
+            .files
+            .event(&self.passed(&tries, incomplete, followed), None);
         // After the pass is counted, said and written, so the runs again change none of it.
         self.again(&tries, domain, check).await;
         Ok(random(&tries))
@@ -768,6 +784,7 @@ impl Run {
                     shrunk: false,
                     flaky: false,
                     searched: false,
+                    replayed: false,
                     saved_under: None,
                 }));
             }
@@ -812,6 +829,7 @@ impl Run {
                     shrunk: false,
                     flaky: false,
                     searched: false,
+                    replayed: false,
                     saved_under: None,
                 };
                 self.log("failed", found.tries, "-", &tries.count);
@@ -861,7 +879,12 @@ impl Run {
     ) -> (String, String) {
         let warn = |what: &str| self.ran_differently(what);
         let again = (!self.allows("nondeterministic")).then_some(&warn as &dyn Fn(&str));
-        let found = shrunk(found, (self.shrink, again), domain, check).await;
+        // A replay token's input is the one to see, as it is.
+        let found = if found.replayed {
+            found
+        } else {
+            shrunk(found, (self.shrink, again), domain, check).await
+        };
         let tzdb = drew_region_zones(domain, &found.choices)
             .then(report::tzdb)
             .flatten();
@@ -880,23 +903,28 @@ impl Run {
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
         }
+        let token = Token::of(&self.identity.id, &found.choices, tzdb);
         let lead = self.lead(&found.failure);
         let report = Report {
             header: report::header(&self.identity.name, &found),
             said: Said {
                 shown: &shown,
                 shrunk: found.shrunk,
-                seed: Some(found.seed),
+                seed: (!found.replayed).then_some(found.seed),
+                replayed: found.replayed,
                 at: found.failure.at.as_ref(),
-                rerun: self.rerun_line(found.seed),
+                rerun: self.rerun_of(&found),
+                replay: self.replay_line(&found, &shown, token.as_ref()),
                 tzdb,
             },
             warnings: report::warnings(&found, unnamed),
             message: &lead,
             statistics: self.failure_statistics(found.tries),
         };
-        let event = |rendered: &str| self.failed(&found, id.clone(), &shown, rendered);
-        let message = self.reported(&report, &verdict(&found), event);
+        let event = |rendered: &str| {
+            Event::Failed(Box::new(self.failed(&found, id.clone(), &shown, rendered)))
+        };
+        let message = self.reported(&report, &verdict(&found), event, token.as_ref());
         (id, message)
     }
 
@@ -1060,8 +1088,8 @@ impl Run {
     }
 
     /// The event of an input the run found failing, with its counterexample's id and its pin line.
-    fn failed(&self, found: &Found, id: String, shown: &Shown, rendered: &str) -> Event {
-        Event::Failed(Box::new(Failed {
+    fn failed(&self, found: &Found, id: String, shown: &Shown, rendered: &str) -> Failed {
+        Failed {
             id: Some(id),
             tries: Some(found.tries),
             discarded: Some(u64::from(found.discarded)),
@@ -1072,12 +1100,12 @@ impl Run {
             flaky: found.flaky,
             pin: shown.pin(usize::MAX),
             fails_for_any: Some(shown.fails_for_any().to_vec()),
-            rerun: self.rerun_line(found.seed),
+            rerun: self.rerun_of(found),
             statistics: Some(self.labels.borrow().recorded()),
             sizes: self.sizes.borrow().recorded(),
             duration_ms: Some(self.milliseconds()),
             ..self.failing(&found.failure, shown, rendered)
-        }))
+        }
     }
 }
 
@@ -1125,6 +1153,9 @@ fn from(via: Option<String>) -> String {
 /// What heads a found failure for an agent: how many tries found it, or that it was the saved
 /// counterexample, and the seed.
 fn verdict(found: &Found) -> String {
+    if found.replayed {
+        return "a property failed on the replayed input".to_string();
+    }
     let how = if found.saved {
         "on its saved counterexample".to_string()
     } else {

@@ -134,7 +134,7 @@ impl Painter {
 /// comment after it dim. A blank one stays blank, as there's nothing to paint.
 fn value_of(key: &str, value: &str) -> String {
     match key {
-        "pin it" | "rerun" | "saved" => outside_comment(value, CYAN),
+        "pin it" | "replay" | "rerun" | "saved" => outside_comment(value, CYAN),
         "shrunk steps" | "steps" => shapes::step(value),
         _ => outside_comment(value, BOLD),
     }

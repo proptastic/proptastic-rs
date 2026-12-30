@@ -11,6 +11,7 @@ use crate::checker::{Deadlined, now};
 use crate::how_sure::{self, Pointed, Unit};
 use crate::report::{ByValue, WIDTH_BY_DEFAULT};
 use crate::run::Example;
+use crate::run::replayed::say;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
 use crate::stuck;
@@ -129,7 +130,7 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
     pub fn check(&mut self) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.taken().played(settings, &how_sure::POINTED) {
-            Ok(claim) => println!("{claim}"),
+            Ok(claim) => say(&claim),
             Err(failure) => panic!("{failure}"),
         }
     }
@@ -211,11 +212,17 @@ impl<S: Send + Sync + 'static> Property<Threaded<S>, Threads<S>> {
             .map_or(WIDTH_BY_DEFAULT, |settings| settings.width);
         let colours = settings.as_ref().is_ok_and(|settings| settings.colours);
         let explain = settings.as_ref().is_ok_and(|settings| settings.explain);
+        let replays = settings
+            .as_ref()
+            .is_ok_and(|settings| settings.token.is_some());
         let threads = self.domain.ready()?.wide(width);
         let searched = RefCell::new(Searched::default());
         let random = self.ran(settings, |run| {
             threads.play(run, &mut searched.borrow_mut());
         })?;
+        if replays {
+            return Ok(String::new());
+        }
         let claim = threads.claim(&searched.borrow());
         let told = how_sure::told(random, Unit::ThreadedRuns, explain, pointed);
         Ok(crate::colour::painted_if(colours, format!("{claim}{told}")))
@@ -315,7 +322,7 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
     pub fn check(&mut self) {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.taken().played(settings, &how_sure::POINTED) {
-            Ok(claim) => println!("{claim}"),
+            Ok(claim) => say(&claim),
             Err(failure) => panic!("{failure}"),
         }
     }
@@ -358,7 +365,7 @@ impl<S: 'static> Property<Threaded<S>, Tasks<S>> {
         // small.
         Box::pin(async move {
             match awaited.await {
-                Ok(claim) => println!("{claim}"),
+                Ok(claim) => say(&claim),
                 Err(failure) => panic!("{failure}"),
             }
         })
@@ -474,6 +481,8 @@ struct Said {
     width: usize,
     colours: bool,
     explain: bool,
+    /// Whether it runs a replay token's one input, which claims nothing.
+    replays: bool,
 }
 
 impl Said {
@@ -483,11 +492,15 @@ impl Said {
             width: settings.map_or(WIDTH_BY_DEFAULT, |settings| settings.width),
             colours: settings.is_some_and(|settings| settings.colours),
             explain: settings.is_some_and(|settings| settings.explain),
+            replays: settings.is_some_and(|settings| settings.token.is_some()),
         }
     }
 
-    /// `claim`, then how sure `random` passing runs make it.
+    /// `claim`, then how sure `random` passing runs make it; nothing after a replay.
     fn claimed(&self, claim: String, random: u32, pointed: &Pointed) -> String {
+        if self.replays {
+            return String::new();
+        }
         let told = how_sure::told(random, Unit::ThreadedRuns, self.explain, pointed);
         crate::colour::painted_if(self.colours, format!("{claim}{told}"))
     }

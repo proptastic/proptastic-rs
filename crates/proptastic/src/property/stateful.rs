@@ -13,6 +13,7 @@ use crate::exhaustive::MOST;
 use crate::how_sure;
 use crate::report::ByValue;
 use crate::run::Example;
+use crate::run::replayed::say;
 use crate::search::armed::Armed;
 use crate::settings::{Settings, stateful_tries};
 use crate::steps::{EveryStepReturns, Run, Steps};
@@ -242,7 +243,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     {
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.taken().spec_followed(settings, &spec) {
-            Ok(claim) => println!("{claim}"),
+            Ok(claim) => say(&claim),
             Err(failure) => panic!("{failure}"),
         }
     }
@@ -256,6 +257,7 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
     ) -> Result<String, String> {
         let settings = settings?;
         let (colours, explain) = (settings.colours, settings.explain);
+        let replays = settings.token.is_some();
         let steps = self.domain.ready()?;
         if steps.of_values() {
             return Err(
@@ -271,6 +273,9 @@ impl<S: 'static, W> Property<Run<S>, Steps<S, W>> {
         let check = Asynchronous::new(async |run| steps.play(run).await);
         let begun = self.begun_visiting(Ok(settings));
         let random = now(self.running::<ByValue>(begun, Armed::taken, check, Some(route.floor())))?;
+        if replays {
+            return Ok(String::new());
+        }
         Ok(crate::colour::painted_if(
             colours,
             route.claim(random, explain, &how_sure::POINTED),

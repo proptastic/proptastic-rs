@@ -18,6 +18,7 @@ use proptastic_files::counterexamples::{self, Counterexample};
 use proptastic_files::events::{self, Event};
 use proptastic_files::manifest::{self, Edition};
 use proptastic_files::time::Instant;
+use proptastic_files::token::Token;
 
 use crate::identity::Identity;
 use crate::place::proptastic_dir;
@@ -102,9 +103,10 @@ impl Files {
         }
     }
 
-    /// Writes the property's event, over the last; whether it was written.
-    pub(crate) fn event(&self, event: &Event) -> bool {
-        self.events && events::write(&self.dir, &self.id, event).is_ok()
+    /// Writes the property's event, over the last, with its input's replay token, if it has one;
+    /// whether it was written.
+    pub(crate) fn event(&self, event: &Event, token: Option<&Token>) -> bool {
+        self.events && events::write_with_token(&self.dir, &self.id, event, token).is_ok()
     }
 
     /// Writes the event of a property that failed with no counterexample, over the last.

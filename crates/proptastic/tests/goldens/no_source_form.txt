@@ -5,4 +5,5 @@ no_source_form failed after 1 try (seed 0x5eed)
   shrunk counterexample: Opaque(0)
                  pin it: .seed(0x5eed)  // no source form for this input
               failed at: crates/proptastic/tests/report/cases.rs:67:28
+                 replay: PROPTASTIC_REPLAY=pt1_84518d53_0 cargo test -p proptastic --test report -- --exact cases::no_source_form
                   saved: $DIR/events/proptastic__report_cases__no_source_form-40cd46d8.json

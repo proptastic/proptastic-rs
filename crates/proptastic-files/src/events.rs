@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use crate::Error;
 use crate::manifest::{At, Edition, Profile};
 use crate::time::Instant;
+use crate::token::Token;
 
 /// The format and its major version.
 pub const SCHEMA: &str = "proptastic.events/v1";
@@ -366,10 +367,19 @@ impl Event {
     /// schema asks of that kind of failure. What a reader can't see is escaped, as in a value
     /// (decision 101).
     pub fn line(&self) -> String {
+        self.line_with(None)
+    }
+
+    /// [`Event::line`], with the replay token of a property's event, if it has one.
+    fn line_with(&self, token: Option<&Token>) -> String {
+        let token = token.map(|token| ("token".to_string(), Value::from(token.to_string())));
         let written = match self {
-            Event::Passed(passed) => serde_json::to_string(&Line::of("property-passed", passed)),
+            Event::Passed(passed) => serde_json::to_string(&Line {
+                beside: token.into_iter().collect(),
+                ..Line::of("property-passed", passed)
+            }),
             Event::Failed(failed) => serde_json::to_string(&Line {
-                nulls: nulls(failed),
+                beside: nulls(failed).chain(token).collect(),
                 ..Line::of("property-failed", failed)
             }),
             Event::RunFailed(failed) => serde_json::to_string(&Line::of("run-failed", failed)),
@@ -381,8 +391,8 @@ impl Event {
     }
 }
 
-/// An event's line: the schema and the reason, then the event's own fields, then any it writes as
-/// `null`.
+/// An event's line: the schema and the reason, then the event's own fields, then those written
+/// beside them: any that's `null`, and a replay token.
 #[derive(Serialize)]
 struct Line<'a, T> {
     schema: &'static str,
@@ -390,7 +400,7 @@ struct Line<'a, T> {
     #[serde(flatten)]
     event: &'a T,
     #[serde(flatten)]
-    nulls: Map<String, Value>,
+    beside: Map<String, Value>,
 }
 
 impl<'a, T> Line<'a, T> {
@@ -399,14 +409,14 @@ impl<'a, T> Line<'a, T> {
             schema: SCHEMA,
             reason,
             event,
-            nulls: Map::new(),
+            beside: Map::new(),
         }
     }
 }
 
 /// The fields a failure on an input it found has as `null`: its pin, rerun and location lines,
 /// where it has none.
-fn nulls(failed: &Failed) -> Map<String, Value> {
+fn nulls(failed: &Failed) -> impl Iterator<Item = (String, Value)> {
     let absent = [
         ("pin", failed.pin.is_none()),
         ("rerun", failed.rerun.is_none()),
@@ -416,7 +426,6 @@ fn nulls(failed: &Failed) -> Map<String, Value> {
         .into_iter()
         .filter(|(_, absent)| failed.id.is_some() && *absent)
         .map(|(field, _)| (field.to_string(), Value::Null))
-        .collect()
 }
 
 /// Writes `event` as the last event of the property whose exact id is `property`, in proptastic's
@@ -426,7 +435,25 @@ fn nulls(failed: &Failed) -> Map<String, Value> {
 ///
 /// When the file or its directory can't be written, naming the file and what's wrong.
 pub fn write(dir: &Path, property: &str, event: &Event) -> Result<(), Error> {
-    crate::replace(&file(dir, property), &format!("{}\n", event.line()))
+    write_with_token(dir, property, event, None)
+}
+
+/// [`write()`], with the replay token of the property's input (decision 226), which [`read_token`]
+/// reads: a failure's, or that of the one input a pass ran.
+///
+/// # Errors
+///
+/// When the file or its directory can't be written, naming the file and what's wrong.
+pub fn write_with_token(
+    dir: &Path,
+    property: &str,
+    event: &Event,
+    token: Option<&Token>,
+) -> Result<(), Error> {
+    crate::replace(
+        &file(dir, property),
+        &format!("{}\n", event.line_with(token)),
+    )
 }
 
 /// Writes `event` as the last event of the property whose exact id is `property`, as [`write()`]
@@ -498,11 +525,31 @@ pub fn read(dir: &Path, property: &str) -> Result<Option<Event>, Error> {
 ///
 /// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
 pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, Error> {
+    read_beside(dir, property, display_name)
+}
+
+/// The replay token in the last event of the property whose exact id is `property`, in proptastic's
+/// directory `dir` (decision 226): its failure's input, or the one input a pass was given; `None`
+/// when it has no event, or one with no token, as a pinned example's failure is.
+///
+/// # Errors
+///
+/// When a file there can't be read, or isn't one this reads, naming the file and what's wrong.
+pub fn read_token(dir: &Path, property: &str) -> Result<Option<String>, Error> {
+    read_beside(dir, property, token)
+}
+
+/// What `reads` finds in the last event of the property whose exact id is `property`.
+fn read_beside(
+    dir: &Path,
+    property: &str,
+    reads: impl Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Option<String>, Error> {
     let file = file(dir, property);
     let Some(text) = crate::read_if_there(&file)? else {
         return Ok(None);
     };
-    display_name(&text).map_err(|problem| Error::new(&file, problem))
+    reads(&text).map_err(|problem| Error::new(&file, problem))
 }
 
 /// The name the test's framework shows for an event's property, from the event's line, which must
@@ -514,11 +561,26 @@ pub fn read_display_name(dir: &Path, property: &str) -> Result<Option<String>, E
 ///
 /// When `line` isn't an event of [`SCHEMA`], saying why.
 pub fn display_name(line: &str) -> Result<Option<String>, String> {
-    match &checked(line)?["displayName"] {
+    beside(line, "displayName")
+}
+
+/// The replay token in an event's line, which must be a [`SCHEMA`] event, where it has one. Read
+/// apart from [`Passed`] and [`Failed`], which a user of this crate may build whole.
+///
+/// # Errors
+///
+/// When `line` isn't an event of [`SCHEMA`], saying why.
+pub fn token(line: &str) -> Result<Option<String>, String> {
+    beside(line, "token")
+}
+
+/// The text of `field` in an event's line, `None` where it has none.
+fn beside(line: &str, field: &str) -> Result<Option<String>, String> {
+    match &checked(line)?[field] {
         Value::Null => Ok(None),
-        Value::String(name) => Ok(Some(name.clone())),
+        Value::String(text) => Ok(Some(text.clone())),
         other => Err(format!(
-            "isn't an event proptastic can read: its displayName is {other}, not text"
+            "isn't an event proptastic can read: its {field} is {other}, not text"
         )),
     }
 }
@@ -819,6 +881,35 @@ mod tests {
         std::fs::write(&dir, "a file where the directory should be").unwrap();
         assert!(read_all(&dir).is_err());
         std::fs::remove_file(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_event_s_token_is_written_and_read_beside_it() {
+        let dir = std::env::temp_dir().join(format!("proptastic-token-{}", std::process::id()));
+        let said = "pt1_50f2b393_1_z3";
+        let token_of = |line: &str| {
+            let event = parse(line).unwrap();
+            write_with_token(&dir, "a.B#c()", &event, Token::parse(said).as_ref()).unwrap();
+            let read = read(&dir, "a.B#c()").unwrap().unwrap();
+            assert_eq!(read, event);
+            let whole = std::fs::read_to_string(file(&dir, "a.B#c()")).unwrap();
+            let line = event.line();
+            let fields = line.strip_suffix('}').unwrap();
+            assert_eq!(whole, format!("{fields},\"token\":\"{said}\"}}\n"));
+            read_token(&dir, "a.B#c()").unwrap()
+        };
+        let failed = include_str!("../tests/fixtures/events/found-with-a-location.json");
+        assert_eq!(token_of(PASSED).as_deref(), Some(said));
+        assert_eq!(token_of(failed).as_deref(), Some(said));
+        write(&dir, "a.B#c()", &parse(PASSED).unwrap()).unwrap();
+        assert_eq!(read_token(&dir, "a.B#c()").unwrap(), None);
+        assert_eq!(read_token(&dir, "a.B#d()").unwrap(), None);
+        let wrong = token(&PASSED.replace(r#""tries""#, r#""token":7,"tries""#)).unwrap_err();
+        assert_eq!(
+            wrong,
+            "isn't an event proptastic can read: its token is 7, not text"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

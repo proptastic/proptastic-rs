@@ -5,5 +5,6 @@
   [2mshrunk counterexample:[0m [1mbasket = Basket { prices: [500, 500] }[0m
                  [2mpin it:[0m [36m.seed(0x5eed)[0m[2m  // no source form for this input[0m
               [2mfailed at:[0m [1mdocs/tests/reading.rs:53:25[0m
+                 [2mreplay:[0m [36mPROPTASTIC_REPLAY=pt1_ba61a13d_1_500_1_500_0 cargo test -p docs --test reading -- --exact a_basket_costs_under_a_thousand[0m
                   [2mrerun:[0m [36mPROPTASTIC_SEED=0x5eed cargo test -p docs --test reading -- --exact a_basket_costs_under_a_thousand[0m
                   [2msaved:[0m [36mtarget/proptastic/events/docs__reading_a_basket_costs_under_a_thousand-8a8deddb.json[0m

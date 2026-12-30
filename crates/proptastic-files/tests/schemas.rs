@@ -196,6 +196,9 @@ fn every_event_fixture_is_the_closed_schemas_and_read_whole() {
         if let Some(name) = events::display_name(&text).unwrap() {
             back["displayName"] = name.into();
         }
+        if let Some(token) = events::token(&text).unwrap() {
+            back["token"] = token.into();
+        }
         assert_eq!(
             without_nulls(&back),
             without_nulls(&value),

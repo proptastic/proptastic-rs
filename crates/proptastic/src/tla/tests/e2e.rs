@@ -430,3 +430,38 @@ fn a_spec_is_followed_on_the_stateful_default_unless_the_test_says() {
     let claim = said.unwrap();
     assert!(claim.contains(" on 7 runs "), "{claim}");
 }
+
+#[test]
+fn a_replay_token_s_steps_follow_the_spec_and_claim_nothing() {
+    let run = |settings: Settings, most: u32| {
+        let steps = crate::steps(|| 0_u32)
+            .step("increment", (), move |count, ()| {
+                *count += 1;
+                assert!(*count <= most, "too many");
+            })
+            .step("reset", (), |count, ()| *count = 0);
+        let counter = spec(
+            ("Counter", fixture("Counter.dot")),
+            |count: &u32| BTreeMap::from([("i", *count)]),
+            |count| *count < 9,
+        );
+        crate::for_all(steps)
+            .seed(0x5eed)
+            .spec_followed(Ok(settings), &counter)
+    };
+    let work = crate::tla::tlc::Work::new().unwrap();
+    let mut settings = settings();
+    settings.dir = Some(work.path.join("out"));
+    settings.events = true;
+    settings.corpus = None;
+    run(settings.clone(), 1).unwrap_err();
+    let event = std::fs::read_dir(work.path.join("out").join("events"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let event = std::fs::read_to_string(event.path()).unwrap();
+    let token = proptastic_files::events::token(&event).unwrap().unwrap();
+    settings.token = Some(proptastic_files::token::Token::parse(&token).unwrap());
+    assert_eq!(run(settings, 9), Ok(String::new()));
+}

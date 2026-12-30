@@ -253,6 +253,11 @@ impl Source {
         std::mem::replace(self, unlent)
     }
 
+    /// Whether the check draws the rest from this source as it goes.
+    pub(crate) fn lends(&self) -> bool {
+        self.lend.is_some()
+    }
+
     /// This source back from the check it was `lent` to, with what the check drew from it.
     pub(crate) fn returned(&mut self, lent: Option<Lent>) {
         if let Some(source) = lent.and_then(|lent| lent.back()) {

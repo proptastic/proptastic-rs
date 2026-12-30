@@ -13,7 +13,8 @@
 //! The facts, in order: the counterexample, `shrunk` when shrinking made it smaller; `fails for
 //! any`, the draws that fail whatever their value (decision 60); the pin line,
 //! or the seed's when the input has no source form; `failed at`, where the check panicked; `rerun`,
-//! the command that runs the test again from its seed ([`crate::rerun`]); and `saved`, the event
+//! the command that runs the test again from its seed ([`crate::rerun`]), after `replay`, the one that
+//! runs the input alone, where a pin or seed can't bring it back (decision 226); and `saved`, the event
 //! the CLI reads (R6). A pinned example's failure has no pin line. The
 //! counterexample's key is always the longest, so its line keeps the two-space indent mutastic
 //! reads. When a value spans lines, or the counterexample or the pin line passes the width, every
@@ -46,7 +47,7 @@ pub(crate) const WIDTH_BY_DEFAULT: usize = 100;
 pub(crate) const NARROWEST: usize = 40;
 
 /// The facts that are for copying, whose length alone never stacks the block.
-const COPIED: [&str; 3] = ["failed at", "rerun", "saved"];
+const COPIED: [&str; 4] = ["failed at", "replay", "rerun", "saved"];
 
 /// The fact naming the draws that fail whatever their value (decision 60).
 const FAILS_FOR_ANY: &str = "fails for any";
@@ -476,9 +477,13 @@ pub(crate) struct Said<'a> {
     /// The seed the pin line falls back to when the input has no source form; none for a pinned
     /// example, which has no pin line.
     pub seed: Option<u64>,
+    /// Whether it's a replay token's input, which no seed drew, so only its own source pins it.
+    pub replayed: bool,
     pub at: Option<&'a Place>,
     /// The rerun line, where the test's command is known and the chain doesn't fix the seed.
     pub rerun: Option<String>,
+    /// The line that runs the input alone, from its replay token, where it's printed.
+    pub replay: Option<String>,
     /// The tz database's version, when the input drew a value in a region zone (decision 91).
     pub tzdb: Option<&'static str>,
 }
@@ -508,11 +513,12 @@ impl Said<'_> {
         if let Some(tzdb) = self.tzdb {
             facts.push(Fact::new(TZDB, tzdb.to_string()));
         }
-        if let Some(seed) = self.seed {
-            facts.push(self.pin(seed, width));
-        }
+        facts.extend(self.pin(width));
         if let Some(at) = self.at {
             facts.push(Fact::new("failed at", at.to_string()));
+        }
+        if let Some(replay) = &self.replay {
+            facts.push(Fact::new("replay", replay.clone()));
         }
         if let Some(rerun) = &self.rerun {
             facts.push(Fact::new("rerun", rerun.clone()));
@@ -524,18 +530,21 @@ impl Said<'_> {
     }
 
     /// The pin line's fact: the pin, noting where typed pins come from for steps named by their
-    /// names; or the seed when there's no source form.
-    fn pin(&self, seed: u64, width: usize) -> Fact {
-        match self.shown.pin(width) {
-            Some(pin) => Fact {
-                note: self.shown.pin_note.clone().unwrap_or_default(),
-                ..Fact::new("pin it", pin)
-            },
-            None => Fact::new(
-                "pin it",
-                format!(".seed({seed:#x})  // no source form for this input"),
-            ),
+    /// names; or the seed when there's no source form. None for a pinned example, nor where neither
+    /// a seed nor a source gives the input.
+    fn pin(&self, width: usize) -> Option<Fact> {
+        if self.seed.is_none() && !self.replayed {
+            return None;
         }
+        let Some(pin) = self.shown.pin(width) else {
+            let seed = self.seed?;
+            let pin = format!(".seed({seed:#x})  // no source form for this input");
+            return Some(Fact::new("pin it", pin));
+        };
+        Some(Fact {
+            note: self.shown.pin_note.clone().unwrap_or_default(),
+            ..Fact::new("pin it", pin)
+        })
     }
 }
 
@@ -547,10 +556,13 @@ pub(crate) fn width(columns: Option<&str>) -> usize {
 }
 
 /// The header of a failure on an input the run found: after how many tries, from which seed; or
-/// that it failed once and then passed; or that it was the counterexample the last run saved.
+/// that it failed once and then passed; or that it was the counterexample the last run saved, or a
+/// replay token's, which no seed drew.
 pub(crate) fn header(name: &str, found: &Found) -> String {
     let seed = found.seed;
-    if found.flaky && found.saved {
+    if found.replayed {
+        format!("{name} failed on the replayed input")
+    } else if found.flaky && found.saved {
         format!(
             "{name} failed on its saved counterexample, then passed when it ran again (seed \
              {seed:#x})"
@@ -581,7 +593,11 @@ pub(crate) fn warnings(found: &Found, unnamed: Option<String>) -> Vec<String> {
     }
     let saved = found.saved_under.as_deref();
     if let Some((saved, now)) = saved.zip(tzdb()).filter(|(saved, now)| saved != now) {
-        warnings.push(other_tzdb(saved, now));
+        warnings.push(if found.replayed {
+            other_tzdb_of_token(saved, now)
+        } else {
+            other_tzdb(saved, now)
+        });
     }
     warnings.extend(unnamed);
     warnings
@@ -593,6 +609,14 @@ fn other_tzdb(saved: &str, now: &str) -> String {
     format!(
         "saved under tzdb {saved}, replayed under {now}: a zone's rules may have changed, and with \
          them the value its choices draw"
+    )
+}
+
+/// [`other_tzdb`], for the input of a replay token made under the tz database `made`.
+pub(crate) fn other_tzdb_of_token(made: &str, now: &str) -> String {
+    format!(
+        "the token was made under tzdb {made} and replayed under {now}: a zone's rules may have \
+         changed, and with them the value its choices draw"
     )
 }
 

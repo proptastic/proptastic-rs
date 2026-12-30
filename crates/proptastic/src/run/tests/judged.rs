@@ -13,19 +13,19 @@ use crate::search::armed::Armed;
 
 /// A floor that judges the digits the tries checked once they all ran, refusing `refused`.
 #[derive(Default)]
-struct Judging {
-    refused: Option<u64>,
+pub(super) struct Judging {
+    pub(super) refused: Option<u64>,
     /// What judging says in place of what the digits do, when it isn't theirs: an error, or a
     /// failure though no digit is refused.
-    said: Option<Result<bool, String>>,
+    pub(super) said: Option<Result<bool, String>>,
     /// An outcome that never came up, which the floor fails on.
-    unmet: Option<&'static str>,
+    pub(super) unmet: Option<&'static str>,
     /// Whether each digit is judged as it's checked.
-    on: Cell<bool>,
+    pub(super) on: Cell<bool>,
     /// Each time the run turned judging on or off.
-    turned: RefCell<Vec<bool>>,
+    pub(super) turned: RefCell<Vec<bool>>,
     /// The digits the tries checked, each try run again for `nondeterministic` left out.
-    checked: RefCell<Vec<u64>>,
+    pub(super) checked: RefCell<Vec<u64>>,
 }
 
 impl Floor for Judging {
@@ -67,14 +67,20 @@ impl Floor for Judging {
 
 /// How a run of `judging` checks digits: `discarded` is assumed away, `failing` fails as any
 /// check does, and the digit `judging` refuses fails once it's judged.
-struct Checking {
+pub(super) struct Checking {
     discarded: Option<u64>,
     failing: Option<u64>,
 }
 
+/// Checks that nothing discards and nothing fails.
+pub(super) const NOTHING: Checking = Checking {
+    discarded: None,
+    failing: None,
+};
+
 /// The digits a property seeded 1 checks, under `variables`, judged by `judging` and checked as
 /// `checking` says, and how it ended.
-fn judged(
+pub(super) fn judged(
     dir: &Path,
     variables: &[(&str, &str)],
     judging: &Rc<Judging>,

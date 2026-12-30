@@ -199,6 +199,26 @@ fn a_spawned_task_left_when_the_steps_are_done_is_cut_off() {
 }
 
 #[test]
+fn a_replay_token_s_run_on_tasks_claims_nothing() {
+    let dir = scratch();
+    let look = |fails: bool, settings: Result<Settings, String>| {
+        let steps = shared_steps(|| ()).step_async("look", (), async move |(): &(), ()| {
+            assert!(!fails, "looked");
+        });
+        let property = for_all(steps).tasks(2).seed(0x5eed).tries(3);
+        property.played(settings, &Pointed::new())
+    };
+    look(true, settings(&dir)).unwrap_err();
+    let mut events = std::fs::read_dir(dir.join("out").join("events")).unwrap();
+    let event = std::fs::read_to_string(events.next().unwrap().unwrap().path()).unwrap();
+    let token = proptastic_files::events::token(&event).unwrap().unwrap();
+    let mut replaying = settings(&dir).unwrap();
+    replaying.token = Some(proptastic_files::token::Token::parse(&token).unwrap());
+    assert_eq!(look(false, Ok(replaying)), Ok(String::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_task_at_many_points_in_a_row_isn_t_said_to_spin() {
     let busy = shared_steps(|| Mutex::new(0_usize)).step_async(
         "busy",

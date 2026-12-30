@@ -630,6 +630,32 @@ fn a_pass_on_threads_is_counted_as_runs_on_threads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The token of the one failure under `dir`.
+fn token(dir: &Path) -> String {
+    let mut events = std::fs::read_dir(dir.join("out").join("events")).unwrap();
+    let event = std::fs::read_to_string(events.next().unwrap().unwrap().path()).unwrap();
+    proptastic_files::events::token(&event).unwrap().unwrap()
+}
+
+#[test]
+fn a_replay_token_s_run_on_threads_claims_nothing() {
+    let dir = scratch();
+    let played = |fails: bool, variables: &[(&str, &str)]| {
+        let steps = shared_steps(|| Account::new(100)).step("look", (), move |account, ()| {
+            assert!(!fails || account.balance() > 100, "looked");
+        });
+        for_all(steps)
+            .threads(2)
+            .seed(1)
+            .tries(3)
+            .played(settings(&dir, variables), &Pointed::new())
+    };
+    played(true, &[]).unwrap_err();
+    let replay = token(&dir);
+    let ended = played(false, &[("PROPTASTIC_REPLAY", &replay)]);
+    assert_eq!(ended, Ok(String::new()));
+}
+
 /// Withdrawals from an account of 100 that checks, then takes, each recording whether it paid.
 fn recorded_check_then_act() -> SharedSteps<Account> {
     shared_steps(|| Account::new(100)).step("withdraw", amounts(), |account: &Account, amount| {
