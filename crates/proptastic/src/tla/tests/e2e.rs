@@ -452,6 +452,7 @@ fn a_replay_token_s_steps_follow_the_spec_and_claim_nothing() {
     let work = crate::tla::tlc::Work::new().unwrap();
     let mut settings = settings();
     settings.dir = Some(work.path.join("out"));
+    settings.events = true;
     settings.corpus = None;
     run(settings.clone(), 1).unwrap_err();
     let event = std::fs::read_dir(work.path.join("out").join("events"))
