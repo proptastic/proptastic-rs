@@ -55,23 +55,23 @@ impl Token {
 
     /// Reads a token exactly as it's written; none for anything else.
     pub fn parse(said: &str) -> Option<Self> {
-        let mut words = said.strip_prefix(FORM)?.split('_').peekable();
+        let mut words = said.strip_prefix(FORM)?.split('_');
         let check = words.next().filter(|check| is_check(check))?;
         let mut token = Self {
             check: check.to_string(),
             values: Vec::new(),
             tzdb: None,
         };
-        while let Some(word) = words.next() {
+        for word in words {
             match word.strip_prefix("tz") {
-                Some(version) if is_version(version) && words.peek().is_none() => {
+                Some(version) if is_version(version) => {
                     token.tzdb = Some(version.to_string());
                 }
                 Some(_) => return None,
                 None => token.read(word)?,
             }
         }
-        // One way to write each: no leading zero, and every run of zeros as one.
+        // One way to write each: no leading zero, every run of zeros as one, and the version last.
         (token.to_string() == said).then_some(token)
     }
 

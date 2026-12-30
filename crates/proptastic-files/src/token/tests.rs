@@ -85,6 +85,31 @@ fn a_token_holds_a_million_choices_at_most() {
 }
 
 #[test]
+fn a_token_not_written_as_it_would_be_is_refused() {
+    for said in [
+        "",
+        "50f2b393",
+        "pt2_50f2b393_1",
+        "pt1_50f2b39_1",
+        "pt1_50f2b3933_1",
+        "pt1_50f2b39g_1",
+        "pt1_50F2B393_1",
+        "pt1_50f2b393_",
+        "pt1_50f2b393_01",
+        "pt1_50f2b393_x",
+        "pt1_50f2b393_z",
+        "pt1_50f2b393_z1",
+        "pt1_50f2b393_0_0",
+        "pt1_50f2b393_1_tz",
+        "pt1_50f2b393_1_tz2026E",
+        "pt1_50f2b393_tz2026e_1",
+        "pt1_50f2b393_tz2026e_tz2026f",
+    ] {
+        assert_eq!(Token::parse(said), None, "{said}");
+    }
+}
+
+#[test]
 fn only_pt_digits_and_an_underscore_mean_a_token() {
     for said in ["pt1_", "pt1_50f2b39", "pt2_x", "pt12_"] {
         assert!(Token::looks_like(said), "{said}");
