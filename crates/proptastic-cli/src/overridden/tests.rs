@@ -56,6 +56,9 @@ fn the_builds_tries_beat_the_option_for_every_property() {
         replay[0].said(),
         "the build sets proptastic.tries=1000 for SortTest#a(), which wins over --replay"
     );
+    // A token asks for its one input, and no tries of its own.
+    let one = line("run --replay=pt1_50f2b393_1_z3 --only=a");
+    assert!(overridden(&one, &[(&a, false)]).is_empty());
 }
 
 #[test]

@@ -35,6 +35,7 @@
     "bob_has"
   ],
   "rerun": "PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total",
+  "token": "pt1_d2909432_50_0_49",
   "assertion": "assertion `left == right` failed\n  left: 51\n right: 50",
   "location": {
     "path": "docs/tests/bank_account.rs",

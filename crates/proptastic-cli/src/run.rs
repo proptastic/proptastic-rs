@@ -896,13 +896,19 @@ fn variables(line: &Line) -> Result<Vec<Variable>, Failure> {
                  the other."
             )));
         }
-        variables.push(set("PROPTASTIC_TRIES", "0"));
+        variables.push(match line.token() {
+            Some(token) => set("PROPTASTIC_REPLAY", token),
+            None => set("PROPTASTIC_TRIES", "0"),
+        });
     }
     if line.flag("no-shrink") {
         variables.push(set("PROPTASTIC_SHRINK", "false"));
     }
     if line.flag("statistics") {
         variables.push(set("PROPTASTIC_STATISTICS", "on"));
+    }
+    if line.flag("tokens") {
+        variables.push(set("PROPTASTIC_TOKENS", "on"));
     }
     Ok(variables)
 }

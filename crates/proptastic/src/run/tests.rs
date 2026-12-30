@@ -771,6 +771,7 @@ fn with_no_tries_a_discarded_entry_draws_nothing_at_random() {
 mod budget;
 mod explored;
 mod judged;
+mod replayed;
 mod unnamed;
 
 /// The digits a property with no seed in its chain checks under `variables`, failing on those

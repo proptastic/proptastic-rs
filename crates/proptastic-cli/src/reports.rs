@@ -168,6 +168,9 @@ fn asked_settings(line: &Line) -> Value {
         }
     }
     asked.insert("replay".to_string(), json!(line.flag("replay")));
+    if let Some(token) = line.token() {
+        asked.insert("token".to_string(), json!(token));
+    }
     if line.flag("no-shrink") {
         asked.insert("noShrink".to_string(), json!(true));
     }

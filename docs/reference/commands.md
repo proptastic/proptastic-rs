@@ -21,7 +21,7 @@ proptastic run --replay
 proptastic run --at=src/test/java/shop/SortTest.java:31 -- --offline
 ```
 
-**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+**Options:** [`--only=PROPERTY`](#--only), [`--at=PATH:LINE`](#--at), [`--skip=PROPERTY`](#--skip), [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--profile=PROFILE`](#--profile), [`--seed=SEED`](#--seed), [`--tries=N`](#--tries), [`--replay`](#--replay), [`--no-shrink`](#--no-shrink), [`--statistics`](#--statistics), [`--tokens`](#--tokens), [`--report=KIND[:PATH]`](#--report), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
 
 **Exit status:** 0 when every property passed; 1 when a property has a counterexample, or failed without one; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 3 when the build, or a test that isn't a property, failed and no property did; 4 when proptastic itself went wrong; 130 when stopped with Ctrl-C: the build was stopped, and nothing it left is reported.
 
@@ -197,7 +197,7 @@ proptastic fuzz --for=1h --workers=4
 
 ### `--replay`
 
-`--replay`, for [`run`](#run). No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0.
+`--replay`, for [`run`](#run). No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0. With a failure's replay token, --replay=TOKEN, the one input it holds and nothing else, of the property --only or --at names. Sets PROPTASTIC_REPLAY.
 
 ```sh
 proptastic run --replay
@@ -217,6 +217,14 @@ proptastic run --no-shrink
 
 ```sh
 proptastic run --statistics
+```
+
+### `--tokens`
+
+`--tokens`, for [`run`](#run). Print a replay token on every failure, not only where no pin or seed brings the input back. Sets PROPTASTIC_TOKENS=on.
+
+```sh
+proptastic run --tokens
 ```
 
 ### `--propose`

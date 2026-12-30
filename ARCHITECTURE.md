@@ -222,7 +222,8 @@ rev here.
   the test function's name (decision 12), a draw an entry already ran skipped. With no tries
   asked for, as a replay asks, no random try is drawn (decision 53). With `.exhaustively()`, every
   value runs in place of the random tries, and with `target`, the tries from a quarter of the way
-  in are changes of the best-scoring one. A failure is replayed and
+  in are changes of the best-scoring one. `run::replayed` is a run given a replay token (decision
+  226): its one input and nothing else, refused if this property didn't draw it. A failure is replayed and
   shrunk (`shrinking`), then saves the shrunk input, draws it again from its choices to show it,
   adds it to the corpus as shown when `PROPTASTIC_CORPUS_RECORD` says, and writes its event with
   its report and the shrink steps; a pass writes its own, with `howSure` (decision 61).
@@ -414,7 +415,7 @@ rev here.
   (decision 43), and `everyday` swaps one for as many `a`s as its UTF-8 bytes, as `len()` counts
   them (E17).
 - `report`: what a failure says after the check's own message (decisions 13 to 15, 19 to 21): the
-  header, then the counterexample, the pin line, `failed at`, `rerun` and `saved` (R6), keys
+  header, then the counterexample, the pin line, `failed at`, `replay`, `rerun` and `saved` (R6), keys
   right-aligned on the colon, stacked when a value passes the width (`COLUMNS`, else 100). A
   closure's parameters can't be named when it runs, so a draw is named by its `.named(…)` label
   (`domains::labelled`) or by `#[proptastic::property]`, which reads the check's pattern as the
@@ -425,7 +426,9 @@ rev here.
   binary's id: `cargo test -p <package> --lib -- --exact <path>`, `--test <stem>` and the rest, or
   nextest's `-E 'binary_id(…) & test(=…)'`, after `PROPTASTIC_SEED=0x…`; the CLI's
   `proptastic run --only='<id>' --seed=0x…` under `PROPTASTIC_COMMANDS=proptastic`. None where it
-  can't tell, or the chain fixes the seed.
+  can't tell, or the chain fixes the seed. And the `replay` line's, with `PROPTASTIC_REPLAY=pt1_…`
+  or `--replay=pt1_…` in the seed's place, printed where neither the pin nor the seed brings the
+  input back, or on every failure under `PROPTASTIC_TOKENS` (decision 226).
 - `colour`: `PROPTASTIC_COLOR`'s choice (decision 22, E5), `auto` colouring the test's own
   terminal unless `NO_COLOR`, `TERM=dumb`, an agent or a mutant's run, and where `FORCE_COLOR`,
   `CLICOLOR_FORCE` or `CARGO_TERM_COLOR=always` asks; and the painter, which adds mutastic's SGR
@@ -583,6 +586,8 @@ file beside the old one and moves it into place, so a reader never sees half of 
   property that may have been renamed; `id::compute` gives decision 52's id for a file that has
   none, from its `choices=` text as written. A file with a `format=` line or a malformed `id=` is
   refused. `save` is the one place ids are made: saving the same choices again keeps the id.
+- `token`: a replay token, `pt1_`, the check of the property and its choices, and the choices with
+  no bounds, read and written to the contract's grammar, one spelling for each (decision 226).
 - `choices`: the choices' text, to the contract's grammar: read exactly, refused otherwise, and
   written with every bound.
 - `corpus`: each property's directory, its entries in the library's order, their hashes, and the

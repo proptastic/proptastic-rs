@@ -11,6 +11,7 @@ use crate::binary::Seen;
 use crate::following::{Floor, Following};
 use crate::how_sure;
 use crate::model::{Model, Unstarted};
+use crate::run::replayed::say;
 use crate::search::armed::Armed;
 use crate::settings::Settings;
 use crate::{Domain, SourceForm};
@@ -86,7 +87,7 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         self.one_value(".follows(…)");
         let settings = Settings::from_env().map_err(|refused| self.reseeded(refused));
         match self.followed(settings, &model, answer) {
-            Ok(Ending::Claimed(claim)) => println!("{claim}"),
+            Ok(Ending::Claimed(claim)) => say(&claim),
             Ok(Ending::Skipped(line)) => skipped(&line),
             Err(failure) => panic!("{failure}"),
         }
@@ -102,6 +103,7 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
     ) -> Result<Ending, String> {
         let settings = settings?;
         let (colours, explain) = (settings.colours, settings.explain);
+        let replays = settings.token.is_some();
         let running = match model.start(&settings.models) {
             Ok(running) => running,
             Err(Unstarted::Unavailable(unavailable)) if settings.model_unavailable_skip => {
@@ -119,6 +121,9 @@ impl<T: SourceForm + Serialize, D: Domain<T>> Property<T, D> {
         };
         let following_too: Option<Rc<dyn Floor>> = Some(Rc::clone(&following) as Rc<dyn Floor>);
         let random = self.ran_with(Ok(settings), Armed::taken, check, following_too)?;
+        if replays {
+            return Ok(Ending::Claimed(String::new()));
+        }
         Ok(Ending::Claimed(crate::colour::painted_if(
             colours,
             following.claim(random, explain, &how_sure::POINTED),

@@ -95,6 +95,9 @@ pub struct Passed {
     /// Each `target` label's best score, `""` for a score with no label.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub targets: Option<BTreeMap<String, f64>>,
+    /// The replay token of the one input it ran, when it was given one (decision 226).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
     /// How long the property ran, in milliseconds.
     pub duration_ms: u64,
     /// What the `how sure:` line is worked from; absent when no try was drawn at random.
@@ -241,6 +244,10 @@ pub struct Failed {
     /// The `rerun:` line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rerun: Option<String>,
+    /// The input's replay token (decision 226); none for a pinned example, whose input is in the
+    /// source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
     /// The check's own message.
     pub assertion: Option<String>,
     /// Where the check failed, in the test's own source.

@@ -51,6 +51,7 @@ pub mod manifest;
 pub mod modules;
 pub mod proposals;
 pub mod time;
+pub mod token;
 
 /// A file that's there but can't be read as what it should be.
 #[derive(Debug, Clone, PartialEq, Eq)]

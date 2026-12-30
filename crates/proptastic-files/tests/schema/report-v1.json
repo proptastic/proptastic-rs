@@ -31,6 +31,7 @@
         "tries": { "type": "string" },
         "profile": { "type": "string" },
         "replay": { "type": "boolean" },
+        "token": { "type": "string", "description": "The replay token `--replay` was given (decision 226)." },
         "noShrink": { "type": "boolean" },
         "only": { "type": "array", "items": { "type": "string" } },
         "at": { "type": "array", "items": { "type": "string" } },

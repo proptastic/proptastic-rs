@@ -43,6 +43,7 @@ fn shrinks<T, R: CheckResult>(
         shrunk: false,
         flaky: false,
         searched: false,
+        replayed: false,
         saved_under: None,
     };
     let found = now(shrunk(
@@ -512,6 +513,7 @@ fn only_every_10th_of_the_first_100_candidates_is_run_again() {
             shrunk: false,
             flaky: false,
             searched: false,
+            replayed: false,
             saved_under: None,
         };
         now(shrunk(

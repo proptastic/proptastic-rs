@@ -11,7 +11,7 @@
 //!
 //! It also holds the files' readers to the contract's counterexamples section, its `goldenIds`
 //! binding (E23): each golden id, worked out by the reader of a saved counterexample's file; each
-//! golden corpus entry's name; and each of the choices' text examples read and written back, and
+//! golden corpus entry's name; each golden replay token; and each of the choices' text examples read and written back, and
 //! each text it refuses refused.
 #![expect(
     clippy::unwrap_used,
@@ -24,6 +24,7 @@ use std::path::Path;
 use proptastic_cli::Proptastic;
 use proptastic_cli::failure::Code;
 use proptastic_files::choices::Choices;
+use proptastic_files::token::Token;
 use proptastic_files::{corpus, counterexamples};
 use regex::Regex;
 use serde_json::Value;
@@ -172,6 +173,12 @@ fn the_options_are_the_contracts() {
                 "{name}'s help doesn't say it sets {sets}"
             );
         }
+        if let Some(value) = listed.get("withValue") {
+            let given = format!("{name}={}", text(&value["value"]));
+            assert!(option.help.contains(&given), "{name}'s help: {given}");
+            let sets = format!("Sets {}", text(&value["sets"]));
+            assert!(option.help.ends_with(&sets), "{name}'s help: {sets}");
+        }
         let takers: BTreeSet<&str> = contract["commands"]
             .as_array()
             .unwrap()
@@ -261,6 +268,31 @@ fn each_golden_id_is_the_one_a_saved_counterexample_gets() {
         let kept = format!("id={}\n{file}", text(&entry["id"]));
         let saved = counterexamples::parse(&kept, Path::new("golden.txt")).unwrap();
         assert_eq!(saved.id_or_computed("renamed#since()"), text(&entry["id"]));
+    }
+}
+
+/// Each golden replay token is the one its input gets and is read back to its values, and each text
+/// the contract refuses is refused (decision 226).
+#[test]
+fn each_golden_token_is_the_one_an_input_gets_and_each_refused_text_refused() {
+    let contract = contract();
+    let section = &contract["counterexamples"]["tokens"];
+    let golden = section["golden"].as_array().unwrap();
+    assert!(!golden.is_empty(), "the contract has its golden tokens");
+    for entry in golden {
+        let choices = Choices::parse(text(&entry["choices"])).unwrap();
+        let (property, given) = (text(&entry["property"]), text(&entry["token"]));
+        let made = Token::of(property, &choices, entry["tzdb"].as_str()).unwrap();
+        assert_eq!(made.to_string(), given, "{}", what(entry));
+        let read = Token::parse(given).unwrap_or_else(|| panic!("{}", what(entry)));
+        assert_eq!(read, made, "{}", what(entry));
+        assert_eq!(read.tzdb(), entry["tzdb"].as_str(), "{}", what(entry));
+        assert!(read.fits(property, choices.choices()), "{}", what(entry));
+    }
+    let refused = strings(&section["refused"]);
+    assert!(!refused.is_empty(), "the contract has tokens it refuses");
+    for given in refused {
+        assert_eq!(Token::parse(&given), None, "{given:?} is refused");
     }
 }
 

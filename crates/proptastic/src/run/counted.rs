@@ -53,10 +53,10 @@ impl Run {
         self
     }
 
-    /// With the command that runs its test alone, without the seed, which every rerun line
-    /// starts from; none where there's no such line.
+    /// With the command that runs its test alone, without the seed, which every rerun and replay
+    /// line starts from; none where it can't be told.
     pub(crate) fn rerunning(mut self, command: Option<String>) -> Self {
-        self.rerun = command;
+        self.command = command;
         self
     }
 

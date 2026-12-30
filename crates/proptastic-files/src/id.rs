@@ -23,13 +23,14 @@ pub fn is_counterexample_id(word: &str) -> bool {
 /// The id of the counterexample with `choices`, its text as the counterexample file writes it,
 /// for the property whose exact id, as the manifest has it, is `property`.
 pub fn compute(property: &str, choices: &str) -> String {
+    format!("c{}", digits(property, choices))
+}
+
+/// The id's 8 hex digits, without its `c`: a replay token's check, too (decision 226).
+pub(crate) fn digits(property: &str, choices: &str) -> String {
     let digest = Sha256::digest(hashed(property, choices).as_bytes());
-    let hex: String = digest
-        .iter()
-        .take(4)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    format!("c{hex}")
+    let bytes = digest.iter().take(4);
+    bytes.map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// What decision 52 hashes: the property's id, a newline, and the choices' text.

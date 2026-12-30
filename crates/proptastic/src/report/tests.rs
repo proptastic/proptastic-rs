@@ -23,6 +23,7 @@ fn found(tries: u64) -> Found {
         shrunk: false,
         flaky: false,
         searched: false,
+        replayed: false,
         saved_under: None,
     }
 }
@@ -181,8 +182,10 @@ fn a_region_zone_s_tzdb_comes_before_the_pin() {
         shown: &shown,
         shrunk: false,
         seed: Some(0x5eed),
+        replayed: false,
         at: None,
         rerun: None,
+        replay: None,
         tzdb: Some("2026f"),
     };
     assert_eq!(
@@ -212,8 +215,10 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
         shown: &shown,
         shrunk: true,
         seed: Some(0x5eed),
+        replayed: false,
         at: Some(&at),
         rerun: Some("PROPTASTIC_SEED=0x5eed cargo test -p sort --lib -- --exact sort".into()),
+        replay: None,
         tzdb: None,
     };
     let saved = Path::new("target/proptastic/events/sort.json");
@@ -233,6 +238,7 @@ fn the_facts_say_the_input_its_pin_where_it_failed_and_the_event() {
     let example = Said {
         shrunk: false,
         seed: None,
+        replayed: false,
         at: None,
         rerun: None,
         ..said
@@ -272,8 +278,10 @@ fn an_input_with_no_source_form_pins_the_seed() {
         shown: &shown,
         shrunk: false,
         seed: Some(0x5eed),
+        replayed: false,
         at: None,
         rerun: None,
+        replay: None,
         tzdb: None,
     };
     assert_eq!(
@@ -294,8 +302,10 @@ fn too_wide_the_facts_stack_and_the_values_break_to_fit() {
         shown: &shown,
         shrunk: false,
         seed: Some(1),
+        replayed: false,
         at: None,
         rerun: None,
+        replay: None,
         tzdb: None,
     };
     let facts = said.facts(None, 60);

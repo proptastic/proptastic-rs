@@ -615,6 +615,9 @@ impl<T, D: Domain<T>> Chain<T, D> {
         let run = run.following(following);
         let armed = armed(&settings, &run.identity).and_then(Armed::ready);
         let domain = Through::<D, H>::new(&self.domain);
+        if let Some(token) = &settings.token {
+            return run.replay(token, &domain, &mut check).await;
+        }
         run.rekey(&domain);
         let examples = std::mem::take(&mut self.examples);
         // The examples and the saved counterexample can't run again once the tries are judged, so
@@ -650,15 +653,11 @@ impl<T, D: Domain<T>> Chain<T, D> {
         whole::names_numbers(settings.names_numbers);
         let seen = Seen::here();
         let identity = self.identity(&seen)?;
-        // A seed the chain fixes wins over the rerun line's, so there's none.
-        let rerun = match self.seed {
-            Some(_) => None,
-            None => rerun::command(
-                &identity,
-                settings.commands.as_deref(),
-                seen.nextest.is_some(),
-            ),
-        };
+        let command = rerun::command(
+            &identity,
+            settings.commands.as_deref(),
+            seen.nextest.is_some(),
+        );
         Ok(Run::new(
             identity,
             Seeding::of(self.seed, settings.seed),
@@ -670,7 +669,7 @@ impl<T, D: Domain<T>> Chain<T, D> {
         .exhaustively(self.exhaustively)
         .stateful(self.stateful)
         .threaded(self.threaded)
-        .rerunning(rerun)
+        .rerunning(command)
         .named(self.named_draws())
         .read_each(self.reads_each()))
     }
