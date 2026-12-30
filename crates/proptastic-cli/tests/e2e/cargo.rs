@@ -384,6 +384,40 @@ fn a_failure_exits_1_with_its_card_and_replays_from_its_counterexample() {
 }
 
 #[test]
+fn a_replay_token_runs_its_one_input_and_nothing_else() {
+    let _held = afresh();
+    let broken = [("BANK_BROKEN", "1")];
+    let registers = ["run", "--format=concise"];
+    answered(&proptastic(&fixture(), &registers, &[]), 0);
+    let first = proptastic(
+        &fixture(),
+        &["run", "--only", FEE, "--tokens", "--format=jsonl"],
+        &broken,
+    );
+    let events = run_events(answered(&first, 1).as_bytes());
+    let token = events[1]["token"].as_str().unwrap_or_default();
+    let given = format!("--replay={token}");
+    let line = format!("proptastic run --only='{FEE}' {given}");
+    holds(events[1]["rendered"].as_str().unwrap_or_default(), &line);
+
+    let one = ["run", "--only", FEE, &given, "--format=jsonl"];
+    let again = proptastic(&fixture(), &one, &broken);
+    let events = run_events(answered(&again, 1).as_bytes());
+    assert_eq!(events[1]["token"], token);
+    assert_eq!(events[1]["tries"], 0);
+    let rendered = events[1]["rendered"].as_str().unwrap_or_default();
+    holds(rendered, "failed on the replayed input");
+
+    let fixed = proptastic(&fixture(), &one, &[]);
+    let events = run_events(answered(&fixed, 0).as_bytes());
+    assert_eq!(events[1]["reason"], "property-passed");
+    assert_eq!(
+        (&events[1]["token"], &events[1]["tries"]),
+        (&token.into(), &1.into())
+    );
+}
+
+#[test]
 fn a_property_is_chosen_by_its_line_and_a_name_none_has_is_said() {
     let _held = afresh();
     answered(

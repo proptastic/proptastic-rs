@@ -5,4 +5,5 @@ one_draw failed on its saved counterexample (seed 0x5eed)
   shrunk counterexample: 1000
                  pin it: .example(1000_i32)
               failed at: crates/proptastic/tests/report/cases.rs:39:20
+                 replay: PROPTASTIC_REPLAY=pt1_c983fbf6_1999 cargo test -p proptastic --test report -- --exact cases::one_draw
                   saved: $DIR/events/proptastic__report_cases__one_draw-a733951f.json

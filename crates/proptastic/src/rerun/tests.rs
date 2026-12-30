@@ -294,3 +294,17 @@ fn a_value_the_shell_would_read_otherwise_is_quoted() {
         );
     }
 }
+
+#[test]
+fn a_replay_line_is_the_command_with_its_token_or_the_variable_alone() {
+    let token = "pt1_50f2b393_1";
+    assert_eq!(replay(None, token), "PROPTASTIC_REPLAY=pt1_50f2b393_1");
+    assert_eq!(
+        replay(Some("cargo test sorts"), token),
+        "PROPTASTIC_REPLAY=pt1_50f2b393_1 cargo test sorts"
+    );
+    assert_eq!(
+        replay(Some("proptastic run --only=sorts"), token),
+        "proptastic run --only=sorts --replay=pt1_50f2b393_1"
+    );
+}

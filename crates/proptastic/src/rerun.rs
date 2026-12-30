@@ -104,6 +104,19 @@ pub(crate) fn line(command: &str, seed: &str, shaping: &Shaping) -> String {
     }
 }
 
+/// The line that runs one input alone, from its replay `token` (decision 226): `command` with it, as
+/// the rerun line has a seed, or the variable alone where the command isn't known. No other
+/// setting shapes that run, so none is kept.
+pub(crate) fn replay(command: Option<&str>, token: &str) -> String {
+    let Some(command) = command else {
+        return format!("PROPTASTIC_REPLAY={token}");
+    };
+    match option_prefix(command) {
+        Some(prefix) => format!("{command} {prefix}replay={token}"),
+        None => format!("PROPTASTIC_REPLAY={token} {command}"),
+    }
+}
+
 /// How `command` takes an option: `--` for the CLI's, `-Pproptastic.` or `-Dproptastic.` for a
 /// plugin's; none for cargo's, which takes settings as variables.
 fn option_prefix(command: &str) -> Option<&'static str> {

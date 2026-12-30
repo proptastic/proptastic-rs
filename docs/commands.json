@@ -33,6 +33,7 @@
         "--replay",
         "--no-shrink",
         "--statistics",
+        "--tokens",
         "--report",
         "--format",
         "--color"
@@ -450,7 +451,7 @@
       "group": "Settings",
       "value": "",
       "choices": [],
-      "help": "No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0",
+      "help": "No new tries: the pinned examples, the saved counterexample and the corpus only. Sets PROPTASTIC_TRIES=0. With a failure's replay token, --replay=TOKEN, the one input it holds and nothing else, of the property --only or --at names. Sets PROPTASTIC_REPLAY",
       "commands": [
         "run"
       ],
@@ -494,6 +495,24 @@
       "examples": {
         "run": {
           "commandLine": "proptastic run --statistics"
+        }
+      }
+    },
+    {
+      "name": "--tokens",
+      "synopsis": "--tokens",
+      "kind": "flag",
+      "group": "Settings",
+      "value": "",
+      "choices": [],
+      "help": "Print a replay token on every failure, not only where no pin or seed brings the input back. Sets PROPTASTIC_TOKENS=on",
+      "commands": [
+        "run"
+      ],
+      "environment": "",
+      "examples": {
+        "run": {
+          "commandLine": "proptastic run --tokens"
         }
       }
     },

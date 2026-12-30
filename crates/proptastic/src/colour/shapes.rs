@@ -5,13 +5,14 @@
 use super::{BOLD, CYAN, DIM, GREEN, RED, code};
 
 /// The facts' keys, a longer one before any it starts with.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 10] = [
     "shrunk counterexample",
     "counterexample",
     "shrunk steps",
     "steps",
     "fails for any",
     "pin it",
+    "replay",
     "rerun",
     "saved",
     "failed at",

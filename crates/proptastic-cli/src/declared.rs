@@ -292,7 +292,9 @@ const OPTIONS: &[CliOption] = &[
         group: "Settings",
         choices: &[],
         help: "No new tries: the pinned examples, the saved counterexample and the corpus only. \
-               Sets PROPTASTIC_TRIES=0",
+               Sets PROPTASTIC_TRIES=0. With a failure's replay token, --replay=TOKEN, the one \
+               input it holds and nothing else, of the property --only or --at names. Sets \
+               PROPTASTIC_REPLAY",
         commands: &["run"],
         environment: "",
         example: "proptastic run --replay",
@@ -319,6 +321,18 @@ const OPTIONS: &[CliOption] = &[
         commands: &["run"],
         environment: "",
         example: "proptastic run --statistics",
+    },
+    CliOption {
+        name: "tokens",
+        value: "",
+        kind: Kind::Flag,
+        group: "Settings",
+        choices: &[],
+        help: "Print a replay token on every failure, not only where no pin or seed brings the \
+               input back. Sets PROPTASTIC_TOKENS=on",
+        commands: &["run"],
+        environment: "",
+        example: "proptastic run --tokens",
     },
     CliOption {
         name: "propose",

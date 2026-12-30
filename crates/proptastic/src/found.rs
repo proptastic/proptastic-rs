@@ -29,9 +29,18 @@ pub(crate) struct Found {
     pub shrunk: bool,
     /// Whether the input passed when it ran again, so it wasn't shrunk.
     pub flaky: bool,
+    /// Whether it's the input of the replay token the run was given (decision 226).
+    pub replayed: bool,
     /// Whether a coverage-guided search found it, so its tries are a search's (decision 69).
     pub searched: bool,
-    /// The tz database's version the saved counterexample was saved under, when it's that
-    /// counterexample replayed and it drew a value in a region zone (decision 91).
+    /// The tz database's version the saved counterexample, or the replay token, was made under, when
+    /// it's that one replayed and it drew a value in a region zone (decision 91).
     pub saved_under: Option<String>,
+}
+
+impl Found {
+    /// Whether its seed draws it again: not what this machine kept, a search or a replay token.
+    pub(crate) fn seeded(&self) -> bool {
+        !(self.saved || self.from_corpus || self.searched || self.replayed)
+    }
 }

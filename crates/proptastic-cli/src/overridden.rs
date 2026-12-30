@@ -96,7 +96,10 @@ fn differences(
             ));
         }
     }
-    let tries = if line.flag("replay") {
+    let tries = if line.token().is_some() {
+        // The one input it holds, whatever the tries would have been.
+        None
+    } else if line.flag("replay") {
         Some(("--replay".to_string(), "0".to_string()))
     } else {
         line.value("tries")

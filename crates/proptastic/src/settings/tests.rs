@@ -30,6 +30,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         profile: Profile::Local,
         budget: None,
         replay: true,
+        token: None,
         dir: None,
         corpus: Some(PathBuf::from(".proptastic").join("corpus")),
         corpus_record: false,
@@ -39,6 +40,7 @@ fn every_setting_has_its_default_when_none_is_set() {
         tlc: None,
         model_unavailable_skip: true,
         statistics: false,
+        tokens: false,
         certainty: 1e-9,
         incomplete_fails: false,
         names_numbers: true,
@@ -100,7 +102,7 @@ fn a_blank_setting_counts_as_not_set() {
 }
 
 /// Every setting set, and the width.
-const EVERY: [(&str, &str); 28] = [
+const EVERY: [(&str, &str); 29] = [
     ("PROPTASTIC_SEED", "0x5eed"),
     ("PROPTASTIC_TRIES", "7"),
     ("PROPTASTIC_SHRINK", "false"),
@@ -116,6 +118,7 @@ const EVERY: [(&str, &str); 28] = [
     ("PROPTASTIC_MODELS", "specs"),
     ("PROPTASTIC_TLC", "tla2tools.jar"),
     ("PROPTASTIC_MODEL_UNAVAILABLE_SKIP", "off"),
+    ("PROPTASTIC_TOKENS", "on"),
     ("PROPTASTIC_STATISTICS", "on"),
     ("PROPTASTIC_CERTAINTY", "0.001"),
     ("PROPTASTIC_INCOMPLETE", "fail"),
@@ -150,6 +153,7 @@ fn every_setting_is_read_from_its_variable() {
         profile: Profile::Nightly,
         budget: Some(Duration::from_secs(2)),
         replay: false,
+        token: None,
         dir: Some("out/proptastic".into()),
         corpus: Some("kept".into()),
         corpus_record: false,
@@ -159,6 +163,7 @@ fn every_setting_is_read_from_its_variable() {
         tlc: Some("tla2tools.jar".into()),
         model_unavailable_skip: false,
         statistics: true,
+        tokens: true,
         certainty: 0.001,
         incomplete_fails: true,
         names_numbers: false,
@@ -708,4 +713,23 @@ fn rust_s_own_variables_force_colour_too() {
     assert!(!colours(&[("CARGO_TERM_COLOR", "auto")], false));
     assert!(!colours(&[("CARGO_TERM_COLOR", "never")], false));
     assert!(colours(&[("CARGO_TERM_COLOR", "never")], true));
+}
+
+#[test]
+fn a_replay_token_is_the_one_input_to_run_and_must_be_whole() {
+    let settings = set(&[("PROPTASTIC_REPLAY", "pt1_50f2b393_1_z2")]);
+    assert!(settings.replay);
+    assert_eq!(settings.token.unwrap().to_string(), "pt1_50f2b393_1_z2");
+    for other in ["true", "", "false", "pt"] {
+        assert_eq!(set(&[("PROPTASTIC_REPLAY", other)]).token, None, "{other}");
+    }
+    for cut in ["pt1_50f2b39", "pt2_50f2b393_1"] {
+        assert_eq!(
+            error(&[("PROPTASTIC_REPLAY", cut)]),
+            format!(
+                "proptastic: PROPTASTIC_REPLAY is {cut}, which isn't a whole replay token: copy \
+                 all of it from the failure's replay line, pt1_ and what follows"
+            )
+        );
+    }
 }

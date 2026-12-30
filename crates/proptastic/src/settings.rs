@@ -11,6 +11,8 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
+use proptastic_files::token::Token;
+
 use crate::rerun::Shaping;
 use crate::search::armed::Arming;
 use std::time::Duration;
@@ -81,6 +83,8 @@ pub(crate) struct Settings {
     pub profile: Profile,
     pub budget: Option<Duration>,
     pub replay: bool,
+    /// The one input to run, in place of every other, when `PROPTASTIC_REPLAY` is a replay token.
+    pub token: Option<Token>,
     pub dir: Option<PathBuf>,
     /// The corpus's directory; none when it's `off`.
     pub corpus: Option<PathBuf>,
@@ -93,6 +97,8 @@ pub(crate) struct Settings {
     /// `PROPTASTIC_MODEL_UNAVAILABLE_SKIP`, on unless `CI` is set (decision 179).
     pub model_unavailable_skip: bool,
     pub statistics: bool,
+    /// Whether every failure on an input prints its replay token: `PROPTASTIC_TOKENS`.
+    pub tokens: bool,
     /// The most chance `require` may be wrong about a label: `PROPTASTIC_CERTAINTY`.
     pub certainty: f64,
     /// Whether a `require` share still unsure at the cap fails the property:
@@ -126,8 +132,11 @@ impl Settings {
         let lookup =
             |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into());
         let settings = Self::checked(&lookup, std::io::stdout().is_terminal())?;
+        let fuzz = Arming::read(&lookup)?;
         Ok(Self {
-            fuzz: Arming::read(&lookup)?,
+            // A search is what `fuzz` asked this process for, whatever its environment holds.
+            token: settings.token.filter(|_| fuzz.is_none()),
+            fuzz,
             ..settings
         })
     }
@@ -158,6 +167,7 @@ impl Settings {
             profile,
             budget: said.budget()?,
             replay: said.unless_false("PROPTASTIC_REPLAY"),
+            token: said.token()?,
             dir: said.path("PROPTASTIC_DIR"),
             corpus: said.corpus(),
             corpus_record: said
@@ -178,6 +188,7 @@ impl Settings {
             tlc: said.path("PROPTASTIC_TLC"),
             model_unavailable_skip: said.model_unavailable_skip()?,
             statistics: said.on("PROPTASTIC_STATISTICS"),
+            tokens: said.on("PROPTASTIC_TOKENS"),
             certainty: said.certainty()?,
             incomplete_fails: said
                 .one_of(
@@ -241,6 +252,21 @@ impl Said<'_> {
     fn on(&self, name: &str) -> bool {
         self.text(name)
             .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "on"))
+    }
+
+    /// The replay token `PROPTASTIC_REPLAY` is, if it means to be one; refused when it isn't whole,
+    /// as a token cut short would be another input's (decision 226).
+    fn token(&self) -> Result<Option<Token>, String> {
+        let said = self.text("PROPTASTIC_REPLAY");
+        let Some(said) = said.filter(|said| Token::looks_like(said)) else {
+            return Ok(None);
+        };
+        Token::parse(&said).map(Some).ok_or_else(|| {
+            format!(
+                "proptastic: PROPTASTIC_REPLAY is {said}, which isn't a whole replay token: copy \
+                 all of it from the failure's replay line, pt1_ and what follows"
+            )
+        })
     }
 
     fn whole(&self, name: &str, concept: &str) -> Result<Option<u32>, String> {

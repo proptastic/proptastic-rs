@@ -219,3 +219,28 @@ fn a_lean_model_that_starts_and_stops_fails_even_where_an_unbuilt_one_skips() {
     assert_eq!(refused, "the model stopped without a word");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_replay_token_s_try_is_followed_and_claims_nothing() {
+    let dir = scratch();
+    let followed = |variables: &[(&str, &str)], answer: fn(u32) -> bool| {
+        for_all(1900..=2100_u32).seed(0x5eed).followed(
+            settings(&dir, variables),
+            &leap_year(),
+            answer,
+        )
+    };
+    followed(&[], |year| year % 4 == 0).unwrap_err();
+    let event = std::fs::read_dir(dir.join("out").join("events"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let event = std::fs::read_to_string(event.path()).unwrap();
+    let token = events::token(&event).unwrap().unwrap();
+    let replayed = followed(&[("PROPTASTIC_REPLAY", &token)], |year| {
+        year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    })
+    .unwrap();
+    assert_eq!(replayed.claimed(), "");
+}

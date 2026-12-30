@@ -120,6 +120,11 @@
         }
       }
     },
+    "token": {
+      "type": "string",
+      "pattern": "^pt1_[0-9a-f]{8}(_z?[0-9]+)*(_tz[0-9a-z]+)?$",
+      "description": "A replay token (decision 226): the input in one word, which `PROPTASTIC_REPLAY` and `run --replay` take. On a failure, the input it failed on, whether or not the report prints it; absent for a pinned example, and for an input of more than 1,000,000 choices. On a pass, the token the run was given: it ran that input alone."
+    },
     "location": {
       "type": "object",
       "description": "A place in the test's source.",
@@ -165,6 +170,7 @@
           "type": "string",
           "description": "The time budget, as said (`2s`), when it ran out before the tries did; absent otherwise."
         },
+        "token": { "$ref": "#/$defs/token" },
         "statistics": { "$ref": "#/$defs/statistics" },
         "sizes": { "$ref": "#/$defs/sizes" },
         "targets": {
@@ -337,6 +343,7 @@
           "type": ["string", "null"],
           "description": "The `rerun:` line: the CLI's, `proptastic run --only='<id>' --seed=0x…`, when `PROPTASTIC_COMMANDS=proptastic` (decision 63), else the host's own; `null` where proptastic doesn't know the host's command, or the chain fixes the seed."
         },
+        "token": { "$ref": "#/$defs/token" },
         "assertion": {
           "type": ["string", "null"],
           "description": "The check's own message, untouched, or `null` when it had none."

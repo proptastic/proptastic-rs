@@ -31,6 +31,14 @@ fn the_json_and_html_are_the_default_and_none_writes_nothing() {
 }
 
 #[test]
+fn the_settings_asked_for_have_the_replay_token() {
+    let asked = |words: &str| asked_settings(&line(words));
+    let token = asked("run --only=sorts --replay=pt1_50f2b393_1_z3");
+    assert_eq!(token["token"], "pt1_50f2b393_1_z3");
+    assert_eq!(asked("run --replay").get("token"), None);
+}
+
+#[test]
 fn a_report_says_what_changed_since_the_one_it_replaces() {
     let now = vec![
         json!({"id": "a", "verdict": "failed"}),
