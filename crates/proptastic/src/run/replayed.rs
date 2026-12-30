@@ -65,7 +65,7 @@ impl Run {
         let versions = token.tzdb().zip(report::tzdb());
         let said = went(&self.identity.name, by, versions, self.width);
         println!("{}", self.painted(said));
-        let _ = self.files.event(&self.replayed(token, by.is_some()));
+        let _ = self.files.event(&self.replayed(by.is_some()), Some(token));
         Ok(0)
     }
 
@@ -121,7 +121,7 @@ impl Run {
 
     /// The event of a replay that didn't fail: a pass of one try, or of none when it was
     /// `discarded`.
-    fn replayed(&self, token: &Token, discarded: bool) -> Event {
+    fn replayed(&self, discarded: bool) -> Event {
         Event::Passed(Box::new(Passed {
             stamp: self.stamp(),
             tries: u64::from(!discarded),
@@ -133,7 +133,6 @@ impl Run {
             statistics: BTreeMap::new(),
             sizes: None,
             targets: None,
-            token: Some(token.to_string()),
             duration_ms: self.milliseconds(),
             how_sure: None,
             model: None,
@@ -154,11 +153,13 @@ impl Run {
         &self,
         found: &Found,
         shown: &Shown,
-        token: Option<&str>,
+        token: Option<&Token>,
     ) -> Option<String> {
-        let token = token.filter(|token| self.tokens || token.len() <= SHOWN_AT_MOST)?;
+        let token = token
+            .map(Token::to_string)
+            .filter(|token| self.tokens || token.len() <= SHOWN_AT_MOST)?;
         let brought_back = found.seeded() && shown.pin(usize::MAX).is_some();
-        (self.tokens || !brought_back).then(|| rerun::replay(self.command.as_deref(), token))
+        (self.tokens || !brought_back).then(|| rerun::replay(self.command.as_deref(), &token))
     }
 }
 

@@ -65,9 +65,14 @@ const SMALLEST: Order = Order {
     open: false,
 };
 
+/// The token in the last event under `dir`, if it has one.
+fn token_in(dir: &Path) -> Option<String> {
+    events::read_token(&dir.join("out"), &id()).unwrap()
+}
+
 /// The token of the last failure under `dir`.
 fn token(dir: &Path) -> String {
-    failed(dir).token.unwrap()
+    token_in(dir).unwrap()
 }
 
 /// The line of `failure` whose key is `key`, without the key.
@@ -141,7 +146,7 @@ fn a_pinned_example_s_failure_has_no_token() {
     let tokens = [("PROPTASTIC_TOKENS", "on")];
     let failure = orders(&dir, &tokens, 9, |_| true).1.unwrap_err();
     assert_eq!(fact(&failure, "replay"), None);
-    assert_eq!(failed(&dir).token, None);
+    assert_eq!(token_in(&dir), None);
 }
 
 #[test]
@@ -214,7 +219,7 @@ fn a_token_runs_its_input_alone_and_fails_unshrunk() {
     let line = format!("PROPTASTIC_REPLAY={token} {}", this_test());
     assert_eq!(fact(&failure, "replay"), Some(line.as_str()));
     let event = failed(&dir);
-    assert_eq!(event.token.as_deref(), Some(token.as_str()));
+    assert_eq!(token_in(&dir).as_ref(), Some(&token));
     assert_eq!(
         (event.shrunk, event.flaky, event.tries),
         (false, false, Some(0))
@@ -254,7 +259,7 @@ fn a_token_whose_input_passes_writes_its_event_and_changes_no_other_file() {
     let (seen, ended) = orders(&dir, &replay, 5_000, |_| false);
     assert_eq!((seen, ended), (vec![SMALLEST], Ok(())));
     let event = passed(&dir);
-    assert_eq!(event.token, Some(token));
+    assert_eq!(token_in(&dir), Some(token));
     assert_eq!((event.tries, event.discarded, event.corpus), (1, 0, 0));
     assert_eq!((event.seed.as_str(), event.how_sure), ("0x1", None));
     assert!(
@@ -335,7 +340,7 @@ fn a_stateful_run_s_token_replays_its_steps_and_may_go_on_past_them() {
     );
     assert!(failure.contains("\n  steps:\n"), "{failure}");
     withdrawing(&dir, &token, true).unwrap();
-    assert_eq!(passed(&dir).token, Some(token));
+    assert_eq!(token_in(&dir), Some(token));
 }
 
 #[test]

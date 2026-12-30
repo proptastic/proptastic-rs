@@ -320,20 +320,22 @@ impl Run {
                 ..self.failing(failed, shown, rendered)
             }))
         };
-        self.reported(&report, "a pinned example failed", event)
+        self.reported(&report, "a pinned example failed", event, None)
     }
 
     /// The failure's report and event: written with the `saved` fact, which is taken out again
-    /// when the event couldn't be written; then the panic's text, for an agent under `verdict`.
+    /// when the event couldn't be written; then the panic's text, for an agent under `verdict`. The
+    /// event has the input's `token`, if it has one.
     fn reported(
         &self,
         report: &Report<'_>,
         verdict: &str,
         event: impl Fn(&str) -> Event,
+        token: Option<&Token>,
     ) -> String {
         let saved = self.files.event_file();
         let mut rendered = report.block(saved.as_deref(), self.width);
-        if !self.files.event(&event(&rendered)) {
+        if !self.files.event(&event(&rendered), token) {
             rendered = report.block(None, self.width);
         }
         let failure = failure(report.message, &rendered);
@@ -528,7 +530,9 @@ impl Run {
         self.log(outcome, u64::from(tries.count.tried), "-", &tries.count);
         self.print_passed(&tries, domain);
         self.print_statistics(&tries.count);
-        let _ = self.files.event(&self.passed(&tries, incomplete, followed));
+        let _ = self
+            .files
+            .event(&self.passed(&tries, incomplete, followed), None);
         // After the pass is counted, said and written, so the runs again change none of it.
         self.again(&tries, domain, check).await;
         Ok(random(&tries))
@@ -899,7 +903,7 @@ impl Run {
         if found.corpus {
             self.files.add(&found.choices, &shown.text(usize::MAX));
         }
-        let token = Token::of(&self.identity.id, &found.choices, tzdb).map(|one| one.to_string());
+        let token = Token::of(&self.identity.id, &found.choices, tzdb);
         let lead = self.lead(&found.failure);
         let report = Report {
             header: report::header(&self.identity.name, &found),
@@ -910,7 +914,7 @@ impl Run {
                 replayed: found.replayed,
                 at: found.failure.at.as_ref(),
                 rerun: self.rerun_of(&found),
-                replay: self.replay_line(&found, &shown, token.as_deref()),
+                replay: self.replay_line(&found, &shown, token.as_ref()),
                 tzdb,
             },
             warnings: report::warnings(&found, unnamed),
@@ -918,12 +922,9 @@ impl Run {
             statistics: self.failure_statistics(found.tries),
         };
         let event = |rendered: &str| {
-            Event::Failed(Box::new(Failed {
-                token: token.clone(),
-                ..self.failed(&found, id.clone(), &shown, rendered)
-            }))
+            Event::Failed(Box::new(self.failed(&found, id.clone(), &shown, rendered)))
         };
-        let message = self.reported(&report, &verdict(&found), event);
+        let message = self.reported(&report, &verdict(&found), event, token.as_ref());
         (id, message)
     }
 
@@ -1035,7 +1036,6 @@ impl Run {
         let count = &tries.count;
         let random = random(tries);
         Event::Passed(Box::new(Passed {
-            token: None,
             stamp: self.stamp(),
             tries: u64::from(count.tried),
             discarded: u64::from(count.discarded),
@@ -1075,7 +1075,6 @@ impl Run {
             pin: None,
             fails_for_any: None,
             rerun: None,
-            token: None,
             assertion: Some(failed.assertion()),
             location: failed.at.as_ref().map(|at| At {
                 path: at.file.clone(),
