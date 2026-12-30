@@ -99,15 +99,11 @@ impl Run {
         }
     }
 
-    /// Whether what `source` drew before the check runs can be `token`'s: all of it, or, of steps
-    /// that are drawn as they're taken, its start.
+    /// Whether what `source` drew before the check runs can be `token`'s: all of it, or steps that
+    /// are drawn as they're taken, so none yet.
     fn may_fit(&self, token: &Token, source: &Source) -> bool {
         let drawn = source.so_far();
-        if source.lends() && drawn.len() < token.len() {
-            token.starts_as(drawn)
-        } else {
-            drawn.len() == token.len() && token.fits(&self.identity.id, drawn)
-        }
+        source.lends() || (drawn.len() == token.len() && token.fits(&self.identity.id, drawn))
     }
 
     fn misfit(&self, token: &Token) -> String {
@@ -183,10 +179,17 @@ pub(super) fn went(
     block(&said, &[], &warnings, width)
 }
 
-/// Prints what a pass claims: nothing after a replay token's input, which has said how it went and
-/// has an empty claim.
+/// Prints what a pass claims.
 pub(crate) fn say(claim: &str) {
-    if !claim.is_empty() {
-        println!("{claim}");
+    print!("{}", line(claim));
+}
+
+/// The line that says what a pass claims: nothing after a replay token's input, which has said how
+/// it went and has an empty claim.
+pub(super) fn line(claim: &str) -> String {
+    if claim.is_empty() {
+        String::new()
+    } else {
+        format!("{claim}\n")
     }
 }

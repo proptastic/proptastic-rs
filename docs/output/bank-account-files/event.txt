@@ -35,7 +35,6 @@
     "bob_has"
   ],
   "rerun": "PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total",
-  "token": "pt1_d2909432_50_0_49",
   "assertion": "assertion `left == right` failed\n  left: 51\n right: 50",
   "location": {
     "path": "docs/tests/bank_account.rs",
@@ -43,5 +42,6 @@
   },
   "statistics": {},
   "durationMs": 3,
-  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 6 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample:\n    alice_has = 50, bob_has = 0, amount = 50\n  fails for any:\n    bob_has\n  pin it:\n    .example((/* alice_has */ 50_i64, /* bob_has */ 0_i64, /* amount */ 50_i64))\n  failed at:\n    docs/tests/bank_account.rs:48:9\n  rerun:\n    PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n  saved:\n    target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json"
+  "rendered": "a_transfer_with_a_fee_keeps_the_total failed after 6 tries (seed 0x4f1c2a9e7b3d5f60)\n  shrunk counterexample:\n    alice_has = 50, bob_has = 0, amount = 50\n  fails for any:\n    bob_has\n  pin it:\n    .example((/* alice_has */ 50_i64, /* bob_has */ 0_i64, /* amount */ 50_i64))\n  failed at:\n    docs/tests/bank_account.rs:48:9\n  rerun:\n    PROPTASTIC_SEED=0x4f1c2a9e7b3d5f60 cargo test -p docs --test bank_account -- --exact a_transfer_with_a_fee_keeps_the_total\n  saved:\n    target/proptastic/events/docs__bank_account_a_transfer_with_a_fee_keeps_the_total-504b6540.json",
+  "token": "pt1_d2909432_50_0_49"
 }

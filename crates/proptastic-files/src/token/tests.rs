@@ -129,8 +129,4 @@ fn it_fits_a_try_that_starts_with_its_choices_under_their_bounds() {
     assert!(!fits(PROPERTY, "1/1 124/254"));
     assert!(!fits(PROPERTY, "1/1 123/255"));
     assert!(!fits(PROPERTY, "1/1"));
-    let starts = |text| token.starts_as(choices(text).choices());
-    assert!(starts("1/1"));
-    assert!(starts("1/1 124/255 3/3"));
-    assert!(!starts("0/1"));
 }

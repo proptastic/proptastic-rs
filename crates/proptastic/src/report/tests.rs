@@ -164,6 +164,14 @@ fn a_counterexample_saved_under_another_tzdb_says_so_and_one_under_this_doesnt()
         )]
     );
     assert_eq!(warnings(&saved_under(now), None), Vec::<String>::new());
+    let replayed = Found {
+        replayed: true,
+        ..saved_under("1999z")
+    };
+    assert_eq!(
+        warnings(&replayed, None),
+        [other_tzdb_of_token("1999z", now)]
+    );
     let flaky = Found {
         flaky: true,
         ..saved_under("1999z")

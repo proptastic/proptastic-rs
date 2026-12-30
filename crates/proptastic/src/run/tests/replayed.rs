@@ -3,7 +3,7 @@
 use proptastic_files::token::Token;
 
 use super::*;
-use crate::run::replayed::went;
+use crate::run::replayed::{line, went};
 use crate::{SourceForm, from_state, steps};
 
 /// An order with no source form, so nothing can pin one.
@@ -340,7 +340,57 @@ fn a_stateful_run_s_token_replays_its_steps_and_may_go_on_past_them() {
     );
     assert!(failure.contains("\n  steps:\n"), "{failure}");
     withdrawing(&dir, &token, true).unwrap();
-    assert_eq!(token_in(&dir), Some(token));
+    assert_eq!(token_in(&dir).as_ref(), Some(&token));
+    // Drawn as they're taken, another test's are told apart only once they ran.
+    let other = token.replacen(&token[4..12], "00000000", 1);
+    assert_eq!(withdrawing(&dir, &other, true), Err(misfit(&other)));
+}
+
+#[test]
+fn a_replay_is_in_the_manifest() {
+    let dir = scratch();
+    let input = Choices::parse("3/9").unwrap();
+    let token = Token::of(&id(), &input, None).unwrap().to_string();
+    let ended = checked(&dir, &[("PROPTASTIC_REPLAY", &token)], |_| false).1;
+    assert_eq!(ended, Ok(()));
+    let listed = manifest::read(&dir.join("out")).unwrap().unwrap();
+    let ids: Vec<&str> = listed
+        .properties
+        .iter()
+        .map(|one| one.id.as_str())
+        .collect();
+    assert_eq!(ids, [id()]);
+}
+
+/// Digits, but for the first drawn after `turns` others, which are of one more.
+struct Turning {
+    turns: std::cell::Cell<u32>,
+}
+
+impl Domain<u64> for Turning {
+    fn draw(&self, source: &mut Source) -> u64 {
+        let left = self.turns.get().checked_sub(1);
+        self.turns.set(left.unwrap_or_default());
+        source.choice(if left.is_some() { 9 } else { 10 })
+    }
+}
+
+#[test]
+fn a_replay_that_no_longer_fits_when_it_s_judged_is_refused() {
+    let dir = scratch();
+    let input = Choices::parse("3/9").unwrap();
+    let token = Token::of(&id(), &input, None).unwrap().to_string();
+    let judging: Rc<dyn crate::following::Floor> = Rc::new(judged::Judging {
+        said: Some(Ok(true)),
+        ..judged::Judging::default()
+    });
+    let turning = Turning {
+        turns: std::cell::Cell::new(1),
+    };
+    let replay = settings(&dir, &[("PROPTASTIC_REPLAY", &token)]);
+    let armed = crate::search::armed::Armed::taken;
+    let ended = for_all(turning).ran_with(replay, armed, |_| {}, Some(judging));
+    assert_eq!(ended, Err(misfit(&token)));
 }
 
 #[test]
@@ -355,6 +405,7 @@ fn a_run_judged_later_is_replayed_again_to_be_judged() {
             ..judged::Judging::default()
         });
         let ended = judged::judged(&dir, &replay, &judging, &judged::NOTHING);
+        assert_eq!(judging.turned.take(), [false], "judged once it ran");
         (judging.checked.take(), ended)
     };
     let (digits, ended) = judged(Some(3));
@@ -366,6 +417,18 @@ fn a_run_judged_later_is_replayed_again_to_be_judged() {
         "{failure}"
     );
     assert_eq!(judged(Some(4)), (vec![3], Ok(0)));
+    let unjudged = Rc::new(judged::Judging {
+        said: Some(Err("no TLC".into())),
+        ..judged::Judging::default()
+    });
+    let ended = judged::judged(&dir, &replay, &unjudged, &judged::NOTHING);
+    assert_eq!(ended, Err("no TLC".into()));
+}
+
+#[test]
+fn a_replay_s_empty_claim_says_nothing() {
+    assert_eq!(line(""), "");
+    assert_eq!(line("passed"), "passed\n");
 }
 
 #[test]

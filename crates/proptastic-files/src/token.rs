@@ -104,22 +104,12 @@ impl Token {
     }
 
     /// Whether the property whose id is `property` drew this token's input: `drawn` starts with its
-    /// choices, value for value, and with their bounds they make its check. A stateful run may draw
-    /// past them, where the run that failed stopped.
+    /// choices, which with their bounds make its check. A stateful run may draw past them, where
+    /// the run that failed stopped.
     pub fn fits(&self, property: &str, drawn: &[Choice]) -> bool {
-        self.starts_as(drawn)
-            && drawn.get(..self.values.len()).is_some_and(|own| {
-                let own = Choices::from(own.to_vec());
-                check(property, &own) == self.check
-            })
-    }
-
-    /// Whether `drawn`, a try's choices so far, are this token's as far as both go.
-    pub fn starts_as(&self, drawn: &[Choice]) -> bool {
-        self.values
-            .iter()
-            .zip(drawn)
-            .all(|(value, drawn)| *value == drawn.value)
+        drawn
+            .get(..self.values.len())
+            .is_some_and(|own| check(property, &Choices::from(own.to_vec())) == self.check)
     }
 
     /// How many choices it holds.
