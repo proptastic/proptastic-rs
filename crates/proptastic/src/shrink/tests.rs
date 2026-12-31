@@ -1402,5 +1402,6 @@ mod amounts;
 mod challenge;
 mod evaluating;
 mod filtered;
+mod instants;
 mod shared;
 mod sparse;
