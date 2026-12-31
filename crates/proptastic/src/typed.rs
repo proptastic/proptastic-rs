@@ -21,6 +21,8 @@ pub(crate) struct Typed {
     pub as_edges: Option<Vec<Choice>>,
     /// Where each whole number that can trade an amount is, and with which others, in order.
     pub amounts: Vec<(usize, Amount)>,
+    /// Where each day drawn from its place is, a time on it drawn next, in order.
+    pub days: Vec<usize>,
 }
 
 /// Which others a whole number drawn from 0 or more trades an amount with: those of its type whose
