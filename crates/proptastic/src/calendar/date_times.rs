@@ -113,7 +113,12 @@ fn on_grid_from(time: DateTime, step: u64) -> DateTime {
 
 impl Domain<DateTime> for DateTimes {
     fn draw(&self, source: &mut Source) -> DateTime {
+        let mark = source.mark();
         let day = self.days.draw(source);
+        // No edge and its place: an edge's class and member say nothing of the day before.
+        if source.mark() == mark + 2 {
+            source.time_follows();
+        }
         let time = self.times_on(day).draw(source);
         DateTime { day, time }
     }

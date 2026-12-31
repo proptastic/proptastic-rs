@@ -10,10 +10,14 @@ use crate::spans::Label;
 use crate::{IntoDomain, Source, integers};
 
 /// What a shrink ended at, in how many runs and steps.
-type Ended = (String, u64, u64);
+pub(super) type Ended = (String, u64, u64);
 
 /// What `from` shrinks to, as a run shrinks it.
-fn shrunk<T>(pairs: impl IntoDomain<T>, fails: impl Fn(&T) -> bool, from: &str) -> Ended {
+pub(super) fn shrunk<T>(
+    pairs: impl IntoDomain<T>,
+    fails: impl Fn(&T) -> bool,
+    from: &str,
+) -> Ended {
     let pairs = pairs.into_domain();
     let run = |mut source: Source| {
         let value = source.draw_in(Label::Draw, &pairs);

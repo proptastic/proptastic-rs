@@ -50,6 +50,8 @@ pub struct Source {
     encodings: Vec<(usize, Whole)>,
     /// Each whole number that can trade an amount: where its choice is, and with which others.
     amounts: Vec<(usize, Amount)>,
+    /// Where each day drawn from its place is, a time on it drawn next, kept only where spans are.
+    days: Vec<usize>,
     /// Whether a value drawn so far is in a region zone, whose rules come from the tz database,
     /// so a failure names the database's version (decision 91).
     region_zones: bool,
@@ -210,6 +212,7 @@ impl Source {
             sizes: Drawing::default(),
             encodings: Vec::new(),
             amounts: Vec::new(),
+            days: Vec::new(),
             region_zones: false,
             lend: None,
             hints: Vec::new(),
@@ -363,6 +366,14 @@ impl Source {
     /// Notes that the choice at `at` is a whole number that trades an amount with those of `amount`.
     pub(crate) fn trades(&mut self, at: usize, amount: Amount) {
         self.amounts.push((at, amount));
+    }
+
+    /// Notes that the last choice drawn is a day's place, and that the next is a time on it, so the
+    /// shrinker can lower the day and raise the time together (decision 227).
+    pub(crate) fn time_follows(&mut self) {
+        if self.spans.is_some() {
+            self.days.push(self.mark() - 1);
+        }
     }
 
     /// The integers drawn in one choice, each where its choice is and how its range turns a
@@ -526,6 +537,7 @@ impl Source {
             plain: self.plainly.replaced(&self.drawn),
             as_edges: self.as_edges.replaced(&self.drawn),
             amounts: self.amounts.clone(),
+            days: self.days.clone(),
         }
     }
 
