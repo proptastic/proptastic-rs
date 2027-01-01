@@ -63,6 +63,16 @@ pub const PINS: &[Pin] = &[
         version: "1.3.0",
         sha256: "af4f1cfb0874a01383ee68fb55b1cb12d39c8fa447f217b135e23ee7555bba9d",
     },
+    Pin {
+        artifact: "proptastic-agent",
+        version: "1.4.0",
+        sha256: "cc6ec4160a8bc062a249a98b00944e0bbd04068a553c509961e17771115228e3",
+    },
+    Pin {
+        artifact: "proptastic-fuzz",
+        version: "1.4.0",
+        sha256: "0f7c3bf9c59c00db44cc842d5bc1c860bb7d00fe3c36bc7da4b90964307caafc",
+    },
 ];
 
 /// Where the jars are looked for, and where they're fetched from.

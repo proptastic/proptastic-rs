@@ -113,6 +113,8 @@ fn the_pins_are_the_released_workers() {
             ("proptastic-fuzz", "1.2.0"),
             ("proptastic-agent", "1.3.0"),
             ("proptastic-fuzz", "1.3.0"),
+            ("proptastic-agent", "1.4.0"),
+            ("proptastic-fuzz", "1.4.0"),
         ]
     );
     for pin in PINS {
