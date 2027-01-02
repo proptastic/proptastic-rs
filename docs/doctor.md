@@ -55,6 +55,20 @@ It finds properties in the test sources by the word that makes one, `for_all`, `
 `ForAll`, outside comments and strings. Nothing is compiled, so a function of the same name from
 elsewhere counts as one.
 
+Where no property has run, `no-run` and `not-run` name what keeps them out, when the text shows it:
+
+- a class whose name Maven doesn't run
+- a Rust file no `mod` names, or one compiled only with a feature that's off
+- tests marked to be passed over: `#[ignore]`, `@Disabled`, `@Ignore`, `.disabled(…)`, `Skip`,
+  `[Ignore]`
+- a tag the build file leaves out
+- a function that makes a property, isn't marked as a test and isn't called by one
+- JUnit 5's tests in a Gradle build with no `useJUnitPlatform()`
+- a chain nothing ends
+
+Each is said only where it's true of every property in the file. A `proptastic run` that passes with
+no property in it ends with `To see why: proptastic doctor`.
+
 ## For an agent, and for a tool
 
 `--format=agent` puts the verdict first, then each finding with its evidence, its fix and when it's

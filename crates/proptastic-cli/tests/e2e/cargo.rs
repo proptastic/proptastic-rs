@@ -661,7 +661,8 @@ fn a_first_run_with_no_property_says_none_called_for_all() {
     assert_eq!(
         text(&none.stderr),
         "proptastic: cargo test --no-fail-fast --workspace ran every test, and none was a \
-         property: no test called for_all, so there's nothing for proptastic to run.\n"
+         property: no test called for_all, so there's nothing for proptastic to run.\n\
+         To see why: proptastic doctor\n"
     );
     std::fs::remove_dir_all(dir).ok();
 }

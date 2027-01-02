@@ -9,6 +9,8 @@ use proptastic_files::manifest::Property;
 use proptastic_files::modules;
 use proptastic_hosts::cargo::{Package, Workspace};
 
+use super::causes::{self, Builds, Cause};
+
 /// A language's words, as a finding says them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Language {
@@ -72,6 +74,8 @@ pub(super) struct Calls {
     pub(super) language: Language,
     /// Whether anything in it ends a chain, so its properties run.
     pub(super) ends: bool,
+    /// What its text or the build's says keeps its properties out of a run.
+    pub(super) kept_out: Option<Cause>,
 }
 
 impl Calls {
@@ -152,7 +156,119 @@ pub(super) fn in_crates(workspace: &Workspace, dir: &Path) -> Vec<Calls> {
         .flat_map(|target| modules::reached(&target.root))
         .collect();
     let root = if every { &workspace.root } else { dir };
-    files.iter().filter_map(|file| read(root, file)).collect()
+    let packages = workspace
+        .packages
+        .iter()
+        .filter(|package| every || inside(package));
+    let mut found: Vec<Calls> = files
+        .iter()
+        .filter_map(|file| read(root, file, &Builds::default()))
+        .collect();
+    let targets = workspace
+        .packages
+        .iter()
+        .flat_map(|package| &package.targets);
+    let reached: BTreeSet<PathBuf> = targets
+        .flat_map(|target| modules::reached(&target.root))
+        .collect();
+    for package in packages {
+        gated(package, root, &mut found);
+        found.extend(unreached(package, root, &reached));
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    helpers(&files, root, &mut found);
+    found
+}
+
+/// Takes back what `found` says of a function that's no test where another of `files` calls it: it
+/// makes a property for the test that does.
+fn helpers<'a>(
+    files: impl IntoIterator<Item = &'a PathBuf> + Copy,
+    root: &Path,
+    found: &mut [Calls],
+) {
+    for calls in found {
+        let Some(Cause::Unmarked { function, .. }) = &calls.kept_out else {
+            continue;
+        };
+        let called = files.into_iter().any(|file| {
+            let other = inside(root, file).is_none_or(|path| path != calls.path);
+            let language = Language::of(&file.to_string_lossy());
+            other
+                && language
+                    .zip(std::fs::read_to_string(file).ok())
+                    .is_some_and(|(language, text)| {
+                        words(&code(&text, language), function).next().is_some()
+                    })
+        });
+        if called {
+            calls.kept_out = None;
+        }
+    }
+}
+
+/// Says which of `found`, in `package`, are compiled only with a feature that's off by default.
+fn gated(package: &Package, root: &Path, found: &mut [Calls]) {
+    for calls in found {
+        let file = root.join(&calls.path);
+        if !file.starts_with(&package.dir) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let off = causes::feature(&text).filter(|feature| !package.defaults.contains(*feature));
+        if let Some(feature) = off {
+            calls.kept_out = Some(Cause::Feature(feature.to_string()));
+        }
+    }
+}
+
+/// The sources of `package` that make a property and that no `mod` names, so cargo compiles none
+/// of them: it has them in `src` or `tests`, and they're not among those `reached`.
+fn unreached(package: &Package, root: &Path, reached: &BTreeSet<PathBuf>) -> Vec<Calls> {
+    let mut files = BTreeSet::new();
+    for sources in ["src", "tests"] {
+        walk(&package.dir.join(sources), false, true, &mut files);
+    }
+    files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ending| ending == "rs"))
+        .filter(|file| !reached.contains(&modules::normal(file)))
+        .filter_map(|file| {
+            let mut calls = read(root, file, &Builds::default())?;
+            calls.kept_out = Some(named_by(file, &package.dir, root));
+            Some(calls)
+        })
+        .collect()
+}
+
+/// The line that would have cargo compile `file`, and the file above it in `package`, where that's
+/// there: `mod price_props;` in `src/lib.rs`.
+fn named_by(file: &Path, package: &Path, root: &Path) -> Cause {
+    let own = |path: &Path| {
+        path.file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+    };
+    let dir = file.parent().unwrap_or(package);
+    // `a/mod.rs` is the module `a`, of the directory above
+    let (name, dir) = match own(file) {
+        Some(name) if name == "mod" => (own(dir), dir.parent().unwrap_or(package)),
+        name => (name, dir),
+    };
+    let above: Vec<PathBuf> = if dir == package.join("src") {
+        vec![dir.join("lib.rs"), dir.join("main.rs")]
+    } else {
+        let files = [
+            dir.with_extension("rs"),
+            dir.join("mod.rs"),
+            dir.join("main.rs"),
+        ];
+        files.to_vec()
+    };
+    let into = above.iter().find(|above| above.is_file());
+    Cause::Unreached {
+        line: format!("mod {};", name.unwrap_or_default()),
+        into: into.and_then(|above| inside(root, above)),
+    }
 }
 
 /// The test sources under `dir` that make a property, in the order of their paths. What a build
@@ -161,7 +277,8 @@ pub(super) fn under(dir: &Path, languages: &[Language]) -> Vec<Calls> {
     let mut files = BTreeSet::new();
     let jvm = languages.contains(&Language::Jvm);
     walk(dir, jvm, false, &mut files);
-    files
+    let builds = Builds::of(dir, &files);
+    let mut found: Vec<Calls> = files
         .iter()
         .filter(|file| {
             Language::of(&file.to_string_lossy()).is_some_and(|l| languages.contains(&l))
@@ -169,8 +286,10 @@ pub(super) fn under(dir: &Path, languages: &[Language]) -> Vec<Calls> {
         .filter(|file| {
             !jvm || inside(dir, file).is_some_and(|path| under_a_source_set(&path).is_some())
         })
-        .filter_map(|file| read(dir, file))
-        .collect()
+        .filter_map(|file| read(dir, file, &builds))
+        .collect();
+    helpers(&files, dir, &mut found);
+    found
 }
 
 /// The directories builds write to, and where others' code is fetched to.
@@ -226,13 +345,15 @@ fn inside(root: &Path, file: &Path) -> Option<String> {
 }
 
 /// `file` under `root`, when it's a source that makes a property.
-fn read(root: &Path, file: &Path) -> Option<Calls> {
+fn read(root: &Path, file: &Path, builds: &Builds) -> Option<Calls> {
     let path = inside(root, file).unwrap_or_else(|| file.display().to_string());
     let language = Language::of(&path)?;
     let text = std::fs::read_to_string(file).ok()?;
     let code = code(&text, language);
     makes_one(&code, language).then(|| Calls {
         ends: ends_one(&code, language),
+        kept_out: causes::of(&text, &code, language, &|tag| builds.leave_out(tag))
+            .or_else(|| builds.no_platform(&text)),
         path,
         language,
     })
@@ -274,19 +395,19 @@ fn ends_one(code: &str, language: Language) -> bool {
 }
 
 /// Each place `word` is in `code` as a word of its own, with what's before it and after.
-fn words<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+pub(super) fn words<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
     code.match_indices(word).filter_map(move |(at, _)| {
         let (before, after) = (&code[..at], &code[at + word.len()..]);
         (!before.ends_with(joins) && !after.starts_with(joins)).then_some((before, after))
     })
 }
 
-fn joins(c: char) -> bool {
+pub(super) fn joins(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
 /// `text` without its comments, strings and characters, each a space.
-fn code(text: &str, language: Language) -> String {
+pub(super) fn code(text: &str, language: Language) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

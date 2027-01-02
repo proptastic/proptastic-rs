@@ -104,6 +104,7 @@ fn the_whole_graph_is_read_only_when_the_members_cant_settle_it() {
                 packages: members
                     .iter()
                     .map(|(name, _)| Package {
+                        defaults: Default::default(),
                         name: name.to_string(),
                         dir: PathBuf::from(format!("/w/{name}")),
                         targets: Vec::new(),
@@ -144,6 +145,7 @@ fn a_member_cargo_doesnt_name_or_place_isnt_one() {
     assert_eq!(
         found.packages,
         [Package {
+            defaults: Default::default(),
             name: "bank".to_string(),
             dir: PathBuf::from("/w/bank"),
             targets: vec![Target {

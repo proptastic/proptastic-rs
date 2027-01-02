@@ -10,6 +10,7 @@ fn workspace(root: &Path) -> Workspace {
         proptastic: true,
         packages: ["bank", "teller"]
             .map(|name| Package {
+                defaults: Default::default(),
                 name: name.to_string(),
                 dir: root.join(name),
                 targets: Vec::new(),
@@ -79,6 +80,7 @@ fn the_members_in_a_directory_of_several_are_those_under_it() {
     ] {
         workspace.packages.retain(|package| package.name != name);
         workspace.packages.push(Package {
+            defaults: Default::default(),
             name: name.to_string(),
             dir: root.join(dir),
             targets: Vec::new(),

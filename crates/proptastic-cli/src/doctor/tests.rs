@@ -73,6 +73,7 @@ struct Here {
     color: bool,
     typed: &'static str,
     manifest: Vec<Value>,
+    nextest: bool,
 }
 
 impl Drop for Here {
@@ -100,6 +101,7 @@ impl Here {
             color: false,
             typed: ".",
             manifest: Vec::new(),
+            nextest: false,
         }
     }
 
@@ -122,7 +124,7 @@ impl Here {
         let project = Project {
             dir: self.dir.clone(),
             host: self.host.clone(),
-            nextest: false,
+            nextest: self.nextest,
         };
         let words = Words {
             dir: self.typed.to_string(),
@@ -353,14 +355,18 @@ fn properties_with_no_run_on_record_say_what_runs_them() {
         "fun t() { forAll <Int> (integers()).check { } }",
     );
     let said = " ! There are properties in 2 test files, and no run of them on record here  no-run
-     fix  proptastic run
+     fix  proptastic run   if one has passed already, the page has the likely causes
+     open https://docs.proptastic.io/help/troubleshooting/#the-build-ran-no-properties
 
    Waiting  5 checks need a run
 ";
     starts(&here.said(), said);
     // the command is on the directory it was asked about
     here.typed = "my shop";
-    has(&here.said(), "     fix  proptastic run 'my shop'\n");
+    has(
+        &here.said(),
+        "     fix  proptastic run 'my shop'   if one has passed already, the page has",
+    );
 }
 
 #[test]
@@ -1002,7 +1008,7 @@ fn colour_marks_the_level_the_command_and_the_verdict() {
     has(&said, "  \u{1b}[2mno-run\u{1b}[0m\n");
     has(
         &said,
-        "     \u{1b}[2mfix\u{1b}[0m  \u{1b}[36mproptastic run\u{1b}[0m\n",
+        "     \u{1b}[2mfix\u{1b}[0m  \u{1b}[36mproptastic run\u{1b}[0m   \u{1b}[2mif",
     );
     has(
         &said,
@@ -1013,6 +1019,7 @@ fn colour_marks_the_level_the_command_and_the_verdict() {
 /// A package at `dir` in the workspace, with one target.
 fn package(dir: &Path, kind: &str, root: &str) -> Package {
     Package {
+        defaults: Default::default(),
         name: "shop".to_string(),
         dir: dir.to_path_buf(),
         targets: vec![Target {
@@ -1028,20 +1035,20 @@ fn package(dir: &Path, kind: &str, root: &str) -> Package {
 fn a_rust_project_is_read_by_its_crates() {
     let mut here = Here::on(project::Host::SwiftPM, "target/proptastic");
     let dir = here.dir.clone();
+    let mut shop = package(&dir, "lib", "src/lib.rs");
+    for (kind, root) in [("test", "tests/sorts.rs"), ("example", "examples/shown.rs")] {
+        shop.targets.extend(package(&dir, kind, root).targets);
+    }
     here.host = project::Host::Cargo(Workspace {
         root: dir.clone(),
         target: dir.join("target"),
         proptastic: true,
-        packages: vec![
-            package(&dir, "lib", "src/lib.rs"),
-            package(&dir, "test", "tests/sorts.rs"),
-            package(&dir, "example", "examples/shown.rs"),
-        ],
+        packages: vec![shop],
     });
     here.write("src/lib.rs", "#[cfg(test)]\nmod tests;\n");
     here.write(
         "src/tests.rs",
-        "fn a() { for_all(integers()).check(|n| {}) }",
+        "#[test] fn a() { for_all(integers()).check(|n| {}) }",
     );
     here.write(
         "src/stray.rs",
@@ -1051,7 +1058,11 @@ fn a_rust_project_is_read_by_its_crates() {
         "examples/shown.rs",
         "fn a() { for_all(integers()).check(|n| {}) }",
     );
-    here.write("tests/sorts.rs", "fn a() { for_all(integers()); }");
+    here.write("tests/sorts.rs", "#[test] fn a() { for_all(integers()); }");
+    has(&here.said(), " ! There are properties in 3 test files, and");
+    let stray = here.said();
+    assert!(!stray.contains("No mod names"), "{stray}");
+    std::fs::remove_file(here.dir.join("src/stray.rs")).unwrap();
     has(&here.said(), " ! There are properties in 2 test files, and");
     let at = json!({"path": "src/tests.rs", "line": 1});
     here.register(property("shop::tests", "chain", &at));
@@ -1103,4 +1114,261 @@ fn a_dotnet_project_is_told_in_its_languages_words() {
         words(Language::Swift),
         ("forAll", owned(".seed(…)"), owned("assume"))
     );
+}
+
+/// Each thing that keeps every property out of a run that passes is said in place of `proptastic
+/// run`, which would only pass again.
+#[test]
+fn what_keeps_every_property_out_is_said_in_place_of_another_run() {
+    let keeps_out = |file: &str, text: &str, said: &str, fix: &str| {
+        let here = Here::gradle();
+        here.write(
+            "build.gradle",
+            "test { useJUnitPlatform { excludeTags 'slow' } }",
+        );
+        here.write(file, text);
+        starts(
+            &here.said(),
+            &format!(
+                " ! There are properties in 1 test file, and no run of them on record here  no-run
+     {said}
+     fix  {fix}
+     open https://docs.proptastic.io/help/troubleshooting/#the-build-ran-no-properties
+"
+            ),
+        );
+    };
+    let sort = "src/test/java/SortTest.java";
+    let jupiter = "import org.junit.jupiter.api.*;\n";
+    keeps_out(
+        sort,
+        "class SortTest { @Test @Disabled void sorts() { forAll(ints()).check(x -> {}); } }",
+        "Every property in SortTest.java is in a test marked @Disabled.",
+        "take @Disabled off those that should run",
+    );
+    keeps_out(
+        sort,
+        "@Tag(\"slow\") class SortTest { @Test void sorts() { forAll(ints()).check(x -> {}); } }",
+        "SortTest.java has the tag slow, which the build leaves out.",
+        "take slow out of excludeTags, or run it in a test task of its own",
+    );
+    keeps_out(
+        sort,
+        &format!(
+            "{jupiter}class SortTest {{ void sorts() {{ forAll(ints()).check(x -> {{}}); }} }}"
+        ),
+        "sorts in SortTest.java makes a property, and isn't marked as a test.",
+        "put @Test on sorts",
+    );
+    keeps_out(
+        sort,
+        "class SortTest { @Test void sorts() { forAll(ints()); } }",
+        "forAll tries nothing until .check(…) ends its chain.",
+        "end each forAll with .check(…)",
+    );
+}
+
+#[test]
+fn a_gradle_build_that_names_no_test_framework_finds_no_junit_5_test() {
+    let mut here = Here::gradle();
+    here.write("build.gradle.kts", "plugins { java }");
+    let sort = "import org.junit.jupiter.api.Test;
+class SortTest { @Test void sorts() { forAll(ints()).check(x -> {}); } }";
+    here.write("src/test/java/SortTest.java", sort);
+    let platform = "Gradle looks for JUnit 4's tests, and these are JUnit 5's.
+     fix  add useJUnitPlatform() to the test task in build.gradle.kts\n";
+    has(&here.said(), platform);
+    // Once it has run some, the rest are found too.
+    here.ran("FeeTest");
+    let said = here.said();
+    has(
+        &said,
+        " ! 1 test file has properties that no run on record had",
+    );
+    assert!(!said.contains("JUnit 4"), "{said}");
+}
+
+/// One cause is said where every file has one, and the files are named where there are several.
+#[test]
+fn several_files_are_named_and_one_that_could_have_run_is_told_to() {
+    let here = Here::gradle();
+    let off = |name: &str| {
+        here.write(
+            &format!("src/test/java/{name}.java"),
+            &format!("@Disabled class {name} {{ @Test void t() {{ forAll(x).check(y); }} }}"),
+        );
+    };
+    off("FeeTest");
+    off("SortTest");
+    has(
+        &here.said(),
+        "     FeeTest.java
+     SortTest.java
+     Every property in FeeTest.java is in a test marked @Disabled.\n",
+    );
+    here.source("PriceTest");
+    let said = here.said();
+    has(&said, " ! There are properties in 3 test files, and");
+    has(&said, "     fix  proptastic run   if one has passed");
+}
+
+/// What cargo leaves out: a file no `mod` names, a feature that's off, and `#[ignore]`.
+#[test]
+fn what_cargo_leaves_out_is_said_with_what_lets_it_in() {
+    let mut here = Here::on(project::Host::SwiftPM, "target/proptastic");
+    let dir = here.dir.clone();
+    let shop = |root: &str, defaults: &[&str]| {
+        let mut package = package(&dir, "lib", root);
+        package.defaults = defaults.iter().map(|name| (*name).to_string()).collect();
+        project::Host::Cargo(Workspace {
+            root: dir.clone(),
+            target: dir.join("target"),
+            proptastic: true,
+            packages: vec![package],
+        })
+    };
+    let holds = "#[test]\nfn a() { for_all(integers()).check(|n| {}) }";
+    here.host = shop("src/lib.rs", &[]);
+    here.write("src/lib.rs", "pub fn a() {}");
+    here.write("src/props.rs", holds);
+    has(
+        &here.said(),
+        "     No mod names src/props.rs, so cargo never compiles it.
+     fix  add #[cfg(test)] mod props; to src/lib.rs\n",
+    );
+    // the first in the order of their paths is said
+    let gate = "#![cfg(feature = \"props\")]\n";
+    here.write("src/lib.rs", "#[cfg(test)]\nmod zoned;");
+    here.write("src/zoned.rs", &format!("{gate}{holds}"));
+    has(&here.said(), "     No mod names src/props.rs, so");
+    std::fs::remove_file(dir.join("src/zoned.rs")).unwrap();
+    here.write("src/lib.rs", "#[cfg(test)]\nmod props;");
+    here.write("src/props.rs", &format!("{gate}{holds}"));
+    has(
+        &here.said(),
+        "     src/props.rs is compiled only with the feature props, which is off.
+     fix  proptastic run -- --features=props   to run them too\n",
+    );
+    here.host = shop("src/lib.rs", &["props"]);
+    has(&here.said(), "     fix  proptastic run   if one has passed");
+    here.write(
+        "src/props.rs",
+        &holds.replace("#[test]", "#[test]\n#[ignore = \"slow\"]"),
+    );
+    has(
+        &here.said(),
+        "     Every property in src/props.rs is in a test marked #[ignore].
+     fix  proptastic run -- -- --include-ignored   to run them too\n",
+    );
+    // a function with no mark is the test's that calls it, in another file
+    here.write("src/props.rs", &holds.replace("#[test]\n", "pub "));
+    has(&here.said(), "     fix  put #[test] on a\n");
+    here.write(
+        "src/lib.rs",
+        "#[cfg(test)]\nmod props;\n#[test]\nfn all() { props::a() }",
+    );
+    has(&here.said(), "     fix  proptastic run   if one has passed");
+    here.write(
+        "src/props.rs",
+        &holds.replace("#[test]", "#[test] #[ignore]"),
+    );
+    here.nextest = true;
+    has(
+        &here.said(),
+        "     fix  proptastic run -- --run-ignored=all   to run them too\n",
+    );
+}
+
+/// A file below another is named by the one above it, and another language's is no module.
+#[test]
+fn a_rust_file_no_mod_names_goes_in_the_file_above_it() {
+    let mut here = Here::on(project::Host::SwiftPM, "target/proptastic");
+    let dir = here.dir.clone();
+    here.host = project::Host::Cargo(Workspace {
+        root: dir.clone(),
+        target: dir.join("target"),
+        proptastic: true,
+        packages: vec![package(&dir, "lib", "src/lib.rs")],
+    });
+    let holds = "#[test] fn a() { for_all(integers()).check(|n| {}) }";
+    here.write("src/lib.rs", "mod bank;");
+    here.write("src/bank.rs", "");
+    here.write(
+        "src/Notes.java",
+        "class Notes { void a() { forAll(x).check(y); } }",
+    );
+    here.write("src/bank/props.rs", holds);
+    let goes = |here: &Here, line: &str, into: &str| {
+        let said = here.said();
+        has(&said, " ! There are properties in 1 test file, and");
+        has(
+            &said,
+            &format!("     fix  add #[cfg(test)] {line} to {into}\n"),
+        );
+    };
+    goes(&here, "mod props;", "src/bank.rs");
+    std::fs::remove_file(dir.join("src/bank/props.rs")).unwrap();
+    here.write("src/bank/laws/mod.rs", holds);
+    goes(&here, "mod laws;", "src/bank.rs");
+    std::fs::remove_dir_all(dir.join("src/bank")).unwrap();
+    here.write("tests/shop/main.rs", "");
+    here.write("tests/shop/props.rs", holds);
+    goes(&here, "mod props;", "tests/shop/main.rs");
+    std::fs::remove_dir_all(dir.join("tests/shop")).unwrap();
+    here.write("tests/props.rs", holds);
+    has(
+        &here.said(),
+        "     fix  add mod props; to the test that's to have it\n",
+    );
+}
+
+/// A feature is its own package's: another's of the same name says nothing of it.
+#[test]
+fn a_feature_is_on_or_off_by_its_own_package() {
+    let mut here = Here::on(project::Host::SwiftPM, "target/proptastic");
+    let dir = here.dir.clone();
+    let mut on = package(&dir.join("bank"), "lib", "src/lib.rs");
+    on.defaults.insert("props".to_string());
+    here.host = project::Host::Cargo(Workspace {
+        root: dir.clone(),
+        target: dir.join("target"),
+        proptastic: true,
+        packages: vec![on, package(&dir.join("shop"), "lib", "src/lib.rs")],
+    });
+    here.write("bank/src/lib.rs", "mod props;");
+    here.write("shop/src/lib.rs", "");
+    let gated = "#![cfg(feature = \"props\")] #[test] fn a() { for_all(integers()).check(|n| {}) }";
+    here.write("bank/src/props.rs", gated);
+    has(&here.said(), "     fix  proptastic run   if one has passed");
+}
+
+/// The first of the files no run had may have no cause to say, and the next one.
+#[test]
+fn a_file_with_a_cause_is_said_after_one_with_none() {
+    let mut here = Here::gradle();
+    here.ran("SortTest");
+    here.source("CartTest");
+    here.write(
+        "src/test/java/shop/FeeTest.java",
+        "@Disabled class FeeTest { @Test void t() { forAll(x).check(y); } }",
+    );
+    has(
+        &here.said(),
+        "     Every property in FeeTest.java is in a test marked @Disabled.\n",
+    );
+}
+
+#[test]
+fn a_function_another_files_test_calls_is_no_test_to_mark() {
+    let here = Here::gradle();
+    here.write(
+        "src/test/java/Laws.java",
+        "import org.junit.jupiter.api.*;\nclass Laws { static void law() { forAll(x).check(y); } }",
+    );
+    has(&here.said(), "     fix  put @Test on law\n");
+    here.write(
+        "src/test/java/SortTest.java",
+        "class SortTest { @Test void sorts() { Laws.law(); } }",
+    );
+    has(&here.said(), "     fix  proptastic run   if one has passed");
 }

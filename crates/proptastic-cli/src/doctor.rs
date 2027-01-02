@@ -6,6 +6,7 @@
 //! and its `DoctorTest` hold the two to each other.
 
 mod calls;
+mod causes;
 mod settings;
 mod text;
 
@@ -26,7 +27,11 @@ use crate::select::Known;
 use crate::summary::{count, thousands};
 use crate::{Answer, Environment, names, run};
 use calls::{Calls, Language};
+use causes::Cause;
 use text::{Clock, Text, duration};
+
+/// The docs' page on a build that ran no properties.
+const NO_PROPERTIES_RAN: &str = "help/troubleshooting/#the-build-ran-no-properties";
 
 /// What doctor looks for, in the order it's said. A check's name is in scripts and the docs, so it
 /// never changes.
@@ -470,33 +475,132 @@ impl<'a> Read<'a> {
             return Some(Found::new(Check::NoProperties, says, Some(fix)).reading("patterns/"));
         }
         let files = count(self.calls.len() as u64, "test file", "test files");
-        Some(Found::new(
-            Check::NoRun,
-            format!("There are properties in {files}, and no run of them on record here"),
-            Some(Fix::run(self.command("run"), "")),
-        ))
+        let says = format!("There are properties in {files}, and no run of them on record here");
+        let mut found = Found::new(Check::NoRun, says, None);
+        // A run that had none leaves no record, so where something keeps every file out, another
+        // would say no more.
+        found.open = Some(NO_PROPERTIES_RAN);
+        let every = unrun.iter().all(|file| self.keeps_out(file, unrun));
+        let kept = if every { self.kept_out(unrun) } else { None };
+        found.fix = Some(match kept {
+            Some((detail, fix)) => {
+                if unrun.len() > 1 {
+                    found.files = unrun.iter().map(|file| file.name().to_string()).collect();
+                }
+                found.detail.push(detail);
+                fix
+            }
+            None => Fix::run(
+                self.command("run"),
+                "if one has passed already, the page has the likely causes",
+            ),
+        });
+        Some(found)
+    }
+
+    /// Whether something is known to keep `file`, one of `unrun`, out of a run.
+    fn keeps_out(&self, file: &Calls, unrun: &[&Calls]) -> bool {
+        file.kept_out.is_some()
+            || !file.ends
+            || self
+                .misnamed(unrun)
+                .iter()
+                .any(|misnamed| std::ptr::eq(*misnamed, file))
+    }
+
+    /// What keeps some of `unrun` out of a run, the likeliest first, and what lets them in.
+    fn kept_out(&self, unrun: &[&Calls]) -> Option<(String, Fix)> {
+        let misnamed = self.misnamed(unrun);
+        if !misnamed.is_empty() {
+            let named = "Maven runs only classes named Test…, …Test, …Tests or …TestCase.";
+            return Some((named.to_string(), renamed(&misnamed, unrun.len())));
+        }
+        // Gradle has run some, so it finds the rest's tests too
+        let ran = !self.known.is_empty();
+        let caused = unrun.iter().find_map(|file| match file.kept_out.as_ref()? {
+            Cause::NoPlatform(_) if ran => None,
+            cause => Some(self.caused(file, cause)),
+        });
+        caused.or_else(|| {
+            let unended = !unrun.iter().any(|file| file.ends);
+            let file = unrun.first().filter(|_| unended)?;
+            let (makes, check) = (file.language.makes(), file.language.chained("check"));
+            Some((
+                format!("{makes} tries nothing until {check} ends its chain."),
+                Fix::edit(format!("end each {makes} with {check}")),
+            ))
+        })
+    }
+
+    /// What `cause` says of `file`, and what undoes it.
+    fn caused(&self, file: &Calls, cause: &Cause) -> (String, Fix) {
+        let name = file.name();
+        let with = |arguments: &str| {
+            let run = self.command("run");
+            Fix::run(format!("{run} -- {arguments}"), "to run them too")
+        };
+        match cause {
+            Cause::Unreached { line, into } => (
+                format!("No mod names {name}, so cargo never compiles it."),
+                Fix::edit(match into {
+                    Some(into) => format!("add #[cfg(test)] {line} to {into}"),
+                    None => format!("add {line} to the test that's to have it"),
+                }),
+            ),
+            Cause::Feature(feature) => (
+                format!("{name} is compiled only with the feature {feature}, which is off."),
+                with(&format!("--features={feature}")),
+            ),
+            Cause::Ignored(mark) => (
+                format!("Every property in {name} is in a test marked {mark}."),
+                if file.language == Language::Rust {
+                    with(if self.asked.project.nextest {
+                        "--run-ignored=all"
+                    } else {
+                        "-- --include-ignored"
+                    })
+                } else {
+                    Fix::edit(format!("take {mark} off those that should run"))
+                },
+            ),
+            Cause::Tagged(tag) => (
+                format!("{name} has the tag {tag}, which the build leaves out."),
+                Fix::edit(format!(
+                    "take {tag} out of {}, or run it in a {} of its own",
+                    if self.asked.project.host == project::Host::Maven {
+                        "excludedGroups"
+                    } else {
+                        "excludeTags"
+                    },
+                    if self.asked.project.host == project::Host::Maven {
+                        "profile"
+                    } else {
+                        "test task"
+                    },
+                )),
+            ),
+            Cause::Unmarked { function, fix } => (
+                format!("{function} in {name} makes a property, and isn't marked as a test."),
+                Fix::edit(fix.clone()),
+            ),
+            Cause::NoPlatform(build) => (
+                "Gradle looks for JUnit 4's tests, and these are JUnit 5's.".to_string(),
+                Fix::edit(format!(
+                    "add useJUnitPlatform() to the test task in {build}"
+                )),
+            ),
+        }
     }
 
     /// The test files no run had, and the likely cause: their names, their chains, or no full run.
     fn not_run(&self, unrun: &[&Calls]) -> Found {
         let files = count(unrun.len() as u64, "test file has", "test files have");
         let says = format!("{files} properties that no run on record had");
-        let mut found = Found::new(Check::NotRun, says, None)
-            .reading("help/troubleshooting/#the-build-ran-no-properties");
+        let mut found = Found::new(Check::NotRun, says, None).reading(NO_PROPERTIES_RAN);
         found.files = unrun.iter().map(|file| file.name().to_string()).collect();
-        let misnamed = self.misnamed(unrun);
-        found.fix = Some(if !misnamed.is_empty() {
-            let named = "Maven runs only classes named Test…, …Test, …Tests or …TestCase.";
-            found.detail.push(named.to_string());
-            renamed(&misnamed, unrun.len())
-        } else if let Some(file) = unrun
-            .first()
-            .filter(|_| !unrun.iter().any(|file| file.ends))
-        {
-            let (makes, check) = (file.language.makes(), file.language.chained("check"));
-            let ends = format!("{makes} tries nothing until {check} ends its chain.");
-            found.detail.push(ends);
-            Fix::edit(format!("end each {makes} with {check}"))
+        found.fix = Some(if let Some((detail, fix)) = self.kept_out(unrun) {
+            found.detail.push(detail);
+            fix
         } else {
             let everything = self.host.everything(&[]);
             let command = everything.shown(&self.asked.environment.cwd);

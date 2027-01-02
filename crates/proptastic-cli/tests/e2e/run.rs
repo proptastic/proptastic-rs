@@ -325,9 +325,12 @@ fn a_run_with_no_property_is_never_a_pass() {
     let said = proptastic(&dir, &["run"], None, &[]);
     assert_eq!(said.status.code(), Some(2));
     assert_eq!(
-        text(&said.stderr).lines().last().unwrap(),
-        "proptastic: ./gradlew test --rerun ran every test, and none was a property: no test \
-         called forAll, so there's nothing for proptastic to run."
+        text(&said.stderr)
+            .split_once("proptastic: ./gradlew")
+            .unwrap()
+            .1,
+        " test --rerun ran every test, and none was a property: no test called forAll, so \
+         there's nothing for proptastic to run.\nTo see why: proptastic doctor\n"
     );
     // Events from before this run aren't this run's.
     let stale = [("FAKE_STALE", "1")];

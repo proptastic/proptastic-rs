@@ -103,6 +103,7 @@ mod tests {
     fn members() -> Vec<Package> {
         ["bank", "teller-app"]
             .map(|name| Package {
+                defaults: Default::default(),
                 name: name.to_string(),
                 dir: PathBuf::from(format!("/w/{name}")),
                 targets: Vec::new(),

@@ -34,9 +34,10 @@ use proptastic_hosts::swiftpm::SwiftPM;
 use proptastic_hosts::xcode::{Unchosen, Xcode};
 use proptastic_hosts::{Host, Module, Whole};
 
+use crate::corpus::dir_word;
 use crate::failure::{Code, Failure};
 use crate::line::Line;
-use crate::project::{self, Project};
+use crate::project::{self, Project, Words};
 use crate::select::{self, Known, Named};
 use crate::summary::{self, Report, Style};
 use crate::{Answer, Environment};
@@ -67,24 +68,16 @@ impl<'a> Said<'a> {
     }
 }
 
-/// Runs `line`'s properties in `project`, a Gradle, Maven, cargo, SwiftPM or Xcode build, typed as
-/// `args`.
-pub fn run(
-    line: &Line,
-    project: &Project,
-    environment: &Environment,
-    args: &[String],
-    said: Said<'_>,
-) -> Result<Answer, Failure> {
+/// Runs the properties `asked` names in its project, a Gradle, Maven, cargo, SwiftPM or Xcode build.
+pub fn run(asked: &Asked<'_>) -> Result<Answer, Failure> {
+    let Asked {
+        project,
+        environment,
+        said,
+        ..
+    } = *asked;
     let path = environment.get("PATH");
     let files = environment.get("PROPTASTIC_DIR");
-    let asked = Asked {
-        line,
-        environment,
-        args,
-        said,
-        project,
-    };
     match &project.host {
         project::Host::Gradle => {
             let mut gradle = Gradle::at(&project.dir, path, files)
@@ -101,7 +94,7 @@ pub fn run(
                 }
                 gradle.ask();
             }
-            hosted(&gradle, &asked, &|_| Vec::new())
+            hosted(&gradle, asked, &|_| Vec::new())
         }
         project::Host::Maven => {
             let maven = Maven::at(&project.dir, path, files)
@@ -110,23 +103,23 @@ pub fn run(
                 let classes: Vec<&str> = known.iter().map(|(_, p)| p.class.as_str()).collect();
                 not_included(&maven.not_included(&classes))
             };
-            hosted(&maven, &asked, &unincluded)
+            hosted(&maven, asked, &unincluded)
         }
         project::Host::Cargo(workspace) => {
             let cargo = cargo(workspace, project, environment);
-            hosted(&cargo, &asked, &|_| Vec::new())
+            hosted(&cargo, asked, &|_| Vec::new())
         }
         project::Host::SwiftPM => {
             let swift = swiftpm(project, environment)?;
-            hosted(&swift, &asked, &|_| Vec::new())
+            hosted(&swift, asked, &|_| Vec::new())
         }
         project::Host::Xcode => {
-            let xcode = xcode_of(project, environment, &line.build)?;
-            hosted(&xcode, &asked, &|_| Vec::new())
+            let xcode = xcode_of(project, environment, &asked.line.build)?;
+            hosted(&xcode, asked, &|_| Vec::new())
         }
         project::Host::Dotnet => {
             let dotnet = dotnet(project, environment)?;
-            hosted(&dotnet, &asked, &|_| Vec::new())
+            hosted(&dotnet, asked, &|_| Vec::new())
         }
     }
 }
@@ -249,12 +242,13 @@ pub(crate) fn cargo(
 
 /// What a run was asked: the line, as read and as typed, where, and how to answer.
 #[derive(Clone, Copy)]
-struct Asked<'a> {
-    line: &'a Line,
-    environment: &'a Environment,
-    args: &'a [String],
-    said: Said<'a>,
-    project: &'a Project,
+pub struct Asked<'a> {
+    pub line: &'a Line,
+    pub words: &'a Words,
+    pub environment: &'a Environment,
+    pub args: &'a [String],
+    pub said: Said<'a>,
+    pub project: &'a Project,
 }
 
 /// Runs the properties `asked` chooses on `host`; `warned` says what's worth a warning of the
@@ -707,7 +701,7 @@ fn answered(
     let failed_host = report.failures() == 0 && !ran.passed();
     report.build_failed = failed_host;
     if !failed_host && report.passed.is_empty() && report.failures() == 0 {
-        return Err(nothing_ran(&report));
+        return Err(nothing_ran(&report, &dir_word(asked.words)));
     }
     let exit = if failed_host {
         Code::HostFailed.exit()
@@ -817,8 +811,9 @@ fn stopped(args: &[String]) -> Answer {
     }
 }
 
-/// The build passed, and no property chosen wrote an event.
-fn nothing_ran(report: &Report) -> Failure {
+/// The build passed, and no property chosen wrote an event; `dir` is the directory as typed after
+/// a command.
+fn nothing_ran(report: &Report, dir: &str) -> Failure {
     if !report.warnings.is_empty() {
         return Code::Other.with(format!(
             "{} passed, and no property ran. {}",
@@ -834,7 +829,7 @@ fn nothing_ran(report: &Report) -> Failure {
         };
         return Code::Other.with(format!(
             "{} ran every test, and none was a property: no test called {for_all}, so there's \
-             nothing for proptastic to run.",
+             nothing for proptastic to run.\nTo see why: proptastic doctor{dir}",
             report.ran
         ));
     }
@@ -1151,7 +1146,10 @@ mod tests {
             named,
             ..Report::default()
         };
-        let one = nothing_ran(&report(&["SorterTests.Outer.Inner/testKeepsSize"], true));
+        let one = nothing_ran(
+            &report(&["SorterTests.Outer.Inner/testKeepsSize"], true),
+            "",
+        );
         assert_eq!(one.code, Code::Other);
         assert_eq!(
             one.message,
@@ -1162,7 +1160,7 @@ mod tests {
              instead, delete the manifest, properties.json, and run again to register the \
              properties afresh."
         );
-        let two = nothing_ran(&report(&["A/a", "B/b"], true)).message;
+        let two = nothing_ran(&report(&["A/a", "B/b"], true), "").message;
         assert!(
             two.contains(
                 "selected no test for A/a and B/b: the host's filter matched no test, though the \
@@ -1171,7 +1169,7 @@ mod tests {
             ),
             "{two}"
         );
-        let bare = nothing_ran(&report(&["A/a"], false)).message;
+        let bare = nothing_ran(&report(&["A/a"], false), "").message;
         assert!(
             bare.ends_with(
                 "passed, and none of the properties chosen ran: A/a. If they're gone or \

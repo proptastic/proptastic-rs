@@ -139,6 +139,7 @@ mod tests {
             })
             .collect();
         Package {
+            defaults: Default::default(),
             name: "bank".to_string(),
             dir,
             targets,

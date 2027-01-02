@@ -157,6 +157,7 @@ fn a_chain_ends_in_check_or_follows() {
 
 fn file(path: &str) -> Calls {
     Calls {
+        kept_out: None,
         path: path.to_string(),
         language: Language::of(path).unwrap(),
         ends: true,
@@ -315,6 +316,7 @@ fn rusts_sources_are_those_of_the_members_within_the_directory() {
         ],
     );
     let package = |name: &str| Package {
+        defaults: Default::default(),
         name: name.to_string(),
         dir: dir.join(name),
         targets: vec![proptastic_hosts::cargo::Target {

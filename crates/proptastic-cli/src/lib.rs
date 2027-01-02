@@ -169,13 +169,14 @@ fn answered(
     });
     let color = colored(line, environment) && !matches!(format, "agent" | "jsonl");
     match line.command.name {
-        "run" => run::run(
+        "run" => run::run(&run::Asked {
             line,
-            project,
+            words,
             environment,
             args,
-            run::Said::asked(format, color, line),
-        ),
+            said: run::Said::asked(format, color, line),
+            project,
+        }),
         "explain" => explain::explain(
             &explain::Asked {
                 line,
