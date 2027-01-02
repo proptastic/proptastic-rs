@@ -98,5 +98,20 @@ fn listing(packages: Listed<'_>) -> String {
     .to_string()
 }
 
+/// A feature is on by default when `default` turns it on, or one that it does.
+#[test]
+fn the_features_on_by_default_are_followed_to_those_they_turn_on() {
+    let package = serde_json::json!({"features": {
+        "default": ["std", "props"],
+        "props": ["laws", "default"],
+        "laws": [],
+        "std": [],
+        "slow": ["laws"],
+    }});
+    let on: Vec<String> = defaults_of(&package).into_iter().collect();
+    assert_eq!(on, ["laws", "props", "std"]);
+    assert!(defaults_of(&serde_json::json!({"features": {"slow": []}})).is_empty());
+}
+
 /// The tests that start a process or wait on the clock: the end-to-end tier.
 mod e2e;
