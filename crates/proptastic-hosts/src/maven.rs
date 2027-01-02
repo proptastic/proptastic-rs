@@ -146,6 +146,11 @@ impl Maven {
         classes
     }
 
+    /// Whether a pom says itself which classes are tests, in an `<include>` of its own.
+    pub fn names_its_own(&self) -> bool {
+        self.poms.iter().any(|pom| !included(pom).is_empty())
+    }
+
     fn invocation(&self, args: Vec<String>) -> Invocation {
         Invocation {
             program: self.program.clone(),

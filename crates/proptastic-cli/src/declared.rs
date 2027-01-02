@@ -25,7 +25,9 @@ impl Declaring for Proptastic {
     const ENVIRONMENT: &'static [Entry] = ENVIRONMENT;
     const EXIT_CODES: &'static [Entry] = EXIT_CODES;
     const RUNNERS: &'static [(&'static str, &'static str)] = &[];
-    const WORDS: &'static [&'static str] = &["run", "fuzz", "explain", "example", "corpus", "help"];
+    const WORDS: &'static [&'static str] = &[
+        "run", "fuzz", "explain", "example", "corpus", "doctor", "help",
+    ];
     const EXAMPLES: &'static [&'static str] = &[
         "proptastic run",
         "proptastic run --seed=0x5eed --only=SortTest#sortKeepsSize",
@@ -141,10 +143,29 @@ const COMMANDS: &[Command] = &[
         takes_id: false,
         examples: &["proptastic corpus", "proptastic corpus --merge=ci-corpus"],
     },
+    Command {
+        name: "doctor",
+        page: "doctor",
+        synopsis: "proptastic doctor [DIR] [OPTIONS]",
+        summary: "Say what's wrong with how a project uses proptastic, and how to fix it",
+        detail: "It reads the settings, the test sources and what the last run left, and \
+                 builds, runs and writes nothing. What stops proptastic doing what the project \
+                 asks is broken, and alone fails the command; the rest is to improve. A check \
+                 with no run to go by waits, and says so.",
+        exits: "0 when nothing is broken, whatever there is to improve; 1 when something is \
+                broken; 2 for a mistake in the command, the environment or a file, or a build \
+                proptastic couldn't read; 4 when proptastic itself went wrong.",
+        takes_id: false,
+        examples: &[
+            "proptastic doctor",
+            "proptastic doctor shop",
+            "proptastic doctor --format=agent",
+        ],
+    },
 ];
 
 /// Every command takes these: how it answers, and which edition and host read the directory.
-const EVERY: &[&str] = &["run", "fuzz", "explain", "example", "corpus"];
+const EVERY: &[&str] = &["run", "fuzz", "explain", "example", "corpus", "doctor"];
 
 /// The options, grouped as `--help` lists them.
 const OPTIONS: &[CliOption] = &[
@@ -505,13 +526,13 @@ const EXIT_CODES: &[Entry] = &[
     Entry {
         name: "0",
         meaning: "Every property passed; fuzz searched for the time given and found nothing; \
-                  explain, example and corpus did what was asked",
+                  explain, example and corpus did what was asked; doctor found nothing broken",
         detail: "",
     },
     Entry {
         name: "1",
         meaning: "A property failed, for fuzz with a new counterexample, or a refusal that did \
-                  nothing, or a pinned line that didn't compile",
+                  nothing, or a pinned line that didn't compile; for doctor, something is broken",
         detail: "",
     },
     Entry {

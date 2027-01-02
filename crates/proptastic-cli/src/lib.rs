@@ -3,13 +3,14 @@
 //! tests, searching for longer with Ctrl-C handled, and pinning a counterexample as an
 //! `.example(…)` when a person says so.
 //!
-//! Its front door: the five commands declared ([`declared`]), the line read as they say
+//! Its front door: the six commands declared ([`declared`]), the line read as they say
 //! ([`line`]), the project found and routed to its edition ([`project`]), and every error in the
 //! family's words, with a `run-failed` event under the agent and jsonl formats ([`failure`]).
 //! `run` runs a Gradle, Maven, cargo or Swift build's properties ([`run`]), the ones it chose
 //! ([`select`]), and summarises them ([`summary`]); `explain` says what a run knows of each
 //! ([`explain`]); `corpus` keeps their inputs ([`corpus`]); `example` pins a counterexample
-//! ([`example`]); `fuzz` searches for longer ([`fuzz`]).
+//! ([`example`]); `fuzz` searches for longer ([`fuzz`]); `doctor` says what's wrong with how a
+//! project uses proptastic ([`doctor`]).
 #![expect(
     clippy::missing_errors_doc,
     reason = "published nowhere, so no reader looks for `# Errors` on docs.rs: \
@@ -28,6 +29,7 @@ use tastic_cli::commands::Declaring;
 
 pub mod corpus;
 pub mod declared;
+pub mod doctor;
 pub mod example;
 pub mod explain;
 pub mod failure;
@@ -149,16 +151,27 @@ fn command(
     let words = project::words(line).map_err(|failure| (failure, None))?;
     let project = routed(line, &words, args, environment)?;
     let edition = Some(project.edition());
+    answered(line, &words, &project, args, environment).map_err(|failure| (failure, edition))
+}
+
+/// `line`'s own work in `project`, its answer in the format and the colour asked for.
+fn answered(
+    line: &Line,
+    words: &project::Words,
+    project: &project::Project,
+    args: &[String],
+    environment: &Environment,
+) -> Result<Answer, Failure> {
     let format = format_asked(args, environment).unwrap_or(if environment.terminal {
         "full"
     } else {
         "concise"
     });
     let color = colored(line, environment) && !matches!(format, "agent" | "jsonl");
-    let answered = match line.command.name {
+    match line.command.name {
         "run" => run::run(
             line,
-            &project,
+            project,
             environment,
             args,
             run::Said::asked(format, color, line),
@@ -166,8 +179,8 @@ fn command(
         "explain" => explain::explain(
             &explain::Asked {
                 line,
-                words: &words,
-                project: &project,
+                words,
+                project,
                 environment,
                 args,
             },
@@ -175,23 +188,30 @@ fn command(
         ),
         "example" => example::example(&example::Asked {
             line,
-            words: &words,
-            project: &project,
+            words,
+            project,
             environment,
             color,
         }),
         "corpus" => corpus::corpus(&corpus::Asked {
             line,
-            words: &words,
-            project: &project,
+            words,
+            project,
             environment,
             args,
             color,
         }),
+        "doctor" => doctor::doctor(&doctor::Asked {
+            words,
+            project,
+            environment,
+            format,
+            color,
+        }),
         "fuzz" => fuzz::fuzz(&fuzz::Asked {
             line,
-            words: &words,
-            project: &project,
+            words,
+            project,
             environment,
             args,
             said: fuzz::Said { format, color },
@@ -200,8 +220,7 @@ fn command(
             "proptastic has no work for {}, though it reads it as a command.",
             line.command.name
         ))),
-    };
-    answered.map_err(|failure| (failure, edition))
+    }
 }
 
 /// The project `words` name, routed by its build files, or by `--host`'s: a Rust project is run

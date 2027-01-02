@@ -147,6 +147,16 @@ impl<'a> Held<'a> {
     }
 }
 
+/// The directories of inputs kept that no property of `known` uses.
+pub(crate) fn unused(
+    known: &[Known],
+    host: &dyn Host,
+    environment: &Environment,
+) -> Result<Vec<PathBuf>, Failure> {
+    let held = Held::read(known, &[], host, environment)?;
+    Ok(held.orphans.into_iter().map(|kept| kept.dir).collect())
+}
+
 /// The property whose corpus directory under `root` is `dir`.
 fn owner<'a>(
     known: &'a [Known],
@@ -384,7 +394,7 @@ fn facts(held: &Held<'_>, asked: &Asked<'_>) -> String {
 }
 
 /// The directory as typed, after a command it prints: nothing for `.`.
-fn dir_word(words: &Words) -> String {
+pub(crate) fn dir_word(words: &Words) -> String {
     if words.dir == "." {
         String::new()
     } else {
@@ -393,7 +403,7 @@ fn dir_word(words: &Words) -> String {
 }
 
 /// `path` as typed from `here`: relative when it's within `here`, else whole.
-fn shown_path(path: &Path, here: &Path) -> String {
+pub(crate) fn shown_path(path: &Path, here: &Path) -> String {
     let resolved = |path: &Path| {
         path.ancestors()
             .find_map(|base| {

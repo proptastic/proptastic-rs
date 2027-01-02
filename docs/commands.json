@@ -162,6 +162,32 @@
         "--format",
         "--color"
       ]
+    },
+    {
+      "name": "doctor",
+      "page": "doctor",
+      "synopsis": "proptastic doctor [DIR] [OPTIONS]",
+      "summary": "Say what's wrong with how a project uses proptastic, and how to fix it",
+      "detail": "It reads the settings, the test sources and what the last run left, and builds, runs and writes nothing. What stops proptastic doing what the project asks is broken, and alone fails the command; the rest is to improve. A check with no run to go by waits, and says so.",
+      "exits": "0 when nothing is broken, whatever there is to improve; 1 when something is broken; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 4 when proptastic itself went wrong.",
+      "takesCounterexampleId": false,
+      "examples": [
+        {
+          "commandLine": "proptastic doctor"
+        },
+        {
+          "commandLine": "proptastic doctor shop"
+        },
+        {
+          "commandLine": "proptastic doctor --format=agent"
+        }
+      ],
+      "options": [
+        "--edition",
+        "--host",
+        "--format",
+        "--color"
+      ]
     }
   ],
   "options": [
@@ -258,6 +284,7 @@
       "help": "Which edition's build to run, when DIR's build files could be either's",
       "commands": [
         "corpus",
+        "doctor",
         "example",
         "explain",
         "fuzz",
@@ -267,6 +294,9 @@
       "examples": {
         "corpus": {
           "commandLine": "proptastic corpus --edition=java"
+        },
+        "doctor": {
+          "commandLine": "proptastic doctor --edition=java"
         },
         "example": {
           "commandLine": "proptastic example c4f1a2b9e --edition=java"
@@ -300,6 +330,7 @@
       "help": "Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package; dotnet runs a C# solution or project",
       "commands": [
         "corpus",
+        "doctor",
         "example",
         "explain",
         "fuzz",
@@ -309,6 +340,9 @@
       "examples": {
         "corpus": {
           "commandLine": "proptastic corpus --host=cargo"
+        },
+        "doctor": {
+          "commandLine": "proptastic doctor --host=cargo"
         },
         "example": {
           "commandLine": "proptastic example c4f1a2b9e --host=cargo"
@@ -670,6 +704,7 @@
       "help": "How proptastic answers: agent for coding agents, jsonl for tools; full on a terminal, concise elsewhere",
       "commands": [
         "corpus",
+        "doctor",
         "example",
         "explain",
         "fuzz",
@@ -679,6 +714,9 @@
       "examples": {
         "corpus": {
           "commandLine": "proptastic corpus --format=agent"
+        },
+        "doctor": {
+          "commandLine": "proptastic doctor --format=agent"
         },
         "example": {
           "commandLine": "proptastic example c4f1a2b9e --format=agent"
@@ -708,6 +746,7 @@
       "help": "Sets PROPTASTIC_COLOR: whether what proptastic and the properties print is in colour, auto when not given",
       "commands": [
         "corpus",
+        "doctor",
         "example",
         "explain",
         "fuzz",
@@ -717,6 +756,9 @@
       "examples": {
         "corpus": {
           "commandLine": "proptastic corpus --color=never"
+        },
+        "doctor": {
+          "commandLine": "proptastic doctor --color=never"
         },
         "example": {
           "commandLine": "proptastic example c4f1a2b9e --color=never"
@@ -801,12 +843,12 @@
   "exitCodes": [
     {
       "name": "0",
-      "meaning": "Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked",
+      "meaning": "Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked; doctor found nothing broken",
       "detail": ""
     },
     {
       "name": "1",
-      "meaning": "A property failed, for fuzz with a new counterexample, or a refusal that did nothing, or a pinned line that didn't compile",
+      "meaning": "A property failed, for fuzz with a new counterexample, or a refusal that did nothing, or a pinned line that didn't compile; for doctor, something is broken",
       "detail": ""
     },
     {

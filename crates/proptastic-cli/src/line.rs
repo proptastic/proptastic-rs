@@ -257,7 +257,7 @@ fn checked(option: &CliOption, line: &[String], at: usize, value: &str) -> Resul
 }
 
 /// `0x5eed`: `0x` and one to sixteen hex digits.
-fn is_seed(value: &str) -> bool {
+pub(crate) fn is_seed(value: &str) -> bool {
     value.strip_prefix("0x").is_some_and(|hex| {
         (1..=16).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit())
     })
