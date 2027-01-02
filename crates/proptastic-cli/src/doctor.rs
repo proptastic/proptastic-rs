@@ -522,10 +522,8 @@ impl<'a> Read<'a> {
             cause => Some(self.caused(file, cause)),
         });
         caused.or_else(|| {
-            let file = unrun.first()?;
-            if unrun.iter().any(|file| file.ends) {
-                return None;
-            }
+            let unended = !unrun.iter().any(|file| file.ends);
+            let file = unrun.first().filter(|_| unended)?;
             let (makes, check) = (file.language.makes(), file.language.chained("check"));
             Some((
                 format!("{makes} tries nothing until {check} ends its chain."),

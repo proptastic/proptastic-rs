@@ -41,13 +41,16 @@ pub(super) struct Builds {
 impl Builds {
     /// The build files among `files`, those of the project at `dir`.
     pub(super) fn of(dir: &Path, files: &BTreeSet<PathBuf>) -> Self {
-        let named = files.iter().filter_map(|file| {
-            let name = file.file_name()?.to_str()?;
-            let builds = name == "pom.xml" || name.contains(".gradle");
-            builds.then_some((file, name.to_string()))
+        let named = files.iter().map(|file| {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            (file, name.into_owned())
         });
         let files: Vec<(String, String)> = named
-            .filter_map(|(file, name)| Some((name, std::fs::read_to_string(file).ok()?)))
+            .filter(|(_, name)| name == "pom.xml" || name.contains(".gradle"))
+            .map(|(file, name)| {
+                let text = std::fs::read(file).unwrap_or_default();
+                (name, String::from_utf8_lossy(&text).into_owned())
+            })
             .collect();
         let settings = |dir: &Path| {
             ["settings.gradle", "settings.gradle.kts"]
@@ -113,19 +116,20 @@ pub(super) fn of(
     {
         return Some(Cause::Ignored(mark.said));
     }
-    if language == Language::Jvm && calls.iter().all(|call| call.has("@Tag")) {
+    if calls.iter().all(|call| call.has("@Tag")) {
         let tag = tags(text).find(|tag| tagged(tag));
         if let Some(tag) = tag {
             return Some(Cause::Tagged(tag.to_string()));
         }
     }
-    let first = calls.first()?;
-    let unmarked = calls.iter().all(|call| call.unmarked(code, language));
-    let function = first.name.clone();
-    unmarked.then_some(())?;
-    marked_by(text, language).map(|fix| Cause::Unmarked {
+    let unmarked: Option<Vec<&str>> = calls
+        .iter()
+        .map(|call| call.unmarked(code, language))
+        .collect();
+    let (functions, fix) = unmarked.zip(marked_by(text, language))?;
+    functions.first().map(|function| Cause::Unmarked {
         fix: format!("{fix} {function}"),
-        function,
+        function: (*function).to_string(),
     })
 }
 
@@ -182,15 +186,15 @@ fn marked_by(text: &str, language: Language) -> Option<&'static str> {
 /// The tags in `text`: `slow`, of `@Tag("slow")`.
 fn tags(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("@Tag(").filter_map(|(at, open)| {
-        let tag = text[at + open.len()..].trim_start().strip_prefix('"')?;
-        Some(tag.split_once('"')?.0)
+        let tag = text[at + open.len()..].trim_start().strip_prefix('"');
+        tag.and_then(|tag| tag.split('"').next())
     })
 }
 
 /// A call that makes a property, by the function it's in.
 struct Call {
-    /// The function's name; empty where it's in none that's known.
-    name: String,
+    /// The function's name, where it's in one that's known.
+    name: Option<String>,
     /// What's before the function's name: its marks and its words.
     marks: String,
     /// What's before each class it's in.
@@ -202,16 +206,16 @@ impl Call {
     fn at(before: &str, language: Language) -> Self {
         let headers = headers(before);
         let mut call = Call {
-            name: String::new(),
+            name: None,
             marks: String::new(),
             classes: Vec::new(),
         };
         let mut in_class = false;
         for header in headers {
-            let first = call.name.is_empty();
+            let first = call.name.is_none();
             let named = first.then(|| function(header, language, in_class));
             if let Some((marks, name)) = named.flatten() {
-                call.name = name.to_string();
+                call.name = Some(name.to_string());
                 call.marks = marks.to_string();
             }
             in_class = ["class", "interface", "record", "enum", "object", "struct"]
@@ -232,19 +236,19 @@ impl Call {
         marked(&self.marks) || self.classes.iter().any(|class| marked(class))
     }
 
-    /// Whether its function is one no framework runs: it has no mark that could make it a test, and
+    /// Its function, when it's one no framework runs: it has no mark that could make it a test, and
     /// nothing else in `code` calls it.
-    fn unmarked(&self, code: &str, language: Language) -> bool {
-        if self.name.is_empty() || words(code, &self.name).count() > 1 {
-            return false;
-        }
+    fn unmarked(&self, code: &str, language: Language) -> Option<&str> {
+        let name = self.name.as_deref()?;
         let by_name = matches!(language, Language::Swift | Language::Jvm);
-        !(by_name && self.name.starts_with("test"))
+        let unmarked = words(code, name).count() == 1
+            && !(by_name && name.starts_with("test"))
             && marks(&self.marks, language).all(|mark| INERT.contains(&mark))
             && self
                 .classes
                 .iter()
-                .all(|class| !class.contains("@Test") && !class.contains("[Test"))
+                .all(|class| !class.contains("@Test") && !class.contains("[Test"));
+        unmarked.then_some(name)
     }
 }
 
@@ -283,7 +287,7 @@ fn marks(text: &str, language: Language) -> impl Iterator<Item = &str> {
         let end = path
             .find(|c: char| !joins(c) && c != ':' && c != '.')
             .unwrap_or(path.len());
-        let list = path[..path.find(']').unwrap_or(path.len())].trim_end();
+        let list = path.split(']').next().unwrap_or_default();
         if language == Language::Csharp && several(list) {
             return list;
         }
@@ -293,9 +297,13 @@ fn marks(text: &str, language: Language) -> impl Iterator<Item = &str> {
 
 /// Whether `list` has a comma outside its round brackets.
 fn several(list: &str) -> bool {
-    let mut depth = 0_i32;
+    let mut depth = 0_usize;
     list.chars().any(|c| {
-        depth += i32::from(c == '(') - i32::from(c == ')');
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         c == ',' && depth == 0
     })
 }
@@ -311,9 +319,8 @@ fn function(header: &str, language: Language, in_class: bool) -> Option<(&str, &
     };
     if !word.is_empty() {
         if let Some((marks, after)) = words(header, word).next() {
-            let name = after.trim_start();
-            let end = name.find(['(', '<']).unwrap_or(name.len());
-            return Some((marks, name[..end].trim().trim_matches('`')));
+            let name = after.split(['(', '<']).next().unwrap_or_default();
+            return Some((marks, name.trim().trim_matches('`')));
         }
         if language != Language::Jvm {
             return None;
@@ -329,10 +336,8 @@ fn function(header: &str, language: Language, in_class: bool) -> Option<(&str, &
         match c {
             '(' if depth == 0 => {
                 let before = header[..at].trim_end();
-                let start = before.rfind(|c| !joins(c)).map_or(0, |at| {
-                    at + before[at..].chars().next().map_or(1, char::len_utf8)
-                });
-                let (words, name) = before.split_at(start);
+                let words = before.trim_end_matches(joins);
+                let name = &before[words.len()..];
                 let mark = words.trim_end().ends_with(['@', '.', '[', ',']);
                 if !mark && !name.is_empty() {
                     return (!assigned).then_some((words, name));
@@ -361,16 +366,17 @@ fn headers(code: &str) -> Vec<&str> {
         match c {
             '(' => *round += 1,
             ')' => *round = round.saturating_sub(1),
-            ';' if *round == 0 => *start = at + 1,
+            ';' if *round == 0 => *start = at,
             '{' => {
-                headers.push(&code[*start..at]);
-                open.push((at + 1, 0));
+                let (before, _) = code.split_at(at);
+                headers.push(&before[*start..]);
+                open.push((at, 0));
             }
-            '}' if open.len() > 1 => {
+            '}' => {
                 open.pop();
                 headers.pop();
                 if let Some((start, 0)) = open.last_mut() {
-                    *start = at + 1;
+                    *start = at;
                 }
             }
             _ => {}

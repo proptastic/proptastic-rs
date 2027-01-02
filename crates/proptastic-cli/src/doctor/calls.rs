@@ -164,12 +164,18 @@ pub(super) fn in_crates(workspace: &Workspace, dir: &Path) -> Vec<Calls> {
         .iter()
         .filter_map(|file| read(root, file, &Builds::default()))
         .collect();
+    let targets = workspace
+        .packages
+        .iter()
+        .flat_map(|package| &package.targets);
+    let reached: BTreeSet<PathBuf> = targets
+        .flat_map(|target| modules::reached(&target.root))
+        .collect();
     for package in packages {
         gated(package, root, &mut found);
-        found.extend(unreached(package, root));
+        found.extend(unreached(package, root, &reached));
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
-    found.dedup_by(|a, b| a.path == b.path);
     helpers(&files, root, &mut found);
     found
 }
@@ -217,10 +223,8 @@ fn gated(package: &Package, root: &Path, found: &mut [Calls]) {
 }
 
 /// The sources of `package` that make a property and that no `mod` names, so cargo compiles none
-/// of them: it has them in `src` or `tests`, and no target reaches them.
-fn unreached(package: &Package, root: &Path) -> Vec<Calls> {
-    let roots = package.targets.iter().map(|target| &target.root);
-    let reached: BTreeSet<PathBuf> = roots.flat_map(|root| modules::reached(root)).collect();
+/// of them: it has them in `src` or `tests`, and they're not among those `reached`.
+fn unreached(package: &Package, root: &Path, reached: &BTreeSet<PathBuf>) -> Vec<Calls> {
     let mut files = BTreeSet::new();
     for sources in ["src", "tests"] {
         walk(&package.dir.join(sources), false, true, &mut files);
@@ -252,10 +256,13 @@ fn named_by(file: &Path, package: &Path, root: &Path) -> Cause {
     };
     let above: Vec<PathBuf> = if dir == package.join("src") {
         vec![dir.join("lib.rs"), dir.join("main.rs")]
-    } else if dir == package.join("tests") {
-        Vec::new()
     } else {
-        vec![dir.with_extension("rs"), dir.join("mod.rs")]
+        let files = [
+            dir.with_extension("rs"),
+            dir.join("mod.rs"),
+            dir.join("main.rs"),
+        ];
+        files.to_vec()
     };
     let into = above.iter().find(|above| above.is_file());
     Cause::Unreached {
@@ -279,14 +286,7 @@ pub(super) fn under(dir: &Path, languages: &[Language]) -> Vec<Calls> {
         .filter(|file| {
             !jvm || inside(dir, file).is_some_and(|path| under_a_source_set(&path).is_some())
         })
-        .filter_map(|file| {
-            let mut calls = read(dir, file, &builds)?;
-            if calls.kept_out.is_none() && calls.language == Language::Jvm {
-                let text = std::fs::read_to_string(file).ok()?;
-                calls.kept_out = builds.no_platform(&text);
-            }
-            Some(calls)
-        })
+        .filter_map(|file| read(dir, file, &builds))
         .collect();
     helpers(&files, dir, &mut found);
     found
@@ -352,7 +352,8 @@ fn read(root: &Path, file: &Path, builds: &Builds) -> Option<Calls> {
     let code = code(&text, language);
     makes_one(&code, language).then(|| Calls {
         ends: ends_one(&code, language),
-        kept_out: causes::of(&text, &code, language, &|tag| builds.leave_out(tag)),
+        kept_out: causes::of(&text, &code, language, &|tag| builds.leave_out(tag))
+            .or_else(|| builds.no_platform(&text)),
         path,
         language,
     })
