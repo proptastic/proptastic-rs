@@ -7,6 +7,7 @@
 //! nothing. Only a member that depends on something else, which might bring the library in, has
 //! cargo resolve the whole graph.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -38,6 +39,8 @@ pub struct Package {
     pub dir: PathBuf,
     /// Its targets, as `cargo metadata` lists them.
     pub targets: Vec<Target>,
+    /// The features it has on unless asked otherwise: those `default` turns on, and those they do.
+    pub defaults: BTreeSet<String>,
 }
 
 /// A target of a package, as `cargo metadata` says it.
@@ -98,9 +101,25 @@ fn members_of(metadata: &Value) -> Vec<Package> {
                 name: name.to_string(),
                 dir: manifest.parent()?.to_path_buf(),
                 targets: targets_of(package),
+                defaults: defaults_of(package),
             })
         })
         .collect()
+}
+
+/// The features `cargo metadata` says `package` turns on by default, and those they turn on.
+fn defaults_of(package: &Value) -> BTreeSet<String> {
+    let mut on = BTreeSet::new();
+    let mut waiting = vec!["default".to_string()];
+    while let Some(feature) = waiting.pop() {
+        let turns_on = package["features"][&feature].as_array();
+        if on.insert(feature) {
+            let turns_on = turns_on.into_iter().flatten().filter_map(Value::as_str);
+            waiting.extend(turns_on.map(str::to_string));
+        }
+    }
+    on.remove("default");
+    on
 }
 
 /// The targets `cargo metadata` says `package` has.

@@ -34,6 +34,7 @@ use proptastic_hosts::swiftpm::SwiftPM;
 use proptastic_hosts::xcode::{Unchosen, Xcode};
 use proptastic_hosts::{Host, Module, Whole};
 
+use crate::corpus::dir_word;
 use crate::failure::{Code, Failure};
 use crate::line::Line;
 use crate::project::{self, Project};
@@ -707,7 +708,8 @@ fn answered(
     let failed_host = report.failures() == 0 && !ran.passed();
     report.build_failed = failed_host;
     if !failed_host && report.passed.is_empty() && report.failures() == 0 {
-        return Err(nothing_ran(&report));
+        let words = project::words(asked.line)?;
+        return Err(nothing_ran(&report, &dir_word(&words)));
     }
     let exit = if failed_host {
         Code::HostFailed.exit()
@@ -817,8 +819,9 @@ fn stopped(args: &[String]) -> Answer {
     }
 }
 
-/// The build passed, and no property chosen wrote an event.
-fn nothing_ran(report: &Report) -> Failure {
+/// The build passed, and no property chosen wrote an event; `dir` is the directory as typed after
+/// a command.
+fn nothing_ran(report: &Report, dir: &str) -> Failure {
     if !report.warnings.is_empty() {
         return Code::Other.with(format!(
             "{} passed, and no property ran. {}",
@@ -834,7 +837,7 @@ fn nothing_ran(report: &Report) -> Failure {
         };
         return Code::Other.with(format!(
             "{} ran every test, and none was a property: no test called {for_all}, so there's \
-             nothing for proptastic to run.",
+             nothing for proptastic to run.\nTo see why: proptastic doctor{dir}",
             report.ran
         ));
     }
@@ -1151,7 +1154,10 @@ mod tests {
             named,
             ..Report::default()
         };
-        let one = nothing_ran(&report(&["SorterTests.Outer.Inner/testKeepsSize"], true));
+        let one = nothing_ran(
+            &report(&["SorterTests.Outer.Inner/testKeepsSize"], true),
+            "",
+        );
         assert_eq!(one.code, Code::Other);
         assert_eq!(
             one.message,
@@ -1162,7 +1168,7 @@ mod tests {
              instead, delete the manifest, properties.json, and run again to register the \
              properties afresh."
         );
-        let two = nothing_ran(&report(&["A/a", "B/b"], true)).message;
+        let two = nothing_ran(&report(&["A/a", "B/b"], true), "").message;
         assert!(
             two.contains(
                 "selected no test for A/a and B/b: the host's filter matched no test, though the \
@@ -1171,7 +1177,7 @@ mod tests {
             ),
             "{two}"
         );
-        let bare = nothing_ran(&report(&["A/a"], false)).message;
+        let bare = nothing_ran(&report(&["A/a"], false), "").message;
         assert!(
             bare.ends_with(
                 "passed, and none of the properties chosen ran: A/a. If they're gone or \

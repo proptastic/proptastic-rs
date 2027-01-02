@@ -107,6 +107,7 @@ fn on_rust_the_crates_counted_are_the_workspaces_but_proptastics_own() {
     use proptastic_hosts::cargo::{Cargo, Package, Workspace};
     let root = std::path::PathBuf::from("/w");
     let package = |name: &str| Package {
+        defaults: Default::default(),
         name: name.to_string(),
         dir: root.join(name),
         targets: Vec::new(),
