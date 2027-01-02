@@ -235,13 +235,16 @@ fn classes_with_forall_that_surefire_doesnt_include_are_named() {
         maven.not_included(&["com.example.Ran"]),
         vec!["CoreProperties", "com.example.ListsProperties"]
     );
+    assert!(!maven.names_its_own());
     std::fs::write(
         dir.join("pom.xml"),
         "<project><includes>\n  <include>**/*Properties.java</include>\n</includes></project>",
     )
     .unwrap();
+    std::fs::write(dir.join("core/pom.xml"), "<project/>").unwrap();
     let maven = Maven::at(&dir, None, None).unwrap();
     assert!(maven.not_included(&["com.example.Ran"]).is_empty());
+    assert!(maven.names_its_own());
     std::fs::remove_dir_all(dir).ok();
 }
 

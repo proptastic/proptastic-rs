@@ -561,8 +561,7 @@ impl<'a> Read<'a> {
 
     /// Tries set from outside to fewer than the default, over whatever the code asks for.
     fn tries(&self) -> Option<Found> {
-        let set = self.setting("PROPTASTIC_TRIES")?;
-        let tries: u64 = settings::is_whole(set).then(|| set.parse().ok())??;
+        let tries = settings::number(self.setting("PROPTASTIC_TRIES")?)?;
         if tries >= TRIES_BY_DEFAULT {
             return None;
         }

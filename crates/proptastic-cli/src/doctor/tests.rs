@@ -274,6 +274,22 @@ fn passed(name: &str, (tries, discarded): (u64, u64), millis: u64) -> Value {
     })
 }
 
+/// The event of a property with a counterexample, which drew 91.
+fn failed(name: &str, millis: u64) -> Value {
+    let mut failed = passed(name, (1, 90), millis);
+    failed["reason"] = json!("property-failed");
+    for (field, value) in [
+        ("shrunk", json!(false)),
+        ("flaky", json!(false)),
+        ("counterexample", json!({"text": "n = 0", "values": []})),
+        ("assertion", Value::Null),
+        ("rendered", json!("failed")),
+    ] {
+        failed[field] = value;
+    }
+    failed
+}
+
 #[track_caller]
 fn starts(said: &str, with: &str) {
     assert!(said.starts_with(with), "{said}\ndoesn't start\n{with}");
@@ -323,6 +339,9 @@ fn no_properties_points_at_the_patterns_and_five_checks_wait() {
             "corpus-unused"
         ])
     );
+    // no run says whose the saved inputs are
+    here.write(".proptastic/corpus/shop.Old_holds/property.txt", "key=k\n");
+    assert_eq!(here.found(), ["no-properties"]);
 }
 
 #[test]
@@ -442,6 +461,69 @@ fn a_chain_with_no_check_runs_nothing() {
     assert!(!said.contains("tries nothing"), "{said}");
 }
 
+/// Only Maven goes by a class's name, so beside its wrapper a Gradle build's tests are all run.
+#[test]
+fn gradle_runs_a_class_of_any_name() {
+    let mut here = Here::gradle();
+    here.program("mvnw");
+    here.write("pom.xml", "<project/>");
+    here.ran("SortTest");
+    here.source("SortProperties");
+    has(&here.said(), "     fix  ./gradlew test --rerun   to run");
+}
+
+/// What's found is in the checks' order, and a check that found something doesn't wait too.
+#[test]
+fn whats_found_is_in_order_and_waits_for_nothing() {
+    let mut here = Here::gradle();
+    here.source("SortTest");
+    here.variables = vec![("PROPTASTIC_SEED", "0x1")];
+    here.write(
+        proptastic_files::proposals::FILE,
+        "proposals:\n  - id: c0123456\n    property: p\n    reason: r\n",
+    );
+    here.write(".proptastic/corpus/shop.Old_holds/property.txt", "key=k\n");
+    assert_eq!(here.found(), ["no-run", "fixed-seed", "proposals-waiting"]);
+    assert_eq!(
+        here.finished("waiting"),
+        json!([
+            "not-run",
+            "many-discards",
+            "slow-properties",
+            "corpus-unused"
+        ])
+    );
+}
+
+/// The run's time is its last property's.
+#[test]
+fn the_run_was_when_its_last_property_started() {
+    let mut here = Here::gradle();
+    here.ran("SortTest");
+    here.ran("FeeTest");
+    let mut later = passed("SortTest#holds", (1, 0), 5);
+    later["started"] = json!("2026-12-31T01:00:00.000Z");
+    here.event("shop.SortTest#holds()", &later);
+    assert_eq!(here.finished("ranAt"), "2026-12-31T01:00:00.000Z");
+}
+
+#[test]
+fn an_event_or_a_corpus_that_doesnt_read_is_refused() {
+    let mut here = Here::gradle();
+    here.ran("SortTest");
+    here.write(".proptastic/corpus", "not a directory");
+    assert!(here.answer().is_err());
+    std::fs::remove_file(here.dir.join(".proptastic/corpus")).unwrap();
+    assert!(here.answer().is_ok());
+    let mut short = passed("SortTest#holds", (1, 0), 5);
+    short.as_object_mut().unwrap().remove("tries");
+    for unread in [json!(3), short] {
+        here.event("shop.SortTest#holds()", &unread);
+        let failure = here.answer().unwrap_err();
+        has(&failure.rendered(), "couldn't read an event");
+    }
+}
+
 #[test]
 fn a_nested_classs_properties_are_its_files() {
     let mut here = Here::gradle();
@@ -483,6 +565,8 @@ fn each_setting_is_read_as_the_library_reads_it() {
     let taken = [
         ("PROPTASTIC_SEED", "0X5eed", "12345"),
         ("PROPTASTIC_TRIES", " 200 ", "-1"),
+        ("PROPTASTIC_TRIES", "999999999", "1000000000"),
+        ("PROPTASTIC_TRIES", "0", "+12"),
         ("PROPTASTIC_REDRAWS", "0", "many"),
         ("PROPTASTIC_PROFILE", "nightly", "fast"),
         ("PROPTASTIC_BUDGET", "PT2S", "2"),
@@ -620,17 +704,7 @@ fn a_property_that_gave_up_counts_and_a_counterexamples_draws_dont() {
         gave_up[field] = value;
     }
     here.event("shop.GaveUpTest#holds()", &gave_up);
-    let mut failed = passed("FailedTest#holds", (1, 90), 3_000);
-    failed["reason"] = json!("property-failed");
-    for (field, value) in [
-        ("shrunk", json!(false)),
-        ("flaky", json!(false)),
-        ("counterexample", json!({"text": "n = 0", "values": []})),
-        ("assertion", Value::Null),
-        ("rendered", json!("failed")),
-    ] {
-        failed[field] = value;
-    }
+    let failed = failed("FailedTest#holds", 3_000);
     here.event("shop.FailedTest#holds()", &failed);
     assert_eq!(here.found(), ["many-discards"]);
     let event = &here.events()[0];
@@ -658,6 +732,37 @@ fn a_few_properties_that_take_most_of_the_time_are_found() {
 
 ",
     );
+}
+
+#[test]
+fn the_slowest_is_first_and_one_with_no_time_isnt_counted() {
+    let mut here = Here::gradle();
+    here.took("ATest", 29_000);
+    here.took("BTest", 62_000);
+    for each in 0..3 {
+        here.took(&format!("Quick{each}Test"), 250);
+    }
+    here.ran("FailedTest");
+    let mut failed = failed("FailedTest#holds", 0);
+    failed.as_object_mut().unwrap().remove("durationMs");
+    here.event("shop.FailedTest#holds()", &failed);
+    let said = here.said();
+    starts(&said, " ! 2 of 5 properties take");
+    has(&said, "\n     BTest#holds   1m02s");
+    assert!(said.find("BTest") < said.find("ATest"), "{said}");
+}
+
+/// Ten times the middle one exactly is slow, and half the time exactly is most of it.
+#[test]
+fn slow_starts_at_its_limits() {
+    let mut here = Here::gradle();
+    here.took("SlowTest", 9_000);
+    for each in 0..10 {
+        here.took(&format!("Steady{each}Test"), 900);
+    }
+    assert_eq!(here.found(), ["slow-properties"]);
+    here.took("LastTest", 1);
+    assert_eq!(here.found(), [""; 0]); // no longer half
 }
 
 #[test]
@@ -701,6 +806,8 @@ fn saved_inputs_no_property_uses_are_found() {
         &here.said(),
         " ! 2 folders of saved inputs belong to no property",
     );
+    // off is no directory's name
+    here.write("off/shop.Old_holds/property.txt", "key=shop.Old_holds\n");
     here.variables = vec![("PROPTASTIC_CORPUS", "off")];
     assert_eq!(here.found(), [""; 0]);
 }
@@ -772,6 +879,7 @@ fn proposals_that_dont_read_are_broken() {
         placed("no such device: line 2"),
         (None, "no such device: line 2")
     );
+    assert_eq!(placed("line two: x"), (None, "line two: x"));
 }
 
 #[test]

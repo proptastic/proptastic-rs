@@ -129,3 +129,14 @@ fn each_event_is_the_schemas() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_build_with_nothing_to_run_it_is_refused() {
+    let dir = project("unwrapped");
+    std::fs::remove_file(dir.join("gradlew")).unwrap();
+    let refused = doctor(&dir, &[], &[("PATH", "")]);
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("there's no Gradle wrapper"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

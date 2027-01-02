@@ -98,7 +98,7 @@ const TAKEN: &[Taken] = &[
 const fn whole(variable: &'static str, so: &'static str, example: &'static str) -> Taken {
     Taken {
         variable,
-        takes: is_whole,
+        takes: |value| number(value).is_some(),
         isnt: "a whole number",
         so,
         example,
@@ -144,8 +144,10 @@ pub(super) fn wrong(environment: &Environment) -> Vec<Wrong> {
         .collect()
 }
 
-pub(super) fn is_whole(value: &str) -> bool {
-    (1..=9).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+/// `value` as a whole number of at most nine digits, as the library reads one.
+pub(super) fn number(value: &str) -> Option<u64> {
+    let digits = value.len() <= 9 && value.bytes().all(|byte| byte.is_ascii_digit());
+    value.parse().ok().filter(|_| digits)
 }
 
 fn one(value: &str, values: &[&str]) -> bool {

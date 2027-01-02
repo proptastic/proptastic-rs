@@ -95,12 +95,8 @@ impl Clock {
 
 /// `at`, in milliseconds since 1970, as the events have a time: `2026-12-30T16:04:11.120Z`.
 fn written(at: i64) -> String {
-    let since = Duration::from_millis(at.unsigned_abs());
-    let time = if at < 0 {
-        SystemTime::UNIX_EPOCH - since
-    } else {
-        SystemTime::UNIX_EPOCH + since
-    };
+    let since = Duration::from_millis(u64::try_from(at).unwrap_or(0));
+    let time = SystemTime::UNIX_EPOCH + since;
     Instant::from_system(time).map_or_else(String::new, Instant::written)
 }
 
@@ -112,11 +108,8 @@ fn ahead(zone: &str) -> Option<i64> {
         ("-", digits) => (-1, digits),
         _ => return None,
     };
-    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
     let number: i64 = digits.parse().ok()?;
-    Some(sign * (number / 100 * 3_600_000 + number % 100 * 60_000))
+    (digits.len() == 4).then(|| sign * (number / 100 * 3_600_000 + number % 100 * 60_000))
 }
 
 /// `340ms`, `2.1s`, `1m39s`.

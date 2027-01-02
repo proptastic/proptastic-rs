@@ -290,7 +290,7 @@ fn code(text: &str, language: Language) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
-        let skipped = not_code(rest, out.ends_with(joins), language);
+        let skipped = not_code(rest, language);
         if skipped > 0 {
             out.push(' ');
             rest = &rest[skipped..];
@@ -303,8 +303,7 @@ fn code(text: &str, language: Language) -> String {
 }
 
 /// How much of the start of `text` is a comment, a string or a character: 0 when it's code.
-/// `joined` is whether it follows a word's letter.
-fn not_code(text: &str, joined: bool, language: Language) -> usize {
+fn not_code(text: &str, language: Language) -> usize {
     if text.starts_with("//") {
         return text.find('\n').unwrap_or(text.len());
     }
@@ -323,13 +322,13 @@ fn not_code(text: &str, joined: bool, language: Language) -> usize {
     if text.starts_with("\"\"\"") {
         return closed(text, 3, "\"\"\"");
     }
-    if !joined && let Some(length) = raw(text, language) {
+    if let Some(length) = raw(text, language) {
         return length;
     }
     if text.starts_with('"') {
         return string(text);
     }
-    if text.starts_with('\'') && !joined {
+    if text.starts_with('\'') {
         return character(text);
     }
     0
@@ -338,24 +337,23 @@ fn not_code(text: &str, joined: bool, language: Language) -> usize {
 /// A comment's length, one within it nested where the language nests them; the rest when nothing
 /// closes it.
 fn comment(text: &str, open: &str, close: &str, nests: bool) -> usize {
-    let mut depth = 0_usize;
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        if rest.starts_with(close) && at > 0 {
+    let mut depth = 1_usize;
+    let mut at = open.len();
+    while let Some(next) = text[at..].chars().next() {
+        if text[at..].starts_with(close) {
             at += close.len();
             depth -= 1;
             if depth == 0 {
                 return at;
             }
-        } else if rest.starts_with(open) && (nests || depth == 0) {
-            depth += 1;
+        } else if nests && text[at..].starts_with(open) {
             at += open.len();
+            depth += 1;
         } else {
-            at += rest.chars().next().map_or(1, char::len_utf8);
+            at += next.len_utf8();
         }
     }
-    text.len()
+    at
 }
 
 /// The length to `close`, looked for from `from` on; the rest when it isn't there.
@@ -419,22 +417,11 @@ fn string(text: &str) -> usize {
 
 /// The length of `'x'` or `'\n'`; 0 for a lifetime or a type's parameter.
 fn character(text: &str) -> usize {
-    let mut inside = text.char_indices().skip(1);
-    let Some((_, first)) = inside.next() else {
-        return 0;
-    };
-    if first == '\\' {
+    let mut inside = text.chars().skip(1);
+    match (inside.next(), inside.next()) {
         // the escaped character, which may be a quote, then to the closing one
-        let from = inside
-            .next()
-            .map_or(text.len(), |(at, c)| at + c.len_utf8());
-        return text[from..]
-            .find('\'')
-            .filter(|length| *length <= "u{10FFFF}".len())
-            .map_or(0, |at| from + at + 1);
-    }
-    match inside.next() {
-        Some((at, '\'')) => at + 1,
+        (Some('\\'), Some(escaped)) => closed(text, 2 + escaped.len_utf8(), "'"),
+        (Some(one), Some('\'')) => one.len_utf8() + 2,
         _ => 0,
     }
 }
