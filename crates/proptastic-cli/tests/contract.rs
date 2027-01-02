@@ -22,6 +22,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use proptastic_cli::Proptastic;
+use proptastic_cli::doctor::Check;
 use proptastic_cli::failure::Code;
 use proptastic_files::choices::Choices;
 use proptastic_files::token::Token;
@@ -112,6 +113,22 @@ fn the_commands_are_the_contracts() {
         assert_eq!(taken, said, "{name}'s options");
         exits_said(name, command.exits, listed["exits"].as_object().unwrap());
     }
+}
+
+/// What `doctor` looks for, in the contract's order, each broken or to improve as it says.
+#[test]
+fn doctors_checks_are_the_contracts() {
+    let contract = contract();
+    let listed = contract["output"]["doctor"]["checks"].as_array().unwrap();
+    let listed: Vec<(&str, bool)> = listed
+        .iter()
+        .map(|check| (text(&check["id"]), check["level"] == "broken"))
+        .collect();
+    let checks: Vec<(&str, bool)> = Check::ALL
+        .iter()
+        .map(|check| (check.id(), check.broken()))
+        .collect();
+    assert_eq!(checks, listed);
 }
 
 /// `exits`, a command's `Exits` paragraph, gives each of the contract's exits for it, in order,

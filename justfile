@@ -162,7 +162,7 @@ audit:
 [group('contract')]
 docs-output:
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked --test docs --test run
-    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- e2e::run:: e2e::explain:: e2e::example:: e2e::corpus:: e2e::fuzz::
+    PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p proptastic-cli --test e2e -- e2e::run:: e2e::explain:: e2e::example:: e2e::corpus:: e2e::doctor:: e2e::fuzz::
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs -p sort
     PROPTASTIC_DOCS_WRITE=1 cargo test --locked -p docs --test export
 

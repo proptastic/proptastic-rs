@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/proptastic/proptastic/main/contract/schemas/events/v1.json",
   "title": "proptastic events, v1",
-  "description": "One event, a JSON object on a line of its own, keyed on its `reason`. The library writes each property's last event to `events/<name>.json`, <name> made from the property's id as the contract's `names` says, in its directory (PROPTASTIC_DIR, else proptastic's directory in the build's output), replacing the one before: `property-passed`, `property-failed` or `property-inconclusive`. The CLI's `run --format=jsonl` writes `run-started`, then each property's event as the library wrote it, then `run-finished`; under `--format=agent` or `jsonl` the CLI writes `run-failed` as the last line instead when it can't run or finish. Within v1, events only gain fields, reasons and enum values: read what you know, and ignore a field or an event you don't.",
+  "description": "One event, a JSON object on a line of its own, keyed on its `reason`. The library writes each property's last event to `events/<name>.json`, <name> made from the property's id as the contract's `names` says, in its directory (PROPTASTIC_DIR, else proptastic's directory in the build's output), replacing the one before: `property-passed`, `property-failed` or `property-inconclusive`. The CLI's `run --format=jsonl` writes `run-started`, then each property's event as the library wrote it, then `run-finished`; under `--format=agent` or `jsonl` the CLI writes `run-failed` as the last line instead when it can't run or finish. `doctor --format=jsonl` writes a `doctor-finding` for each thing it found, then `doctor-finished` (decision 228). Within v1, events only gain fields, reasons and enum values: read what you know, and ignore a field or an event you don't.",
   "type": "object",
   "required": ["schema", "reason"],
   "properties": {
@@ -10,7 +10,7 @@
     "edition": { "$ref": "#/$defs/edition" },
     "reason": {
       "type": "string",
-      "description": "What the event is: `property-passed`, `property-failed` or `property-inconclusive` from the library; `run-started`, `run-finished` and `run-failed` from the CLI. Ignore an event whose reason you don't know: a later v1 may add one."
+      "description": "What the event is: `property-passed`, `property-failed` or `property-inconclusive` from the library; `run-started`, `run-finished`, `run-failed`, `doctor-finding` and `doctor-finished` from the CLI. Ignore an event whose reason you don't know: a later v1 may add one."
     }
   },
   "allOf": [
@@ -37,6 +37,14 @@
     {
       "if": { "properties": { "reason": { "const": "run-finished" } }, "required": ["reason"] },
       "then": { "$ref": "#/$defs/runFinished" }
+    },
+    {
+      "if": { "properties": { "reason": { "const": "doctor-finding" } }, "required": ["reason"] },
+      "then": { "$ref": "#/$defs/doctorFinding" }
+    },
+    {
+      "if": { "properties": { "reason": { "const": "doctor-finished" } }, "required": ["reason"] },
+      "then": { "$ref": "#/$defs/doctorFinished" }
     }
   ],
   "$defs": {
@@ -543,6 +551,78 @@
           "maximum": 1,
           "description": "0 every property passed, 1 one failed: the CLI's exit. A run that can't finish ends in `run-failed` instead."
         }
+      }
+    },
+    "doctorCheck": {
+      "type": "string",
+      "pattern": "^[a-z]+(-[a-z]+)*$",
+      "description": "One of `proptastic doctor`'s checks, by its id, which never changes: `many-discards`. A later v1 may add one: accept a check you don't know."
+    },
+    "doctorFinding": {
+      "type": "object",
+      "description": "One thing `proptastic doctor` found, what's broken first (decision 228).",
+      "required": ["schema", "reason", "edition", "check", "level", "message"],
+      "properties": {
+        "schema": { "$ref": "#/$defs/schema" },
+        "reason": { "const": "doctor-finding" },
+        "edition": { "$ref": "#/$defs/edition" },
+        "check": { "$ref": "#/$defs/doctorCheck" },
+        "level": { "type": "string", "description": "`broken`, which stops proptastic doing what the project asks and fails the command, or `improve`, which doesn't. A later v1 may add one: accept a level you don't know." },
+        "message": { "type": "string", "description": "What's found, in a line." },
+        "location": {
+          "type": "object",
+          "description": "Where it is, when it's in a file.",
+          "required": ["file"],
+          "properties": {
+            "file": { "type": "string", "description": "The file or folder, as typed from where the CLI was run." },
+            "line": { "type": "integer", "minimum": 1, "description": "The line, when it's known." }
+          }
+        },
+        "detail": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "More about it, such as what's wrong with a line that doesn't read."
+        },
+        "files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The test files it's about, all of them, by name."
+        },
+        "properties": {
+          "type": "array",
+          "description": "The properties it's about, all of them, the worst first.",
+          "items": {
+            "type": "object",
+            "required": ["property"],
+            "properties": {
+              "property": { "type": "string", "description": "The property, as the human formats name it." },
+              "tries": { "type": "integer", "minimum": 0, "description": "How many tries its last run made, where it's about those." },
+              "discarded": { "type": "integer", "minimum": 0, "description": "How many more inputs that run threw away." },
+              "durationMs": { "$ref": "#/$defs/durationMs", "description": "How long its last run took, in milliseconds, where it's about that." }
+            }
+          }
+        },
+        "command": { "type": "string", "description": "The command that fixes it, or starts to, as typed from where the CLI was run. Only when there's one to run." }
+      }
+    },
+    "doctorFinished": {
+      "type": "object",
+      "description": "The end of `proptastic doctor`'s answer: every check is in one of `broken`, `improve`, `fine` and `waiting`.",
+      "required": ["schema", "reason", "edition", "passed", "broken", "improve", "fine", "waiting"],
+      "properties": {
+        "schema": { "$ref": "#/$defs/schema" },
+        "reason": { "const": "doctor-finished" },
+        "edition": { "$ref": "#/$defs/edition" },
+        "passed": { "type": "boolean", "description": "Whether nothing is broken, which the exit status says too." },
+        "broken": { "type": "integer", "minimum": 0, "description": "How many findings are broken." },
+        "improve": { "type": "integer", "minimum": 0, "description": "How many are to improve." },
+        "fine": { "type": "integer", "minimum": 0, "description": "How many checks found nothing." },
+        "waiting": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/doctorCheck" },
+          "description": "The checks that had nothing to go by, as no run is on record here."
+        },
+        "ranAt": { "type": "string", "format": "date-time", "description": "When the last property to run started. Only when a run is on record." }
       }
     }
   }

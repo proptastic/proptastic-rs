@@ -7,6 +7,7 @@ Written from the `proptastic` command's own declarations, as its `--help` is.
 - [`proptastic explain`](#explain): Everything known of one property, or of one of its outcomes, from the last run; with none, every property known
 - [`proptastic example`](#example): Pin a saved counterexample as an example in the property's code, or propose it for a person to accept; with no ID, list what's waiting
 - [`proptastic corpus`](#corpus): Show the inputs kept for each property; --merge or --prune them
+- [`proptastic doctor`](#doctor): Say what's wrong with how a project uses proptastic, and how to fix it
 - [Environment](#environment) and [exit codes](#exit-codes)
 
 ## run
@@ -89,6 +90,22 @@ proptastic corpus --merge=ci-corpus
 
 **Exit status:** 0 when done; 2 for a mistake in the command, the environment or a file; 4 when proptastic itself went wrong.
 
+## doctor
+
+`proptastic doctor [DIR] [OPTIONS]`
+
+Say what's wrong with how a project uses proptastic, and how to fix it. It reads the settings, the test sources and what the last run left, and builds, runs and writes nothing. What stops proptastic doing what the project asks is broken, and alone fails the command; the rest is to improve. A check with no run to go by waits, and says so.
+
+```sh
+proptastic doctor
+proptastic doctor shop
+proptastic doctor --format=agent
+```
+
+**Options:** [`--edition=EDITION`](#--edition), [`--host=HOST`](#--host), [`--format=FORMAT`](#--format), [`--color=WHEN`](#--color).
+
+**Exit status:** 0 when nothing is broken, whatever there is to improve; 1 when something is broken; 2 for a mistake in the command, the environment or a file, or a build proptastic couldn't read; 4 when proptastic itself went wrong.
+
 ## Options
 
 ### `--only`
@@ -123,10 +140,11 @@ proptastic run --skip='*Slow*'
 
 ### `--edition`
 
-`--edition=EDITION`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which edition's build to run, when DIR's build files could be either's. One of `java`, `rust`, `swift`, `csharp`.
+`--edition=EDITION`, for [`corpus`](#corpus), [`doctor`](#doctor), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which edition's build to run, when DIR's build files could be either's. One of `java`, `rust`, `swift`, `csharp`.
 
 ```sh
 proptastic corpus --edition=java
+proptastic doctor --edition=java
 proptastic example c4f1a2b9e --edition=java
 proptastic explain --edition=java
 proptastic fuzz --edition=java
@@ -135,10 +153,11 @@ proptastic run --edition=java
 
 ### `--host`
 
-`--host=HOST`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package; dotnet runs a C# solution or project. One of `gradle`, `maven`, `cargo`, `nextest`, `swiftpm`, `xcode`, `dotnet`.
+`--host=HOST`, for [`corpus`](#corpus), [`doctor`](#doctor), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Which host runs the tests, one of the edition's, where proptastic would choose another, and whose files are read: cargo where nextest is installed, so a Rust project's doctests run, maven beside a Gradle build, or xcode beside a Swift package; dotnet runs a C# solution or project. One of `gradle`, `maven`, `cargo`, `nextest`, `swiftpm`, `xcode`, `dotnet`.
 
 ```sh
 proptastic corpus --host=cargo
+proptastic doctor --host=cargo
 proptastic example c4f1a2b9e --host=cargo
 proptastic explain --host=cargo
 proptastic fuzz --host=cargo
@@ -287,10 +306,11 @@ proptastic run --report=json
 
 ### `--format`
 
-`--format=FORMAT`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). How proptastic answers: agent for coding agents, jsonl for tools; full on a terminal, concise elsewhere. One of `full`, `concise`, `agent`, `jsonl`. Also set by `PROPTASTIC_FORMAT` or `PROPTASTIC_AGENT`.
+`--format=FORMAT`, for [`corpus`](#corpus), [`doctor`](#doctor), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). How proptastic answers: agent for coding agents, jsonl for tools; full on a terminal, concise elsewhere. One of `full`, `concise`, `agent`, `jsonl`. Also set by `PROPTASTIC_FORMAT` or `PROPTASTIC_AGENT`.
 
 ```sh
 proptastic corpus --format=agent
+proptastic doctor --format=agent
 proptastic example c4f1a2b9e --format=agent
 proptastic explain --format=agent
 proptastic fuzz --format=agent
@@ -299,10 +319,11 @@ proptastic run --format=agent
 
 ### `--color`
 
-`--color=WHEN`, for [`corpus`](#corpus), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Sets PROPTASTIC_COLOR: whether what proptastic and the properties print is in colour, auto when not given. One of `auto`, `always`, `never`. Also set by `PROPTASTIC_COLOR` or `NO_COLOR` or `FORCE_COLOR`.
+`--color=WHEN`, for [`corpus`](#corpus), [`doctor`](#doctor), [`example`](#example), [`explain`](#explain), [`fuzz`](#fuzz), [`run`](#run). Sets PROPTASTIC_COLOR: whether what proptastic and the properties print is in colour, auto when not given. One of `auto`, `always`, `never`. Also set by `PROPTASTIC_COLOR` or `NO_COLOR` or `FORCE_COLOR`.
 
 ```sh
 proptastic corpus --color=never
+proptastic doctor --color=never
 proptastic example c4f1a2b9e --color=never
 proptastic explain --color=never
 proptastic fuzz --color=never
@@ -330,8 +351,8 @@ proptastic fuzz --for=30m --progress=counter
 
 ## Exit codes
 
-- **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked.
-- **1**: A property failed, for fuzz with a new counterexample, or a refusal that did nothing, or a pinned line that didn't compile.
+- **0**: Every property passed; fuzz searched for the time given and found nothing; explain, example and corpus did what was asked; doctor found nothing broken.
+- **1**: A property failed, for fuzz with a new counterexample, or a refusal that did nothing, or a pinned line that didn't compile; for doctor, something is broken.
 - **2**: A mistake in the command, a file or the environment, or a build proptastic couldn't read.
 - **3**: The build, or a test that isn't a property, failed and no property did; for fuzz, it found nothing new, and a property already fails, on a pinned example, its saved counterexample or an input in its corpus, or an input hung.
 - **4**: proptastic itself went wrong.

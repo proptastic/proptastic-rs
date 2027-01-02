@@ -116,6 +116,11 @@ codes, from which `--help` and `docs/commands.json` are written. Inside the crat
   where its tests run, the host's `home` for it: its module's directory, or on cargo its package's,
   and the roots read are the host's `homes`, so a package with no property left still shows its
   orphans.
+- `doctor.rs` says what's wrong with how a project uses proptastic (decision 228), and runs
+  nothing: its eleven checks go by the settings (`doctor/settings.rs`), the test sources that make
+  a property (`doctor/calls.rs`, by their words alone, comments and strings left out), the
+  manifests and the events. `doctor/text.rs` says what they found, in the words Java's build
+  plugins use.
 - `fuzz.rs` searches for as long as it's given. `fuzz/guided.rs` asks the host for the test
   task's JVM and class path (`proptastic-hosts`' `runtime`: a Gradle init script, or Maven's
   dependency plugin), finds `proptastic-fuzz` and `proptastic-agent` at the project's proptastic
